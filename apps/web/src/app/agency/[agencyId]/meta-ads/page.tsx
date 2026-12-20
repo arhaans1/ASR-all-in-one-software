@@ -28,6 +28,7 @@ import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads
 import { CustomRange } from "@/components/ads-funnel/controls";
 import { refreshMetaInsights } from "@/lib/ads-funnel";
 import { BreakdownSkeleton, BreakdownTabs, breakdownHref, breakdownParams, MetaBreakdownView } from "@/components/meta-breakdown/view";
+import { loadMetaView, MetaViews } from "@/components/meta-breakdown/views";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
 import { removeAgencyMetaAction, removeClientConnectionAction, saveAgencyMetaAction } from "./actions";
 import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
@@ -39,7 +40,7 @@ export const metadata = { title: "Meta Ads" };
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string; level?: string; campaign?: string; adset?: string; q?: string; status?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string; level?: string; campaign?: string; adset?: string; q?: string; status?: string; view?: string; cards?: string; cols?: string };
 
 /** What staff without "Connect Meta and link ad accounts" see instead of the connection's controls. */
 const ASK_FOR_CONNECT = "Ask your agency owner for the Connect Meta permission.";
@@ -103,11 +104,20 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     else if (selection.preset !== "custom") q.set("range", selection.preset);
     else q.set("since", selection.since), q.set("until", selection.until);
     if (touch !== "first") q.set("touch", touch);
+    // The chosen view (cards and columns) stays for the same client, on the Overview too.
+    if (client !== "all" && client === selected?.sub.id && (o.tab ?? tab) === "dashboard" && !bp.level) {
+      if (bp.view) q.set("view", bp.view);
+      if (bp.cards) q.set("cards", bp.cards);
+      if (bp.cols) q.set("cols", bp.cols);
+    }
     // The drill-down's view stays for the same client (its campaign or ad set filter only for the same accounts).
     if (client !== "all" && client === selected?.sub.id && (o.tab ?? tab) === "dashboard" && bp.level) {
       q.set("level", bp.level);
       if (bp.status === "active") q.set("status", "active");
       if (bp.sort !== "spend") q.set("sort", bp.sort);
+      if (bp.view) q.set("view", bp.view);
+      if (bp.cards) q.set("cards", bp.cards);
+      if (bp.cols) q.set("cols", bp.cols);
       if (o.account === undefined) {
         if (bp.campaign) q.set("campaign", bp.campaign);
         if (bp.adset) q.set("adset", bp.adset);
@@ -125,6 +135,10 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
       )
     : [null, null];
   const canView = !!access && (access.level === "platform_admin" || access.modules.includes("meta_ads"));
+  // Shared views on this client need "Connect and change Meta Ads" there (RLS checks it again).
+  const canShareViews = !!access && (access.level === "platform_admin" || access.permissions.includes("meta_ads.manage"));
+  // The selected client's KPI cards and table columns (its saved views, as the person: RLS).
+  const metaView = selected && canView && tab === "dashboard" ? await loadMetaView(selected.sub.id, bp) : null;
   const canLaunch = !!access && (access.level === "platform_admin" || access.permissions.includes("meta_ads.launch"));
   const shown = selected ? (picked ? [picked] : selected.accounts).map((a) => ({ id: a.id, source: a.source, name: nameOf(a), config: configFromAccount(a) })) : [];
   // Meta's stored daily numbers for the shown accounts are refreshed after the page is sent, if they're stale.
@@ -348,16 +362,21 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                   </div>
                   {tab === "dashboard" ? (
                     <>
-                      <div className="mb-5">
+                      <div className="mb-3">
                         <BreakdownTabs level={bp.level} href={drillHref} />
                       </div>
+                      {metaView && bp.level !== "creative" ? (
+                        <div className="mb-5">
+                          <MetaViews subAccountId={selected.sub.id} views={metaView.views} choice={metaView.choice} canShare={canShareViews} focus={bp.level ? "columns" : "cards"} />
+                        </div>
+                      ) : null}
                       {bp.level ? (
-                        <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}`} fallback={<BreakdownSkeleton />}>
-                          <MetaBreakdownView subAccountId={selected.sub.id} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} />
+                        <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}:${metaView?.choice.layout.columns.join() ?? ""}`} fallback={<BreakdownSkeleton />}>
+                          <MetaBreakdownView subAccountId={selected.sub.id} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} columns={metaView?.choice.layout.columns} />
                         </Suspense>
                       ) : (
-                        <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-                          <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} />
+                        <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${metaView?.choice.layout.cards.join() ?? ""}`} fallback={<DashboardSkeleton />}>
+                          <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} cards={metaView?.choice.layout.cards} viewName={metaView?.choice.name} />
                         </Suspense>
                       )}
                     </>

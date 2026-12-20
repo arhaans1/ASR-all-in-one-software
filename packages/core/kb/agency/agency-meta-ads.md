@@ -120,8 +120,9 @@ Pick a client on the left. You see:
 - **Dashboard** tab: the client's full ads dashboard (spend, results, costs, the funnel, campaigns and ads) for the
   chosen dates, compared with the period before, plus the leads, sales and revenue recorded in the app for the same
   dates. Its view tabs **Campaigns**, **Ad sets**, **Ads** and **Creatives** break the numbers down and drill from a
-  campaign into its ad sets and ads, next to the client's CRM leads, appointments, sales and revenue from each (see
-  [Meta Ads](/help/meta-ads)).
+  campaign into its ad sets and ads, next to the client's CRM leads, appointments, sales and revenue from each. The
+  view chips and **Customize** choose the KPI cards and table columns, and saved views are the client account's own
+  (see [Meta Ads](/help/meta-ads)).
 - **Campaigns** tab: campaigns built in the app for this client, with **Status**, **Objective** and **Updated**. Click a
   campaign to open it in the client account.
 - **Open in the account**: opens the client's own Meta Ads page.
@@ -170,6 +171,8 @@ tracking shows they came from a Facebook or Instagram ad. ROAS compares revenue 
 - `get_meta_ads_report`: one client's ads report (spend, results, ROAS, by day and campaign) with the app's own leads and
   sales for the same dates.
 - `list_meta_ad_accounts`: the ad accounts linked to a client account, and the ones its connections can see.
+- `list_meta_ads_views`, `create_meta_ads_view`, `update_meta_ads_view`, `pin_meta_ads_view`,
+  `set_default_meta_ads_view`, `delete_meta_ads_view`: a client's saved dashboard views (KPI cards and table columns).
 - `list_agency_meta_ad_accounts`: the ad accounts your agency's connection can see.
 - `link_client_meta_ad_account`, `unlink_client_meta_ad_account`: link one to a client account, or unlink it.
 - `disconnect_agency_meta`: removes your agency's Meta connection. Connecting is done in the app.

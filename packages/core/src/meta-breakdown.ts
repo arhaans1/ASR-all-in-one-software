@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { metaTouch, orderTouchOf, touchValue, type AttributionModel } from "./attribution";
 import { appResultsRange } from "./meta-ads-agency";
 import { ISO_DATE } from "./meta-ads-metrics";
+import { META_METRICS, metaMetric, metricValue, type MetaMetricInput } from "./meta-metric-catalog";
 
 /**
  * Meta Ads drill-down (docs/META_ADS.md "Drill-down" and "Creatives"): the stored daily insights (meta_daily_insights)
@@ -17,33 +18,13 @@ export const META_LEVELS = { campaign: "Campaigns", adset: "Ad sets", ad: "Ads",
 export type MetaLevel = keyof typeof META_LEVELS;
 export const metaLevel = (v: unknown): MetaLevel | null => (typeof v === "string" && v in META_LEVELS ? (v as MetaLevel) : null);
 
-/** What rows can be sorted by; costs sort cheapest first, everything else biggest first. Empty values go last. */
-export const META_BREAKDOWN_SORTS = {
-  spend: "Spend",
-  true_roas: "True ROAS",
-  revenue: "Revenue",
-  crm_leads: "CRM leads",
-  cpl: "CPL",
-  cost_per_booking: "Cost per booking",
-  cac: "CAC",
-  sales: "Sales",
-  booked: "Appointments",
-  meta_leads: "Meta leads",
-  impressions: "Impressions",
-  clicks: "Clicks",
-  ctr: "CTR",
-  unique_outbound_ctr: "Unique outbound CTR",
-  cpm: "CPM",
-  hook_rate: "3-second view rate",
-  p25_rate: "25% watched",
-  p50_rate: "50% watched",
-  p75_rate: "75% watched",
-  p100_rate: "100% watched",
-  thruplay_rate: "ThruPlay rate",
-} as const;
-export type MetaBreakdownSort = keyof typeof META_BREAKDOWN_SORTS;
-export const metaBreakdownSort = (v: unknown): MetaBreakdownSort => (typeof v === "string" && v in META_BREAKDOWN_SORTS ? (v as MetaBreakdownSort) : "spend");
-const ASCENDING = new Set<MetaBreakdownSort>(["cpl", "cost_per_booking", "cac", "cpm"]);
+/**
+ * What rows can be sorted by: any metric in the catalog (meta-metric-catalog.ts). Costs sort cheapest first, everything
+ * else biggest first. Empty values go last.
+ */
+export const META_BREAKDOWN_SORTS: Record<string, string> = Object.fromEntries(META_METRICS.map((d) => [d.id, d.label]));
+export type MetaBreakdownSort = string;
+export const metaBreakdownSort = (v: unknown): MetaBreakdownSort => (typeof v === "string" && metaMetric(v) ? v : "spend");
 
 export type MetaCrmCounts = {
   leads: number;
@@ -352,38 +333,33 @@ function rollupStatus(statuses: (string | null)[]) {
   return statuses.find((s) => !!s) ?? null;
 }
 
-function sortValue(r: MetaBreakdownRow, sort: MetaBreakdownSort): number | null {
-  switch (sort) {
-    case "spend": return r.spend;
-    case "true_roas": return r.trueRoas;
-    case "revenue": return r.crm.revenue;
-    case "crm_leads": return r.crm.leads;
-    case "cpl": return r.cpl;
-    case "cost_per_booking": return r.costPerBooking;
-    case "cac": return r.cac;
-    case "sales": return r.crm.sales;
-    case "booked": return r.crm.booked;
-    case "meta_leads": return r.metaLeads;
-    case "impressions": return r.impressions;
-    case "clicks": return r.clicks;
-    case "ctr": return r.ctr;
-    case "unique_outbound_ctr": return r.uniqueOutboundCtr;
-    case "cpm": return r.cpm;
-    case "hook_rate": return r.video.hookRate;
-    case "p25_rate": return r.video.p25Rate;
-    case "p50_rate": return r.video.p50Rate;
-    case "p75_rate": return r.video.p75Rate;
-    case "p100_rate": return r.video.p100Rate;
-    case "thruplay_rate": return r.video.thruplayRate;
-  }
+/** A row as the metric catalog takes it (its own currency for Meta's money, the CRM's for revenue). */
+export function breakdownRowInput(r: MetaBreakdownRow, crmCurrency: string): MetaMetricInput {
+  return {
+    currency: r.currency,
+    crmCurrency,
+    spend: r.spend,
+    impressions: r.impressions,
+    reach: r.reach,
+    clicks: r.clicks,
+    linkClicks: r.linkClicks,
+    outboundClicks: r.outboundClicks,
+    uniqueOutboundClicks: r.uniqueOutboundClicks,
+    metaLeads: r.metaLeads,
+    metaPurchases: r.metaPurchases,
+    metaPurchaseValue: r.metaPurchaseValue,
+    video: r.video,
+    crm: r.crm,
+  };
 }
 
 /** Sorts rows by a metric: costs cheapest first, the rest biggest first; rows without the value last, then by spend. */
-export function sortMetaRows(rows: MetaBreakdownRow[], sort: MetaBreakdownSort): MetaBreakdownRow[] {
-  const asc = ASCENDING.has(sort);
+export function sortMetaRows(rows: MetaBreakdownRow[], sort: MetaBreakdownSort, crmCurrency = "INR"): MetaBreakdownRow[] {
+  const asc = !!metaMetric(sort)?.lowerIsBetter;
+  const value = (r: MetaBreakdownRow) => metricValue(sort, breakdownRowInput(r, crmCurrency));
   return [...rows].sort((a, b) => {
-    const x = sortValue(a, sort);
-    const y = sortValue(b, sort);
+    const x = value(a);
+    const y = value(b);
     if (x == null && y == null) return b.spend - a.spend || a.name.localeCompare(b.name);
     if (x == null) return 1;
     if (y == null) return -1;
@@ -524,7 +500,7 @@ export async function metaBreakdown(tx: UserTx, subAccountId: string, opts: Meta
     }
     rows.push(r);
   }
-  rows = sortMetaRows(rows, opts.sort ?? "spend");
+  rows = sortMetaRows(rows, metaBreakdownSort(opts.sort), crm.currency.toUpperCase());
 
   const totals = new Map<string, MetaBreakdownTotal>();
   const crmTotal = newAcc();

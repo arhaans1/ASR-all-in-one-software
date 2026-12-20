@@ -1,6 +1,6 @@
 import { AdsError, buildAdsReport, combineAdsReports, formatAdMoney, formatCount, formatRange, metaAccountClient, metricDefs, type AdsConfig, type AdsReport, type AttributionModel, type DateSelection, type MetricKey } from "@asr/core";
 import { ExternalLink } from "lucide-react";
-import { AdsFunnelStrip } from "@/components/ads-funnel/strip";
+import { AdsKpiCards } from "@/components/ads-funnel/kpi-cards";
 import { DailyBars, StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, table } from "@/components/ui";
 import { loadAdsFunnel } from "@/lib/ads-funnel";
@@ -14,7 +14,27 @@ export type DashboardAccount = { id: string; source: string; name: string; confi
  * several ad accounts their numbers are added up, one section per currency (spend in different currencies can't
  * be summed), and an account Meta refuses is named above the rest.
  */
-export async function AdsDashboard({ subAccountId, accounts, selection, audience, timeZone, touch = "first" }: { subAccountId: string; accounts: DashboardAccount[]; selection: DateSelection; audience: "team" | "client"; timeZone: string; /** First or last touch for "from Meta ads" in the Ads to revenue strip. */ touch?: AttributionModel }) {
+export async function AdsDashboard({
+  subAccountId,
+  accounts,
+  selection,
+  audience,
+  timeZone,
+  touch = "first",
+  cards = [],
+  viewName,
+}: {
+  subAccountId: string;
+  accounts: DashboardAccount[];
+  selection: DateSelection;
+  audience: "team" | "client";
+  timeZone: string;
+  /** First or last touch for "from Meta ads" in the KPI cards. */
+  touch?: AttributionModel;
+  /** The view's KPI cards (metric ids; Standard's when empty) and its name. */
+  cards?: string[];
+  viewName?: string;
+}) {
   // Tokens are read in one short transaction; Meta is called after it ends, not while it holds a connection.
   const sources = [...new Set(accounts.map((a) => a.source))];
   const clients = await asUser((tx) => Promise.all(sources.map((s) => metaAccountClient(tx, subAccountId, s))));
@@ -54,7 +74,7 @@ export async function AdsDashboard({ subAccountId, accounts, selection, audience
       ) : null}
       {groups.length > 1 ? <p className="-mt-2 mb-4 text-sm text-muted">These ad accounts spend in {groups.length} currencies, so each currency is added up on its own.</p> : null}
       <div className="mb-8">
-        <AdsFunnelStrip funnel={funnel.funnel} touch={touch} range={selection} syncedAt={funnel.syncedAt} live={funnel.live} syncErrors={funnel.syncErrors} />
+        <AdsKpiCards funnel={funnel.funnel} cards={cards} viewName={viewName} touch={touch} range={selection} syncedAt={funnel.syncedAt} live={funnel.live} syncErrors={funnel.syncErrors} />
       </div>
       <div className="space-y-10">
         {groups.map((g) => (

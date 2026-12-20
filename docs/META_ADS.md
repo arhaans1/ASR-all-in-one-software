@@ -246,14 +246,15 @@ Both Meta Ads dashboards (the client's own and the agency view, for the selected
 stored daily insights (above) for any preset or custom range.
 
 - **Address**: `?level=campaign|adset|ad|creative`, `&campaign=<id>`, `&adset=<id>`, `&q=` (search a name or id),
-  `&status=active` (Active / All), `&sort=` (any key of `META_BREAKDOWN_SORTS`), next to the range, `account` and
+  `&status=active` (Active / All), `&sort=` (any metric id of the catalog; costs sort cheapest first), next to the range, `account` and
   `touch`. Clicking a campaign opens its ad sets; an ad set, its ads. The breadcrumb ("All campaigns › Campaign › Ad
   set") and **Clear filter** go back. Changing the ad account keeps the view but drops the campaign / ad set.
-- **Columns** per row: spend, impressions, reach (daily reach added up: Meta's reach over several days can't be added
-  exactly), clicks, CTR, unique outbound CTR (unique outbound clicks ÷ reach), CPM, Meta's leads, CRM leads,
-  appointments booked / showed, sales, revenue, CPL, cost per booking, CAC and true ROAS. Spend and costs are in the
-  row's ad account currency; revenue is in the orders' main currency, and true ROAS is shown only when both are the
-  same. The totals above the table are per currency, never added across.
+- **Columns** per row come from the open view (see "Metrics, cards and columns" below); Standard's are spend,
+  impressions, reach (daily reach added up: Meta's reach over several days can't be added exactly), clicks, CTR, unique
+  outbound CTR (unique outbound clicks ÷ reach), CPM, Meta's leads, CRM leads, appointments booked, showed, sales,
+  revenue, CPL, cost per booking, CAC and true ROAS. Spend and costs are in the row's ad account currency; revenue is in
+  the orders' main currency, and true ROAS is shown only when both are the same. The totals above the table are per
+  currency, never added across.
 - **Status**: an ad's effective status from Meta (`meta_ad_creatives.effective_status`, else the latest stored day's);
   a campaign or ad set is Active when one of its ads is, else Paused when one is paused. **Active** shows only those.
 - **CRM joins** (`metaBreakdown` in `packages/core/src/meta-breakdown.ts`): the same leads (new contacts),
@@ -281,6 +282,41 @@ views. Sort by any of them; Active / All and search as above.
 - People with Meta Ads or Reporting read them (RLS); nobody writes them directly. Unlinking an ad account removes them
   (`app.meta_insights_forget`).
 - Migrations 1473 (table) and 1474 (policies, functions).
+
+## Metrics, cards and columns
+
+Every number the Meta Ads dashboards can show is one metric of the catalog in `packages/core/src/meta-metric-catalog.ts`
+(browser-safe, also `@asr/core/meta-metric-catalog`): an id, label, category, format, description, whether lower is
+better (costs: sorted cheapest first) and how it's worked out from one row or the totals (`MetaMetricInput`).
+
+| Category | Metrics |
+|---|---|
+| Delivery | Spend, Impressions, Reach, Frequency, CPM |
+| Engagement | Clicks, Link clicks, Outbound clicks, Unique outbound clicks, CTR, Unique outbound CTR, CPC |
+| Video | 3-second views, Hook rate (3-second views ÷ impressions), 25 / 50 / 75 / 100% and ThruPlay rates (÷ 3-second views) |
+| Meta conversions | Meta leads, Cost per Meta lead, Meta purchases, Meta purchase value, Meta ROAS |
+| CRM & Revenue | CRM leads, Booked, Showed, Show rate, Sales, Customers, Revenue, Won deals, Won value (from Meta ads, by touch) |
+| Unit economics | CPL, Cost per booking, CAC, True ROAS (only when the ad account and the CRM use the same currency) |
+
+- **KPI cards**: the Overview's "Ads to revenue" cards on the client's Meta Ads page and the agency view
+  (`AdsKpiCards`), from the chosen spend group (an ad account or one currency) and the CRM's counts from Meta ads
+  (`adsFunnelInput`). The Reporting page keeps its fixed strip.
+- **Table columns**: the Campaigns / Ad sets / Ads tables (`tableColumns` in `components/meta-breakdown/view.tsx`); each
+  heading sorts by its metric. The Creatives leaderboard keeps its own columns.
+- **Views** (`components/meta-breakdown/customize.tsx`): chips under the view tabs for the built-in presets
+  (**Standard**, **Call funnel / Lead gen**, **E-commerce / Low-ticket**, **Creative testing**, **Executive summary**,
+  `META_VIEW_PRESETS`) and pinned saved views, a **Saved views** menu, and **Customize**: a panel with KPI cards and
+  Table columns tabs (add by category, move up / down, remove; up to 16 cards and 24 columns), **Apply** (to the
+  address only), **Reset**, **Save changes to …**, **Save as a new view** (name, pin, open by default, share with the
+  team) and pin / default / delete for the open view.
+- **Address**: `?view=<preset key or saved view id>`, `&cards=<ids>` and `&cols=<ids>` (comma-separated, unsaved
+  changes), next to the others. `chooseMetaView` (`packages/core/src/meta-views.ts`) picks `?view`, else the
+  person's own default, else the account's shared default, else Standard; then `cards` / `cols` replace its lists.
+- **Saved views** are stored in `meta_ads_views` (one row per view: client account, `owner_id` (null: shared with the
+  account's team), name, `cards` and `columns` as metric ids, `is_default`, `pinned`; one shared default and one
+  default per person). RLS: the Meta Ads module to read shared views and one's own; anyone with the module saves,
+  changes and deletes their own; shared ones need **Connect and change Meta Ads** (`meta_ads.manage`). `anon` has
+  nothing. Audit and `set_updated_at` triggers. Up to 50 per account. Migration 1475.
 
 ## Launcher
 
@@ -424,7 +460,13 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
 | `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`) and every linked ad account with the connection it uses |
 | `get_meta_agency_summary` | agency member | every client's Meta spend and results per currency for a range, next to the app's leads, sales and revenue (in rupees) and ROAS from ads, with totals, refused ad accounts and unlinked clients (the All clients table) |
-| `get_meta_ads_breakdown` | the module | the drill-down: per campaign, ad set, ad or creative (`level`), Meta's stored numbers next to CRM leads, appointments, sales, revenue and won deals by `touch`, with CPL, cost per booking, CAC and true ROAS; `status`, `sort_by`, `campaign_id`, `adset_id`, `search`, `range` or `since` / `until` (in `tools-more.ts`) |
+| `get_meta_ads_breakdown` | the module | the drill-down: per campaign, ad set, ad or creative (`level`), Meta's stored numbers next to CRM leads, appointments, sales, revenue and won deals by `touch`, with CPL, cost per booking, CAC and true ROAS; `status`, `sort_by` (any catalog metric), `campaign_id`, `adset_id`, `search`, `range` or `since` / `until`; `view` (a preset or saved view) or `columns` add each row's `metrics` (value and formatted) (in `tools-more.ts`) |
+| `list_meta_ads_metrics` | — | the metric catalog by category (id, label, format, description, lower is better), the limits and the presets |
+| `list_meta_ads_views` | the module | the presets and the saved views the person sees, which opens by default for them, and whether they can share (in `tools-meta-views.ts`, as are the next five) |
+| `create_meta_ads_view` | the module (`meta_ads.manage` to share) | save a view: `cards` / `columns`, or `from_preset` / `from_view_id` with `add_*` / `remove_*`; `shared`, `is_default`, `pinned` |
+| `update_meta_ads_view` | own view, or `meta_ads.manage` for shared | rename, replace or add / remove cards and columns, pin, default |
+| `pin_meta_ads_view`, `set_default_meta_ads_view` | as above | pin or unpin; make a view the default, or clear the person's own (or with `shared`, the team's) default |
+| `delete_meta_ads_view` | as above | delete a saved view (destructive; presets can't be deleted) |
 | `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`); without `ad_account_id`, all linked accounts added up (`currencies` when they spend in more than one) |
 
 Every tool that works in one ad account takes an optional `ad_account_id` (`act_…` or digits, from

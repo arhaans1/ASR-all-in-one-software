@@ -105,9 +105,10 @@ orders and the ad account use the same currency.
 Under the dates, the view tabs are **Overview** (the dashboard above) and **Campaigns**, **Ad sets**, **Ads** and
 **Creatives**. They use Meta's numbers that the app saves about every hour, for any date range.
 
-1. Open **Campaigns**. Each row shows spend, impressions, reach, clicks, CTR, unique outbound CTR, CPM and Meta's leads
-   next to what this account recorded from that campaign: **CRM leads**, appointments **booked / showed**, **sales**,
-   **revenue**, **CPL**, **cost per booking**, **CAC** and **true ROAS**.
+1. Open **Campaigns**. With the **Standard** view each row shows spend, impressions, reach, clicks, CTR, unique
+   outbound CTR, CPM and Meta's leads next to what this account recorded from that campaign: **CRM leads**,
+   appointments **booked** and **showed**, **sales**, **revenue**, **CPL**, **cost per booking**, **CAC** and **true
+   ROAS**. Choose other columns with a view (below).
 2. Click a campaign to see its ad sets, and an ad set to see its ads. The breadcrumb at the top goes back; **Clear
    filter** shows everything again.
 3. Search by name or id, pick **Active** to see only what's running now, and sort by any column (click its heading or
@@ -213,6 +214,31 @@ Things to know:
 
 More on pages and funnels in [Funnels and websites](/help/funnels-and-websites).
 
+## Choose your cards and columns
+
+The cards at the top of the **Overview** ("Ads to revenue") and the columns of the **Campaigns**, **Ad sets** and
+**Ads** tables follow the open **view**. The chips under the view tabs switch views in one click:
+
+- **Standard**: spend, leads, appointments, sales and what each costs.
+- **Call funnel / Lead gen**: leads to booked calls to shows to sales.
+- **E-commerce / Low-ticket**: purchases, revenue, CAC and ROAS (Meta's and the CRM's).
+- **Creative testing**: hook and hold rates, click-through and cost per lead.
+- **Executive summary**: the few numbers that matter: spend, revenue, ROAS and CAC.
+
+To change one:
+
+1. Click **Customize**.
+2. On **KPI cards** or **Table columns**, tick the metrics you want. They're grouped as **Delivery**, **Engagement**,
+   **Video**, **Meta conversions**, **CRM & Revenue** and **Unit economics** (up to 16 cards and 24 columns).
+3. Use the arrows to change the order, or **Remove**. **Reset** goes back to the view you started from.
+4. Click **Apply** to try it (only for you, in this page's address), or **Save as a new view**: give it a name and
+   choose **Pin** (a chip above the dashboard), **Open by default** and, with **Connect and change Meta Ads**, **Share
+   with the team**.
+
+Pick a saved view from **Saved views**. With a saved view open, **Customize** can save your changes to it, pin or unpin
+it, make it the default, or delete it. Your own default opens before the team's; without either, **Standard** opens.
+Views you save for yourself are only seen by you.
+
 ## Use it from AI apps (MCP)
 
 If the account is connected to an AI app (see [MCP connector](/help/mcp-connector)):
@@ -220,7 +246,11 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 - `get_meta_ads_report`: the dashboard (spend, results, ROAS, by day and campaign) plus the app's leads, sales and
   revenue for the same dates.
 - `get_meta_ads_breakdown`: campaigns, ad sets, ads or creatives with Meta's numbers next to the CRM leads,
-  appointments, sales and revenue from each, by first or last touch.
+  appointments, sales and revenue from each, by first or last touch (with a view's columns for each row).
+- `list_meta_ads_metrics`: every metric you can show as a card or column, by category, and the presets.
+- `list_meta_ads_views`, `create_meta_ads_view`, `update_meta_ads_view`, `pin_meta_ads_view`,
+  `set_default_meta_ads_view` and `delete_meta_ads_view`: saved views (cards and columns), pinned chips and which view
+  opens by default.
 - `list_meta_ad_accounts`: linked ad accounts and the ones the connections can see (can refresh).
 - `list_meta_pages`: Pages, Instagram accounts and pixels an ad account can use, and the saved ad identity.
 - `search_meta_interests` and `search_meta_locations`: targeting and location search.
