@@ -271,10 +271,7 @@ async function ProjectsTab({ agencyId, client, pick, me }: { agencyId: string; c
     <div className="mx-auto max-w-5xl space-y-4">
       {data ? (
         <Card className="p-4 sm:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-ink">{data.project.name}</h3>
-            <Link href={`/s/${client}/dashboard/project?project=${data.project.id}`} className="text-sm font-medium text-brand hover:underline">Open full project</Link>
-          </div>
+          <h3 className="mb-3 text-base font-semibold text-ink">{data.project.name}</h3>
           {data.list.length > 1 ? (
             <nav aria-label="Projects" className="mb-3 flex flex-wrap gap-1">
               {data.list.map((p) => (

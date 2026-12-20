@@ -68,10 +68,16 @@ test("projects in the Client Hub: stage chips filter the clients, the header sho
 });
 
 test("projects in the Client Hub on a phone: the chips fit, then the client with a way back", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { agencyId } = await newWorkspace(page, "Phone");
+  await page.setViewportSize({ width: 360, height: 800 });
+  const { agencyId, subAccountId } = await newWorkspace(page, "Phone");
+  // A long last message: its one-line preview on the client's row must not widen the list past the screen.
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}`);
+  await page.getByRole("textbox", { name: "Message #General" }).fill("Requested a callback for Saturday morning about the new landing page, the ad scripts and the webinar slides");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("comm-messages").getByText("Requested a callback for Saturday")).toBeVisible();
   await page.goto(`/agency/${agencyId}/chat`);
   const rail = page.getByRole("navigation", { name: "Chats" });
+  await expect(rail.getByTestId("comm-client-row").filter({ hasText: "Phone Clinic" })).toContainText("Requested a callback");
   await expect(rail.locator('[data-stage-chip="active"]')).toHaveText("Active 1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await rail.getByTestId("comm-client-row").filter({ hasText: "Phone Clinic" }).click();
