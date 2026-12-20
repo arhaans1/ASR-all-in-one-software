@@ -1,6 +1,10 @@
 import "server-only";
 import {
   adsFunnel,
+  metaBreakdown,
+  META_BREAKDOWN_SORTS,
+  type MetaBreakdownSort,
+  type MetaCrmCounts,
   adsFunnelCrm,
   metaInsightsTotals,
   AdsError,
@@ -254,6 +258,65 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
             return { currency: g.currency, impressions: 0, clicks: 0, linkClicks: 0, metaLeads: 0, metaPurchases: 0, metaPurchaseValue: 0, ...s, spend: g.totals.spend ?? 0 };
           }),
         ),
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_meta_ads_breakdown",
+    "Meta ad performance per campaign, ad set, ad or creative (level), from Meta's numbers the app saves every hour, joined with the CRM: each row's spend, impressions, reach (daily reach added up), clicks, CTR, " +
+      "unique outbound CTR, CPM and Meta's leads next to the CRM leads, appointments booked and showed, sales, revenue and won deals that came from that ad by touch (first or last), with CPL, cost per booking, CAC and true ROAS. " +
+      "CRM results are matched by the ad's ids in their tracking (utm_campaign_id / utm_id, utm_adset_id, utm_ad_id), else by a name only one campaign, ad set or ad has; the rest are counted in unmatched. " +
+      "campaign_id / adset_id narrow to one campaign or ad set (drill down: campaigns, then adset with campaign_id, then ad with adset_id). level creative adds each ad's thumbnail, text and video watch rates " +
+      "(3-second views ÷ impressions; 25/50/75/100% and ThruPlay ÷ 3-second views). Spend and costs are in each row's currency; revenue and won values in crmCurrency (major units); totals are per currency, never added across. " +
+      "since and until (YYYY-MM-DD, both) replace range.",
+    {
+      ...subArg,
+      ...adAccountArg,
+      level: z.enum(["campaign", "adset", "ad", "creative"]).default("campaign"),
+      status: z.enum(["active", "all"]).default("all").describe("active: only what's running now (an ad's effective status ACTIVE; a campaign or ad set with an active ad)."),
+      sort_by: z.enum(Object.keys(META_BREAKDOWN_SORTS) as [MetaBreakdownSort, ...MetaBreakdownSort[]]).default("spend").describe("Costs (cpl, cost_per_booking, cac, cpm) sort cheapest first; everything else biggest first."),
+      touch: z.enum(["first", "last"]).default("first"),
+      range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_30d"),
+      since: z.iso.date().optional(),
+      until: z.iso.date().optional(),
+      campaign_id: z.string().regex(/^[0-9]{1,40}$/).optional(),
+      adset_id: z.string().regex(/^[0-9]{1,40}$/).optional(),
+      search: z.string().max(100).optional().describe("Part of a name or id."),
+      limit: z.number().int().min(1).max(200).default(50),
+    },
+    async ({ sub_account_id, ad_account_id, level, status, sort_by, touch, range, since, until, campaign_id, adset_id, search, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const selection = since && until ? selectionFrom({ since, until }) : selectionFrom({ range });
+      const b = await ctx.as(async (tx) => {
+        const all = await listMetaAdAccounts(tx, sub);
+        const accounts = ad_account_id ? [requireMetaAdAccount(all, ad_account_id)] : all;
+        if (!accounts.length) throw new UserFacingError("No Meta ad account is linked to this client account yet.");
+        return metaBreakdown(tx, sub, { since: selection.since, until: selection.until, level, model: touch, status, sort: sort_by, campaignId: campaign_id, adsetId: adset_id, q: search, adAccountIds: accounts.map((x) => x.adAccountId), limit });
+      });
+      const crm = (c: MetaCrmCounts) => ({ ...c, revenue: c.revenue / 100, wonValue: c.wonValue / 100 });
+      const q = new URLSearchParams({ level });
+      if (selection.preset === "custom") q.set("since", selection.since), q.set("until", selection.until);
+      else q.set("range", selection.preset);
+      if (campaign_id) q.set("campaign", campaign_id);
+      if (adset_id) q.set("adset", adset_id);
+      if (touch !== "first") q.set("touch", touch);
+      return {
+        level: b.level,
+        touch: b.model,
+        range: { since: selection.since, until: selection.until },
+        crmCurrency: b.crmCurrency,
+        campaign: b.campaign,
+        adset: b.adset,
+        count: b.count,
+        totals: b.totals,
+        crm: crm(b.crm),
+        unmatched: b.unmatched ? crm(b.unmatched) : null,
+        rows: b.rows.map((r) => ({ ...r, crm: crm(r.crm), creative: level === "creative" ? r.creative : undefined })),
+        appUrl: `${ctx.origin}/s/${sub}/meta-ads?${q.toString()}`,
+        note: "Revenue and won values are in major units (rupees). Daily insights refresh about once an hour.",
       };
     },
     { readOnly: true },

@@ -2796,6 +2796,33 @@ describe("meta ads", () => {
     expect(await t.admin.select().from(metaDailyInsights)).toEqual([]);
     expect(await t.admin.select().from(metaInsightsSync)).toEqual([]);
   });
+
+  it("ad creatives: only the sync writes them; Meta Ads or Reporting reads them; unlinking removes them", async () => {
+    const { metaAdAccounts, metaAdCreatives, subAccountMembers } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [acc] = await as(ids.clientAdmin, (tx) => tx.insert(metaAdAccounts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId: "act_66666", source: "agency", currency: "INR" }).returning({ id: metaAdAccounts.id }));
+    const rows = [
+      { ad_id: "701", ad_name: "Reel", campaign_id: "9", adset_id: "8", effective_status: "active", creative_id: "55", thumbnail_url: "https://scontent.example/t.jpg", image_url: "javascript:alert(1)", body: "Hello", title: "Join", call_to_action_type: "learn_more", object_type: "video", video_id: "77" },
+      { ad_id: "701", ad_name: "duplicate" },
+      { ad_id: "bad", ad_name: "no" },
+    ];
+    const save = (r: unknown[]) => service((tx) => tx.execute<{ n: number }>(sql`select app.meta_creatives_save(${acc!.id}::uuid, ${JSON.stringify(r)}::jsonb) as n`));
+    expect(Number((await save(rows))[0]!.n)).toBe(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.meta_creatives_save(${acc!.id}::uuid, '[]'::jsonb)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdCreatives).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId: "act_66666", adId: "1" })))).toBe("42501");
+    const read = (who: string) => as(who, (tx) => tx.select({ ad: metaAdCreatives.adId, status: metaAdCreatives.effectiveStatus, thumb: metaAdCreatives.thumbnailUrl, image: metaAdCreatives.imageUrl, cta: metaAdCreatives.callToActionType }).from(metaAdCreatives));
+    expect(await read(ids.clientAdmin)).toEqual([{ ad: "701", status: "ACTIVE", thumb: "https://scontent.example/t.jpg", image: null, cta: "LEARN_MORE" }]);
+    expect(await read(ids.ownerB)).toEqual([]);
+    expect(await read(ids.clientUser)).toEqual([]); // Contacts only
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "reporting"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await read(ids.clientUser)).toHaveLength(1);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    // A later save without a picture keeps the last one; the status follows Meta.
+    await save([{ ad_id: "701", effective_status: "PAUSED" }]);
+    expect((await read(ids.clientAdmin))[0]).toMatchObject({ status: "PAUSED", thumb: "https://scontent.example/t.jpg" });
+    await as(ids.clientAdmin, (tx) => tx.delete(metaAdAccounts).where(eq(metaAdAccounts.id, acc!.id)));
+    expect(await t.admin.select().from(metaAdCreatives)).toEqual([]);
+  });
 });
 
 describe("oauth (MCP connector)", () => {

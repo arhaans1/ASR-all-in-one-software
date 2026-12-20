@@ -7,7 +7,7 @@ import { Button, cn } from "@/components/ui";
 import { DateField } from "@/components/ui/date-field";
 
 /** The page's address with some query values set (null removes one); every other value is kept. */
-function useHref() {
+export function useHref() {
   const pathname = usePathname();
   const params = useSearchParams();
   return (set: Record<string, string | null>) => {

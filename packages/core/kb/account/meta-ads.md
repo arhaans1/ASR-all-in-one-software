@@ -100,6 +100,30 @@ ads" means the visitor's tracking shows a Meta ad (an fbclid or a Facebook or In
 **Cost per lead from ads**, **Sales**, **Revenue** (before refunds) and **ROAS from ads**. ROAS is only shown when the
 orders and the ad account use the same currency.
 
+## Campaigns, ad sets, ads and creatives
+
+Under the dates, the view tabs are **Overview** (the dashboard above) and **Campaigns**, **Ad sets**, **Ads** and
+**Creatives**. They use Meta's numbers that the app saves about every hour, for any date range.
+
+1. Open **Campaigns**. Each row shows spend, impressions, reach, clicks, CTR, unique outbound CTR, CPM and Meta's leads
+   next to what this account recorded from that campaign: **CRM leads**, appointments **booked / showed**, **sales**,
+   **revenue**, **CPL**, **cost per booking**, **CAC** and **true ROAS**.
+2. Click a campaign to see its ad sets, and an ad set to see its ads. The breadcrumb at the top goes back; **Clear
+   filter** shows everything again.
+3. Search by name or id, pick **Active** to see only what's running now, and sort by any column (click its heading or
+   use **Sort by**).
+4. **Creatives** ranks your ads with their picture, text and a **Preview the ad** link. Sort by spend, true ROAS,
+   revenue, CRM leads, CPL, unique outbound CTR or, for videos, the 3-second view rate and how many watched 25%, 50%,
+   75%, 100% and to ThruPlay.
+
+**First touch / Last touch** chooses which ad click a lead or sale counts for. A lead or sale is matched to a campaign,
+ad set or ad by the ids in its tracking link (`utm_campaign_id` or `utm_id`, `utm_adset_id`, `utm_ad_id`), or by the
+name (`utm_campaign`, `utm_adset` or `utm_term`, `utm_ad` or `utm_content`) when only one has that name. Add the ids to
+your ads' URL parameters for exact matches, for example
+`utm_source=facebook&utm_id={{campaign.id}}&utm_adset_id={{adset.id}}&utm_ad_id={{ad.id}}&utm_campaign={{campaign.name}}&utm_content={{ad.name}}`.
+Results that match nothing are counted under **Not matched**. Amounts in different currencies are never added
+together, and true ROAS is only shown when the ad account and the orders use the same currency.
+
 ## Create a campaign
 
 1. Go to **Meta Ads → Campaigns** and click **New campaign**.
@@ -195,6 +219,8 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 
 - `get_meta_ads_report`: the dashboard (spend, results, ROAS, by day and campaign) plus the app's leads, sales and
   revenue for the same dates.
+- `get_meta_ads_breakdown`: campaigns, ad sets, ads or creatives with Meta's numbers next to the CRM leads,
+  appointments, sales and revenue from each, by first or last touch.
 - `list_meta_ad_accounts`: linked ad accounts and the ones the connections can see (can refresh).
 - `list_meta_pages`: Pages, Instagram accounts and pixels an ad account can use, and the saved ad identity.
 - `search_meta_interests` and `search_meta_locations`: targeting and location search.

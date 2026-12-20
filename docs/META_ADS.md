@@ -239,6 +239,49 @@ while a page loads and Reporting can show spend without calling Meta.
   `meta_insights_sync` (last sync, how far back, retry time, last error).
 - Migrations 1470 (tables) and 1471 (functions, RLS).
 
+## Drill-down
+
+Both Meta Ads dashboards (the client's own and the agency view, for the selected client) have view tabs under the dates:
+**Overview** (the report read from Meta) and **Campaigns**, **Ad sets**, **Ads** and **Creatives**, which come from the
+stored daily insights (above) for any preset or custom range.
+
+- **Address**: `?level=campaign|adset|ad|creative`, `&campaign=<id>`, `&adset=<id>`, `&q=` (search a name or id),
+  `&status=active` (Active / All), `&sort=` (any key of `META_BREAKDOWN_SORTS`), next to the range, `account` and
+  `touch`. Clicking a campaign opens its ad sets; an ad set, its ads. The breadcrumb ("All campaigns › Campaign › Ad
+  set") and **Clear filter** go back. Changing the ad account keeps the view but drops the campaign / ad set.
+- **Columns** per row: spend, impressions, reach (daily reach added up: Meta's reach over several days can't be added
+  exactly), clicks, CTR, unique outbound CTR (unique outbound clicks ÷ reach), CPM, Meta's leads, CRM leads,
+  appointments booked / showed, sales, revenue, CPL, cost per booking, CAC and true ROAS. Spend and costs are in the
+  row's ad account currency; revenue is in the orders' main currency, and true ROAS is shown only when both are the
+  same. The totals above the table are per currency, never added across.
+- **Status**: an ad's effective status from Meta (`meta_ad_creatives.effective_status`, else the latest stored day's);
+  a campaign or ad set is Active when one of its ads is, else Paused when one is paused. **Active** shows only those.
+- **CRM joins** (`metaBreakdown` in `packages/core/src/meta-breakdown.ts`): the same leads (new contacts),
+  appointments, paid orders and won deals as Ads to revenue, counted only when they came from Meta ads by the touch
+  model (`?touch=`). Each is matched by the ids in its tracking (`utm_campaign_id` or `utm_id`, `utm_adset_id`,
+  `utm_ad_id`), most specific first; without ids, by name (`utm_campaign`, `utm_adset` or `utm_term`, `utm_ad` or
+  `utm_content`, case ignored) when exactly one campaign, ad set or ad (ever stored for the account) has it. What
+  matches nothing is shown as "Not matched" under the totals (only without filters). Names and parents come from every
+  stored day, so a lead in range still finds an ad that spent earlier.
+- Read as the person (RLS): Meta Ads or Reporting for the numbers, and each CRM module they can open.
+
+## Creatives
+
+The **Creatives** tab is a leaderboard of ads with their creative: thumbnail (or image), ad name, campaign › ad set,
+status, the ad's title and text, a **Preview the ad** link, and spend, true ROAS, revenue, CRM leads, CPL and unique
+outbound CTR. Video ads add watch rates: 3-second views ÷ impressions, and 25 / 50 / 75 / 100% and ThruPlay ÷ 3-second
+views. Sort by any of them; Active / All and search as above.
+
+- **Stored** in `meta_ad_creatives` (one row per client account, ad account and ad: ad name, campaign and ad set ids,
+  effective status, creative id, thumbnail and image URL (https only), body, title, call to action, object type, video
+  id, preview link). The insights sync reads them with the recent days, in the same `/act_…/ads` call it used for the
+  statuses (`META_AD_FIELDS`, thumbnails at 600 px), and saves them with `app.meta_creatives_save` (service role
+  only). A later read without a picture keeps the last one. If Meta refuses the creative fields, only the statuses are
+  read, as before.
+- People with Meta Ads or Reporting read them (RLS); nobody writes them directly. Unlinking an ad account removes them
+  (`app.meta_insights_forget`).
+- Migrations 1473 (table) and 1474 (policies, functions).
+
 ## Launcher
 
 Pages: Meta Ads → **Campaigns** → New campaign (`/s/<sub>/meta-ads/launch/new`), a campaign's page
@@ -381,6 +424,7 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
 | `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`) and every linked ad account with the connection it uses |
 | `get_meta_agency_summary` | agency member | every client's Meta spend and results per currency for a range, next to the app's leads, sales and revenue (in rupees) and ROAS from ads, with totals, refused ad accounts and unlinked clients (the All clients table) |
+| `get_meta_ads_breakdown` | the module | the drill-down: per campaign, ad set, ad or creative (`level`), Meta's stored numbers next to CRM leads, appointments, sales, revenue and won deals by `touch`, with CPL, cost per booking, CAC and true ROAS; `status`, `sort_by`, `campaign_id`, `adset_id`, `search`, `range` or `since` / `until` (in `tools-more.ts`) |
 | `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`); without `ad_account_id`, all linked accounts added up (`currencies` when they spend in more than one) |
 
 Every tool that works in one ad account takes an optional `ad_account_id` (`act_…` or digits, from

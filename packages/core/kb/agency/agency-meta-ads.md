@@ -119,7 +119,9 @@ Pick a client on the left. You see:
 - An account filter to show all ad accounts added up or just one.
 - **Dashboard** tab: the client's full ads dashboard (spend, results, costs, the funnel, campaigns and ads) for the
   chosen dates, compared with the period before, plus the leads, sales and revenue recorded in the app for the same
-  dates.
+  dates. Its view tabs **Campaigns**, **Ad sets**, **Ads** and **Creatives** break the numbers down and drill from a
+  campaign into its ad sets and ads, next to the client's CRM leads, appointments, sales and revenue from each (see
+  [Meta Ads](/help/meta-ads)).
 - **Campaigns** tab: campaigns built in the app for this client, with **Status**, **Objective** and **Updated**. Click a
   campaign to open it in the client account.
 - **Open in the account**: opens the client's own Meta Ads page.

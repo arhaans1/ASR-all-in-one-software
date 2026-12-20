@@ -129,10 +129,48 @@ export async function fetchDailyInsights(client: MetaClient, adAccountId: string
   return rows.map((r) => insightRow(r, opts.statuses?.get(String(r.ad_id)) ?? null, opts.currency ?? null));
 }
 
-/** Each ad's effective status (ACTIVE, PAUSED, …), for the rows of the recent days. Best effort. */
-async function adStatuses(client: MetaClient, adAccountId: string): Promise<Map<string, string>> {
-  const rows = await client.graphAll(`${adAccountId}/ads`, { fields: "id,effective_status", limit: 500 }, 10).catch(() => []);
-  return new Map(rows.filter((r) => r?.id).map((r) => [String(r.id), String(r.effective_status ?? "")]));
+/** What the sync asks Meta for about each ad: its status, where it sits, and its creative (docs/META_ADS.md "Creatives"). */
+export const META_AD_FIELDS =
+  "id,name,effective_status,campaign_id,adset_id,preview_shareable_link," +
+  "creative.thumbnail_width(600).thumbnail_height(600){id,thumbnail_url,image_url,body,title,call_to_action_type,object_type,video_id}";
+
+export type AdCatalog = { statuses: Map<string, string>; creatives: Record<string, string | null>[] };
+
+/** One ad from Meta's /ads as app.meta_creatives_save takes it. */
+export function creativeRow(r: Row): Record<string, string | null> {
+  const c = (r?.creative ?? {}) as Row;
+  const s = (v: unknown) => (v == null || v === "" ? null : String(v));
+  return {
+    ad_id: s(r?.id),
+    ad_name: s(r?.name),
+    campaign_id: s(r?.campaign_id),
+    adset_id: s(r?.adset_id),
+    effective_status: s(r?.effective_status),
+    creative_id: s(c.id),
+    thumbnail_url: s(c.thumbnail_url),
+    image_url: s(c.image_url),
+    body: s(c.body),
+    title: s(c.title),
+    call_to_action_type: s(c.call_to_action_type),
+    object_type: s(c.object_type),
+    video_id: s(c.video_id),
+    preview_url: s(r?.preview_shareable_link),
+  };
+}
+
+/**
+ * Each ad's effective status (ACTIVE, PAUSED, …) for the rows of the recent days, and its creative for the Creatives
+ * leaderboard. Best effort: when Meta refuses the creative fields, statuses alone; when that fails too, nothing.
+ */
+async function adCatalog(client: MetaClient, adAccountId: string): Promise<AdCatalog> {
+  let rows = await client.graphAll(`${adAccountId}/ads`, { fields: META_AD_FIELDS, limit: 200 }, 25).catch(() => null);
+  const withCreatives = !!rows;
+  rows ??= await client.graphAll(`${adAccountId}/ads`, { fields: "id,effective_status", limit: 500 }, 10).catch(() => []);
+  const ads = rows.filter((r) => r?.id);
+  return {
+    statuses: new Map(ads.map((r) => [String(r.id), String(r.effective_status ?? "")])),
+    creatives: withCreatives ? ads.map(creativeRow) : [],
+  };
 }
 
 type Due = {
@@ -197,10 +235,16 @@ export async function runMetaInsightsSync(
       // The recent days, when they're stale (by the clock that stamped them, not the report's `now`).
       if (!syncedAt || Date.now() - syncedAt.getTime() >= minAge * 60_000) {
         const since = addDaysIso(today, -(RECENT_DAYS - 1));
-        const statuses = await adStatuses(client, t.ad_account_id);
-        const rows = await fetchDailyInsights(client, t.ad_account_id, since, today, { currency: t.currency, statuses });
+        const catalog = await adCatalog(client, t.ad_account_id);
+        const rows = await fetchDailyInsights(client, t.ad_account_id, since, today, { currency: t.currency, statuses: catalog.statuses });
         from = from && from < since ? from : since;
         out.rows += await save(t, since, today, rows, true, from, from <= floor);
+        // The ads' creatives, for the Creatives leaderboard (best effort: the numbers above are already saved).
+        if (catalog.creatives.length) {
+          await run((tx) => tx.execute(sql`select app.meta_creatives_save(${t.account_id}::uuid, ${JSON.stringify(catalog.creatives)}::jsonb)`)).catch((error) =>
+            console.error("meta creatives save failed", error instanceof Error ? error.message : "error"),
+          );
+        }
       }
       // Then one step of the backfill, older days first missing.
       if (!t.backfill_done && from && from > floor && !(opts.deadline && Date.now() > opts.deadline)) {

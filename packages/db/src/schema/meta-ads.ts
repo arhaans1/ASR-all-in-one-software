@@ -263,3 +263,42 @@ export const metaInsightsSync = pgTable(
     check("meta_insights_sync_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
   ],
 );
+
+/**
+ * Each linked ad account's ads with their creative (docs/META_ADS.md "Creatives"): the creative's picture, text and
+ * call to action and the ad's live status, refreshed by the insights sync about once an hour. Only the sync writes
+ * (`app.meta_creatives_save`); people with Meta Ads or Reporting read them. Unlinking the ad account removes them.
+ */
+export const metaAdCreatives = pgTable(
+  "meta_ad_creatives",
+  {
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    adId: text("ad_id").notNull(),
+    adName: text("ad_name"),
+    campaignId: text("campaign_id"),
+    adsetId: text("adset_id"),
+    /** ACTIVE, PAUSED, CAMPAIGN_PAUSED, ADSET_PAUSED, … (Meta's effective_status). */
+    effectiveStatus: text("effective_status"),
+    creativeId: text("creative_id"),
+    thumbnailUrl: text("thumbnail_url"),
+    imageUrl: text("image_url"),
+    body: text("body"),
+    title: text("title"),
+    callToActionType: text("call_to_action_type"),
+    /** SHARE, VIDEO, PHOTO, … */
+    objectType: text("object_type"),
+    videoId: text("video_id"),
+    previewUrl: text("preview_url"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "meta_ad_creatives_pkey", columns: [t.subAccountId, t.adAccountId, t.adId] }),
+    foreignKey({ name: "meta_ad_creatives_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("meta_ad_creatives_agency_idx").on(t.agencyId),
+    check("meta_ad_creatives_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
+    check("meta_ad_creatives_ad_check", sql`${t.adId} ~ '^[0-9]{1,40}$'`),
+  ],
+);

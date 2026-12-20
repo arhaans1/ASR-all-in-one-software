@@ -5090,6 +5090,20 @@
       "when": 1797780583800,
       "tag": "1472_wa_sent_prune",
       "breakpoints": true
+    },
+    {
+      "idx": 729,
+      "version": "7",
+      "when": 1797784528364,
+      "tag": "1473_meta_ad_creatives",
+      "breakpoints": true
+    },
+    {
+      "idx": 730,
+      "version": "7",
+      "when": 1797784551845,
+      "tag": "1474_meta_creatives_fns",
+      "breakpoints": true
     }
   ]
 }
