@@ -25,11 +25,21 @@ const resume = (attempt = 1): void => {
   });
 };
 resume();
+// Copies of sent messages (for recipients' retry requests) are kept 7 days.
+const prune = () =>
+  manager.sent
+    .prune()
+    .then((n) => n && console.log(`[wa] pruned ${n} old sent-message copies`))
+    .catch((e: unknown) => console.warn(`[wa] pruning sent-message copies failed: ${(e as Error).message}`));
+const pruneTimer = setInterval(() => void prune(), 3600_000);
+pruneTimer.unref();
+setTimeout(() => void prune(), 60_000).unref();
 const stopSocial = startSocialPublisher();
 
 const stop = async () => {
   console.log("[wa] shutting down");
   stopSocial();
+  clearInterval(pruneTimer);
   server.close();
   await manager.shutdown();
   process.exit(0);

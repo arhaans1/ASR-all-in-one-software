@@ -5083,6 +5083,13 @@
       "when": 1797773676361,
       "tag": "1471_meta_insights_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 728,
+      "version": "7",
+      "when": 1797780583800,
+      "tag": "1472_wa_sent_prune",
+      "breakpoints": true
     }
   ]
 }

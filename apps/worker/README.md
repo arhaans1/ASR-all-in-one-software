@@ -11,6 +11,10 @@ kind `whatsapp_qr`; a client account can have several, docs/CONVERSATIONS.md "Wh
   to fetch the file (docs/CONVERSATIONS.md "Incoming WhatsApp files")
 - sends messages for the inbox and automations, and files from the inbox (photos, videos, voice notes,
   documents; `POST /sessions/:id/send-files` downloads each signed link first, see docs/CONVERSATIONS.md)
+- keeps a copy of each message it sends (encrypted, in `whatsapp_qr_auth` under `sent-msg-<id>`, and the newest
+  5,000 in memory) so it can send one again when the recipient's phone asks (a retry receipt, often by the person's
+  `@lid` rather than their number). Without it they see "Waiting for this message" and it stays at "sent". Copies
+  older than 7 days are removed every hour (`app.wa_sent_prune`); `src/sent-messages.ts`
 
 It also runs the social planner's publisher (docs/SOCIAL.md "Publishing"): every 30 seconds it publishes the
 Facebook and Instagram posts that are due, through `app.social_publish_claim` / `app.social_target_result` as

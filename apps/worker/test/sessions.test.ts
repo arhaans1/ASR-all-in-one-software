@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { DisconnectReason, initAuthCreds } from "@whiskeysockets/baileys";
+import { DisconnectReason, initAuthCreds, proto, type WAMessageKey } from "@whiskeysockets/baileys";
 import { describe, expect, it, vi } from "vitest";
 import { dbAuthState } from "../src/auth-state";
-import { fileContent, GROUP_QUEUE_MAX, MAX_LINKED_RETRIES, recipientJid, MAX_UNLINKED_RETRIES, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike } from "../src/sessions";
+import { SENT_KEEP_DAYS, SentMessages } from "../src/sent-messages";
+import { fileContent, GROUP_QUEUE_MAX, MAX_LINKED_RETRIES, recipientJid, MAX_UNLINKED_RETRIES, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike, type SocketOptions } from "../src/sessions";
 import { workerServer } from "../src/server";
 import type { WorkerStore } from "../src/store";
 
@@ -21,11 +22,23 @@ async function until(check: () => boolean, ms = 3000) {
 
 function memoryStore() {
   const kv = new Map<string, string>();
+  /** When each key was last written (pruneSent goes by it, like updated_at in the database). */
+  const written = new Map<string, number>();
   const calls = { states: [] as unknown[][], inbound: [] as unknown[][], receipts: [] as unknown[][], media: [] as unknown[][], groups: [] as unknown[][], cleared: 0 };
   const store: WorkerStore = {
     read: async (ch, keys) => Object.fromEntries(keys.filter((k) => kv.has(`${ch}:${k}`)).map((k) => [k, kv.get(`${ch}:${k}`)!])),
     write: async (ch, values) => {
-      for (const [k, v] of Object.entries(values)) v === null ? kv.delete(`${ch}:${k}`) : kv.set(`${ch}:${k}`, v);
+      for (const [k, v] of Object.entries(values)) {
+        if (v === null) kv.delete(`${ch}:${k}`);
+        else kv.set(`${ch}:${k}`, v), written.set(`${ch}:${k}`, Date.now());
+      }
+    },
+    pruneSent: async (days) => {
+      let n = 0;
+      for (const k of [...kv.keys()]) {
+        if (k.split(":")[1]!.startsWith("sent-msg-") && written.get(k)! < Date.now() - days * 86_400_000) kv.delete(k), (n += 1);
+      }
+      return n;
     },
     clear: async (ch) => {
       calls.cleared += 1;
@@ -38,7 +51,7 @@ function memoryStore() {
     inboundMedia: async (...a) => void calls.media.push(a),
     groupInbound: async (...a) => void calls.groups.push(a),
   };
-  return { store, kv, calls };
+  return { store, kv, written, calls };
 }
 
 function fakeSocket() {
@@ -276,6 +289,132 @@ describe("WhatsApp (QR) sessions", () => {
     expect(messageText({ message: { extendedTextMessage: { text: "link here" } } })).toBe("link here");
     expect(messageText({ message: { audioMessage: {} } })).toBe("[Voice message]");
     expect(messageText({ message: { protocolMessage: {} } })).toBeNull();
+  });
+});
+
+describe("WhatsApp (QR) retries: copies of sent messages", () => {
+  /** A linked manager whose fake socket returns what real Baileys does: the key and the message as sent. */
+  async function linked(store: WorkerStore, log = vi.fn(), warn = vi.fn()) {
+    const socks: ReturnType<typeof fakeSocket>[] = [];
+    const options: SocketOptions[] = [];
+    let n = 0;
+    const m = new SessionManager(store, (_auth, _version, o) => {
+      const s = fakeSocket();
+      s.user = { id: "919000000003@s.whatsapp.net" };
+      s.sendMessage.mockImplementation(async (jid: string, content?: unknown) => {
+        const c = content as { text?: string; caption?: string; image?: Buffer; document?: Buffer; fileName?: string };
+        const message = c.text !== undefined
+          ? proto.Message.fromObject({ extendedTextMessage: { text: c.text } })
+          : c.image
+            ? proto.Message.fromObject({ imageMessage: { caption: c.caption ?? "", mimetype: "image/jpeg", mediaKey: Buffer.from("KEY1"), fileLength: c.image.length } })
+            : proto.Message.fromObject({ documentMessage: { fileName: c.fileName ?? "", mimetype: "application/pdf", mediaKey: Buffer.from("KEY2") } });
+        return { key: { id: `3EB0${++n}`, remoteJid: jid, fromMe: true }, message };
+      });
+      socks.push(s);
+      options.push(o!);
+      setTimeout(() => s.emit("connection.update", { connection: "open" }), 5);
+      return s as unknown as SocketLike;
+    }, log, undefined, undefined, warn);
+    await m.start(CH);
+    await until(() => m.snapshot(CH).status === "connected");
+    return { m, sock: socks[0]!, getMessage: (key: WAMessageKey) => options[0]!.getMessage(key), log, warn };
+  }
+
+  it("send keeps a copy; getMessage returns that exact message when the phone asks by its @lid", async () => {
+    const { store, kv } = memoryStore();
+    const { m, sock, getMessage, log, warn } = await linked(store);
+    const id = await m.send(CH, "+91 98111 22233", "Your appointment is at 5 pm");
+    expect(sock.sendMessage.mock.calls[0]![0]).toBe("919811122233@s.whatsapp.net");
+    const sent = (await sock.sendMessage.mock.results[0]!.value) as { message: proto.IMessage };
+    expect(kv.has(`${CH}:sent-msg-${id}`)).toBe(true);
+    // Encrypted at rest by the real store; here: the stored copy is protobuf, not the text.
+    expect(kv.get(`${CH}:sent-msg-${id}`)).not.toContain("appointment");
+
+    // The retry receipt names the person's private id, not the number we sent to.
+    expect(await getMessage({ id, remoteJid: "205783412345678@lid", fromMe: true })).toBe(sent.message);
+    expect(log).toHaveBeenCalledWith(`sent ${id} (pn)`);
+    expect(log).toHaveBeenCalledWith(`retry ${id} (lid): resent from memory`);
+    // Logs carry ids and kinds only: no text, no numbers.
+    for (const [msg] of [...log.mock.calls, ...warn.mock.calls]) expect(String(msg)).not.toMatch(/appointment|9811122233|205783412345678/);
+
+    // After a restart the copy comes from the store: the same message, byte for byte.
+    const again = await linked(store);
+    const fromStore = await again.getMessage({ id, remoteJid: "205783412345678@lid", fromMe: true });
+    expect(proto.Message.encode(fromStore!).finish()).toEqual(proto.Message.encode(sent.message).finish());
+    expect(fromStore?.extendedTextMessage?.text).toBe("Your appointment is at 5 pm");
+    expect(again.log).toHaveBeenCalledWith(`retry ${id} (lid): resent from the database`);
+  });
+
+  it("sendFiles keeps a copy of each message it sends (caption text and every file)", async () => {
+    const { store, kv } = memoryStore();
+    const { m, sock, getMessage } = await linked(store);
+    const f = (async (url: URL) => new Response(Buffer.from(String(url).includes("jpg") ? "JPEGDATA" : "%PDF-1.4"))) as unknown as typeof fetch;
+    await m.sendFiles(CH, "+919811122233", "Your report", [
+      { url: "https://store.test/a.jpg", filename: "report.jpg", contentType: "image/jpeg" },
+      { url: "https://store.test/p.pdf", filename: "Price list.pdf", contentType: "application/pdf" },
+    ], f);
+    const results = await Promise.all(sock.sendMessage.mock.results.map((r) => r.value as Promise<{ key: { id: string }; message: proto.IMessage }>));
+    expect(results).toHaveLength(2);
+    for (const r of results) {
+      expect(kv.has(`${CH}:sent-msg-${r.key.id}`)).toBe(true);
+      expect(await getMessage({ id: r.key.id, remoteJid: "205783412345678@lid" })).toBe(r.message);
+    }
+    expect(results[0]!.message.imageMessage?.caption).toBe("Your report");
+    // From the store, media keys (Buffers) intact.
+    const again = await linked(store);
+    const doc = await again.getMessage({ id: results[1]!.key.id, remoteJid: "919811122233@s.whatsapp.net" });
+    expect(Buffer.from(doc!.documentMessage!.mediaKey!).toString()).toBe("KEY2");
+  });
+
+  it("an unknown id, or another channel's message, gives undefined (and a warning)", async () => {
+    const { store } = memoryStore();
+    const { m, getMessage, warn } = await linked(store);
+    expect(await getMessage({ id: "NOPE", remoteJid: "205783412345678@lid" })).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith("retry NOPE (lid): no copy kept, can't resend");
+    expect(await getMessage({ remoteJid: "205783412345678@lid" })).toBeUndefined();
+    const id = await m.send(CH, "+919811122233", "hello");
+    expect(await m.sent.get("99999999-2222-4333-8444-555555555555", { id })).toBeUndefined();
+  });
+
+  it("a copy that can't be saved doesn't fail the send", async () => {
+    const { store } = memoryStore();
+    const write = store.write;
+    store.write = async (ch, values) => (Object.keys(values).some((k) => k.startsWith("sent-msg-")) ? Promise.reject(new Error("db down")) : write(ch, values));
+    const { m, getMessage, warn } = await linked(store);
+    const id = await m.send(CH, "+919811122233", "hello");
+    expect(warn).toHaveBeenCalledWith(`sent ${id}: couldn't save a copy for retries`, "db down");
+    expect(await getMessage({ id, remoteJid: "1@lid" })).toBeDefined(); // still in memory
+  });
+
+  it(`prunes copies older than ${SENT_KEEP_DAYS} days, leaves the login keys`, async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { store, kv } = memoryStore();
+      const sent = new SentMessages(store);
+      vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+      await sent.remember(CH, { key: { id: "OLD" }, message: { conversation: "old" } });
+      await store.write(CH, { "pre-key-1": "k" });
+      vi.setSystemTime(new Date("2026-12-07T10:00:00Z"));
+      await sent.remember(CH, { key: { id: "NEW" }, message: { conversation: "new" } });
+      vi.setSystemTime(new Date("2026-12-08T10:00:01Z"));
+      expect(await sent.prune()).toBe(1);
+      expect([...kv.keys()].sort()).toEqual([`${CH}:pre-key-1`, `${CH}:sent-msg-NEW`]);
+      // A fresh worker (empty memory) can't answer for the pruned one.
+      const fresh = new SentMessages(store);
+      expect(await fresh.get(CH, { id: "OLD" })).toBeUndefined();
+      expect((await fresh.get(CH, { id: "NEW" }))?.conversation).toBe("new");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps at most the newest copies in memory", async () => {
+    const { store } = memoryStore();
+    const sent = new SentMessages(store, () => {}, () => {}, 2);
+    for (const id of ["A", "B", "C"]) await sent.remember(CH, { key: { id }, message: { conversation: id } });
+    store.read = async () => ({}); // only memory now
+    expect(await sent.get(CH, { id: "A" })).toBeUndefined();
+    expect((await sent.get(CH, { id: "C" }))?.conversation).toBe("C");
   });
 });
 
