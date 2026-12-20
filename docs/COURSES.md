@@ -651,6 +651,8 @@ received (from other people), community level (the leaderboard's points: 2 a pos
 lesson completed; `levelFor`), joined (first course access or group membership) and last post. Course columns need
 Courses and community columns need Community (RLS returns nothing without the module, `memberStatsFor`).
 
+- **Columns**: the key ones show first (person, groups, courses, progress, last active, joined, role); **All columns**
+  adds every count and is remembered in the browser. On a phone each person is a card.
 - **Sort** by clicking Person, Progress, Lessons, Watch time, Last active, Active days, Posts (posts and comments),
   Level, Joined (`?sort=&dir=`, a link so it works without JavaScript); names go A to Z and everything else highest
   first by default, and empty values go last either way.

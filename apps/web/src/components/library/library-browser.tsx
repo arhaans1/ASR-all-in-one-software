@@ -442,10 +442,11 @@ export function LibraryBrowser({
         </ViewLink>
       </div>
 
-      {/* Top tabs: the top-level folders. They scroll sideways when there are many, with no scrollbar and the edge faded
-          while there are more that way (useEdgeFade); "+ Tab" stays in view. */}
+      {/* Top tabs: the top-level folders. On a computer they wrap onto more lines when there are many, so every folder is
+          in view; on a phone they scroll sideways with no scrollbar and the edge faded while there are more that way
+          (useEdgeFade). "+ Tab" stays in view. */}
       <nav className="flex items-end gap-1 border-b border-line" aria-label="Library folders">
-        <div ref={tabStrip} className="no-scrollbar flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden">
+        <div ref={tabStrip} className="no-scrollbar flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden sm:flex-wrap sm:gap-y-0 sm:overflow-visible">
           {tabs.map((f) => {
             const active = !query && tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
             return (

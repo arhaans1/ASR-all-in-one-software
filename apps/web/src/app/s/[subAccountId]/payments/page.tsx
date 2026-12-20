@@ -250,7 +250,7 @@ export default async function PaymentsPage({
             <EmptyState icon={CreditCard} title="No products yet" action={newProduct}>Add something to sell, then share its checkout link.</EmptyState>
           </CardBody>
         ) : (
-          <div className="overflow-x-auto"><table className={table.table}>
+          <div className="overflow-x-auto"><table className={`${table.table} ${table.stack}`}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>Product</th>
@@ -263,7 +263,7 @@ export default async function PaymentsPage({
             <tbody>
               {items.map((p) => (
                 <tr key={p.id} className={table.row}>
-                  <td className={table.td}>
+                  <td className={table.td} data-main="">
                     <span className="font-medium text-ink">{p.name}</span>
                     {p.courseId || p.communityId ? (
                       <span className="block text-xs text-muted">
@@ -274,7 +274,7 @@ export default async function PaymentsPage({
                     {p.upsellProductId ? <span className="block text-xs text-muted">Upsell: {productName.get(p.upsellProductId) ?? "another product"}{p.downsellProductId ? `, downsell: ${productName.get(p.downsellProductId) ?? "another product"}` : ""}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
                   </td>
-                  <td className={table.td}>
+                  <td className={table.td} data-label="Price">
                     {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
                     {p.gstApplicable ? <span className="block text-xs text-muted">{p.gstInclusive ? "incl." : `+ ${tax.gstRate}%`} GST</span> : null}
                     {p.trialDays ? <span className="block text-xs text-muted">{p.trialDays}-day free trial</span> : null}
@@ -290,11 +290,11 @@ export default async function PaymentsPage({
                       </span>
                     ) : null}
                   </td>
-                  <td className={`${table.td} whitespace-nowrap`}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
-                  <td className={table.td}><CheckoutLinkCell url={`${origin}/pay/${p.id}`} name={p.name} /></td>
+                  <td className={`${table.td} whitespace-nowrap`} data-label="Sales">{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
+                  <td className={table.td} data-label="Checkout link"><CheckoutLinkCell url={`${origin}/pay/${p.id}`} name={p.name} /></td>
                   <td className={`${table.td} text-right`}>
                     {manager ? (
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex flex-wrap items-center justify-end gap-1 max-sm:-ml-2 max-sm:justify-start">
                         <ProductDialogs
                           p={{ ...choiceOf.get(p.id)!, price: p.amount / 100, description: p.description, tags: p.tags ?? [], successMessage: p.successMessage, redirectUrl: p.redirectUrl, failedUrl: p.failedUrl ?? null, sales: p.sales ?? 0, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
                           products={productChoices}
@@ -338,7 +338,7 @@ export default async function PaymentsPage({
             <EmptyState icon={TicketPercent} title="No coupons yet">Make a code like LAUNCH20 for a launch, a webinar or your email list.</EmptyState>
           </CardBody>
         ) : (
-          <div className="overflow-x-auto"><table className={table.table}>
+          <div className="overflow-x-auto"><table className={`${table.table} ${table.stack}`}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>Code</th>
@@ -356,24 +356,24 @@ export default async function PaymentsPage({
                 const usedUp = c.maxRedemptions !== null && c.redemptions >= c.maxRedemptions;
                 return (
                   <tr key={c.id} className={table.row}>
-                    <td className={table.td}>
+                    <td className={table.td} data-main="">
                       <span className="font-mono font-medium text-ink">{c.code}</span>
                       {c.status === "archived" ? <Badge className="ml-2">Archived</Badge> : expired ? <Badge tone="warning" className="ml-2">Expired</Badge> : usedUp ? <Badge tone="warning" className="ml-2">Used up</Badge> : notYet ? <Badge className="ml-2">Scheduled</Badge> : null}
                       {c.oncePerCustomer ? <span className="block text-xs text-muted">Once per customer</span> : null}
                     </td>
-                    <td className={table.td}>{describeCoupon(c)}</td>
-                    <td className={`${table.td} max-w-64 truncate`}>{c.productIds.length ? c.productIds.map((id) => productName.get(id) ?? "a removed product").join(", ") : "Every product"}</td>
-                    <td className={table.td}>
+                    <td className={table.td} data-label="Discount">{describeCoupon(c)}</td>
+                    <td className={`${table.td} max-w-64 truncate`} data-label="Works on">{c.productIds.length ? c.productIds.map((id) => productName.get(id) ?? "a removed product").join(", ") : "Every product"}</td>
+                    <td className={table.td} data-label="Used">
                       {c.redemptions}{c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ""}
                       {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? "INR")} off</span> : null}
                     </td>
-                    <td className={`${table.td} whitespace-nowrap`}>
+                    <td className={`${table.td} whitespace-nowrap`} data-label="Valid until">
                       {c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}
                       {c.startsAt ? <span data-coupon-starts className="block text-xs text-muted">from {zoneTime(c.startsAt, ctx.subAccount.timezone, DAY)}</span> : null}
                     </td>
                     <td className={`${table.td} text-right`}>
                       {manager ? (
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex flex-wrap items-center justify-end gap-1 max-sm:-ml-2 max-sm:justify-start">
                           <FormDialog
                             trigger="Edit"
                             triggerVariant="ghost"
@@ -417,7 +417,7 @@ export default async function PaymentsPage({
       {subs.length ? (
         <Card className="mb-6">
           <CardHeader title="Subscriptions and instalments" description="Each payment also appears under Transactions." />
-          <div className="overflow-x-auto"><table className={table.table}>
+          <div className="overflow-x-auto"><table className={`${table.table} ${table.stack}`}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>Buyer</th>
@@ -434,7 +434,7 @@ export default async function PaymentsPage({
                 const who = x.customer.name || x.customer.email || "this buyer";
                 return (
                   <tr key={x.id} className={table.row}>
-                    <td className={table.td}>
+                    <td className={table.td} data-main="">
                       {x.contactId ? (
                         <Link href={`/s/${subAccountId}/contacts/${x.contactId}`} className="font-medium text-ink hover:underline">{who}</Link>
                       ) : (
@@ -442,17 +442,17 @@ export default async function PaymentsPage({
                       )}
                       <span className="block text-xs text-muted">Since {zoneTime(x.startedAt ?? x.createdAt, ctx.subAccount.timezone, DAY)}</span>
                     </td>
-                    <td className={table.td}>
+                    <td className={table.td} data-label="Product">
                       {x.productName}
                       <span className="block text-xs text-muted">{label}</span>
                     </td>
-                    <td className={table.td}>
+                    <td className={table.td} data-label="Payments">
                       {x.paidCount}{x.totalCount ? ` of ${x.totalCount}` : ""}
                       {x.currentPeriodEnd && live && !x.pausedAt ? (
                         <span className="block text-xs text-muted">{x.cancelAtPeriodEnd ? "Ends" : "Next"} {zoneTime(x.currentPeriodEnd, ctx.subAccount.timezone, DAY)}</span>
                       ) : null}
                     </td>
-                    <td className={table.td}>
+                    <td className={table.td} data-label="Status">
                       {x.status === "active" && x.pausedAt ? (
                         <span data-subscription-paused="">
                           <Badge tone="warning">Paused</Badge>

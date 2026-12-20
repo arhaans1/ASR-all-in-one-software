@@ -24,7 +24,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Check } from "lucide-react";
 import { UsageMeter } from "@/components/usage-meter";
-import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
@@ -332,7 +332,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
           }
         />
         <CardBody className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className={cn("w-full text-left text-sm", table.stack)}>
             <thead className="text-xs text-muted">
               <tr>
                 <th className="py-2 pr-3 font-medium">Client account</th>
@@ -347,10 +347,10 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             </thead>
             <tbody>
               {email.map((r) => (
-                <tr key={r.subAccountId} className="border-t border-line">
-                  <td className="py-2 pr-3 text-ink">{r.name}{r.deleted ? <span className="block text-xs text-muted">Deleted</span> : null}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.sent.toLocaleString("en-IN")}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">
+                <tr key={r.subAccountId} className="border-t border-line max-sm:px-0">
+                  <td className="py-2 pr-3 text-ink" data-main="">{r.name}{r.deleted ? <span className="block text-xs text-muted">Deleted</span> : null}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums" data-label="Sent">{r.sent.toLocaleString("en-IN")}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums" data-label="Delivered">
                     {r.delivered.toLocaleString("en-IN")}
                     {/* Sent = delivered + bounced + those the mail provider hasn't confirmed either way yet. */}
                     {r.sent - r.delivered - r.bounced > 0 ? (
@@ -359,10 +359,10 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                       </span>
                     ) : null}
                   </td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.opened.toLocaleString("en-IN")}</td>
-                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")}>{rate(r.bounced, r.sent)}%{r.bounced ? <span className="block text-xs text-muted">{r.bounced.toLocaleString("en-IN")} bounced</span> : null}</td>
-                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.complained, r.sent) > 0.1 && "text-danger")}>{rate(r.complained, r.sent)}%</td>
-                  <td className="py-2 pr-3">
+                  <td className="py-2 pr-3 text-right tabular-nums" data-label="Opened">{r.opened.toLocaleString("en-IN")}</td>
+                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")} data-label="Bounce rate">{rate(r.bounced, r.sent)}%{r.bounced ? <span className="block text-xs text-muted">{r.bounced.toLocaleString("en-IN")} bounced</span> : null}</td>
+                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.complained, r.sent) > 0.1 && "text-danger")} data-label="Complaint rate">{rate(r.complained, r.sent)}%</td>
+                  <td className="py-2 pr-3" data-label="Monthly limit">
                     {r.deleted ? (
                       <span className="text-muted">—</span>
                     ) : canCap ? (
@@ -382,7 +382,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                     )}
                     {thisMonth && r.monthlyCap && r.sent >= r.monthlyCap ? <p className="mt-1 text-xs text-danger">Reached: built-in email stops until next month.</p> : null}
                   </td>
-                  <td className="py-2">
+                  <td className="py-2" data-label="Status">
                     {r.pausedAt ? (
                       <div className="flex items-center gap-2">
                         <Badge tone="danger">Paused</Badge>

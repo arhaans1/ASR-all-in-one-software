@@ -81,7 +81,7 @@ export async function AllClientsSummary({ agencyId, selection, sort, clientHref,
       </div>
 
       <div className={table.wrap}>
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Client</th>
@@ -97,7 +97,7 @@ export async function AllClientsSummary({ agencyId, selection, sort, clientHref,
           <tbody>
             {clients.map((c) => (
               <tr key={c.subAccountId} className={table.row}>
-                <td className={table.td}>
+                <td className={table.td} data-main="">
                   <Link href={clientHref(c.subAccountId)} className="font-medium text-ink hover:text-brand">
                     {c.name}
                   </Link>
@@ -106,24 +106,24 @@ export async function AllClientsSummary({ agencyId, selection, sort, clientHref,
                     {c.errors.length ? <span className="text-warning"> · {c.errors.length} not read</span> : null}
                   </span>
                 </td>
-                <td className={`${table.td} text-right tabular-nums`}>{lines(c, (m) => formatAdMoney(m.spend, m.currency))}</td>
-                <td className={`${table.td} text-right tabular-nums`}>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Spent">{lines(c, (m) => formatAdMoney(m.spend, m.currency))}</td>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Results">
                   {lines(c, (m) => `${formatCount(m.results)}${m.results ? ` · ${formatAdMoney(m.costPerResult, m.currency)}` : ""}`)}
                 </td>
-                <td className={`${table.td} text-right tabular-nums`}>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Leads from ads">
                   {formatCount(c.app.leadsFromAds)}
                   <span className="block text-xs text-muted">of {formatCount(c.app.leads)}</span>
                 </td>
-                <td className={`${table.td} text-right tabular-nums`}>{formatAdMoney(c.costPerLeadFromAds, c.app.currency)}</td>
-                <td className={`${table.td} text-right tabular-nums`}>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Cost per lead">{formatAdMoney(c.costPerLeadFromAds, c.app.currency)}</td>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Sales from ads">
                   {formatCount(c.app.salesFromAds)}
                   <span className="block text-xs text-muted">of {formatCount(c.app.sales)}</span>
                 </td>
-                <td className={`${table.td} text-right tabular-nums`}>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Revenue">
                   {formatMoney(c.app.revenue, c.app.currency)}
                   {c.app.revenueFromAds ? <span className="block text-xs text-muted">{formatMoney(c.app.revenueFromAds, c.app.currency)} from ads</span> : null}
                 </td>
-                <td className={`${table.td} text-right tabular-nums`}>
+                <td className={`${table.td} text-right tabular-nums`} data-label="ROAS from ads">
                   {formatRoas(c.roasFromAds)}
                   {c.roas != null ? <span className="block text-xs text-muted">{formatRoas(c.roas)} all</span> : null}
                 </td>

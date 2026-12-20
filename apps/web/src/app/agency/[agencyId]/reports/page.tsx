@@ -23,6 +23,7 @@ export default async function AgencyReports({ params, searchParams }: { params: 
   const sortKey = (["newContacts", "appointments", "ordersPaid", "revenue", "webinarRegistrations"] as const).find((k) => k === sp.sort) ?? "revenue";
   const sorted = [...rows].sort((a, b) => b[sortKey] - a[sortKey]);
   const sum = (k: (typeof sortKey), list = rows) => list.reduce((s, r) => s + r[k], 0);
+  const sortLabels = [["newContacts", "New leads"], ["appointments", "Appointments"], ["ordersPaid", "Sales"], ["revenue", "Revenue"], ["webinarRegistrations", "Webinar sign-ups"]] as const;
   const th = (k: typeof sortKey, label: string) => (
     <th className={table.th}><Link href={`?${q}&sort=${k}`} className={sortKey === k ? "text-ink" : "hover:text-ink"}>{label}{sortKey === k ? " ↓" : ""}</Link></th>
   );
@@ -42,8 +43,15 @@ export default async function AgencyReports({ params, searchParams }: { params: 
         <StatTile label="Sales" value={num(sum("ordersPaid"))} current={sum("ordersPaid")} previous={sum("ordersPaid", before)} />
         <StatTile label="Revenue" value={formatMoney(sum("revenue"), "INR")} current={sum("revenue")} previous={sum("revenue", before)} hint="Across clients' own payment accounts" />
       </div>
+      {/* On a phone the table is cards with no header to sort by, so the sort links sit above them. */}
+      <nav aria-label="Sort clients by" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted sm:hidden">
+        Sort by
+        {sortLabels.map(([k, label]) => (
+          <Link key={k} href={`?${q}&sort=${k}`} aria-current={sortKey === k ? "true" : undefined} className={sortKey === k ? "font-medium text-ink" : "hover:text-ink"}>{label}{sortKey === k ? " ↓" : ""}</Link>
+        ))}
+      </nav>
       <div className={table.wrap}>
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Client account</th>
@@ -57,12 +65,12 @@ export default async function AgencyReports({ params, searchParams }: { params: 
           <tbody>
             {sorted.map((r) => (
               <tr key={r.subAccountId} className={table.row}>
-                <td className={table.td}><Link href={`/s/${r.subAccountId}/reporting`} className="font-medium text-ink hover:underline">{r.name}</Link></td>
-                <td className={`${table.td} tabular-nums`}>{num(r.newContacts)}</td>
-                <td className={`${table.td} tabular-nums`}>{num(r.appointments)}</td>
-                <td className={`${table.td} tabular-nums`}>{num(r.ordersPaid)}</td>
-                <td className={`${table.td} tabular-nums`}><Link href={`/s/${r.subAccountId}/payments/revenue?${q}`} className="hover:underline">{formatMoney(r.revenue, "INR")}</Link></td>
-                <td className={`${table.td} tabular-nums`}>{num(r.webinarRegistrations)}</td>
+                <td className={table.td} data-main=""><Link href={`/s/${r.subAccountId}/reporting`} className="font-medium text-ink hover:underline">{r.name}</Link></td>
+                <td className={`${table.td} tabular-nums`} data-label="New leads">{num(r.newContacts)}</td>
+                <td className={`${table.td} tabular-nums`} data-label="Appointments">{num(r.appointments)}</td>
+                <td className={`${table.td} tabular-nums`} data-label="Sales">{num(r.ordersPaid)}</td>
+                <td className={`${table.td} tabular-nums`} data-label="Revenue"><Link href={`/s/${r.subAccountId}/payments/revenue?${q}`} className="hover:underline">{formatMoney(r.revenue, "INR")}</Link></td>
+                <td className={`${table.td} tabular-nums`} data-label="Webinar sign-ups">{num(r.webinarRegistrations)}</td>
               </tr>
             ))}
           </tbody>

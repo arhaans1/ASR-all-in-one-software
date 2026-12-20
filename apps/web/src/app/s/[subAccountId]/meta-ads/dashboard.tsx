@@ -112,7 +112,7 @@ function ReportView({ report, names, app, timeZone }: { report: AdsReport; names
         </div>
         {report.campaigns?.length ? (
           <div className={table.wrap}>
-            <table className={table.table}>
+            <table className={`${table.table} ${table.stack}`}>
               <thead className={table.head}>
                 <tr>
                   <th className={table.th}>Campaign</th>
@@ -126,15 +126,15 @@ function ReportView({ report, names, app, timeZone }: { report: AdsReport; names
               <tbody>
                 {report.campaigns.map((c) => (
                   <tr key={c.id} className={table.row}>
-                    <td className={table.td}>
+                    <td className={table.td} data-main="">
                       <span className="font-medium text-ink">{c.name}</span>
                       {c.resultLabel || c.account ? <span className="block text-xs text-muted">{[c.account, c.resultLabel].filter(Boolean).join(" · ")}</span> : null}
                     </td>
-                    <td className={`${table.td} text-right tabular-nums`}>{defs.spend.format(c.spend, report.account.currency)}</td>
-                    <td className={`${table.td} text-right tabular-nums`}>{defs.results.format(c.results, report.account.currency)}</td>
-                    <td className={`${table.td} text-right tabular-nums`}>{defs.costPerResult.format(c.costPerResult, report.account.currency)}</td>
-                    {report.showRoas ? <td className={`${table.td} text-right tabular-nums`}>{defs.roas.format(c.roas, report.account.currency)}</td> : null}
-                    <td className={`${table.td} text-right tabular-nums`}>{defs.lpv.format(c.lpv, report.account.currency)}</td>
+                    <td className={`${table.td} text-right tabular-nums`} data-label="Spent">{defs.spend.format(c.spend, report.account.currency)}</td>
+                    <td className={`${table.td} text-right tabular-nums`} data-label={defs.results.label}>{defs.results.format(c.results, report.account.currency)}</td>
+                    <td className={`${table.td} text-right tabular-nums`} data-label={defs.costPerResult.label}>{defs.costPerResult.format(c.costPerResult, report.account.currency)}</td>
+                    {report.showRoas ? <td className={`${table.td} text-right tabular-nums`} data-label="ROAS">{defs.roas.format(c.roas, report.account.currency)}</td> : null}
+                    <td className={`${table.td} text-right tabular-nums`} data-label="Landing page views">{defs.lpv.format(c.lpv, report.account.currency)}</td>
                   </tr>
                 ))}
               </tbody>

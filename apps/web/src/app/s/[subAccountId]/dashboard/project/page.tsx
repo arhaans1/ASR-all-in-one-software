@@ -168,7 +168,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
                 </div>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-sm:basis-full max-sm:pl-11">
               <Link href={onboardingHref} className={buttonClass("secondary", "sm")}>See onboarding</Link>
               <Link href={previewHref} className={buttonClass("ghost", "sm")}>
                 <Eye className="size-4" aria-hidden /> Preview as client
@@ -179,7 +179,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
       ) : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">
             {project.name} <Badge tone={STAGE_TONE[summary.stage.key]}>{summary.stage.label}</Badge>
           </h2>

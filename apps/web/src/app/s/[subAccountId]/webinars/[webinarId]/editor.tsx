@@ -73,7 +73,7 @@ export function WebinarEditor({ initial, joinLink, tab, onSave }: { initial: Edi
     });
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6 pb-4">
       {tab === "setup" ? (
         <>
           <Setup w={w} savedVideoUrl={initial.videoUrl} joinLink={joinLink} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
@@ -82,13 +82,13 @@ export function WebinarEditor({ initial, joinLink, tab, onSave }: { initial: Edi
       ) : (
         <Moments w={w} setItems={(interactions) => set({ interactions })} />
       )}
-      <div className="sticky bottom-4 z-10 flex justify-end">
-        <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2.5 shadow-lg">
-          <span className="text-sm text-muted">{dirty ? "Unsaved changes" : "All changes saved"}</span>
-          <Button onClick={save} disabled={pending || !dirty}>
-            {pending ? <Loader2 className="animate-spin" /> : null} Save
-          </Button>
-        </div>
+      {/* A full-width bar under the form; it only follows the screen while there's something to save, so it never sits
+          over a field otherwise. */}
+      <div className={cn("z-10 flex items-center justify-end gap-3 rounded-xl border border-line bg-surface/95 px-4 py-2.5 backdrop-blur", dirty && "sticky bottom-2 shadow-lg")} data-testid="webinar-save-bar">
+        <span className="text-sm text-muted">{dirty ? "Unsaved changes" : "All changes saved"}</span>
+        <Button onClick={save} disabled={pending || !dirty}>
+          {pending ? <Loader2 className="animate-spin" /> : null} Save
+        </Button>
       </div>
     </div>
   );

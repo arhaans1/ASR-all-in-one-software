@@ -7,7 +7,7 @@ import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
 import { DuplicateButton } from "@/components/duplicate-button";
 import { MediaUrlInput } from "@/components/library-picker";
-import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, Input, Label, LinkTabs, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { learningPortals } from "@/lib/learning-portal";
@@ -75,11 +75,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
     <>
       <Link href={`/s/${subAccountId}/learning/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
       <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${plural(course.bundleCourseIds.length, "course")}${totalLessons ? ` · plus ${plural(totalLessons, "lesson")} of its own` : ""}` : `${plural(course.modules.length, "module")} · ${plural(totalLessons, "lesson")}`} actions={<div className="flex items-center gap-2">{course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>}<DuplicateButton action={duplicateCourseAction.bind(null, subAccountId, course.id)} /></div>} />
-      <nav className="mb-6 flex gap-1 border-b border-line">
-        {tabs.map(([key, label]) => (
-          <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
-        ))}
-      </nav>
+      <LinkTabs label="Course sections" tabs={tabs.map(([key, label]) => ({ href: `${base}?tab=${key}`, label, on: tab === key, key }))} />
 
       {tab === "content" && included.length ? (
         <Card className="mb-6">
@@ -262,7 +258,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <p className="p-6 text-sm text-muted">Add lessons in the Content tab first.</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className={table.table}>
+                  <table className={`${table.table} ${table.stack}`}>
                     <thead className={table.head}>
                       <tr>
                         <th className={table.th}>Lesson</th>
@@ -276,9 +272,9 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                         const pct = progress.students ? Math.round((l.done / progress.students) * 100) : 0;
                         return (
                           <tr key={l.id} className={table.row} data-progress-lesson={l.title}>
-                            <td className={`${table.td} max-w-xs truncate`} title={l.title}><span className="mr-2 text-muted tabular-nums">{i + 1}.</span>{l.title}</td>
-                            <td className={`${table.td} max-w-[12rem] truncate text-muted`} title={l.moduleTitle}>{l.moduleTitle}</td>
-                            <td className={`${table.td} text-right tabular-nums`}>{l.done.toLocaleString("en-IN")}</td>
+                            <td className={`${table.td} max-w-xs truncate`} title={l.title} data-main=""><span className="mr-2 text-muted tabular-nums">{i + 1}.</span>{l.title}</td>
+                            <td className={`${table.td} max-w-[12rem] truncate text-muted`} title={l.moduleTitle} data-label="Module">{l.moduleTitle}</td>
+                            <td className={`${table.td} text-right tabular-nums`} data-actions="">{l.done.toLocaleString("en-IN")}</td>
                             <td className={table.td}>
                               <div className="flex items-center gap-2">
                                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-line" aria-hidden="true"><div className="h-full bg-brand" style={{ width: `${pct}%` }} /></div>
@@ -300,7 +296,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       {tab === "students" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
           <div className={table.wrap}>
-            <table className={table.table}>
+            <table className={`${table.table} ${table.stack}`}>
               <thead className={table.head}>
                 <tr>
                   <th className={table.th}>Student</th>
@@ -315,20 +311,20 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 {students.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={course.certificateEnabled ? 6 : 5}>No students yet.</td></tr> : null}
                 {students.map((s) => (
                   <tr key={s.id} className={table.row}>
-                    <td className={table.td}>
+                    <td className={`${table.td} min-w-0`} data-main="">
                       <Link href={`/s/${subAccountId}/contacts/${s.contactId}`} className="font-medium text-ink hover:underline">{s.name}</Link>
-                      <p className="text-xs text-muted">{s.email} · {s.source}{s.status === "revoked" ? " · access removed" : ""}</p>
+                      <p className="text-xs break-words text-muted">{s.email} · {s.source}{s.status === "revoked" ? " · access removed" : ""}</p>
                     </td>
-                    <td className={table.td}>{totalLessons ? Math.round((s.completed / totalLessons) * 100) : 0}%</td>
+                    <td className={table.td} data-label="Progress">{totalLessons ? Math.round((s.completed / totalLessons) * 100) : 0}%</td>
                     {course.certificateEnabled ? (
-                      <td className={table.td}>
+                      <td className={table.td} data-label="Certificate">
                         {s.certificateCode ? <a href={`/certificate/${formatCertificateCode(s.certificateCode)}`} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">View</a> : <span className="text-muted">—</span>}
                       </td>
                     ) : null}
-                    <td className={`${table.td} text-muted`}>{zoneTime(s.enrolledAt, ctx.subAccount.timezone, DATE)}</td>
-                    <td className={`${table.td} text-muted`}>{s.lastSeenAt ? zoneTime(s.lastSeenAt, ctx.subAccount.timezone, DATE) : "—"}</td>
+                    <td className={`${table.td} text-muted`} data-label="Joined">{zoneTime(s.enrolledAt, ctx.subAccount.timezone, DATE)}</td>
+                    <td className={`${table.td} text-muted`} data-label="Last seen">{s.lastSeenAt ? zoneTime(s.lastSeenAt, ctx.subAccount.timezone, DATE) : "—"}</td>
                     <td className={`${table.td} text-right`}>
-                      <div className="flex flex-wrap items-start justify-end gap-1">
+                      <div className="flex flex-wrap items-start justify-end gap-1 max-sm:-ml-2 max-sm:justify-start">
                         {s.status === "active" ? (
                           <form action={previewStudentAction.bind(null, subAccountId, courseId, s.contactId)}>
                             <SubmitButton variant="ghost" size="sm" aria-label={`Preview the portal as ${s.name}`}>Preview</SubmitButton>

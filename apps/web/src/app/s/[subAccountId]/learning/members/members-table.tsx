@@ -4,10 +4,10 @@ import type { MemberSort, PortalMember } from "@asr/core";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RemoveMemberButton } from "@/components/remove-member-button";
-import { Badge, Button, Select } from "@/components/ui";
+import { Badge, Button, Select, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { watchTime } from "@/lib/watch-time";
 import { bulkMembersAction } from "./actions";
@@ -17,11 +17,14 @@ type Member = Omit<PortalMember, "lastActive" | "stats"> & {
   stats: Omit<PortalMember["stats"], "joinedAt" | "lastPostAt"> & { joinedAt: string | null; lastPostAt: string | null };
 };
 type Option = { id: string; label: string };
+/** Where "All columns" is remembered in this browser. */
+const WIDE_KEY = "asr:members-all-columns";
 type BulkAction = "course" | "group" | "moderator" | "unmoderator" | "link" | "remove" | "block";
 
 /**
  * Members & access's list (docs/COURSES.md "Courses & Community area"): tick people, then give a course, add to a
- * group, send sign-in links or remove them. Scrolls sideways on a phone.
+ * group, send sign-in links or remove them. The key columns show first; "All columns" adds every count (remembered in
+ * this browser). On a phone each person is a card.
  */
 export function MembersTable({
   subAccountId,
@@ -65,6 +68,12 @@ export function MembersTable({
   const [action, setAction] = useState<BulkAction | "">("");
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
+  const [wide, setWide] = useState(false);
+  useEffect(() => setWide(localStorage.getItem(WIDE_KEY) === "1"), []);
+  const toggleWide = () => {
+    setWide(!wide);
+    localStorage.setItem(WIDE_KEY, wide ? "0" : "1");
+  };
   const all = members.length > 0 && members.every((m) => picked.has(m.contactId));
   const toggle = (id: string) =>
     setPicked((p) => {
@@ -115,6 +124,9 @@ export function MembersTable({
           {filtered ? `${members.length} of ${total}` : `${total}`} {total === 1 ? "person" : "people"}
           {capped ? " (the first 2,000 shown: narrow it with the filters)" : ""}
         </span>
+        <Button size="sm" variant="ghost" aria-pressed={wide} onClick={toggleWide} className="max-sm:hidden" data-testid="members-all-columns">
+          {wide ? "Fewer columns" : "All columns"}
+        </Button>
         {picked.size ? (
           <div className="ml-auto flex flex-wrap items-center gap-2 rounded-lg border border-brand/30 bg-brand/5 px-2 py-1.5" data-testid="bulk-bar">
             <span className="px-1 font-medium text-ink">{picked.size} selected</span>
@@ -141,7 +153,7 @@ export function MembersTable({
         ) : null}
       </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
-        <table className="w-full min-w-[1500px] text-sm">
+        <table className={cn("w-full text-sm", table.stack, wide && "sm:min-w-[1500px]")}>
           <thead className="border-b border-line bg-surface-muted/50 text-left text-xs font-medium text-muted">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -151,18 +163,18 @@ export function MembersTable({
               {showGroups ? <th className="px-3 py-2">Groups</th> : null}
               {showCourses ? <th className="px-3 py-2">Courses</th> : null}
               {showCourses ? sortTh("progress", "Progress") : null}
-              {showCourses ? <th className="px-3 py-2 text-right whitespace-nowrap">Courses done</th> : null}
-              {showCourses ? <th className="px-3 py-2 text-right">Modules</th> : null}
-              {showCourses ? sortTh("lessons", "Lessons", "text-right") : null}
-              {showCourses ? sortTh("watch", "Watch time", "text-right") : null}
+              {wide && showCourses ? <th className="px-3 py-2 text-right whitespace-nowrap">Courses done</th> : null}
+              {wide && showCourses ? <th className="px-3 py-2 text-right">Modules</th> : null}
+              {wide && showCourses ? sortTh("lessons", "Lessons", "text-right") : null}
+              {wide && showCourses ? sortTh("watch", "Watch time", "text-right") : null}
               {sortTh("lastActive", "Last active")}
-              {sortTh("activeDays", "Active days", "text-right")}
-              {showGroups ? sortTh("posts", "Posts", "text-right") : null}
-              {showGroups ? <th className="px-3 py-2 text-right">Comments</th> : null}
-              {showGroups ? <th className="px-3 py-2 text-right">Likes</th> : null}
-              {showGroups ? sortTh("level", "Level", "text-right") : null}
+              {wide ? sortTh("activeDays", "Active days", "text-right") : null}
+              {wide && showGroups ? sortTh("posts", "Posts", "text-right") : null}
+              {wide && showGroups ? <th className="px-3 py-2 text-right">Comments</th> : null}
+              {wide && showGroups ? <th className="px-3 py-2 text-right">Likes</th> : null}
+              {wide && showGroups ? sortTh("level", "Level", "text-right") : null}
               {sortTh("joined", "Joined")}
-              {showGroups ? <th className="px-3 py-2 whitespace-nowrap">Last post</th> : null}
+              {wide && showGroups ? <th className="px-3 py-2 whitespace-nowrap">Last post</th> : null}
               <th className="px-3 py-2">Role</th>
               {canRemove ? <th className="px-3 py-2"><span className="sr-only">Actions</span></th> : null}
             </tr>
@@ -173,20 +185,20 @@ export function MembersTable({
             ) : null}
             {members.map((m) => (
               <tr key={m.contactId} className={cn(picked.has(m.contactId) && "bg-brand/5")} data-member={m.email ?? m.name}>
-                <td className="px-3 py-2 align-top">
+                <td className="px-3 py-2 align-top" data-pick="">
                   <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
                 </td>
-                <td className="max-w-56 px-3 py-2 align-top">
+                <td className="max-w-56 px-3 py-2 align-top" data-main="">
                   <Link href={`/s/${subAccountId}/learning/members/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
                   {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
                 </td>
                 {showGroups ? (
-                  <td className="max-w-56 px-3 py-2 align-top text-xs text-muted">
+                  <td className="max-w-56 px-3 py-2 align-top text-xs text-muted" data-label="Groups">
                     {m.groups.length ? m.groups.map((g) => g.name).join(", ") : "—"}
                   </td>
                 ) : null}
                 {showCourses ? (
-                  <td className="max-w-64 px-3 py-2 align-top text-xs">
+                  <td className="max-w-64 px-3 py-2 align-top text-xs" data-label="Courses">
                     {m.courses.length ? (
                       <ul className="space-y-0.5">
                         {m.courses.map((c) => (
@@ -203,7 +215,7 @@ export function MembersTable({
                   </td>
                 ) : null}
                 {showCourses ? (
-                  <td className="px-3 py-2 align-top tabular-nums">
+                  <td className="px-3 py-2 align-top tabular-nums" data-label="Progress">
                     {m.progress == null ? <span className="text-muted">—</span> : (
                       <div className="flex items-center gap-2">
                         <span className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-muted"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.round(m.progress * 100)}%` }} /></span>
@@ -212,7 +224,7 @@ export function MembersTable({
                     )}
                   </td>
                 ) : null}
-                {showCourses ? (
+                {wide && showCourses ? (
                   <>
                     <td className="px-3 py-2 text-right align-top tabular-nums" data-col="courses-done">{num(m.stats.coursesCompleted)}</td>
                     <td className="px-3 py-2 text-right align-top tabular-nums" data-col="modules">{num(m.stats.modulesCompleted)}</td>
@@ -220,9 +232,9 @@ export function MembersTable({
                     <td className="px-3 py-2 text-right align-top tabular-nums whitespace-nowrap" data-col="watch">{watchTime(m.stats.watchSeconds)}</td>
                   </>
                 ) : null}
-                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{m.lastActive ? date.format(new Date(m.lastActive)) : "Not yet"}</td>
-                <td className="px-3 py-2 text-right align-top tabular-nums" data-col="active-days">{num(m.stats.activeDays)}</td>
-                {showGroups ? (
+                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted" data-label="Last active">{m.lastActive ? date.format(new Date(m.lastActive)) : "Not yet"}</td>
+                {wide ? <td className="px-3 py-2 text-right align-top tabular-nums" data-col="active-days">{num(m.stats.activeDays)}</td> : null}
+                {wide && showGroups ? (
                   <>
                     <td className="px-3 py-2 text-right align-top tabular-nums" data-col="posts">{num(m.stats.posts)}</td>
                     <td className="px-3 py-2 text-right align-top tabular-nums" data-col="comments">{num(m.stats.comments)}</td>
@@ -230,10 +242,10 @@ export function MembersTable({
                     <td className="px-3 py-2 text-right align-top tabular-nums" data-col="level">{m.stats.level}</td>
                   </>
                 ) : null}
-                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{day(m.stats.joinedAt)}</td>
-                {showGroups ? <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{day(m.stats.lastPostAt)}</td> : null}
-                <td className="px-3 py-2 align-top">
-                  <div className="flex flex-wrap gap-1">
+                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted" data-label="Joined">{day(m.stats.joinedAt)}</td>
+                {wide && showGroups ? <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{day(m.stats.lastPostAt)}</td> : null}
+                <td className="px-3 py-2 align-top" data-label="Role">
+                  <div className="inline-flex flex-wrap gap-1">
                     {m.blocked ? <Badge tone="danger">Blocked</Badge> : m.team ? <Badge tone="brand">Team</Badge> : <Badge>Member</Badge>}
                     {m.roles.length ? (
                       <span title={m.roles.map((r) => `${r.role === "admin" ? "Admin" : "Moderator"} of ${r.name}`).join(", ")}>
@@ -243,7 +255,7 @@ export function MembersTable({
                   </div>
                 </td>
                 {canRemove ? (
-                  <td className="px-3 py-2 text-right align-top">
+                  <td className="px-3 py-2 text-right align-top" data-actions="">
                     {!m.blocked && (m.courses.some((c) => c.source !== "team") || m.groups.some((g) => g.source !== "team")) ? (
                       <RemoveMemberButton subAccountId={subAccountId} contactId={m.contactId} name={m.name} back={`/s/${subAccountId}/learning/members`} />
                     ) : null}

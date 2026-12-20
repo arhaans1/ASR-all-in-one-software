@@ -553,7 +553,8 @@ export function Thread({
               ))}
             </Select>
           ) : null}
-          {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
+          {/* Subject (and Cc / Bcc) get a full-width row under the tools, so they're never squeezed. */}
+          {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="order-last h-8 basis-full text-sm" /> : null}
           {channel === "email" && !copies ? (
             <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => setCopies(true)}>
               Cc / Bcc
@@ -561,8 +562,8 @@ export function Thread({
           ) : null}
           {channel === "email" && copies ? (
             <>
-              <Input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc: name@example.com, …" aria-label="Cc" className="h-8 min-w-48 flex-1 text-sm" />
-              <Input value={bcc} onChange={(e) => setBcc(e.target.value)} placeholder="Bcc (hidden from others)" aria-label="Bcc" className="h-8 min-w-48 flex-1 text-sm" />
+              <Input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc: name@example.com, …" aria-label="Cc" className="order-last h-8 min-w-48 flex-1 text-sm" />
+              <Input value={bcc} onChange={(e) => setBcc(e.target.value)} placeholder="Bcc (hidden from others)" aria-label="Bcc" className="order-last h-8 min-w-48 flex-1 text-sm" />
             </>
           ) : null}
           {!templateMode ? (
@@ -585,7 +586,7 @@ export function Thread({
           ) : null}
           {!templateMode && channel !== "note" ? (
             <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={suggesting} onClick={() => void suggest()} title="Draft a reply with your AI; check it before sending">
-              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest a reply"}
+              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} <span className="max-xl:sr-only">{suggesting ? "Writing…" : "Suggest a reply"}</span>
             </Button>
           ) : null}
           {!templateMode && links.length ? (
@@ -612,7 +613,7 @@ export function Thread({
           ) : null}
           {!templateMode && channel !== "note" && canRequestPayment ? (
             <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" aria-expanded={payOpen} onClick={() => setPayOpen((v) => !v)} title="Make a one-line invoice for any amount and put its payment link in your reply">
-              <IndianRupee /> Request payment
+              <IndianRupee /> <span className="max-xl:sr-only">Request payment</span>
             </Button>
           ) : null}
           {channel === "note" && team.some((m) => m.userId !== meId) ? (

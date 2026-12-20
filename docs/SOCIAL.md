@@ -15,7 +15,7 @@ publishing. Stage 2 adds comments and DMs in Conversations, workflow triggers an
 | `packages/core/src/social-publish.ts` | Graph API calls and the publishing pass (`runSocialPublishing`, `publishSocialPostNow`) |
 | `packages/core/src/social-client.ts` | browser-safe labels, limits and `socialPostProblems` (the composer's live checks; the server runs the same checks) |
 | `apps/worker/src/social.ts` | the publisher loop on the Vultr worker (every 30 s) |
-| `apps/web/src/app/s/[subAccountId]/social/` | calendar (month / week / list, drag to reschedule), composer, post page, accounts page |
+| `apps/web/src/app/s/[subAccountId]/social/` | calendar (month / week / list, drag to reschedule; a phone opens on the list unless a view was picked), composer, post page, accounts page |
 | `apps/web/src/app/api/social/meta/start`, `callback` | Facebook Login for connecting Pages |
 | `packages/db/migrations/0267_social_engagement.sql`, `0268_social_engagement_fns.sql` | stage 2: `social_identities`, `social_comments`, `messages.social`, insights / followers / webhook columns, `workflow_enrollments.context`; RLS and the server functions below |
 | `packages/core/src/social-engage.ts` | stage 2: webhook check and parsing, recording comments and DMs, sending replies / private replies / DMs, the outbox, webhook subscriptions, insights and follower counts, the inbox and insights views |
