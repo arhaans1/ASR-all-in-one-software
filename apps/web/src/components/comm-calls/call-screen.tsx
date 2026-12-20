@@ -133,7 +133,7 @@ export function CallScreen(props: {
             </button>
           </>
         ) : (
-          <button type="button" onClick={props.onHangUp} aria-label={phase === "outgoing" ? "Cancel" : "Hang up"} className="grid size-8 place-items-center rounded-full bg-red-500">
+          <button type="button" onClick={props.onHangUp} aria-label={phase === "outgoing" || phase === "preparing" ? "Cancel" : "Hang up"} className="grid size-8 place-items-center rounded-full bg-red-500">
             <PhoneOff className="size-4" />
           </button>
         )}
@@ -235,7 +235,7 @@ export function CallScreen(props: {
                   {props.muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
                 </RoundButton>
               ) : null}
-              <RoundButton label={phase === "outgoing" || phase === "preparing" ? "Cancel" : "Hang up"} tone="end" big disabled={phase === "preparing"} onClick={props.onHangUp}>
+              <RoundButton label={phase === "outgoing" || phase === "preparing" ? "Cancel" : "Hang up"} tone="end" big onClick={props.onHangUp}>
                 <PhoneOff className="size-7" />
               </RoundButton>
             </div>
