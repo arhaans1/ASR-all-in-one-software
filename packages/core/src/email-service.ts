@@ -1075,6 +1075,8 @@ export type EmailUsageRow = {
   pauseReason: string | null;
   /** Monthly built-in email cap set by the agency (null = none). */
   monthlyCap: number | null;
+  /** Deleted (before it goes for good): listed only when it sent email that month. */
+  deleted: boolean;
 };
 
 /** Built-in email counts per client account for one UTC month (this month by default). */
@@ -1096,12 +1098,15 @@ export async function emailUsageByAccount(tx: UserTx, filter: { agencyId: string
       pausedAt: emailSettings.pausedAt,
       pauseReason: emailSettings.pauseReason,
       monthlyCap: emailSettings.monthlyCap,
+      deleted: sql<boolean>`${subAccounts.deletedAt} is not null`,
     })
     .from(subAccounts)
     .leftJoin(emailUsage, and(eq(emailUsage.subAccountId, subAccounts.id), gte(emailUsage.day, day), lt(emailUsage.day, end)))
     .leftJoin(emailSettings, eq(emailSettings.subAccountId, subAccounts.id))
     .where(where)
-    .groupBy(subAccounts.id, subAccounts.name, emailSettings.pausedAt, emailSettings.pauseReason, emailSettings.monthlyCap)
+    .groupBy(subAccounts.id, subAccounts.name, subAccounts.deletedAt, emailSettings.pausedAt, emailSettings.pauseReason, emailSettings.monthlyCap)
+    // A deleted client account (before it goes for good) is listed only for the emails it sent that month, marked deleted.
+    .having(sql`${subAccounts.deletedAt} is null or coalesce(sum(${emailUsage.sent}), 0) > 0`)
     .orderBy(asc(subAccounts.name));
   return rows;
 }

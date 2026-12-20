@@ -252,3 +252,37 @@ export function summarizeProject<T extends ProjectTaskLike>(categories: PhaseLik
     overdue: phases.some((p) => p.overdue),
   };
 }
+
+/** A phase's planned window from its tasks' start and length (business days after work starts), if any task has one. */
+function plannedDays(tasks: readonly ProjectTaskLike[]): { start: number; end: number } | null {
+  const timed = tasks.filter((t) => t.startDays != null || t.durationDays != null);
+  if (!timed.length) return null;
+  return { start: Math.min(...timed.map((t) => t.startDays ?? 0)), end: Math.max(...timed.map((t) => (t.startDays ?? 0) + (t.durationDays ?? 1))) };
+}
+
+/** One phase on the project's calendar: from `start` to `end`; `estimated` when neither its finish nor its due date is known. */
+export type ScheduledPhase = { id: string; start: Date; end: Date; estimated: boolean };
+
+/**
+ * The project's calendar, phase by phase (docs/ONBOARDING-REVAMP.md §2): the Timeline's bars and the dates on the Road
+ * to launch both come from here. A phase starts when the one before ends; it ends when it was finished, else on its due
+ * date, else an estimate (its planned task days, its business days, or 3). Work starts when onboarding is complete (or,
+ * until then, where the onboarding phases end). An estimate that has already passed moves on from today.
+ */
+export function projectSchedule(summary: ProjectSummary, createdAt: Date | string, now: Date = new Date()): ScheduledPhase[] {
+  let cursor = new Date(createdAt);
+  let workStart: Date | null = summary.onboardingCompletedAt ? new Date(summary.onboardingCompletedAt) : null;
+  return summary.phases.map((p) => {
+    const onboarding = p.tasks.some((t) => t.isOnboarding);
+    const plan = plannedDays(p.tasks);
+    if (!onboarding) workStart ??= cursor;
+    const planned = plan && workStart && !onboarding ? { start: new Date(addBusinessDays(workStart, plan.start)), end: new Date(addBusinessDays(workStart, plan.end)) } : null;
+    const start = planned && p.status !== "done" ? planned.start : cursor;
+    const known = p.completedAt ?? p.dueDate;
+    let end = known ? new Date(known) : planned ? planned.end : new Date(addBusinessDays(start, p.dueDays ?? 3));
+    if (end < start) end = start;
+    if (!known && p.status !== "done" && end < now) end = new Date(addBusinessDays(now, p.dueDays ?? 3));
+    cursor = planned ? (end > cursor ? end : cursor) : end;
+    return { id: p.id, start, end, estimated: !known };
+  });
+}

@@ -8,6 +8,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Input, Textarea } from "@/components/ui";
 import { saveIntakeFormAction } from "./actions";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 
 const select = "h-8 rounded-lg border border-line bg-surface px-2 text-sm text-ink";
 const BUILTIN_KIND_LABELS: Record<string, string> = { ...INTAKE_FIELD_KIND_LABELS, secret: "Login (encrypted)", gateway_secret: "Razorpay key secret" };
@@ -31,6 +32,7 @@ export function IntakeFormEditor({ agencyId, initial, customised }: { agencyId: 
   const [sections, setSections] = useState(initial);
   const [open, setOpen] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   const [pending, start] = useTransition();
   const update = (next: StoredIntakeSection[]) => {
     setSections(next);

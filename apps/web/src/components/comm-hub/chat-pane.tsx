@@ -20,6 +20,7 @@ import {
   setCommMutedAction,
 } from "./actions";
 import { Composer } from "./composer";
+import { refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
 import { CommPaneContext, dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
@@ -148,6 +149,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     if (!r.ok) setNotice(r.error ?? "That didn't work.");
     else setNotice(null);
     await feed.refresh();
+    if (r.ok) refreshCommRail();
     return !!r.ok;
   };
   /** Deletes at once on screen; the message comes back if the server refuses. */
@@ -157,7 +159,10 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     if (!r.ok) {
       feed.patchMessage(m.id, { deleted: false });
       setNotice(r.error ?? "That didn't delete. Please try again.");
-    } else setNotice(null);
+    } else {
+      setNotice(null);
+      refreshCommRail();
+    }
     void feed.refresh();
   };
   /** The composer's three steps: the "Sending…" copy, the saved message in its place, or the copy taken out. */
@@ -169,6 +174,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     onSent: (pendingId: string, saved: CommMessage) => {
       feed.putMessages([saved], [pendingId]);
       void feed.refresh();
+      refreshCommRail();
     },
     onFailed: (pendingId: string) => feed.putMessages([], [pendingId]),
   };

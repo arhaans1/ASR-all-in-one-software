@@ -3,7 +3,7 @@
 import { AGENCY_OWNER_LOCKED_KEYS, PERMISSIONS } from "@asr/core/permissions-catalog";
 import { Copy, Eye, Loader2, Lock, Pencil, Plus, RotateCcw, Send, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createRoleAction, deleteRoleAction, renameRoleAction, resetSystemRoleAction, saveSystemRoleAction, setRoleDefaultAction, setRolePermissionAction, setSuperadminKeyAction } from "@/app/permission-actions";
 import { PermissionMatrix } from "@/components/permissions/permission-matrix";
@@ -55,6 +55,9 @@ export function RolesManager({
   const enabled = new Set(superadmin.filter((k) => k.enabled).map((k) => k.key));
   const current = editing ? (roles.find((r) => r.id === editing.id) ?? editing) : null;
   const [granted, setGranted] = useState<Set<string>>(new Set());
+  // The latest ticks, for an Undo pressed after other changes.
+  const grantedNow = useRef(granted);
+  grantedNow.current = granted;
   const [name, setName] = useState("");
 
   const editableIds = new Set(editableSystem);
@@ -62,7 +65,10 @@ export function RolesManager({
   const keep = current?.key === "agency_owner" ? new Set<string>(AGENCY_OWNER_LOCKED_KEYS) : undefined;
 
   /** A system role saves its whole key set (the agency's own version); a custom role one key at a time. */
-  const saveSystem = (role: Role, next: Set<string>, prev: Set<string>, dismissNew = false, done?: string) => {
+  /** The last tick saved, shown at the top of the open role with its Undo (a toast's button sits under the sheet). */
+  const [lastChange, setLastChange] = useState<{ text: string; undo?: () => void } | null>(null);
+  /** `inline`: a tick, announced in the sheet (lastChange); anything else gets a toast. */
+  const saveSystem = (role: Role, next: Set<string>, prev: Set<string>, dismissNew = false, done?: string, undo?: () => void, inline = false) => {
     setGranted(next);
     start(async () => {
       const res = await saveSystemRoleAction(agencyId, role.id, [...next], dismissNew);
@@ -70,13 +76,39 @@ export function RolesManager({
         setGranted(prev);
         toast.error(res.error);
       } else {
-        if (done) toast.success(done);
+        if (done && inline) setLastChange({ text: done, undo });
+        else if (done) toast.success(done);
+        router.refresh();
+      }
+    });
+  };
+  /**
+   * One permission on or off: saved at once for everyone with the role, with a line at the top of the role that says
+   * so and can undo it (QA 20 Dec: ticks used to save silently).
+   */
+  const toggleKey = (role: Role, key: string, on: boolean, from: Set<string>, undoable = true) => {
+    const prev = new Set(from);
+    const next = new Set(from);
+    if (on) next.add(key);
+    else next.delete(key);
+    const done = undoable ? "Saved for everyone with this role." : "Undone.";
+    const undo = undoable ? () => toggleKey(role, key, !on, grantedNow.current, false) : undefined;
+    if (role.isSystem) return saveSystem(role, next, prev, false, done, undo, true);
+    setGranted(next);
+    start(async () => {
+      const res = await setRolePermissionAction(agencyId, role.id, key, on);
+      if (!res.ok) {
+        setGranted(prev);
+        toast.error(res.error);
+      } else {
+        setLastChange({ text: done, undo });
         router.refresh();
       }
     });
   };
 
   const openRole = (r: Role) => {
+    setLastChange(null);
     setEditing(r);
     setGranted(new Set(r.permissions));
     setName(r.name);
@@ -174,6 +206,16 @@ export function RolesManager({
       >
         {current ? (
           <div className="space-y-5">
+            {lastChange ? (
+              <p role="status" className="flex items-center justify-between gap-3 rounded-md bg-success/10 px-3 py-2 text-sm text-ink" data-testid="role-last-change">
+                {lastChange.text}
+                {lastChange.undo ? (
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={lastChange.undo}>
+                    Undo
+                  </Button>
+                ) : null}
+              </p>
+            ) : null}
             {!current.isSystem && canEdit ? (
               <div className="flex gap-2">
                 <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Role name" />
@@ -220,21 +262,7 @@ export function RolesManager({
                 granted,
                 keep,
                 fresh: current.newDefaults.length ? new Set(current.newDefaults) : undefined,
-                onToggle: (key, on) => {
-                  const prev = new Set(granted);
-                  const next = new Set(granted);
-                  if (on) next.add(key);
-                  else next.delete(key);
-                  if (current.isSystem) return saveSystem(current, next, prev);
-                  setGranted(next);
-                  start(async () => {
-                    const res = await setRolePermissionAction(agencyId, current.id, key, on);
-                    if (!res.ok) {
-                      setGranted(prev);
-                      toast.error(res.error);
-                    } else router.refresh();
-                  });
-                },
+                onToggle: (key, on) => toggleKey(current, key, on, granted),
               }}
             />
             {!current.isSystem && canEdit && current.level === "sub_account" ? <PushToAccounts agencyId={agencyId} role={current} /> : null}

@@ -141,7 +141,7 @@ export function FormBuilder({
         {status === "active" ? <Badge tone="success">Accepting</Badge> : <Badge>Paused</Badge>}
         <div className="ml-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={toggleStatus} disabled={saving}>
-            {status === "active" ? "Pause" : "Resume"}
+            {status === "active" ? "Pause" : "Start accepting"}
           </Button>
           <Button variant="ghost" size="sm" className="text-danger" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> Delete

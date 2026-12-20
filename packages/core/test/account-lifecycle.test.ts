@@ -10,12 +10,14 @@ import {
   createAgency,
   createProject,
   createSubAccount,
+  emailUsageByAccount,
   getAgencyAccess,
   getSubAccountAccess,
   getWorkspaces,
   listAllAgencies,
   listArchivedSubAccounts,
   listProjects,
+  listSubAccountPlans,
   listSubAccounts,
   listTeamChats,
   parseRevenueRange,
@@ -76,6 +78,8 @@ describe("editing and archiving client accounts", () => {
     expect(await as(u.owner, (tx) => listTeamChats(tx, agencyId, u.owner))).toEqual([]); // Team chat's client list
     const saas = await as(u.owner, (tx) => agencySaasRevenue(tx, agencyId, parseRevenueRange({})));
     expect([saas.clients.total, saas.byPlan.length]).toEqual([0, 0]); // SaaS income
+    expect(await as(u.owner, (tx) => listSubAccountPlans(tx, agencyId))).toEqual([]); // Plans & features
+    expect(await as(u.owner, (tx) => emailUsageByAccount(tx, { agencyId }))).toEqual([]); // Plan & usage (it sent nothing)
     expect((await as(u.owner, (tx) => getWorkspaces(tx, u.owner))).subAccounts).toEqual([]);
     expect(await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, subId))).toBeNull();
     expect(await as(u.owner, (tx) => listArchivedSubAccounts(tx, agencyId))).toEqual([expect.objectContaining({ id: subId, name: "Bakery Co" })]);

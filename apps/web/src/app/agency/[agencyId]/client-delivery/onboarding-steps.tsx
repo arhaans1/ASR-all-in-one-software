@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Input } from "@/components/ui";
 import { saveOnboardingStepsAction } from "./actions";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 
 const select = "h-8 rounded-lg border border-line bg-surface px-2 text-sm text-ink";
 
@@ -19,6 +20,7 @@ export function OnboardingStepsEditor({ agencyId, initial, customised }: { agenc
   const router = useRouter();
   const [steps, setSteps] = useState(initial);
   const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   const [adding, setAdding] = useState("");
   const [pending, start] = useTransition();
   const update = (next: OnboardingStep[]) => {

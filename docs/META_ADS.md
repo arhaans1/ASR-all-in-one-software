@@ -55,8 +55,9 @@ portfolio later don't appear by themselves.
   system user in Meta Business Settings first.
 
 **Until App Review approves `ads_management`**, only people with a role on the ASR Media Pro app (and ad accounts in its
-business portfolio) can finish Facebook Login, and only for those ad accounts. The Settings tab says so. The system-user
-token paths work today for ad accounts in our business portfolio.
+business portfolio) can finish Facebook Login, and only for those ad accounts. The system-user
+token paths work today for ad accounts in our business portfolio. The Settings tab doesn't mention App Review (reviewers
+see it): it only offers the system user token, or the agency, when Facebook Login can't connect someone.
 
 ## Several ad accounts
 
@@ -288,7 +289,7 @@ UI isn't obvious, and a test ad account. Record at 1080p, about 2–3 minutes, n
 
 1. **Sign in** to `https://crm.asrmediapro.com` as a test agency user. Caption: "ASR Media Pro is a CRM for agencies
    and their clients. Clients create and manage Meta ad campaigns from it."
-2. Open a client account → **Meta Ads → Settings**. Show the note about App Review. Click **Continue with Facebook**.
+2. Open a client account → **Meta Ads → Settings**. Click **Continue with Facebook**.
 3. In the Facebook dialog, show the permissions requested (ads_management, ads_read, pages_show_list,
    pages_read_engagement, instagram_basic, business_management) and pick the test business, ad account and Page.
    Caption: "We use ads_management to create campaigns, ad sets, creatives and ads in the ad account the user picked,

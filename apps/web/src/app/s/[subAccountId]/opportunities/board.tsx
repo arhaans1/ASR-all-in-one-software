@@ -17,9 +17,10 @@ import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/cor
 import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
 import { dealFilterCount, dealFilterOptions, filterStages, type DealFilter } from "@asr/core/deal-filter";
 import { AlertTriangle, ArrowDown, ArrowUp, Filter, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type HTMLAttributes, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { confirmDiscard } from "@/components/unsaved-changes";
 import { CustomFieldsSection } from "@/components/custom-field-input";
 import { Avatar, Badge, Button, buttonClass, cn, Field, formatMoney, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
@@ -547,6 +548,11 @@ export function Board({
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<BoardDeal | null>(() => (openDealId ? stages.flatMap((st) => st.opportunities).find((d) => d.id === openDealId) ?? null : null));
+  // Typed into the open deal's form since it opened (closing it then asks first).
+  const dealEdited = useRef(false);
+  useEffect(() => {
+    dealEdited.current = false;
+  }, [selected?.id]);
   const [addTo, setAddToState] = useState<string | null>(null);
   // The contact picked in New deal ("" = the first one, the select's default), and a deal the server said is a second
   // open one for the contact in this pipeline (asked again with "Add anyway" when the pipeline allows duplicates).
@@ -749,21 +755,30 @@ export function Board({
 
       <Sheet
         open={selected !== null}
-        onOpenChange={(open) => !open && setSelected(null)}
+        onOpenChange={(open) => {
+          // Closing with edits that weren't saved asks first (nothing is saved until "Save deal").
+          if (!open && (!dealEdited.current || confirmDiscard("Discard your changes to this deal?"))) setSelected(null);
+        }}
         title={selected?.title ?? "Deal"}
         description={selected ? `${selected.contactName} · ${formatMoney(selected.value, selected.currency)}` : undefined}
       >
         {selected ? (
           <div className="space-y-6">
+            <div onInput={() => (dealEdited.current = true)} onChange={() => (dealEdited.current = true)}>
             <ActionForm
               key={selected.id}
               action={updateOpportunityAction.bind(null, subAccountId, selected.id)}
               className="space-y-4"
-              onSuccess={() => setSelected(null)}
+              onSuccess={() => {
+                dealEdited.current = false;
+                setSelected(null);
+              }}
+              guardUnsaved
             >
               <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} lostReasons={lostReasons} />
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
+            </div>
             {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}
             <DealHistory key={`history-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} />
             <div className="border-t border-line pt-4">

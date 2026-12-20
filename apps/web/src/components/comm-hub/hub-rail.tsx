@@ -9,6 +9,7 @@ import { Avatar, Button, cn, Input } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { createCommGroupAction, openCommDmAction } from "./actions";
 import { timeOf } from "./message-parts";
+import { COMM_RAIL_REFRESH } from "./rail-refresh";
 import { useCommChannel, usePoll } from "./use-comm-feed";
 
 const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
@@ -53,6 +54,13 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   };
   const connected = useCommChannel(`comm-rail-${agencyId}`, { onChange: () => void refresh() });
   usePoll(() => void refresh(), connected);
+  // Your own send, edit or delete shows in the list at once, without waiting for the live ping.
+  useEffect(() => {
+    const on = () => void refresh();
+    window.addEventListener(COMM_RAIL_REFRESH, on);
+    return () => window.removeEventListener(COMM_RAIL_REFRESH, on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh only reads agencyId
+  }, [agencyId]);
 
   // Messages matching the search (after a pause), only in chats the person can read.
   useEffect(() => {

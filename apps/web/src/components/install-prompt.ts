@@ -54,14 +54,19 @@ export function useInstallApp() {
 }
 
 /**
- * Shows the browser's own install prompt when it offered one (true), else false: the caller shows the steps instead.
- * A prompt can be shown once.
+ * Shows the browser's own install prompt when it offered one (true), else false (also when the browser refuses to show
+ * it): the caller shows the steps instead. A prompt can be shown once.
  */
 export async function promptInstall(s: InstallState): Promise<boolean> {
   if (!s.prompt) return false;
   const p = s.prompt;
   set({ prompt: null });
-  await p.prompt();
+  try {
+    await p.prompt();
+  } catch {
+    // The browser refused to show it (used up, or not allowed right now): the caller shows the steps instead.
+    return false;
+  }
   const choice = await p.userChoice.catch(() => null);
   if (choice?.outcome === "accepted") set({ installed: true });
   return true;

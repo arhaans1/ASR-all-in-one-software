@@ -149,6 +149,13 @@ describe("steps the intake ticks (pure)", () => {
     expect(items("meta")[0]).toMatchObject({ value: "Yes" });
     expect(items("offer")[0]).toMatchObject({ value: "Not yet" });
     expect(view.map((s) => s.key)).toContain("starting");
+    // What a section counts as answered is what it lists: a choice's default, but not empty table rows.
+    const fresh = intakeAnswersView({ method: { pillars: [{ pillar: "" }] } });
+    const offer = fresh.find((s) => s.key === "offer")!;
+    expect(offer.answered).toBe(offer.items.length);
+    expect(offer.items[0]).toMatchObject({ key: "hasPaidProgramme", value: "Yes" });
+    const method = fresh.find((s) => s.key === "method")!;
+    expect([method.answered, method.items.length]).toEqual([0, 0]);
   });
 
   it("maps the intake to the CAM inputs and fills only empty ones", () => {

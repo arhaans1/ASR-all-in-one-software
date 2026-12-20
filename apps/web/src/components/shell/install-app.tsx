@@ -43,8 +43,12 @@ export function InstallAppMenuItem({ onHelp }: { onHelp: () => void }) {
   }
   return (
     <DropdownItem
-      onSelect={async () => {
-        if (!(await promptInstall(s))) onHelp();
+      onSelect={() => {
+        // The prompt (user gesture) goes out now; the steps dialog opens once the menu has closed, so the menu's
+        // focus and pointer locks never outlive it.
+        void promptInstall(s).then((shown) => {
+          if (!shown) setTimeout(onHelp, 0);
+        });
       }}
     >
       <Download /> Install app

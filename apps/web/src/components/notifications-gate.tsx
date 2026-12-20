@@ -6,7 +6,11 @@ import { savePushDeviceAction } from "@/app/account/notifications/actions";
 import { Button } from "@/components/ui";
 import { browserKind, isIos, isStandalone, pushSupported, subscribeThisDevice, type BrowserKind } from "@/lib/push-browser";
 
-type GateState = "checking" | "ok" | "ask" | "denied" | "ios-install" | "unsupported" | "error";
+/** "quiet": the browser never showed its question (some hide it, or show only an icon by the address). */
+type GateState = "checking" | "ok" | "ask" | "quiet" | "denied" | "ios-install" | "unsupported" | "error";
+
+/** How long "Turn on notifications" waits for the browser's question before showing the steps instead. */
+export const PROMPT_WAIT_MS = 10_000;
 
 const SAVED_KEY = "asr-push-saved";
 
@@ -88,8 +92,14 @@ export function NotificationsGate({ publicKey, me }: { publicKey: string; me: st
     setBusy(true);
     setNote(null);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted") setState(await subscribe());
+      const asked = Notification.requestPermission();
+      let late = false;
+      // An answer that comes after the wait still counts (the permission watcher above also picks it up).
+      void asked.then((p) => (!late ? undefined : p === "granted" ? subscribe().then((next) => next !== "checking" && setState(next)) : p === "denied" ? setState("denied") : undefined)).catch(() => undefined);
+      const permission = await Promise.race([asked, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), PROMPT_WAIT_MS))]);
+      late = permission === "timeout";
+      if (permission === "timeout") setState("quiet");
+      else if (permission === "granted") setState(await subscribe());
       else if (permission === "denied") setState("denied");
       else setNote("Tap Allow when your browser asks.");
     } catch {
@@ -102,6 +112,16 @@ export function NotificationsGate({ publicKey, me }: { publicKey: string; me: st
   async function checkAgain() {
     setBusy(true);
     try {
+      if (state === "quiet") {
+        // Still not answered: stay on the steps (the browser may ask again on the next "Turn on").
+        const next = await check();
+        if (next === "ask") {
+          setNote("Notifications still aren't allowed. Follow the steps above, then check again.");
+          return;
+        }
+        if (next !== "checking") setState(next);
+        return;
+      }
       const next = await refresh();
       // Some browsers only see a changed site setting after a reload.
       if (next === "denied") window.location.reload();
@@ -142,13 +162,20 @@ export function NotificationsGate({ publicKey, me }: { publicKey: string; me: st
           </div>
         ) : null}
 
-        {state === "denied" ? (
+        {state === "denied" || state === "quiet" ? (
           <div className="mt-6 text-left">
-            <p className="text-sm font-medium text-ink">Notifications are blocked for this app. To unblock them:</p>
+            <p className="text-sm font-medium text-ink">
+              {state === "quiet" ? "Your browser didn't ask. To allow notifications:" : "Notifications are blocked for this app. To unblock them:"}
+            </p>
             <UnblockSteps kind={kind} />
             <Button onClick={checkAgain} disabled={busy} className="mt-5 w-full justify-center" data-testid="gate-check-again">
               {spinner ?? <RefreshCw />} Check again
             </Button>
+            {state === "quiet" ? (
+              <Button variant="ghost" onClick={turnOn} disabled={busy} className="mt-2 w-full justify-center" data-testid="gate-ask-again">
+                <BellRing /> Ask again
+              </Button>
+            ) : null}
           </div>
         ) : null}
 

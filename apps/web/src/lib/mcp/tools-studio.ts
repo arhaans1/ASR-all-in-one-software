@@ -7,6 +7,7 @@ import {
   contentToText,
   createReviewLink,
   createStudioItem,
+  deleteStudioItem,
   listStudioItems,
   listStudioVersions,
   restoreStudioVersion,
@@ -351,6 +352,18 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => updateStudioItem(tx, item_id, { title: title ?? doc.item.title, content: text === undefined ? doc.item.content : textToContent(text) }));
       return { ok: true, url: docUrl(sub, item_id) };
     },
+  );
+
+  tool(
+    "delete_studio_document",
+    "Delete a Project Studio document for good, with its versions. Its review links stop working first. Ask the user first.",
+    { ...subArg, item_id: z.uuid() },
+    async ({ sub_account_id, item_id }) => {
+      const { sub } = await ownDoc(sub_account_id, item_id);
+      await ctx.as((tx) => deleteStudioItem(tx, sub, item_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 
   tool(

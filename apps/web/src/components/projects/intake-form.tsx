@@ -207,7 +207,7 @@ export function IntakeForm({
       <div className="rounded-xl border border-line bg-surface p-4 shadow-xs">
         <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-sm font-medium text-ink">
-            Step {index + 1} of {steps.length}
+            Part {index + 1} of {steps.length}
           </span>
           <span className="text-sm text-muted">{step.title}</span>
           <span className="ml-auto text-sm text-muted">

@@ -17,8 +17,15 @@ export default async function FormsPage({ params }: { params: Promise<{ subAccou
   const create = (
     <div className="flex flex-wrap gap-2">
       <BuildFormWithAi subAccountId={subAccountId} />
-      <FormDialog trigger="New form" title="New form" description="Starts with name, email, phone and a message. Change anything after." action={createFormAction.bind(null, subAccountId)} submitLabel="Create form">
+      <FormDialog trigger="New form" title="New form" description="Starts with name, email, phone and a message, and paused: turn it on when it's ready." action={createFormAction.bind(null, subAccountId)} submitLabel="Create form">
         <Field label="Form name" name="name" required autoFocus placeholder="e.g. Free consultation request" />
+        <label className="flex items-start gap-2 text-sm text-ink">
+          <input type="checkbox" name="acceptNow" className="mt-0.5 size-4 accent-brand" />
+          <span>
+            Accept responses right away
+            <span className="block text-xs text-muted">Its link and any page it's on take answers as soon as it's created.</span>
+          </span>
+        </label>
       </FormDialog>
     </div>
   );

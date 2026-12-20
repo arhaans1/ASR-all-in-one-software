@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Card, CardBody, Input } from "@/components/ui";
 import { saveFunnelTypeAction } from "../../actions";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
@@ -33,6 +34,7 @@ export function FunnelTypeEditor({ agencyId, type, builderTypes }: { agencyId: s
   const [builderType, setBuilderType] = useState(type.builderType ?? "");
   const [phases, setPhases] = useState<FunnelTypePhase[]>(type.template);
   const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   const [pending, start] = useTransition();
   const touch = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);

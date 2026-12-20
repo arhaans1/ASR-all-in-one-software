@@ -23,6 +23,14 @@ test("agency roles: a client role with its own permissions, pushed to every clie
   await sheet.getByRole("button", { name: /^Contacts/ }).click();
   await sheet.getByRole("checkbox", { name: "Add contacts" }).check();
   await expect(sheet.getByRole("button", { name: /^Contacts/ })).toContainText("2/");
+  // Each tick saves at once for everyone with the role, and says so with an Undo.
+  const saved = sheet.getByTestId("role-last-change");
+  await expect(saved).toHaveText(/Saved for everyone with this role\./);
+  await saved.getByRole("button", { name: "Undo" }).click();
+  await expect(saved).toHaveText("Undone.");
+  await expect(sheet.getByRole("checkbox", { name: "Add contacts" })).not.toBeChecked();
+  await sheet.getByRole("checkbox", { name: "Add contacts" }).check();
+  await expect(sheet.getByRole("button", { name: /^Contacts/ })).toContainText("2/");
 
   // Push it: the existing account gets a copy, and so does one made afterwards.
   await sheet.getByRole("button", { name: "Push to all client accounts" }).click();

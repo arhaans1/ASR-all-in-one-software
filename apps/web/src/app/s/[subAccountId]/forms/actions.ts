@@ -16,7 +16,10 @@ export async function createFormAction(subAccountId: string, _: ActionState, for
       // New forms take the brand kit's main colour (docs/BRAND-KIT.md); without a kit they follow the agency's, as before.
       const kit = await getAccountBrandKit(tx, subAccountId);
       const settings = kit.colors[0] ? { primaryColor: kit.colors[0] } : undefined;
-      return createForm(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), { settings });
+      // A new form starts paused (QA 20 Dec: it used to take answers, and start "Form submitted" automations, at once),
+      // unless "Accept responses right away" was ticked.
+      const status = form.get("acceptNow") === "on" ? "active" : "paused";
+      return createForm(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), { settings, status });
     });
   });
   if (state?.error) return state;

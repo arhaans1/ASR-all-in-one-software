@@ -581,9 +581,18 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </Card>
           ) : null}
           <Card>
-            <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked." />
+            <CardHeader title="Delete course" description={course.group ? "Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked, unless you delete it too." : "Removes all modules, lessons, enrollments and progress."} />
             <CardBody>
-              <ActionForm action={deleteCourseAction.bind(null, subAccountId, courseId)}>
+              <ActionForm action={deleteCourseAction.bind(null, subAccountId, courseId)} className="space-y-3">
+                {course.group ? (
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="withGroup" className="mt-0.5 size-4 accent-brand" />
+                    <span>
+                      Also delete its group, “{course.group.name}”
+                      <span className="block text-xs text-muted">With its posts and comments. Leave it unticked to keep the group in the community.</span>
+                    </span>
+                  </label>
+                ) : null}
                 <SubmitButton variant="danger" size="sm" confirm="Delete this course for good, with its lessons, and remove everyone's access? It can't be undone.">Delete course</SubmitButton>
               </ActionForm>
             </CardBody>

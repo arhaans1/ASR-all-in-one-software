@@ -101,7 +101,7 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
       <Card>
         <div className="border-b border-line px-5 py-3">
           <p className="text-sm font-semibold text-ink">Prices</p>
-          <p className="text-xs text-muted">Used to log what each call costs. Changing one adds a new version for your agency; past usage keeps the price it was charged at.</p>
+          <p className="text-xs text-muted">Used to log what each call costs. Changing one adds a new version for your agency; past usage keeps the price it was charged at. A model with no price is logged at $0, so AI spend and budget caps leave it out.</p>
         </div>
         <div className="overflow-x-auto">
           <table className={`${table.table} ${table.stack}`}>
@@ -116,7 +116,7 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
               </tr>
             </thead>
             <tbody>
-              {prices.map((p) => (
+              {[...prices, ...unpricedModels(prices)].map((p) => (
                 <PriceRow key={`${p.provider}/${p.model}`} price={p} busy={busy} onSave={(v) => run(() => setPriceAction(agencyId, v), "New price version saved.")} />
               ))}
             </tbody>
@@ -253,6 +253,14 @@ function BudgetRow({ account, busy, onSave }: { account: { id: string; name: str
   );
 }
 
+/** Models people can pick for their keys that have no price yet: listed empty so one can be added (version 0 = none). */
+function unpricedModels(prices: Price[]): Price[] {
+  const have = new Set(prices.map((p) => `${p.provider}/${p.model}`));
+  return GEN_PROVIDERS.flatMap((provider) => AI_PROVIDERS[provider].models.map((m) => ({ provider, model: m.id as string })))
+    .filter((m) => !have.has(`${m.provider}/${m.model}`))
+    .map((m) => ({ ...m, version: 0, overridden: false, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, perImage: {}, batch: 1 }));
+}
+
 function PriceRow({ price, busy, onSave }: { price: Price; busy: boolean; onSave: (v: { provider: GenProvider; model: string; inputPerMtok: number; outputPerMtok: number; cacheReadPerMtok: number; cacheWritePerMtok: number; perImage: Record<string, number>; batchMultiplier: number }) => void }) {
   const [v, setV] = useState({ input: price.input, output: price.output, cacheRead: price.cacheRead, cacheWrite: price.cacheWrite, low: price.perImage.low ?? 0, medium: price.perImage.medium ?? 0, high: price.perImage.high ?? 0, batch: price.batch });
   const num = (k: keyof typeof v) => <Input aria-label={`${price.model}: ${PRICE_FIELD[k]}`} type="number" min={0} step="0.001" className="h-8 w-20" value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />;
@@ -260,7 +268,8 @@ function PriceRow({ price, busy, onSave }: { price: Price; busy: boolean; onSave
   return (
     <tr className={table.row}>
       <td className={table.td} data-main="">
-        <span className="break-all">{price.model}</span> <span className="text-xs text-muted">v{price.version}{price.overridden ? " · yours" : ""}</span>
+        <span className="break-all">{price.model}</span>{" "}
+        {price.version ? <span className="text-xs text-muted">v{price.version}{price.overridden ? " · yours" : ""}</span> : <Badge tone="warning">No price: spend not tracked</Badge>}
       </td>
       <td className={table.td} data-label="Input / output" data-blank={image ? "" : undefined}>
         {image ? "—" : <span className="inline-flex gap-1">{num("input")}{num("output")}</span>}
