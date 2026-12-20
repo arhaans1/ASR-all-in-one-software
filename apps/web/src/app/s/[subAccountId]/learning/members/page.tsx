@@ -102,41 +102,53 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
 
   return (
     <div className="space-y-6">
+      <div className="-mt-2 flex flex-wrap items-center justify-end gap-2 empty:hidden">
+        {list.total ? (
+          <a
+            href={`${base}/export?${exportQuery}`}
+            className={buttonClass("secondary", "md", "gap-1.5 px-3")}
+            data-testid="members-export"
+          >
+            <Download className="size-4" aria-hidden /> Export CSV
+          </a>
+        ) : null}
+        {add}
+      </div>
       <form method="get" action={base} className="flex flex-wrap items-end gap-2" data-testid="member-filters">
-        <div className="min-w-48 flex-1">
+        <div className="min-w-48 flex-1 max-sm:basis-full">
           <Label htmlFor="q">Search</Label>
           <Input id="q" name="q" defaultValue={filters.q ?? ""} placeholder="Name or email" />
         </div>
         {groupOptions.length ? (
-          <div>
+          <div className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]">
             <Label htmlFor="group">Group</Label>
-            <Select id="group" name="group" defaultValue={filters.group ?? ""} className="w-auto max-w-56">
+            <Select id="group" name="group" defaultValue={filters.group ?? ""} className="w-auto max-w-56 max-sm:w-full">
               <option value="">Any group</option>
               {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
             </Select>
           </div>
         ) : null}
         {courseOptions.length ? (
-          <div>
+          <div className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]">
             <Label htmlFor="course">Course</Label>
-            <Select id="course" name="course" defaultValue={filters.course ?? ""} className="w-auto max-w-56">
+            <Select id="course" name="course" defaultValue={filters.course ?? ""} className="w-auto max-w-56 max-sm:w-full">
               <option value="">Any course</option>
               {courseOptions.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </Select>
           </div>
         ) : null}
-        <div>
+        <div className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]">
           <Label htmlFor="role">Role</Label>
-          <Select id="role" name="role" defaultValue={filters.role ?? ""} className="w-auto">
+          <Select id="role" name="role" defaultValue={filters.role ?? ""} className="w-auto max-sm:w-full">
             <option value="">Everyone</option>
             <option value="member">Members</option>
             <option value="team">Team</option>
             <option value="moderator">Moderators</option>
           </Select>
         </div>
-        <div>
+        <div className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]">
           <Label htmlFor="status">Activity</Label>
-          <Select id="status" name="status" defaultValue={filters.notStarted ? "not-started" : filters.inactive ? "inactive" : ""} className="w-auto">
+          <Select id="status" name="status" defaultValue={filters.notStarted ? "not-started" : filters.inactive ? "inactive" : ""} className="w-auto max-sm:w-full">
             <option value="">Any</option>
             {courseOptions.length ? <option value="not-started">Not started</option> : null}
             <option value="inactive">Inactive 30 days</option>
@@ -144,18 +156,6 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
         </div>
         <Button type="submit" variant="secondary">Filter</Button>
         {filtered ? <a href={base} className="px-2 py-2 text-sm text-muted hover:text-ink">Clear</a> : null}
-        <span className="ml-auto flex items-center gap-2">
-          {list.total ? (
-            <a
-              href={`${base}/export?${exportQuery}`}
-              className={buttonClass("secondary", "md", "gap-1.5 px-3")}
-              data-testid="members-export"
-            >
-              <Download className="size-4" aria-hidden /> Export CSV
-            </a>
-          ) : null}
-          {add}
-        </span>
       </form>
 
       {list.total === 0 ? (

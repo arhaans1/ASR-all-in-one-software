@@ -123,7 +123,7 @@ export function LibraryTemplateEditor({ agencyId, initial }: { agencyId: string;
           <li key={t.key} className="rounded-xl border border-line p-3" data-testid={`template-tab-${t.key}`}>
             <div className="flex flex-wrap items-center gap-2">
               <Folder className="size-5 shrink-0 fill-brand-soft text-brand" aria-hidden />
-              <Input aria-label="Tab name" value={t.name} onChange={(e) => setTab(i, { name: e.target.value })} className="h-8 max-w-xs flex-1" maxLength={80} />
+              <Input aria-label="Tab name" value={t.name} onChange={(e) => setTab(i, { name: e.target.value })} className="h-8 min-w-0 grow basis-0 max-sm:basis-[calc(100%-1.75rem)] sm:max-w-xs" maxLength={80} />
               <FilesPicker label={t.name} value={t.files ?? []} onChange={(v) => setTab(i, { files: v })} />
               <label className="flex items-center gap-1 text-xs text-muted">
                 <input type="checkbox" checked={!!t.funnels} onChange={(e) => flagOnly(i, "funnels", e.target.checked)} /> <Rocket className="size-3.5" /> Funnels go here
@@ -143,11 +143,11 @@ export function LibraryTemplateEditor({ agencyId, initial }: { agencyId: string;
                 </Button>
               </span>
             </div>
-            <ul className="mt-2 space-y-1.5 pl-7">
+            <ul className="mt-2 space-y-1.5 pl-3 sm:pl-7">
               {(t.children ?? []).map((c, j) => (
                 <li key={c.key} className="flex flex-wrap items-center gap-2">
                   <Folder className="size-4 shrink-0 text-muted" aria-hidden />
-                  <Input aria-label={`Folder name in ${t.name}`} value={c.name} onChange={(e) => setChild(i, j, { name: e.target.value })} className="h-8 max-w-xs flex-1" maxLength={80} />
+                  <Input aria-label={`Folder name in ${t.name}`} value={c.name} onChange={(e) => setChild(i, j, { name: e.target.value })} className="h-8 min-w-0 grow basis-0 max-sm:basis-[calc(100%-1.5rem)] sm:max-w-xs" maxLength={80} />
                   <FilesPicker label={c.name} value={c.files ?? []} onChange={(v) => setChild(i, j, { files: v })} />
                   <span className="ml-auto flex items-center gap-1">
                     <Button type="button" variant="ghost" size="sm" aria-label={`Move ${c.name} up`} disabled={j === 0} onClick={() => setTab(i, { children: move(t.children ?? [], j, -1) })}>

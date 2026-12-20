@@ -160,6 +160,10 @@ export function PageBuilder({
   // After a change made elsewhere reloads the builder (it remounts), the same panel stays open, e.g. the AI chat.
   const [rail, setRail] = useState<RailTab>(() => railAfterReload.get(pageId)?.rail ?? "add");
   const [railOpen, setRailOpen] = useState(() => railAfterReload.get(pageId)?.open ?? true);
+  // On a phone the Add panel would cover the page: it starts closed there and opens over the canvas.
+  useEffect(() => {
+    if (!railAfterReload.has(pageId) && window.matchMedia("(max-width: 639px)").matches) setRailOpen(false);
+  }, [pageId]);
   useEffect(() => void railAfterReload.delete(pageId), [pageId]);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("content");
@@ -983,7 +987,7 @@ export function PageBuilder({
           </DropdownMenu>
         </nav>
         <div className="mx-auto flex items-center gap-1">
-          <div role="radiogroup" aria-label="Device" className="flex rounded-md border border-line p-0.5">
+          <div role="radiogroup" aria-label="Device" className="hidden rounded-md border border-line p-0.5 sm:flex">
             {DEVICES.map((d) => {
               const Icon = DEVICE_ICONS[d];
               return (
@@ -1000,7 +1004,7 @@ export function PageBuilder({
             <option value="1">100%</option>
             <option value="1.25">125%</option>
           </select>
-          <div className="ml-1 flex items-center">
+          <div className="ml-1 hidden items-center sm:flex">
             <IconButton label="Undo" hint="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => step("undo")}><Undo2 /></IconButton>
             <IconButton label="Redo" hint="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => step("redo")}><Redo2 /></IconButton>
           </div>
@@ -1060,7 +1064,10 @@ export function PageBuilder({
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <p className="border-b border-line bg-surface-muted px-3 py-1.5 text-xs text-muted sm:hidden" data-testid="builder-phone-note">
+        The page builder works best on a computer or tablet. Here you can make small edits, preview and publish.
+      </p>
+      <div className="relative flex min-h-0 flex-1">
         {/* Left rail */}
         <nav aria-label="Builder panels" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-2">
           {RAIL_TABS.map((t) => (
@@ -1083,7 +1090,7 @@ export function PageBuilder({
           ))}
         </nav>
         {railOpen ? (
-          <aside className="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface" aria-label={RAIL_TABS.find((t) => t.key === rail)?.label}>
+          <aside className="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface max-sm:absolute max-sm:inset-y-0 max-sm:left-14 max-sm:z-20 max-sm:w-[min(18rem,calc(100vw-3.5rem))] max-sm:shadow-lg" aria-label={RAIL_TABS.find((t) => t.key === rail)?.label}>
             {rail === "add" ? (
               <AddPanel
                 onPointerDown={(item: CatalogItem, e) => startDrag({ kind: "new", key: item.key, type: item.template().type, label: item.label }, e, false)}

@@ -12,7 +12,7 @@ export function RevenueRangePicker({ base, range, extra }: { base: string; range
   const keep = extra ? Object.entries(extra).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("") : "";
   return (
     <div className="flex flex-col gap-2">
-      <nav className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 text-sm" aria-label="Date range">
+      <nav className="flex flex-wrap gap-1 pb-1 text-sm" aria-label="Date range">
         {(Object.keys(RANGE_PRESETS) as (keyof typeof RANGE_PRESETS)[]).map((k) => (
           <Link
             key={k}

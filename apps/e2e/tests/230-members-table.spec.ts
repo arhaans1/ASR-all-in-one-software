@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace, unique } from "./helpers";
 
-// Members & access's table (docs/COURSES.md "Members table"): every count, sorting by a column, the CSV export, and a
+// Members & access's table (docs/COURSES.md "Members table"): every count (behind "All columns"), sorting by a column, the CSV export, and a
 // course's lesson-by-lesson progress export from Analytics.
 test("members table: counts, sort, CSV export and lesson progress export", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Roster");
@@ -38,6 +38,9 @@ test("members table: counts, sort, CSV export and lesson progress export", async
   await page.goto(`/s/${subAccountId}/learning/members`);
   const table = page.getByTestId("portal-members");
   const meera = table.locator("tr[data-member]", { hasText: "Meera Iyer" });
+  // The counts are behind "All columns", which the browser remembers.
+  await expect(meera.locator('[data-col="watch"]')).toHaveCount(0);
+  await table.getByTestId("members-all-columns").click();
   await expect(meera.locator('[data-col="courses-done"]')).toHaveText("1");
   await expect(meera.locator('[data-col="modules"]')).toHaveText("1");
   await expect(meera.locator('[data-col="lessons"]')).toHaveText("1");
@@ -45,6 +48,8 @@ test("members table: counts, sort, CSV export and lesson progress export", async
   await expect(meera.locator('[data-col="active-days"]')).toHaveText("2");
   await expect(meera.locator('[data-col="level"]')).toHaveText("1");
   await expect(table.locator("tr[data-member]", { hasText: "Arjun Rao" }).locator('[data-col="watch"]')).toHaveText("—");
+  await page.reload();
+  await expect(meera.locator('[data-col="watch"]')).toHaveText("12m");
 
   // Sort by name, A to Z, then Z to A.
   await table.locator('[data-sort="name"]').click();

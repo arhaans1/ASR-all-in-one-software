@@ -4,8 +4,8 @@ import type { SocialPostItem } from "@asr/core";
 import { SOCIAL_STATUS_LABELS } from "@asr/core/social-client";
 import { ChevronLeft, ChevronRight, Film, Images } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { useRouter } from "next/navigation";
-import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, ButtonLink, cn } from "@/components/ui";
 import { rescheduleSocialPostAction } from "./actions";
@@ -48,6 +48,14 @@ export function PlannerCalendar({ subAccountId, posts, view, anchor, canMove }: 
   const [over, setOver] = useState<string | null>(null);
   const base = `/s/${subAccountId}/social`;
   const anchorDate = new Date(`${anchor}T12:00:00`);
+
+  // On a phone seven day columns are too narrow to read: open on the list unless a view was picked.
+  const pickedView = useSearchParams().get("view");
+  useEffect(() => {
+    if (!pickedView && window.matchMedia("(max-width: 639px)").matches) router.replace(`${base}?view=list&date=${anchor}`);
+    // Only when the page opens without a view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedView]);
 
   const byDay = useMemo(() => {
     const m = new Map<string, SocialPostItem[]>();

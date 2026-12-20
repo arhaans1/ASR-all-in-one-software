@@ -84,11 +84,14 @@ export default async function ConversationsPage({ params, searchParams }: { para
   return (
     <>
       <AutoRefresh every={thread?.messages.filter((m) => m.channel !== "note").at(-1)?.channel === "chat" ? 5_000 : 15_000} />
-      <PageHeader
-        title="Conversations"
-        description="Every email, WhatsApp message and team note with a contact, in one thread."
-        actions={<div className="flex flex-wrap gap-2"><ButtonLink href={`${base}/snippets`} variant="secondary" size="sm"><TextQuote /> Snippets</ButtonLink><ButtonLink href={`${base}/templates`} variant="secondary" size="sm"><MessageSquareText /> Templates</ButtonLink><ButtonLink href={`${base}/blocked`} variant="secondary" size="sm"><Ban /> Blocked</ButtonLink><ButtonLink href={`${base}/channels`} variant="secondary" size="sm"><Settings2 /> Channels</ButtonLink></div>}
-      />
+      {/* With a thread open on a phone or tablet the thread gets the whole screen (its back arrow returns to the list). */}
+      <div className={cn(thread && "max-lg:hidden")}>
+        <PageHeader
+          title="Conversations"
+          description="Every email, WhatsApp message and team note with a contact, in one thread."
+          actions={<div className="flex flex-wrap gap-2"><ButtonLink href={`${base}/snippets`} variant="secondary" size="sm"><TextQuote /> Snippets</ButtonLink><ButtonLink href={`${base}/templates`} variant="secondary" size="sm"><MessageSquareText /> Templates</ButtonLink><ButtonLink href={`${base}/blocked`} variant="secondary" size="sm"><Ban /> Blocked</ButtonLink><ButtonLink href={`${base}/channels`} variant="secondary" size="sm"><Settings2 /> Channels</ButtonLink></div>}
+        />
+      </div>
       {/* A fixed-height inbox on large screens: the list and the thread scroll on their own and the reply box stays in view. */}
       <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface shadow-xs lg:h-[calc(100dvh-12rem)] lg:min-h-[540px] lg:grid-cols-[360px_minmax(0,1fr)]">
         <aside className={cn("flex min-h-0 flex-col border-line lg:border-r", thread && "hidden lg:flex")}>

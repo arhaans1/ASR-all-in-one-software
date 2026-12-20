@@ -88,7 +88,7 @@ async function Overview({ subAccountId, tz, courses, community }: { subAccountId
       <Card>
         <CardHeader title="When members are active" description="Visits, posts, comments and completed lessons in the last 90 days" />
         <CardBody>
-          <Heatmap cells={o.heatmap} label="Member activity by weekday and hour" unit="actions" />
+          <Heatmap cells={o.heatmap} label="Member activity by weekday and hour" unit="actions" zone={tz} />
         </CardBody>
       </Card>
     </>

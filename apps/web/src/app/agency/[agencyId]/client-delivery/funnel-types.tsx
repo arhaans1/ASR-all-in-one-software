@@ -47,7 +47,7 @@ export function FunnelTypesList({ agencyId, types, customised }: { agencyId: str
 
   const row = (t: FunnelTypeChoice, i: number) => (
     <li key={t.key} className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3" data-testid={`funnel-type-${t.key}`}>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-56">
         <p className="font-medium text-ink">{t.name}</p>
         <p className="text-xs text-muted">
           Launches “{t.projectName}” · {t.taskCount} tasks after onboarding

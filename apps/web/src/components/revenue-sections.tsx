@@ -20,7 +20,7 @@ export function RevenueMonthly({ r, money }: { r: Pick<SubAccountRevenue, "month
     <CardBody>
       <DailyBars points={r.monthly.map((m) => ({ day: m.month, value: Math.max(0, m.net) }))} format={money} label="Net revenue per month" xLabel={monthName} every={r.monthly.length > 18 ? 3 : r.monthly.length > 12 ? 2 : 1} />
       <div className={`${table.wrap} mt-4`}>
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Month</th>
@@ -34,12 +34,12 @@ export function RevenueMonthly({ r, money }: { r: Pick<SubAccountRevenue, "month
           <tbody>
             {[...r.monthly].reverse().map((m) => (
               <tr key={m.month} className={table.row}>
-                <td className={table.td}>{MONTH_LONG.format(new Date(`${m.month}-01T00:00:00Z`))}</td>
-                <td className={`${table.td} text-right tabular-nums`}>{num(m.orders)}</td>
-                <td className={`${table.td} text-right tabular-nums`}>{money(m.oneTime)}</td>
-                <td className={`${table.td} text-right tabular-nums`}>{money(m.recurring)}</td>
-                <td className={`${table.td} text-right tabular-nums text-muted`}>{m.refunds ? `−${money(m.refunds)}` : "—"}</td>
-                <td className={`${table.td} text-right font-medium tabular-nums`}>{money(m.net)}</td>
+                <td className={`${table.td} font-medium`} data-main="">{MONTH_LONG.format(new Date(`${m.month}-01T00:00:00Z`))}</td>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Orders">{num(m.orders)}</td>
+                <td className={`${table.td} text-right tabular-nums`} data-label="One-time">{money(m.oneTime)}</td>
+                <td className={`${table.td} text-right tabular-nums`} data-label="Recurring">{money(m.recurring)}</td>
+                <td className={`${table.td} text-right tabular-nums text-muted`} data-label="Refunds">{m.refunds ? `−${money(m.refunds)}` : "—"}</td>
+                <td className={`${table.td} text-right font-medium tabular-nums`} data-actions="">{money(m.net)}</td>
               </tr>
             ))}
           </tbody>
@@ -62,7 +62,7 @@ export function RevenueProducts({ r, money, roleHint }: { r: Pick<SubAccountReve
     <Card>
       <CardHeader title="Products" description="Order bumps are their own line. Refunds count against the main product." />
       <div className="overflow-x-auto">
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Product</th>
@@ -77,12 +77,12 @@ export function RevenueProducts({ r, money, roleHint }: { r: Pick<SubAccountReve
             ) : (
               r.products.map((x, i) => (
                 <tr key={`${x.productId}-${x.role}-${i}`} className={table.row}>
-                  <td className={table.td}>
+                  <td className={table.td} data-main="">
                     <span className="text-ink">{x.name}</span> <Badge>{SALES_ROLES[x.role]}</Badge>
                   </td>
-                  <td className={`${table.td} text-right tabular-nums`}>{num(x.units)}</td>
-                  <td className={`${table.td} text-right tabular-nums`}>{money(x.revenue)}</td>
-                  <td className={`${table.td} text-right tabular-nums text-muted`}>{x.refunds ? `−${money(x.refunds)}` : "—"}</td>
+                  <td className={`${table.td} text-right tabular-nums`} data-label="Sold">{num(x.units)}</td>
+                  <td className={`${table.td} text-right tabular-nums`} data-label="Revenue">{money(x.revenue)}</td>
+                  <td className={`${table.td} text-right tabular-nums text-muted`} data-label="Refunds">{x.refunds ? `−${money(x.refunds)}` : "—"}</td>
                 </tr>
               ))
             )}
@@ -120,7 +120,7 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
     <Card>
       <CardHeader title="Upcoming renewals" description="Charges due in the next 30 days." />
       <div className="overflow-x-auto">
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Date</th>
@@ -135,14 +135,14 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
             ) : (
               p.renewals.slice(0, 200).map((x) => (
                 <tr key={x.subscriptionId} className={table.row}>
-                  <td className={`${table.td} whitespace-nowrap`}>{DAY.format(x.at)}</td>
-                  <td className={table.td}>
+                  <td className={`${table.td} whitespace-nowrap`} data-label="Date">{DAY.format(x.at)}</td>
+                  <td className={table.td} data-main="">
                     {x.contactId && contactHref ? <Link href={contactHref(x.contactId)} className="text-ink hover:underline">{x.buyer}</Link> : x.buyer}
                   </td>
-                  <td className={table.td}>
+                  <td className={table.td} data-label="Product">
                     {x.product} {x.kind !== "renewal" ? <Badge tone={x.kind === "trial ends" ? "brand" : "neutral"}>{x.kind === "trial ends" ? "Trial ends" : "Instalment"}</Badge> : null}
                   </td>
-                  <td className={`${table.td} text-right tabular-nums`}>{money(x.amount)}</td>
+                  <td className={`${table.td} text-right tabular-nums`} data-actions="">{money(x.amount)}</td>
                 </tr>
               ))
             )}
@@ -156,7 +156,7 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
         description={`${num(p.stopped.cancelled)} cancelled and ${num(p.stopped.completed)} finished instalment plans in this period. ${num(p.stopped.failing)} failing now${p.stopped.atRiskMrr ? ` (${money(p.stopped.atRiskMrr)} MRR at risk)` : ""}.${p.stopped.paused ? ` ${num(p.stopped.paused)} paused (${money(p.stopped.pausedMrr)} MRR on hold).` : ""}`}
       />
       <div className="overflow-x-auto">
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Buyer</th>
@@ -171,15 +171,15 @@ export function RevenuePlans({ r, money, contactHref, title = "Subscriptions and
             ) : (
               p.stopped.rows.slice(0, 200).map((x) => (
                 <tr key={x.subscriptionId} className={table.row}>
-                  <td className={table.td}>
+                  <td className={table.td} data-main="">
                     {x.contactId && contactHref ? <Link href={contactHref(x.contactId)} className="text-ink hover:underline">{x.buyer}</Link> : x.buyer}
                   </td>
-                  <td className={table.td}>{x.product}</td>
-                  <td className={table.td}>
+                  <td className={table.td} data-label="Product">{x.product}</td>
+                  <td className={table.td} data-label="Status">
                     <Badge tone={x.why === "Cancelled" ? "neutral" : x.why === "Paused" ? "warning" : "danger"}>{x.why}</Badge>
                     {x.at ? <span className="ml-1 text-xs text-muted">{DAY.format(x.at)}</span> : null}
                   </td>
-                  <td className={`${table.td} text-right tabular-nums`}>{x.monthly ? money(x.monthly) : "—"}</td>
+                  <td className={`${table.td} text-right tabular-nums`} data-label="MRR">{x.monthly ? money(x.monthly) : "—"}</td>
                 </tr>
               ))
             )}

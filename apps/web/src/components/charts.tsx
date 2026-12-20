@@ -31,8 +31,10 @@ export function DailyBars({ points, format, label, xLabel, every }: { points: { 
         </div>
       </div>
       <div className="mt-1 flex text-[11px] text-muted" aria-hidden>
+        {/* A label may be wider than its bar on a phone: it spills over its unlabelled neighbours, and the first and last
+            stay inside the chart. */}
         {points.map((p, i) => (
-          <span key={p.day} className="flex-1 text-center">{(points.length - 1 - i) % labelEvery === 0 ? name(p.day) : ""}</span>
+          <span key={p.day} className={cn("flex min-w-0 flex-1 whitespace-nowrap", i === 0 ? "justify-start" : i === points.length - 1 ? "justify-end" : "justify-center")}>{(points.length - 1 - i) % labelEvery === 0 ? name(p.day) : ""}</span>
         ))}
       </div>
       <details className="mt-2 text-xs text-muted">
@@ -84,9 +86,10 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /**
  * Weekday × hour heatmap (one hue, light → dark by count; empty cells in the muted surface), a hover tooltip per cell,
- * the busiest slot named under it, and a table view. `cells[day][hour]`, Monday first.
+ * the busiest slot named under it, and a table view. `cells[day][hour]`, Monday first, in `zone` when given (named in the
+ * caption). All 24 hours fit on a phone, so the busiest slot is always on screen.
  */
-export function Heatmap({ cells, label, unit }: { cells: number[][]; label: string; unit: string }) {
+export function Heatmap({ cells, label, unit, zone }: { cells: number[][]; label: string; unit: string; zone?: string }) {
   const max = Math.max(0, ...cells.flat());
   const hour = (h: number) => (h === 0 ? "12am" : h < 12 ? `${h}am` : h === 12 ? "12pm" : `${h - 12}pm`);
   let best: [number, number] | null = null;
@@ -95,7 +98,7 @@ export function Heatmap({ cells, label, unit }: { cells: number[][]; label: stri
   return (
     <figure>
       <div role="img" aria-label={`${label}${top ? `: busiest on ${WEEKDAYS[top[0]]} at ${hour(top[1])}` : ": no activity yet"}`} className="overflow-x-auto">
-        <div className="grid min-w-[560px] grid-cols-[2.5rem_repeat(24,minmax(0,1fr))] gap-[2px] text-[11px] text-muted">
+        <div className="grid grid-cols-[2rem_repeat(24,minmax(0,1fr))] gap-px text-[11px] text-muted sm:min-w-[560px] sm:grid-cols-[2.5rem_repeat(24,minmax(0,1fr))] sm:gap-[2px]">
           {cells.map((row, d) => (
             <div key={d} className="contents">
               <span className="pr-1 leading-5" aria-hidden>{WEEKDAYS[d]}</span>
@@ -111,11 +114,11 @@ export function Heatmap({ cells, label, unit }: { cells: number[][]; label: stri
           ))}
           <span aria-hidden />
           {Array.from({ length: 24 }, (_, h) => (
-            <span key={h} className="text-center" aria-hidden>{h % 6 === 0 ? hour(h) : ""}</span>
+            <span key={h} className="flex min-w-0 justify-center whitespace-nowrap" aria-hidden>{h % 6 === 0 ? hour(h) : ""}</span>
           ))}
         </div>
       </div>
-      <figcaption className="mt-2 text-xs text-muted">{top ? `Busiest: ${WEEKDAYS[top[0]]} around ${hour(top[1])}.` : "No activity yet."}</figcaption>
+      <figcaption className="mt-2 text-xs text-muted">{top ? `Busiest: ${WEEKDAYS[top[0]]} around ${hour(top[1])}${zone ? ` (${zone.replace(/_/g, " ")} time)` : ""}.` : "No activity yet."}</figcaption>
       <details className="mt-2 text-xs text-muted">
         <summary className="cursor-pointer">Show as table</summary>
         <table className="mt-1 w-full">

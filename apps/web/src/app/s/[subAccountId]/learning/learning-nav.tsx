@@ -41,7 +41,7 @@ export function LearningNav({
         }
       />
       <div className="mb-6">
-        <PillTabs label="Courses & Community" tabs={tabs.map((t) => ({ href: `${base}${t.path}`, label: t.label, on: t === at }))} />
+        <PillTabs wrap label="Courses & Community" tabs={tabs.map((t) => ({ href: `${base}${t.path}`, label: t.label, on: t === at }))} />
       </div>
     </>
   );
