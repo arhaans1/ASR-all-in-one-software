@@ -4,6 +4,7 @@ import { db, eventually, newWorkspace, unique } from "./helpers";
 test("website chat: a visitor starts a chat, the team replies from Conversations, the visitor sees it and answers", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Chat");
   await page.goto(`/s/${subAccountId}/conversations/channels`);
+  await page.getByRole("tab", { name: /chat and AI/ }).click();
   await page.getByRole("button", { name: "Set up chat" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Title").fill("Talk to Chat Clinic");

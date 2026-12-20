@@ -5,6 +5,7 @@ import { db, newWorkspace } from "./helpers";
 test("website chat: office hours show an away message outside them, and the button can sit on the left", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Away");
   await page.goto(`/s/${subAccountId}/conversations/channels`);
+  await page.getByRole("tab", { name: /chat and AI/ }).click();
   await page.getByRole("button", { name: "Set up chat" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Title").fill("Talk to Away Clinic");
