@@ -99,7 +99,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const summary = summarizeProject(project.phases);
   // Required steps first: only they hold the lock.
   const missing = ws.checklist.filter((c) => !c.done).sort((a, b) => Number(b.required) - Number(a.required));
-  const journey = buildJourney(summary);
+  const journey = buildJourney(summary, new Date(), project.createdAt);
   const href = (v: View) => `${base}/dashboard/project?${new URLSearchParams({ ...(sp.project ? { project: sp.project } : {}), ...(v === "list" ? {} : { view: v }) })}`;
 
   // The client's own tasks after onboarding (approvals, recordings, handover), each with its short guide.

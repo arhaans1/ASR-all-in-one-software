@@ -7,6 +7,7 @@ test("share links have a QR code with PNG and SVG downloads: a form's link and a
   await page.goto(`/s/${subAccountId}/forms`);
   await page.getByRole("button", { name: "New form" }).first().click();
   await page.getByRole("dialog").getByLabel("Name").fill("Yoga Enquiry");
+  await page.getByRole("dialog").getByLabel("Accept responses right away").check();
   await page.getByRole("dialog").getByRole("button", { name: "Create form" }).click();
   await page.waitForURL(/forms\/[0-9a-f-]{36}/);
   const formId = /forms\/([0-9a-f-]{36})/.exec(page.url())![1]!;

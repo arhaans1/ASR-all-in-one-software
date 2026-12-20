@@ -3,6 +3,7 @@
 import {
   createReviewLink,
   createStudioItem,
+  deleteStudioItem,
   getStudioItem,
   importStudioDocuments,
   guestComment,
@@ -53,6 +54,16 @@ export async function saveStudioItemAction(subAccountId: string, itemId: string,
     await requireModule(subAccountId, "project_studio");
     await asUser((tx) => updateStudioItem(tx, itemId, { title, content: textToContent(text) }));
     revalidatePath(path(subAccountId, itemId));
+    return null;
+  });
+}
+
+/** Deletes a draft; its review links stop working first (deleteStudioItem). */
+export async function deleteStudioItemAction(subAccountId: string, itemId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "project_studio");
+    await asUser((tx) => deleteStudioItem(tx, subAccountId, itemId));
+    revalidatePath(path(subAccountId));
     return null;
   });
 }

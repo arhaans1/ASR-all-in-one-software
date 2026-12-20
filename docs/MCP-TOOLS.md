@@ -844,7 +844,7 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `resend_team_invitation` | Emails a pending invitation again with a fresh link (the old one stops working) and returns the link. Only invitations of this client account. |
 | `revoke_team_invitation` | Cancels a pending invitation of this client account. |
 | `remove_team_member` | Removes someone from the client account's team (admins); not yourself and not the only admin. |
-| `delete_course` | Deletes a course with its content, students' access and progress (admins). |
+| `delete_course` | Deletes a course with its content, students' access and progress (admins); `delete_group` also deletes its discussion group. |
 | `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
 | `set_course_order` | Sets the whole order at once (every module, each with all its lesson ids); a lesson listed under another module moves there. |
@@ -1237,6 +1237,7 @@ Documents in Project Studio (Project Studio turned on for the person; the databa
 | `get_studio_document` | Title and text, the current review (status, message, the copy under review) with comments, guest review links (never the link itself) and saved versions. Read-only. |
 | `create_studio_document` | A draft with `title` and optional `text` (a blank line starts a paragraph; a line that's only an image link becomes an image). |
 | `update_studio_document` | New `title` and/or `text`; only what's passed changes. The earlier text is kept as a version. |
+| `delete_studio_document` | Deletes a document for good, with its versions (people who can edit Project Studio); its review links stop working first. |
 | `restore_studio_version` | Brings back a `version`; the current text is kept too. |
 | `comment_on_studio_review` | A general comment on a document in review. |
 | `edit_studio_review_copy` | Replaces the copy under review (`text`). |

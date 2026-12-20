@@ -37,6 +37,8 @@ async function fakePush(page: Page) {
     }
     Object.defineProperty(Notification, "permission", { get: perm });
     Notification.requestPermission = async () => {
+      // "e2e-quiet": the browser never shows its question (the promise never settles).
+      if (localStorage.getItem("e2e-quiet")) return new Promise<NotificationPermission>(() => undefined);
       localStorage.setItem("e2e-perm", "granted");
       return "granted";
     };
@@ -94,6 +96,36 @@ test("notifications gate: blocked shows the unblock steps, and Check again lets 
   await expect(gate).toHaveAttribute("data-notifications-gate", "denied");
 
   // Allowed in the browser's settings: Check again subscribes this device and the agency opens.
+  await page.evaluate(() => localStorage.setItem("e2e-perm", "granted"));
+  await gate.getByTestId("gate-check-again").click();
+  await expect(gate).toBeHidden();
+  await expect.poll(async () => (await db`select 1 from public.push_subscriptions where endpoint = ${fake.endpoint}`).length).toBe(1);
+});
+
+test("notifications gate: a browser that never asks gets the steps after 10 seconds, and Check again lets the person in", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fake = await fakePush(page);
+  const { subAccountId } = await newWorkspace(page, "GateQuiet");
+  await gateOn(page);
+  await page.evaluate(() => localStorage.setItem("e2e-quiet", "1"));
+
+  await page.goto(`/s/${subAccountId}/contacts`);
+  const gate = page.locator("[data-notifications-gate]");
+  await gate.getByTestId("gate-turn-on").click();
+  // No spinner forever: after the wait, the steps and Check again.
+  await expect(gate).toHaveAttribute("data-notifications-gate", "quiet", { timeout: 15_000 });
+  await expect(gate).toContainText("Your browser didn't ask");
+  await expect(gate.getByTestId("gate-unblock-steps")).toBeVisible();
+  await expect(gate.getByTestId("gate-ask-again")).toBeVisible();
+  await shot(page, "03-gate-quiet");
+
+  // Still not allowed: Check again says so and stays.
+  await gate.getByTestId("gate-check-again").click();
+  await expect(gate.getByRole("alert")).toContainText("still aren't allowed");
+  await expect(gate).toHaveAttribute("data-notifications-gate", "quiet");
+
+  // Allowed in the site settings: Check again lets them in.
   await page.evaluate(() => localStorage.setItem("e2e-perm", "granted"));
   await gate.getByTestId("gate-check-again").click();
   await expect(gate).toBeHidden();

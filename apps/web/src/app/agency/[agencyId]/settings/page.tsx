@@ -60,7 +60,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
         <Card id="brand">
           <CardHeader title="Brand" description="Name and colour used across the app." />
           <CardBody>
-            <ActionForm action={updateAgencySettingsAction.bind(null, agencyId)} className="space-y-5">
+            <ActionForm action={updateAgencySettingsAction.bind(null, agencyId)} className="space-y-5" guardUnsaved>
               <Field label="Agency name" name="name" defaultValue={ctx.agency.name} required minLength={2} maxLength={100} />
               <BrandColorField defaultValue={brand.primaryColor ?? DEFAULT_BRAND_COLOR} />
               <div className="flex justify-end border-t border-line pt-4">

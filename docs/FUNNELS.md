@@ -28,7 +28,7 @@ transaction (as the signed-in admin, so RLS applies) and creates, in order:
 6. the forms' redirect to their next step (e.g. the thank-you page);
 7. the automations (drafts), in a folder on the Automations page named after the funnel;
 8. the steps, in order;
-9. the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`, so `{{custom_values.*}}` tags work. The most recently saved funnel wins: these are per account, while `{{funnel.*}}` is per funnel.
+9. the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`, so `{{custom_values.*}}` tags work. These are per account, while `{{funnel.*}}` is per funnel: a new funnel only fills ones that are empty, and saving a funnel's settings sets the ones it has a value for (never blanking one another funnel filled).
 
 `funnels.assets` records the ids of what was created, so the funnel can publish it all, re-point (or, when asked,
 reset) its automations, and let the runner find "the funnel this workflow belongs to".

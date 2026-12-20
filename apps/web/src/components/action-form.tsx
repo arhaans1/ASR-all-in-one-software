@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { ActionState } from "@/lib/actions";
 import { CopyLink } from "./copy-link";
+import { useUnsavedChanges } from "./unsaved-changes";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./ui/button";
 
 type Props = {
@@ -17,6 +18,8 @@ type Props = {
   successMessage?: string;
   /** Called after a successful submit, e.g. to close a dialog. */
   onSuccess?: () => void;
+  /** Asks before leaving the page with edits that weren't saved (docs: components/unsaved-changes.ts). */
+  guardUnsaved?: boolean;
 };
 
 const PendingContext = createContext(false);
@@ -31,7 +34,10 @@ export const useActionFormState = () => useContext(StateContext);
  * Submits through onSubmit rather than the `action` prop on purpose: React resets a form after
  * an `action` completes, which would wipe what the user typed when the server returns an error.
  */
-export function ActionForm({ action, children, className, resetOnSuccess, successMessage, onSuccess }: Props) {
+export function ActionForm({ action, children, className, resetOnSuccess, successMessage, onSuccess, guardUnsaved }: Props) {
+  // Typed in since the last successful save (only read when guardUnsaved is on).
+  const edited = useRef(false);
+  useUnsavedChanges(() => !!guardUnsaved && edited.current);
   // Toast as soon as the server answers, not after the page redraws: the form may not exist then
   // (e.g. "add the first field" replaces the empty state that contained this form).
   // Locked from the click until the action returns: a fast double click arrives before React re-renders
@@ -63,6 +69,7 @@ export function ActionForm({ action, children, className, resetOnSuccess, succes
   useEffect(() => {
     if (!state?.ok || state.at === lastHandled.current) return;
     lastHandled.current = state.at;
+    edited.current = false;
     if (resetOnSuccess) ref.current?.reset();
     onSuccess?.();
   }, [state, resetOnSuccess, onSuccess]);
@@ -71,6 +78,8 @@ export function ActionForm({ action, children, className, resetOnSuccess, succes
     <form
       ref={ref}
       className={className}
+      onInput={() => (edited.current = true)}
+      onChange={() => (edited.current = true)}
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || busy.current) return;

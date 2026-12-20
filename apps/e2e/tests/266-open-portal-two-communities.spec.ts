@@ -59,7 +59,10 @@ test("Open member portal with two communities: open-portal, the button and /lear
   await vipTab.waitForURL(new RegExp(`/learn/${vipSlug}/?$`));
   await expect(vipTab.getByRole("button", { name: "Account menu" })).toBeVisible();
   await vipTab.close();
+  // The pick is saved by a server action: wait for it to answer before a new tab reads the remembered community.
+  const picked = page.waitForResponse((r) => r.request().method() === "POST" && !!r.request().headers()["next-action"]);
   await page.getByLabel("Community you're working on").selectOption(subAccountId);
+  await picked;
   await expect(page.getByLabel("Community you're working on")).toHaveValue(subAccountId);
   const mainTab = await page.context().newPage();
   await mainTab.goto(page.url());

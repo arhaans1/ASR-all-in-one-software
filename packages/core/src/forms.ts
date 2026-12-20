@@ -88,7 +88,7 @@ export async function createForm(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
   name: string,
-  initial: { fields?: FormField[]; settings?: Partial<FormSettings> } = {},
+  initial: { fields?: FormField[]; settings?: Partial<FormSettings>; status?: "active" | "paused" } = {},
 ) {
   try {
     const settings = { ...NEW_FORM_SETTINGS, ...initial.settings };
@@ -101,6 +101,7 @@ export async function createForm(
         name: nameInput.parse(name),
         fields,
         settings,
+        ...(initial.status ? { status: initial.status } : {}),
         createdBy: scope.userId,
       })
       .returning({ id: forms.id });

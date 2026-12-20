@@ -1,5 +1,5 @@
 import { reviewComments, reviewLinks, reviewRequests, studioItems, type StudioContent, type UserTx } from "@asr/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { UserFacingError } from "./errors";
 import { guarded } from "./permissions";
@@ -124,6 +124,26 @@ export async function updateStudioItem(tx: UserTx, itemId: string, input: { titl
     .where(eq(studioItems.id, itemId))
     .returning({ id: studioItems.id });
   if (!rows.length) throw new UserFacingError("You can't edit this draft.");
+}
+
+/**
+ * Deletes a draft (people who can edit Project Studio; RLS). Its review links stop working first, so a client's link
+ * can't open a deleted draft's copy: that takes "Send for review" rights, like revoking a link by hand.
+ */
+export async function deleteStudioItem(tx: UserTx, subAccountId: string, itemId: string) {
+  return guarded(async () => {
+    const [item] = await tx.select({ id: studioItems.id, itemType: studioItems.itemType }).from(studioItems).where(and(eq(studioItems.subAccountId, subAccountId), eq(studioItems.id, itemId)));
+    if (!item) throw new UserFacingError("Draft not found.");
+    const reviews = await tx.select({ id: reviewRequests.id }).from(reviewRequests).where(and(eq(reviewRequests.subAccountId, subAccountId), eq(reviewRequests.itemType, item.itemType), eq(reviewRequests.itemId, item.id)));
+    if (reviews.length) {
+      const [can] = await tx.execute<{ ok: boolean }>(sql`select (app.can(${subAccountId}::uuid, 'project_studio.send_for_review') or app.platform_sub_access(${subAccountId}::uuid)) as ok`);
+      if (!can?.ok) throw new UserFacingError("It has been sent for review, so only someone who can send drafts for review can delete it.");
+      const links = await tx.select({ id: reviewLinks.id }).from(reviewLinks).where(and(inArray(reviewLinks.reviewRequestId, reviews.map((r) => r.id)), isNull(reviewLinks.revokedAt)));
+      for (const l of links) await tx.execute(sql`select app.revoke_review_link(${l.id}::uuid)`);
+    }
+    const gone = await tx.delete(studioItems).where(and(eq(studioItems.subAccountId, subAccountId), eq(studioItems.id, item.id))).returning({ id: studioItems.id });
+    if (!gone.length) throw new UserFacingError("Only people who can edit Project Studio can delete drafts.");
+  });
 }
 
 export async function getStudioItem(tx: UserTx, subAccountId: string, itemId: string) {

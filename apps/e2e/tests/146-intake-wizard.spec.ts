@@ -9,7 +9,7 @@ test("onboarding wizard: steps in order with Next and Back, answers save and the
   const wizard = page.getByTestId("intake-wizard");
   const steps = wizard.getByRole("list", { name: "Steps" }).getByRole("button");
   await expect(steps).toHaveText([/Your details/, /Business/, /Domain/, /Payment/, /Meta access/, /A\. Who you help/, /B\. Your method/, /C\. Difference/, /D\. Offer & proof/, /Files/]);
-  await expect(wizard.getByText("Step 1 of 10")).toBeVisible();
+  await expect(wizard.getByText("Part 1 of 10")).toBeVisible();
   await expect(wizard.getByRole("button", { name: "Back" })).toBeDisabled();
 
   // Autosave, then Next.
@@ -51,7 +51,7 @@ test("onboarding wizard: steps in order with Next and Back, answers save and the
 
   // The last step is the files, with Submit.
   await steps.filter({ hasText: "Files" }).click();
-  await expect(wizard.getByText("Step 10 of 10")).toBeVisible();
+  await expect(wizard.getByText("Part 10 of 10")).toBeVisible();
   await expect(wizard.getByRole("button", { name: "Submit" })).toBeVisible();
   await expect(wizard.getByRole("button", { name: "Next" })).toHaveCount(0);
 

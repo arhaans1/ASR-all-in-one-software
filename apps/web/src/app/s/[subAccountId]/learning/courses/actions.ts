@@ -124,10 +124,10 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
   });
 }
 
-export async function deleteCourseAction(sub: string, courseId: string, _: ActionState): Promise<ActionState> {
+export async function deleteCourseAction(sub: string, courseId: string, _: ActionState, form?: FormData): Promise<ActionState> {
   const state = await runAction(async () => {
     await scope(sub);
-    await asUser((tx) => deleteCourse(tx, sub, courseId));
+    await asUser((tx) => deleteCourse(tx, sub, courseId, { withGroup: form?.get("withGroup") === "on" }));
   });
   if (state?.error) return state;
   redirect(path(sub));

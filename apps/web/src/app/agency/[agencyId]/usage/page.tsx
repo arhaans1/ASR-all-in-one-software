@@ -348,7 +348,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             <tbody>
               {email.map((r) => (
                 <tr key={r.subAccountId} className="border-t border-line">
-                  <td className="py-2 pr-3 text-ink">{r.name}</td>
+                  <td className="py-2 pr-3 text-ink">{r.name}{r.deleted ? <span className="block text-xs text-muted">Deleted</span> : null}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{r.sent.toLocaleString("en-IN")}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">
                     {r.delivered.toLocaleString("en-IN")}
@@ -363,7 +363,9 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                   <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")}>{rate(r.bounced, r.sent)}%{r.bounced ? <span className="block text-xs text-muted">{r.bounced.toLocaleString("en-IN")} bounced</span> : null}</td>
                   <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.complained, r.sent) > 0.1 && "text-danger")}>{rate(r.complained, r.sent)}%</td>
                   <td className="py-2 pr-3">
-                    {canCap ? (
+                    {r.deleted ? (
+                      <span className="text-muted">—</span>
+                    ) : canCap ? (
                       <ActionForm action={setEmailCapAction.bind(null, agencyId, r.subAccountId)} className="flex items-center gap-1">
                         <input
                           name="cap"

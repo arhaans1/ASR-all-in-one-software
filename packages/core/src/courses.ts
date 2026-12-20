@@ -136,8 +136,14 @@ export async function setCourseUnlockLevel(tx: UserTx, subAccountId: string, cou
   await tx.update(courses).set({ unlockLevel: v ?? null }).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);
 }
 
-export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: string) {
+/** `withGroup`: also delete its discussion group (as the person: their own RLS delete); left out, the group stays, unlinked. */
+export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: string, opts: { withGroup?: boolean } = {}) {
+  const [group] = opts.withGroup ? await tx.select({ id: communities.id }).from(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.courseId, courseId))) : [];
   await tx.delete(courses).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);
+  if (group) {
+    const gone = await tx.delete(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, group.id), eq(communities.kind, "group"))).returning({ id: communities.id }).catch(denied);
+    if (!gone.length) throw new UserFacingError("You can't delete its group, so nothing was deleted. Untick “Also delete its group”, or ask an admin.");
+  }
 }
 
 export async function addModule(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, title: string) {
@@ -513,7 +519,10 @@ export async function sendStudentLink(
   const body = what
     ? `${hi}\n\n${student.business_name} has given you access to ${what}.\n\nOpen it here (this link signs you in and works for 7 days):\n${link}\n\nAfter that, sign in any time at ${portal} with this email address: we'll email you a new link.`
     : `${hi}\n\nUse this link to open your courses (it works for 24 hours):\n${link}\n\nIf you didn't ask for it, you can ignore this email.`;
-  const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${body}) as id`);
+  // The copy kept in Conversations hides the link: anyone who can read the inbox could otherwise sign in as this member.
+  // Only the email itself carries it.
+  const kept = body.split(link).join("[sign-in link, only in the email]");
+  const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${kept}) as id`);
   if (!row?.id) return "failed";
   // They asked for it just now (or the team just gave them access), so it goes out even with Do not disturb on.
   const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true, portal: true };

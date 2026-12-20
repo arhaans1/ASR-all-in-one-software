@@ -38,7 +38,94 @@ const ENTITY_LABEL: Record<string, string> = {
   roles: "role",
   snapshots: "template",
   client_onboardings: "client onboarding",
+  // Client Hub and Team Chat (docs/COMM-HUB.md).
+  comm_messages: "Client Hub message",
+  comm_conversations: "Client Hub chat",
+  comm_conversation_members: "Client Hub chat member",
+  comm_topics: "Client Hub topic",
+  comm_attachments: "Client Hub file",
+  comm_tickets: "Client Hub ticket",
+  comm_meetings: "Client Hub meeting",
+  comm_calls: "call",
+  comm_callbacks: "callback request",
+  comm_voice_notes: "voice note",
+  comm_call_settings: "call settings",
+  team_chat_messages: "team chat message",
+  whatsapp_qr_auth: "WhatsApp (QR) sign-in data",
+  whatsapp_templates: "WhatsApp template",
+  messaging_channels: "messaging channel",
+  contact_tags: "contact tag",
+  contact_files: "contact file",
+  contact_calls: "call log",
+  form_submissions: "form response",
+  forms: "form",
+  funnels: "funnel",
+  funnel_steps: "funnel step",
+  pages: "page",
+  page_versions: "page version",
+  websites: "website",
+  workflows: "automation",
+  workflow_versions: "automation version",
+  broadcasts: "broadcast",
+  email_templates: "email template",
+  appointments: "appointment",
+  calendars: "calendar",
+  courses: "course",
+  course_modules: "course module",
+  course_lessons: "lesson",
+  course_enrollments: "course access",
+  communities: "community group",
+  community_posts: "community post",
+  community_comments: "community comment",
+  community_members: "community member",
+  products: "product",
+  orders: "order",
+  subscriptions: "subscription",
+  coupons: "coupon",
+  invoices: "invoice",
+  billing_documents: "document",
+  media_assets: "library file",
+  media_folders: "library folder",
+  projects: "project",
+  project_tasks: "project task",
+  project_phases: "project phase",
+  project_notes: "project note",
+  team_tasks: "team task",
+  team_notes: "team note",
+  studio_items: "Project Studio draft",
+  docs: "doc",
+  sheets: "sheet",
+  social_posts: "social post",
+  domains: "domain",
+  sending_domains: "email sending domain",
+  ai_jobs: "AI job",
+  ai_usage_events: "AI usage",
+  ai_price_book: "AI price",
+  api_tokens: "access key",
+  client_intake: "onboarding form answers",
+  client_intake_secrets: "onboarding login",
+  webinars: "webinar",
+  webinar_registrations: "webinar registration",
 };
+
+/** Tables whose rows are deleted by setting deleted_at, with no way back. */
+const SOFT_DELETED = new Set(["comm_messages", "team_chat_messages", "messages", "member_chat_messages"]);
+
+/** A table without a label above, in words: "meta_ad_accounts" → "Meta ad account". */
+export function auditEntityLabel(table: string): string {
+  return ENTITY_LABEL[table] ?? entityWords(table);
+}
+
+function entityWords(table: string): string {
+  const words = table
+    .replace(/^comm_/, "client_hub_")
+    .split("_")
+    .map((w) => ({ ai: "AI", meta: "Meta", whatsapp: "WhatsApp", qr: "(QR)", kb: "help", vsl: "VSL", client: "client", hub: "Hub" })[w] ?? w)
+    .join(" ")
+    .replace(/^client Hub/, "Client Hub");
+  // The last word in the singular: "messages" → "message", "categories" → "category" (not "status", "access").
+  return words.replace(/(\w+?)(ies|s)$/, (m, stem: string, end: string) => (/(ss|us|is)$/.test(m) ? m : end === "ies" ? `${stem}y` : stem));
+}
 
 const VERB: Record<string, string> = { insert: "added", update: "updated", delete: "deleted" };
 
@@ -54,6 +141,10 @@ const COLUMN_LABEL: Record<string, string> = {
   revoked_at: "cancelled",
   token_hash: "link",
   expires_at: "expiry",
+  deleted_at: "deleted",
+  archived_at: "archived",
+  body: "text",
+  edited_at: "edited",
 };
 
 export type AuditEntry = {
@@ -154,7 +245,9 @@ export async function listAuditLog(
     const changed = Array.isArray((r.metadata as { changed?: unknown }).changed)
       ? ((r.metadata as { changed: string[] }).changed ?? []).map((c) => COLUMN_LABEL[c] ?? c.replace(/_/g, " "))
       : [];
-    const entity = ENTITY_LABEL[r.entityType] ?? r.entityType.replace(/_/g, " ");
+    const entity = auditEntityLabel(r.entityType);
+    // Messages are deleted by setting deleted_at (and never brought back): "deleted", not "updated … (text, deleted)".
+    const softDeleted = r.action === "update" && SOFT_DELETED.has(r.entityType) && Array.isArray((r.metadata as { changed?: unknown }).changed) && (r.metadata as { changed: string[] }).changed.includes("deleted_at");
     return {
       id: r.id,
       at: r.at,
@@ -169,8 +262,8 @@ export async function listAuditLog(
         r.contactName ?? r.contactEmail ?? r.dealTitle ?? r.pipelineName ?? r.fieldLabel ?? r.valueName ?? r.targetName ??
         // Deleted messages and conversations carry their own (app.delete_conversation_message / app.delete_conversations).
         (typeof (r.metadata as { label?: unknown }).label === "string" ? (r.metadata as { label: string }).label : null),
-      changed,
-      summary: r.grantKind === "owner_visit" ? ownerVisitSummary(r.action, r.subAccountId, changed) : `${VERB[r.action] ?? r.action} ${entity}`,
+      changed: softDeleted ? [] : changed,
+      summary: r.grantKind === "owner_visit" ? ownerVisitSummary(r.action, r.subAccountId, changed) : `${softDeleted ? "deleted" : (VERB[r.action] ?? r.action)} ${entity}`,
     };
   });
 }

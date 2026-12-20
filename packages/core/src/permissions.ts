@@ -406,7 +406,7 @@ export async function listClientPlans(tx: UserTx, agencyId: string) {
 
 /** Client accounts with their plan and their own feature settings. */
 export async function listSubAccountPlans(tx: UserTx, agencyId: string) {
-  const subs = await tx.execute<{ id: string; name: string; plan_id: string | null }>(sql`select id, name, plan_id from public.sub_accounts where agency_id = ${agencyId}::uuid order by name`);
+  const subs = await tx.execute<{ id: string; name: string; plan_id: string | null }>(sql`select id, name, plan_id from public.sub_accounts where agency_id = ${agencyId}::uuid and deleted_at is null order by name`);
   const own = subs.length
     ? await tx.execute<{ sub_account_id: string; feature_key: string; state: FeatureState }>(sql`select sub_account_id, feature_key, state from public.sub_account_features where agency_id = ${agencyId}::uuid`)
     : [];

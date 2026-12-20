@@ -8,6 +8,7 @@ import {
   createReviewLink,
   createStudioItem,
   createSubAccount,
+  deleteStudioItem,
   getStudioItem,
   importStudioDocuments,
   longTextToContent,
@@ -199,5 +200,22 @@ describe("import from Google Drive", () => {
     expect(await errorOf(as(u.owner, (tx) => importStudioDocuments(tx, scope, [{ title: "Blank", text: "  " }])))).toMatch(/"Blank" is empty/);
     expect(await errorOf(as(u.owner, (tx) => importStudioDocuments(tx, scope, Array.from({ length: 11 }, () => ({ title: "x", text: "y" })))))).toMatch(/up to 10/);
     expect(await errorOf(as(u.reviewer, (tx) => importStudioDocuments(tx, { ...scope, userId: u.reviewer }, [{ title: "Mine", text: "x" }])))).toMatch(/can't create/);
+  });
+
+  it("drafts can be deleted by editors; review links of a deleted draft stop working", async () => {
+    const scope = { agencyId, subAccountId: subA, userId: u.owner };
+    const plain = await as(u.owner, (tx) => createStudioItem(tx, scope, "Scratch draft"));
+    expect(await errorOf(as(u.reviewer, (tx) => deleteStudioItem(tx, subA, plain)))).toMatch(/Only people who can edit/);
+    expect(await errorOf(as(u.owner, (tx) => deleteStudioItem(tx, subB, plain)))).toMatch(/not found/);
+    await as(u.owner, (tx) => deleteStudioItem(tx, subA, plain));
+    expect(await as(u.owner, (tx) => getStudioItem(tx, subA, plain))).toBeNull();
+
+    const reviewed = await as(u.owner, (tx) => createStudioItem(tx, scope, "Sent draft"));
+    await as(u.owner, (tx) => updateStudioItem(tx, reviewed, { title: "Sent draft", content: draft }));
+    const review = await as(u.owner, (tx) => sendForReview(tx, reviewed));
+    const link = await as(u.owner, (tx) => createReviewLink(tx, review));
+    expect(await guest((tx) => guestOpenReview(tx, link, null))).toMatchObject({ ok: true });
+    await as(u.owner, (tx) => deleteStudioItem(tx, subA, reviewed));
+    expect(await guest((tx) => guestOpenReview(tx, link, null))).toEqual({ ok: false, error: "revoked" });
   });
 });

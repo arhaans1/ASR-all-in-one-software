@@ -1,9 +1,10 @@
 /**
  * The "road to launch": Onboarding → Welcome call → Stage 1, 2, 3… → the client's approval →
  * Ads go live. Built from the same phases as the task board, so it works for every template.
- * Each milestone has a date: the actual date once done, the due date when set, or an estimate.
+ * Each milestone has a date: the actual date once done, the due date when set, or an estimate. Given the project's
+ * start (`createdAt`), the onboarding and stage dates are the Timeline's (projectSchedule), so both show the same dates.
  */
-import { addBusinessDays, isApprovalTask, isOnboardingTask, type PhaseSummary, type ProjectSummary, type ProjectTaskLike } from "./project-progress";
+import { addBusinessDays, isApprovalTask, isOnboardingTask, projectSchedule, type PhaseSummary, type ProjectSummary, type ProjectTaskLike } from "./project-progress";
 
 export type MilestoneKind = "kickoff" | "call" | "stage" | "approval" | "launch";
 export type MilestoneStatus = "done" | "current" | "upcoming";
@@ -42,11 +43,13 @@ const LAUNCH_PATTERN = /launch/i;
 const toIso = (d: string | Date | null) => (d == null ? null : new Date(d).toISOString());
 const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
 
-export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<T>, now: Date = new Date()): Journey | null {
+export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<T>, now: Date = new Date(), createdAt?: Date | string): Journey | null {
   const phases = summary.phases;
   if (phases.length < 2) return null;
 
   const today = now.toISOString();
+  // The Timeline's calendar: each phase's end (finished, due or estimated).
+  const schedule = createdAt ? new Map(projectSchedule(summary, createdAt, now).map((x) => [x.id, x.end.toISOString()])) : null;
   const onboardingPhase = phases.find((p) => p.tasks.some(isOnboardingTask)) ?? null;
   const workPhases = phases.filter((p) => p !== onboardingPhase);
   if (workPhases.length === 0) return null;
@@ -58,11 +61,12 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
   const lastPhase = workPhases[workPhases.length - 1]!;
   const launchPhase = LAUNCH_PATTERN.test(lastPhase.name) ? lastPhase : null;
 
-  type Draft = Omit<Milestone, "status"> & { done: boolean };
+  /** `scheduled`: the date is the Timeline's, so it's shown as it is (projectSchedule already keeps it after today). */
+  type Draft = Omit<Milestone, "status"> & { done: boolean; scheduled?: boolean };
   const drafts: Draft[] = [];
   let cursor: string | null = null; // the latest date so far, for estimates
-  const push = (d: Draft) => {
-    if (d.dateKind === "estimate" && d.date) d.date = later(later(d.date, today), cursor);
+  const push = ({ scheduled, ...d }: Draft) => {
+    if (d.dateKind === "estimate" && d.date && !scheduled) d.date = later(later(d.date, today), cursor);
     drafts.push(d);
     if (d.date) cursor = later(cursor, d.date);
   };
@@ -75,8 +79,9 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
       tag: "Start",
       title: "Onboarding",
       done: summary.onboardingComplete,
-      date: onboardingAt ?? today,
+      date: onboardingAt ?? schedule?.get(onboardingPhase.id) ?? today,
       dateKind: onboardingAt ? "done" : "estimate",
+      scheduled: !onboardingAt && !!schedule,
       overdue: false,
       waitingOnClient: !summary.onboardingComplete,
     });
@@ -100,9 +105,11 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
   let approvalEstimate: string | null = summary.approvalCompletedAt;
   let stageNumber = 0;
 
-  const phaseDate = (p: PhaseSummary<T>): { date: string | null; dateKind: DateKind } => {
+  const phaseDate = (p: PhaseSummary<T>): { date: string | null; dateKind: DateKind; scheduled?: boolean } => {
     if (p.status === "done") return { date: p.completedAt, dateKind: "done" };
     if (p.dueDate && p.dueKind !== "submit") return { date: p.dueDate, dateKind: "due" };
+    const planned = schedule?.get(p.id);
+    if (planned) return { date: planned, dateKind: "estimate", scheduled: true };
     if (p.dueAfter === "onboarding" && p.dueDays !== null) return { date: addBusinessDays(onboardingEstimate, p.dueDays), dateKind: "estimate" };
     if (p.dueAfter === "approval" && p.dueDays !== null) {
       const anchor = approvalEstimate ?? addBusinessDays(cursor ?? today, REVIEW_DAYS);
@@ -138,8 +145,9 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
 
     const isLaunch = phase === launchPhase;
     if (!isLaunch) stageNumber += 1;
-    const { date, dateKind } = phaseDate(phase);
+    const { date, dateKind, scheduled } = phaseDate(phase);
     push({
+      scheduled,
       id: `phase-${phase.id}`,
       kind: isLaunch ? "launch" : "stage",
       tag: isLaunch ? "Launch" : `Stage ${stageNumber}`,

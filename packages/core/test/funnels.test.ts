@@ -370,6 +370,10 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     expect(w!.offer).toMatchObject({ url: "https://smile.in/offer" });
     const [cv] = await t.admin.select().from(customValues).where(eq(customValues.key, "whatsapp_group_link"));
     expect(cv!.value).toBe("https://chat.whatsapp.com/abc");
+    // Custom values are shared by the account's funnels: a new funnel only fills empty ones and never blanks them.
+    await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "April class" }));
+    const shared = await t.admin.select({ key: customValues.key, value: customValues.value }).from(customValues).where(eq(customValues.subAccountId, subAccountId));
+    expect(shared).toEqual(expect.arrayContaining([{ key: "whatsapp_group_link", value: "https://chat.whatsapp.com/abc" }, { key: "offer_link", value: "https://smile.in/offer" }, { key: "host_name", value: "Dr Asha" }]));
 
     // Zoom: the linked webinar holds the Zoom link; registrants are registered on it and attendance
     // (through the tracked join link) starts the follow-ups, as in our own room.

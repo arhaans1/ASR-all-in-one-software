@@ -6,6 +6,7 @@ import {
   applyBoardOp,
   applyProjectTemplate,
   buildJourney,
+  projectSchedule,
   buildUpdates,
   clientProject,
   countUnread,
@@ -115,6 +116,18 @@ describe("project progress", () => {
     expect(j.milestones[2]).toMatchObject({ dateKind: "due", overdue: true });
     const dates = j.milestones.filter((m) => m.dateKind === "estimate").map((m) => m.date!);
     expect([...dates].sort()).toEqual(dates);
+  });
+
+  it("the road to launch and the timeline show the same dates (one schedule)", () => {
+    const now = new Date("2025-12-15T06:00:00Z");
+    const summary = summarizeProject(camBoard({}), now);
+    const schedule = new Map(projectSchedule(summary, "2025-12-01T04:00:00Z", now).map((x) => [x.id, x.end.toISOString()]));
+    const j = buildJourney(summary, now, "2025-12-01T04:00:00Z")!;
+    const phased = j.milestones.filter((m) => m.id.startsWith("phase-") && m.dateKind === "estimate");
+    expect(phased.length).toBeGreaterThan(2);
+    for (const m of phased) expect(m.date).toBe(schedule.get(m.id.slice("phase-".length)));
+    const kickoff = j.milestones.find((m) => m.kind === "kickoff")!;
+    expect(kickoff.date).toBe(schedule.get(kickoff.id.slice("kickoff-".length)));
   });
 });
 

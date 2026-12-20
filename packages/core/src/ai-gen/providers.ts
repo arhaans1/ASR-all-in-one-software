@@ -227,8 +227,9 @@ export async function getSpend(tx: UserTx, scope: SpendScope, month?: string) {
     select e.job_id, j.kind, j.status, e.sub_account_id, s.name as account, sum(e.cost_usd) as cost, count(*)::int as calls, min(j.created_at)::text as created_at
     from public.ai_usage_events e join public.ai_jobs j on j.id = e.job_id join public.sub_accounts s on s.id = e.sub_account_id
     where ${where} group by e.job_id, j.kind, j.status, e.sub_account_id, s.name order by 6 desc limit 25`);
-  const byModel = await tx.execute<{ provider: string; model: string; job_type: string; cost: string; calls: number; images: number }>(sql`
-    select e.provider, e.model, e.job_type, sum(e.cost_usd) as cost, count(*)::int as calls, sum(e.image_count)::int as images
+  // unpriced: calls logged while the model had no price (cost 0): their spend isn't tracked (AI settings → Prices).
+  const byModel = await tx.execute<{ provider: string; model: string; job_type: string; cost: string; calls: number; images: number; unpriced: number }>(sql`
+    select e.provider, e.model, e.job_type, sum(e.cost_usd) as cost, count(*)::int as calls, sum(e.image_count)::int as images, count(*) filter (where e.price_id is null)::int as unpriced
     from public.ai_usage_events e where ${where} group by 1, 2, 3 order by 4 desc`);
   const num = <R extends { cost: string }>(rows: R[]) => rows.map((r) => ({ ...r, cost: Number(r.cost) }));
   return { total: subs.reduce((a, r) => a + r.cost, 0), bySubAccount: subs, byUser: num(byUser), byProject: num(byProject), byModel: num(byModel), byDay: num(byDay), topJobs: num(topJobs) };

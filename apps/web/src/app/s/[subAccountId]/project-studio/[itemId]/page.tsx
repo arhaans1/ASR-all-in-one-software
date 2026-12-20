@@ -4,6 +4,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { DeleteDraft } from "./delete-draft";
 import { StudioItemView } from "./item-view";
 import { NurtureAutomations } from "./nurture-automations";
 import { Versions } from "./versions";
@@ -30,7 +31,7 @@ export default async function StudioItemPage({ params }: { params: Promise<{ sub
   return (
     <>
       <Link href={`/s/${subAccountId}/project-studio`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> Project Studio</Link>
-      <PageHeader title={data.item.title} description={ctx.subAccount.name} />
+      <PageHeader title={data.item.title} description={ctx.subAccount.name} actions={has("edit") ? <DeleteDraft subAccountId={subAccountId} itemId={itemId} title={data.item.title} reviewed={!!data.current} /> : null} />
       <StudioItemView
         subAccountId={subAccountId}
         itemId={itemId}

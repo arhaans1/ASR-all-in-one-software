@@ -45,11 +45,11 @@ type Account = {
   instagramUsername: string | null;
 };
 
-/** Until Meta approves ads_management in App Review, Facebook Login only works for people with a role on the app. */
+/** Another way in when Facebook Login can't connect someone (e.g. their ad account isn't in a business they manage). */
 function AppReviewNote() {
   return (
-    <p className="rounded-md bg-warning/10 p-2 text-xs text-warning">
-      Until Meta approves our app for ads_management (App Review), only people with a role on the ASR Media Pro app, and ad accounts in its business portfolio, can connect this way. Everyone else: use a system user token below, or ask your agency.
+    <p className="rounded-md bg-surface-muted p-2 text-xs text-muted">
+      Can&apos;t connect with Facebook? Use a system user token below, or ask your agency to connect it for you.
     </p>
   );
 }

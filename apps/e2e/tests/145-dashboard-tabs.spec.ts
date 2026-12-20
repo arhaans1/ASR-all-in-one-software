@@ -60,7 +60,7 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   // The client sees the same tabs; Project overview is locked and says what's missing.
   await client.goto(`/s/${sub}/dashboard`);
   const tabs = client.getByRole("navigation", { name: "Dashboard sections" });
-  await expect(tabs.getByRole("link")).toHaveText(["Dashboard", "Onboarding0/7", "Project overview"]);
+  await expect(tabs.getByRole("link")).toHaveText(["Dashboard", "Onboarding0/7 steps", "Project overview"]);
   await expect(tabs.getByLabel("Locked until onboarding is complete")).toBeVisible();
   await expect(client.getByTestId("project-pulse").getByText("Let's get your project started")).toBeVisible();
   await expect(client.getByTestId("project-pulse").getByText("0/7")).toBeVisible();

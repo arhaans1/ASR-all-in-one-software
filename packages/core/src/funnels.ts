@@ -131,13 +131,17 @@ function trackedJoinLink(webinarId: string | null | undefined) {
   return webinarId && origin ? `${origin}${webinarJoinPath(webinarId)}` : null;
 }
 
-async function writeCustomValues(tx: UserTx, scope: Omit<Scope, "userId">, name: string, settings: FunnelSettings, webinarId?: string | null) {
+/**
+ * The account-wide {{custom_values.*}} a funnel keeps (FUNNEL_CUSTOM_VALUES). They're shared by every funnel in the
+ * account, so a funnel never blanks one another funnel filled, and a new funnel (`fillOnly`) only fills empty ones.
+ */
+async function writeCustomValues(tx: UserTx, scope: Omit<Scope, "userId">, name: string, settings: FunnelSettings, webinarId?: string | null, opts: { fillOnly?: boolean } = {}) {
   const merge = funnelMergeFields(name, settings, null, trackedJoinLink(webinarId));
   for (const cv of FUNNEL_CUSTOM_VALUES) {
     const value = merge[cv.field] ?? "";
-    const [existing] = await tx.select({ id: customValues.id }).from(customValues).where(and(eq(customValues.subAccountId, scope.subAccountId), eq(customValues.key, cv.key)));
-    if (existing) await tx.update(customValues).set({ value }).where(eq(customValues.id, existing.id));
-    else await tx.insert(customValues).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, key: cv.key, name: cv.name, value, folder: "Funnels" });
+    const [existing] = await tx.select({ id: customValues.id, value: customValues.value }).from(customValues).where(and(eq(customValues.subAccountId, scope.subAccountId), eq(customValues.key, cv.key)));
+    if (!existing) await tx.insert(customValues).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, key: cv.key, name: cv.name, value, folder: "Funnels" });
+    else if (value && value !== existing.value && !(opts.fillOnly && existing.value)) await tx.update(customValues).set({ value }).where(eq(customValues.id, existing.id));
   }
 }
 
@@ -322,7 +326,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
     // Forms go to their next step after submitting (e.g. the thank-you page or the checkout).
     await syncFormRedirects(tx, funnelId, template, settings, ids.forms);
 
-    await writeCustomValues(tx, base, name, settings, ids.webinarId);
+    await writeCustomValues(tx, base, name, settings, ids.webinarId, { fillOnly: true });
     const assets: FunnelAssets = {
       formIds: Object.values(ids.forms),
       forms: ids.forms,

@@ -187,6 +187,8 @@ layouts next to the call dock). There's no way past it:
 - Blocked: the steps to unblock it for this browser (iPhone / iPad Settings, Android Chrome, Chrome / Edge, Safari on
   Mac, Firefox) and "Check again" (which reloads if it's still blocked). It also looks again when the page comes back
   into view or the permission changes.
+- The browser never asks (some hide the question, or show only an icon by the address): after 10 seconds the spinner
+  stops and the same steps show, with "Check again" and "Ask again". An answer that comes later still counts.
 - iPhone or iPad in Safari: the Add to Home Screen steps (Web Push only works in the installed app). A browser with no
   push (private windows, in-app browsers): open the page in Chrome, Edge, Firefox or Safari.
 - Not shown without push set up on the server (no `VAPID_PUBLIC_KEY`), to platform staff, or during "log in as" (the

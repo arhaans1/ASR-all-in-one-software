@@ -65,7 +65,9 @@ describe("MCP course structure", () => {
     await expect(setup("user")("delete_course")({ course_id: COURSE })).rejects.toThrow(/Only admins/);
     await expect(setup()("delete_course")({ course_id: OTHER })).rejects.toThrow(/No course/);
     await setup()("delete_course")({ course_id: COURSE });
-    expect(called("deleteCourse")[0]!.args.slice(1)).toEqual([SUB, COURSE]);
+    expect(called("deleteCourse")[0]!.args.slice(1)).toEqual([SUB, COURSE, { withGroup: undefined }]);
+    await setup()("delete_course")({ course_id: COURSE, delete_group: true });
+    expect(called("deleteCourse").at(-1)!.args.slice(1)).toEqual([SUB, COURSE, { withGroup: true }]);
   });
 
   it("deletes a module or lesson of the course and keeps one module", async () => {

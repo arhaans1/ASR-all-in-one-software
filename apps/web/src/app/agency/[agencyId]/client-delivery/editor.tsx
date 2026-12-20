@@ -8,6 +8,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Card, CardBody, Input } from "@/components/ui";
 import { applyLibraryTemplateAction, saveLibraryTemplateAction, startDeliveryAction } from "./actions";
+import { useUnsavedChanges } from "@/components/unsaved-changes";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
@@ -87,6 +88,7 @@ export function LibraryTemplateEditor({ agencyId, initial }: { agencyId: string;
   const router = useRouter();
   const [folders, setFolders] = useState<LibraryTemplateFolder[]>(initial);
   const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   const [pending, start] = useTransition();
   const allKeys = () => folders.flatMap((t) => [t.key, ...(t.children ?? []).map((c) => c.key)]);
   const update = (next: LibraryTemplateFolder[]) => {

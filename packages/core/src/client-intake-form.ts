@@ -358,8 +358,11 @@ export function gatewayShared(answers: IntakeAnswers, saved: readonly IntakeSecr
   return payment.gatewayStatus === "connected" || (keyId && (payment.gatewayStatus === "sent" || saved.includes("gateway_key_secret"))) || (saved.includes("gateway_login") && saved.includes("gateway_password"));
 }
 
+/** A table's rows with something typed in (empty rows the form added don't count, and aren't shown). */
+const tableRows = (v: unknown) => (Array.isArray(v) ? (v as Record<string, string>[]).filter((r) => r && Object.values(r).some((x) => typeof x === "string" && x.trim())) : []);
+
 const fieldFilled = (answers: IntakeAnswers, section: IntakeSection, field: IntakeField, saved: readonly IntakeSecretKind[]) =>
-  field.kind === "secret" ? saved.includes(field.secret) : filledValue(valueOf(answers, section, field));
+  field.kind === "secret" ? saved.includes(field.secret) : field.kind === "table" ? tableRows(valueOf(answers, section, field)).length > 0 : filledValue(valueOf(answers, section, field));
 
 /**
  * How much of each section that applies is answered, and the overall percent. Logins count once saved (`saved`).
@@ -463,22 +466,25 @@ export function intakeAnswersView(answers: IntakeAnswers, saved: readonly Intake
     const items: IntakeAnswerItem[] = [];
     for (const f of s.fields) {
       if (!fieldShown(s, f, answers) || f.kind === "secret" || f.kind === "gateway_secret") continue;
-      const v = answers[s.key]?.[f.key];
+      // The same value the progress counts (a choice question's default included), so "1/13" always shows that one.
+      const v = valueOf(answers, s, f);
       if (f.kind === "file") {
         const files = Array.isArray(v) ? (v as unknown[]).filter((x): x is { name: string } => !!x && typeof (x as { name?: unknown }).name === "string") : [];
         if (files.length) items.push({ key: f.key, label: f.label, value: files.map((x) => x.name).join(", ") });
         continue;
       }
       if (f.kind === "table") {
-        const rows = Array.isArray(v) ? (v as Record<string, string>[]).filter((r) => r && Object.values(r).some((x) => typeof x === "string" && x.trim())) : [];
+        const rows = tableRows(v);
         if (rows.length) items.push({ key: f.key, label: f.label, rows, columns: f.columns });
         continue;
       }
       let value = "";
       if (f.kind === "checkbox") value = v === true ? "Yes" : "";
-      else if (f.kind === "select") value = f.options.find((o) => o.value === v)?.label ?? "";
-      else if (f.kind === "multiselect") value = Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label).join(", ") : "";
+      // A choice no longer in the agency's options still shows (as it was saved), like the progress counts it.
+      else if (f.kind === "select") value = f.options.find((o) => o.value === v)?.label ?? (typeof v === "string" ? v.trim() : "");
+      else if (f.kind === "multiselect") value = Array.isArray(v) ? v.map((x) => f.options.find((o) => o.value === x)?.label ?? String(x)).filter(Boolean).join(", ") : "";
       else if (typeof v === "string") value = v.trim();
+      else if (typeof v === "number" || (typeof v === "boolean" && v)) value = String(v === true ? "Yes" : v);
       if (value) items.push({ key: f.key, label: f.label, value });
     }
     out.push({ key: s.key, title: s.title, answered: p?.answered ?? 0, total: p?.total ?? 0, complete: p?.complete ?? true, items });

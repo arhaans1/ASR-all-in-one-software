@@ -661,11 +661,11 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_course",
-    "Delete a course for good: its modules, lessons, students' access and progress, comments and certificates. Ask the user first. Products that gave access to it stop giving it.",
-    { ...subArg, course_id: z.uuid() },
-    async ({ sub_account_id, course_id }) => {
+    "Delete a course for good: its modules, lessons, students' access and progress, comments and certificates. Ask the user first. Products that gave access to it stop giving it. Its discussion group stays, unlinked, unless delete_group is true.",
+    { ...subArg, course_id: z.uuid(), delete_group: z.boolean().optional().describe("Also delete the course's discussion group, with its posts (default false: the group stays, unlinked)") },
+    async ({ sub_account_id, course_id, delete_group }) => {
       const { sub } = await editableCourse(sub_account_id, course_id);
-      await ctx.as((tx) => deleteCourse(tx, sub, course_id));
+      await ctx.as((tx) => deleteCourse(tx, sub, course_id, { withGroup: delete_group }));
       return { ok: true };
     },
     { destructive: true },

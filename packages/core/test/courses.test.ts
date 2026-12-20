@@ -13,6 +13,7 @@ import {
   createCourse,
   createSubAccount,
   createWorkflow,
+  deleteCourse,
   enrollByEmail,
   getCourse,
   listCourses,
@@ -178,6 +179,10 @@ describe("courses", () => {
     expect(mails.at(-1)!.subject).toBe("Your sign-in link for Lets Conceive");
     const token = mails.at(-1)!.text.match(/\/access\/(\S+)/)![1]!;
     expect(verifyStudentToken(token, subAccountId)).toBe(contactId);
+    // The copy in Conversations never carries the link (anyone with the inbox could sign in as the member).
+    const kept = await as(owner, (tx) => tx.execute<{ body: string }>(sql`select m.body from public.messages m join public.conversations c on c.id = m.conversation_id where c.contact_id = ${contactId} and m.subject like 'Your sign-in link%' order by m.created_at desc limit 1`));
+    expect(kept[0]!.body).toContain("[sign-in link, only in the email]");
+    expect(kept[0]!.body).not.toContain("/access/");
     expect(verifyStudentToken(token, "00000000-0000-4000-8000-000000000000")).toBeNull();
     expect(verifyStudentToken(signStudentToken(subAccountId, contactId, -1000), subAccountId)).toBeNull();
     // "Preview as member": its own token, which never works as a session (nor a session as a preview).
@@ -219,5 +224,20 @@ describe("courses", () => {
     await runDueWorkflows(server);
     const [enr] = await t.admin.select().from(courseEnrollments).where((await import("drizzle-orm")).eq(courseEnrollments.contactId, c.id));
     expect(enr).toMatchObject({ courseId, source: "automation", status: "active" });
+  });
+
+  it("deleting a course keeps its group unless asked to delete it too", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const groupOf = (courseId: string) => as(owner, async (tx) => (await getCourse(tx, subAccountId, courseId))!.group!.id);
+    const groupExists = (id: string) => as(owner, (tx) => tx.execute<{ n: number }>(sql`select count(*)::int as n from public.communities where id = ${id}`)).then((r) => r[0]!.n === 1);
+    const kept = await as(owner, (tx) => createCourse(tx, scope, "Kept group course"));
+    const keptGroup = await groupOf(kept);
+    await as(owner, (tx) => deleteCourse(tx, subAccountId, kept));
+    expect(await groupExists(keptGroup)).toBe(true);
+    const gone = await as(owner, (tx) => createCourse(tx, scope, "Gone group course"));
+    const goneGroup = await groupOf(gone);
+    await as(owner, (tx) => deleteCourse(tx, subAccountId, gone, { withGroup: true }));
+    expect(await groupExists(goneGroup)).toBe(false);
+    expect(await groupExists(keptGroup)).toBe(true);
   });
 });

@@ -87,8 +87,18 @@ export function SpendDashboard({
   const calls = spend.bySubAccount.reduce((a, r) => a + r.calls, 0);
   const images = spend.byModel.reduce((a, r) => a + r.images, 0);
   const capped = spend.bySubAccount.filter((r) => r.cap !== null);
+  const unpriced = [...new Set(spend.byModel.filter((r) => r.unpriced > 0).map((r) => r.model))];
   return (
     <div className="space-y-6">
+      {unpriced.length ? (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-sm text-ink">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p>
+            <strong>No price for {unpriced.join(", ")}</strong>: its calls are counted at $0, so this spend and the budget caps leave them out.{" "}
+            {settingsHref ? <Link href={settingsHref} className="font-medium text-brand hover:underline">Add a price in AI settings → Prices</Link> : "An agency admin can add a price in AI settings → Prices."}
+          </p>
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile label={`Spend, ${monthLabel(month)}`} value={usd(spend.total)} previous={previousTotal} current={spend.total} hint="India time, real provider prices" />
         <StatTile label="AI calls" value={calls.toLocaleString("en-IN")} />
@@ -199,7 +209,10 @@ export function SpendDashboard({
                   <td className={table.td}>{JOB_LABELS[r.job_type as JobType] ?? r.job_type}</td>
                   <td className={`${table.td} text-right tabular-nums`}>{r.calls}</td>
                   <td className={`${table.td} text-right tabular-nums`}>{r.images}</td>
-                  <td className={`${table.td} text-right tabular-nums`}>{usd(r.cost)}</td>
+                  <td className={`${table.td} text-right tabular-nums`}>
+                    {usd(r.cost)}
+                    {r.unpriced ? <span className="block text-xs text-warning">No price: not tracked</span> : null}
+                  </td>
                 </tr>
               ))}
               {spend.byModel.length === 0 ? (
