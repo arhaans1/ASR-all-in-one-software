@@ -291,7 +291,7 @@ export function listTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   // ── Website chat widget ──
-  const channelsUrl = (sub: string) => `${ctx.origin}/s/${sub}/conversations/channels`;
+  const channelsUrl = (sub: string) => `${ctx.origin}/s/${sub}/conversations/channels?tab=chat`;
   const hoursArg = z
     .object({
       on: z.boolean(),
