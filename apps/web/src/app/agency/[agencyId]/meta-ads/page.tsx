@@ -13,9 +13,10 @@ import {
   selectionFrom,
   type MetaClientState,
 } from "@asr/core";
-import { ExternalLink, LayoutList, Megaphone, Plus, Settings2, Target } from "lucide-react";
+import { ExternalLink, Megaphone, Plus, Settings2, Target } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { SetupSteps } from "@/components/setup-steps";
+import { ClientSwitcher } from "@/components/client-switcher";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConnectButton } from "@/components/connect-button";
@@ -185,39 +186,22 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
       {rows.length === 0 ? (
         <EmptyState icon={Target} title="No client accounts yet">Create a client account first, then link its Meta ad account here.</EmptyState>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
-          <nav aria-label="Client accounts" className="h-fit rounded-xl border border-line bg-surface p-1.5 lg:sticky lg:top-4">
-            <ul className="max-h-[70vh] space-y-0.5 overflow-y-auto">
-              <li className="mb-1 border-b border-line pb-1">
-                <Link
-                  href={hrefFor({ client: "all" })}
-                  aria-current={all ? "page" : undefined}
-                  className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium", all ? "bg-brand-soft text-ink" : "text-ink hover:bg-surface-muted")}
-                >
-                  <LayoutList className="size-4 shrink-0 text-muted" aria-hidden />
-                  All clients
-                </Link>
-              </li>
-              {rows.map((r) => (
-                <li key={r.sub.id}>
-                  <Link
-                    href={hrefFor({ client: r.sub.id })}
-                    aria-current={selected?.sub.id === r.sub.id ? "page" : undefined}
-                    className={cn("flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm", selected?.sub.id === r.sub.id ? "bg-brand-soft text-ink" : "text-ink hover:bg-surface-muted")}
-                  >
-                    <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[r.state])} aria-hidden />
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{r.sub.name}</span>
-                      <span className="block truncate text-xs text-muted">
-                        <span className="sr-only">{STATE_LABEL[r.state]}: </span>
-                        {r.summary ?? r.note}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)] lg:gap-6">
+          <ClientSwitcher
+            label="Client accounts"
+            selected={all ? "all" : (selected?.sub.id ?? null)}
+            allHref={hrefFor({ client: "all" })}
+            filters={[{ key: "linked", label: "Linked" }]}
+            clients={rows.map((r) => ({
+              id: r.sub.id,
+              name: r.sub.name,
+              subtitle: r.summary ?? r.note,
+              status: STATE_LABEL[r.state],
+              dot: DOT[r.state],
+              href: hrefFor({ client: r.sub.id }),
+              tags: r.state === "linked" ? ["linked"] : [],
+            }))}
+          />
 
           {all ? (
             <section aria-label="All clients" className="min-w-0">
