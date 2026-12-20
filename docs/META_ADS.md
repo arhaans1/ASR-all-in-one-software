@@ -101,6 +101,12 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
   - grey **Not linked**;
   - amber **Connection problem**: the client's own Facebook token has expired, or the account uses the agency's token
     and the agency disconnected it.
+
+  Made for 50–200+ clients (`ClientSwitcher`, `apps/web/src/components/client-switcher.tsx`, shared so other agency
+  pages can use it): on a computer (lg up) the list has a search box (client name, ad account, status; Enter opens the
+  first match) and **All / Linked** pills with counts at its top, and scrolls on its own beside the page. Below lg it's
+  one bar with the selected client (or All clients) that opens a searchable sheet; picking closes it and the client's
+  dashboard follows the bar. Each client is a link that keeps `?client=`.
 - **Right**: the selected client (`?client=<id>`; else the first linked one). One client is loaded at a time (the same
   5-minute report cache as the account's own page).
   - **Ad accounts**: the client's linked accounts with their connection and **Unlink** (see "Who can connect" below).
