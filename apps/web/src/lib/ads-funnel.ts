@@ -9,8 +9,8 @@ import { asUser } from "@/lib/session";
  * app's leads, appointments and sales, and Meta's stored daily spend. `live` (the Meta Ads dashboard, which has just
  * read Meta) replaces the stored spend per currency; `adAccountIds` (act_…) narrows the stored numbers.
  */
-export async function loadAdsFunnel(subAccountId: string, range: { since: string; until: string }, touch: AttributionModel, opts: { adAccountIds?: string[]; live?: { currency: string; spend: number }[] } = {}) {
-  const [crm, stored] = await asUser((tx) => Promise.all([adsFunnelCrm(tx, subAccountId, range, touch), metaInsightsTotals(tx, subAccountId, range, opts.adAccountIds)]));
+export async function loadAdsFunnel(subAccountId: string, range: { since: string; until: string }, touch: AttributionModel, opts: { adAccountIds?: string[]; live?: { currency: string; spend: number }[]; stages?: boolean } = {}) {
+  const [crm, stored] = await asUser((tx) => Promise.all([adsFunnelCrm(tx, subAccountId, range, touch, { stages: opts.stages }), metaInsightsTotals(tx, subAccountId, range, opts.adAccountIds)]));
   const live = opts.live?.filter((g) => g.spend > 0) ?? [];
   const groups: MetaSpendGroup[] = live.length
     ? live.map((l) => {

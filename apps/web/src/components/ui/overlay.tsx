@@ -71,6 +71,8 @@ export function Sheet({
   onOpenChange,
   trigger,
   wide,
+  footer,
+  ...data
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -79,13 +81,17 @@ export function Sheet({
   onOpenChange?: (open: boolean) => void;
   trigger?: ReactNode;
   wide?: boolean;
+  /** Pinned under the scrolling content (opaque), e.g. Apply / Reset. */
+  footer?: ReactNode;
+  /** data-* attributes for the panel. */
+  [data: `data-${string}`]: string | undefined;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger> : null}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/30 animate-in" />
-        <DialogPrimitive.Content className={cn("fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-surface shadow-lg animate-slide-in", wide ? "max-w-2xl" : "max-w-md")}>
+        <DialogPrimitive.Content {...data} className={cn("fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-surface shadow-lg animate-slide-in", wide ? "max-w-2xl" : "max-w-md")}>
           <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
             <div className="min-w-0">
               <DialogPrimitive.Title className="truncate text-base font-semibold text-ink">{title}</DialogPrimitive.Title>
@@ -98,6 +104,11 @@ export function Sheet({
             </DialogPrimitive.Close>
           </div>
           <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+          {footer ? (
+            <div className="shrink-0 border-t border-line bg-surface px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-sheet-footer="">
+              {footer}
+            </div>
+          ) : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

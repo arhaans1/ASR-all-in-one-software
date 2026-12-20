@@ -2,8 +2,9 @@ import type { UserTx } from "@asr/db";
 import { sql, type SQL } from "drizzle-orm";
 import { metaTouch, orderTouchOf, type AttributionModel } from "./attribution";
 import { appResultsRange } from "./meta-ads-agency";
-import type { MetaSpendGroup } from "./meta-insights";
-import type { MetaMetricInput } from "./meta-metric-catalog";
+import { metaInsightsTotals, type MetaSpendGroup } from "./meta-insights";
+import { dealsWithReach, reachedStages } from "./meta-deal-reach";
+import { stageKey, type MetaMetricInput } from "./meta-metric-catalog";
 
 /**
  * The unified Meta + CRM strip (docs/META_ADS.md "Ads to revenue"): Meta's spend next to every outcome the app records,
@@ -35,12 +36,22 @@ export type AdsFunnelCrm = {
   wonDealsFromAds: number;
   wonValue: number;
   wonValueFromAds: number;
+  /** From Meta ads: appointments in the range marked no-show; deals added in the range, still open, lost (values in minor units). */
+  noShowsFromAds: number;
+  newDealsFromAds: number;
+  newDealValueFromAds: number;
+  openDealsFromAds: number;
+  openValueFromAds: number;
+  lostDealsFromAds: number;
+  lostValueFromAds: number;
+  /** Deals from Meta ads added in the range that reached each stage, by stage key (only when asked for). */
+  stagesFromAds?: Record<string, { deals: number; value: number }>;
 };
 
 const n = (v: unknown) => Number(v ?? 0);
 
 /** The app's leads, appointments, sales and won deals for a client account over a range (India days; lifetime when empty). */
-export async function adsFunnelCrm(tx: UserTx, subAccountId: string, range: { since: string; until: string }, model: AttributionModel = "first"): Promise<AdsFunnelCrm> {
+export async function adsFunnelCrm(tx: UserTx, subAccountId: string, range: { since: string; until: string }, model: AttributionModel = "first", opts: { stages?: boolean } = {}): Promise<AdsFunnelCrm> {
   const { from, to } = appResultsRange(range.since, range.until);
   const within = (col: SQL) => (from && to ? sql`(${col} >= ${from.toISOString()}::timestamptz and ${col} < ${to.toISOString()}::timestamptz)` : sql`(${col} is not null)`);
   const contactAds = metaTouch(sql`c.custom_fields`, model);
@@ -57,7 +68,8 @@ export async function adsFunnelCrm(tx: UserTx, subAccountId: string, range: { si
       select count(*) filter (where ${within(sql`a.created_at`)}) as booked,
         count(*) filter (where ${within(sql`a.created_at`)} and c.id is not null and ${contactAds}) as booked_ads,
         count(*) filter (where a.status = 'completed' and ${within(sql`a.starts_at`)}) as showed,
-        count(*) filter (where a.status = 'completed' and ${within(sql`a.starts_at`)} and c.id is not null and ${contactAds}) as showed_ads
+        count(*) filter (where a.status = 'completed' and ${within(sql`a.starts_at`)} and c.id is not null and ${contactAds}) as showed_ads,
+        count(*) filter (where a.status = 'no_show' and ${within(sql`a.starts_at`)} and c.id is not null and ${contactAds}) as no_shows_ads
       from appointments a left join contacts c on c.id = a.contact_id and c.sub_account_id = a.sub_account_id
       where a.sub_account_id = ${subAccountId} and a.status <> 'pending_payment' and (${within(sql`a.created_at`)} or ${within(sql`a.starts_at`)})),
     s as (
@@ -69,11 +81,35 @@ export async function adsFunnelCrm(tx: UserTx, subAccountId: string, range: { si
         coalesce(sum(round(op.value * 100)) filter (where op.currency = (select currency from cur)), 0) as won_value,
         coalesce(sum(round(op.value * 100)) filter (where op.currency = (select currency from cur) and c.id is not null and ${contactAds}), 0) as won_value_ads
       from opportunities op left join contacts c on c.id = op.contact_id and c.sub_account_id = op.sub_account_id
-      where op.sub_account_id = ${subAccountId} and op.status = 'won' and ${within(sql`op.won_at`)})
-    select (select currency from cur) as currency, l.*, a.*, s.*, w.* from l, a, s, w`);
+      where op.sub_account_id = ${subAccountId} and op.status = 'won' and ${within(sql`op.won_at`)}),
+    d as (
+      select count(*) as new_ads, coalesce(sum(d.val), 0) as new_value_ads,
+        count(*) filter (where d.status = 'open') as open_ads, coalesce(sum(d.val) filter (where d.status = 'open'), 0) as open_value_ads,
+        count(*) filter (where d.status in ('lost', 'abandoned')) as lost_ads, coalesce(sum(d.val) filter (where d.status in ('lost', 'abandoned')), 0) as lost_value_ads
+      from (${dealsWithReach(subAccountId, within, sql`(select currency from cur)`)}) d
+      join contacts c on c.id = d.contact_id and c.sub_account_id = ${subAccountId}
+      where ${contactAds})
+    select (select currency from cur) as currency, l.*, a.*, s.*, w.*, d.* from l, a, s, w, d`);
+  const currency = String(r?.currency ?? "INR");
+  let stagesFromAds: Record<string, { deals: number; value: number }> | undefined;
+  if (opts.stages) {
+    const rows = await tx.execute<{ stage_id: string; n: number; value: number }>(sql`
+      select st.id::text as stage_id, count(*)::int as n, coalesce(sum(d.val), 0)::float8 as value
+      from (${dealsWithReach(subAccountId, within, sql`${currency}`)}) d
+      join contacts c on c.id = d.contact_id and c.sub_account_id = ${subAccountId}
+      ${reachedStages}
+      where ${contactAds}
+      group by st.id`);
+    stagesFromAds = {};
+    for (const row of rows) {
+      const k = stageKey(row.stage_id);
+      const prev = stagesFromAds[k] ?? { deals: 0, value: 0 };
+      stagesFromAds[k] = { deals: prev.deals + n(row.n), value: prev.value + n(row.value) };
+    }
+  }
   return {
     model,
-    currency: String(r?.currency ?? "INR"),
+    currency,
     leads: n(r?.leads),
     leadsFromAds: n(r?.leads_ads),
     booked: n(r?.booked),
@@ -89,6 +125,14 @@ export async function adsFunnelCrm(tx: UserTx, subAccountId: string, range: { si
     wonDealsFromAds: n(r?.won_ads),
     wonValue: n(r?.won_value),
     wonValueFromAds: n(r?.won_value_ads),
+    noShowsFromAds: n(r?.no_shows_ads),
+    newDealsFromAds: n(r?.new_ads),
+    newDealValueFromAds: n(r?.new_value_ads),
+    openDealsFromAds: n(r?.open_ads),
+    openValueFromAds: n(r?.open_value_ads),
+    lostDealsFromAds: n(r?.lost_ads),
+    lostValueFromAds: n(r?.lost_value_ads),
+    ...(stagesFromAds ? { stagesFromAds } : {}),
   };
 }
 
@@ -152,6 +196,7 @@ export function adsFunnelInput(f: AdsFunnel): MetaMetricInput {
     metaLeads: s?.metaLeads ?? 0,
     metaPurchases: s?.metaPurchases ?? 0,
     metaPurchaseValue: s?.metaPurchaseValue ?? 0,
+    metaAddToCart: s?.addToCart ?? 0,
     video: s?.video ?? { plays3s: 0, p25: 0, p50: 0, p75: 0, p100: 0, thruplay: 0 },
     crm: {
       leads: crm.leadsFromAds,
@@ -162,6 +207,29 @@ export function adsFunnelInput(f: AdsFunnel): MetaMetricInput {
       revenue: crm.revenueFromAds,
       wonDeals: crm.wonDealsFromAds,
       wonValue: crm.wonValueFromAds,
+      noShows: crm.noShowsFromAds,
+      newDeals: crm.newDealsFromAds,
+      newDealValue: crm.newDealValueFromAds,
+      openDeals: crm.openDealsFromAds,
+      openValue: crm.openValueFromAds,
+      lostDeals: crm.lostDealsFromAds,
+      lostValue: crm.lostValueFromAds,
+      ...(crm.stagesFromAds ? { stages: crm.stagesFromAds } : {}),
     },
   };
+}
+
+/**
+ * An account's totals as the metric catalog takes them (KPI cards, custom metric previews): the CRM's results from Meta
+ * ads by the model and Meta's stored daily numbers for the ad accounts given (all linked ones when left out). RLS applies.
+ */
+export async function metaMetricTotals(
+  tx: UserTx,
+  subAccountId: string,
+  range: { since: string; until: string },
+  model: AttributionModel = "first",
+  opts: { adAccountIds?: string[]; stages?: boolean } = {},
+): Promise<MetaMetricInput> {
+  const [crm, stored] = await Promise.all([adsFunnelCrm(tx, subAccountId, range, model, { stages: opts.stages }), metaInsightsTotals(tx, subAccountId, range, opts.adAccountIds)]);
+  return adsFunnelInput(adsFunnel(crm, stored.groups));
 }

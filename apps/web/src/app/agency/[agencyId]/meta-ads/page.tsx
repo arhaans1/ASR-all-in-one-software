@@ -29,6 +29,7 @@ import { CustomRange } from "@/components/ads-funnel/controls";
 import { refreshMetaInsights } from "@/lib/ads-funnel";
 import { BreakdownSkeleton, BreakdownTabs, breakdownHref, breakdownParams, MetaBreakdownView } from "@/components/meta-breakdown/view";
 import { loadMetaView, MetaViews } from "@/components/meta-breakdown/views";
+import { FunnelSkeleton, MetaFunnelView } from "@/components/meta-breakdown/funnel";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
 import { removeAgencyMetaAction, removeClientConnectionAction, saveAgencyMetaAction } from "./actions";
 import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
@@ -40,7 +41,7 @@ export const metadata = { title: "Meta Ads" };
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string; level?: string; campaign?: string; adset?: string; q?: string; status?: string; view?: string; cards?: string; cols?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string; level?: string; campaign?: string; adset?: string; ad?: string; pipeline?: string; q?: string; status?: string; view?: string; cards?: string; cols?: string };
 
 /** What staff without "Connect Meta and link ad accounts" see instead of the connection's controls. */
 const ASK_FOR_CONNECT = "Ask your agency owner for the Connect Meta permission.";
@@ -121,8 +122,10 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
       if (o.account === undefined) {
         if (bp.campaign) q.set("campaign", bp.campaign);
         if (bp.adset) q.set("adset", bp.adset);
+        if (bp.ad) q.set("ad", bp.ad);
         if (bp.q) q.set("q", bp.q);
       }
+      if (bp.pipeline) q.set("pipeline", bp.pipeline);
     }
     return `${base}?${q.toString()}`;
   };
@@ -365,18 +368,31 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                       <div className="mb-3">
                         <BreakdownTabs level={bp.level} href={drillHref} />
                       </div>
-                      {metaView && bp.level !== "creative" ? (
+                      {metaView && bp.level !== "creative" && bp.level !== "funnel" ? (
                         <div className="mb-5">
-                          <MetaViews subAccountId={selected.sub.id} views={metaView.views} choice={metaView.choice} canShare={canShareViews} focus={bp.level ? "columns" : "cards"} />
+                          <MetaViews
+                            subAccountId={selected.sub.id}
+                            views={metaView.views}
+                            choice={metaView.choice}
+                            canShare={canShareViews}
+                            focus={bp.level ? "columns" : "cards"}
+                            custom={metaView.custom}
+                            stages={metaView.stages}
+                            preview={{ since: selection.since, until: selection.until, touch, adAccountIds: shown.map((a) => a.config.accountId) }}
+                          />
                         </div>
                       ) : null}
-                      {bp.level ? (
+                      {bp.level === "funnel" ? (
+                        <Suspense key={`funnel:${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}`} fallback={<FunnelSkeleton />}>
+                          <MetaFunnelView subAccountId={selected.sub.id} adAccountIds={shown.map((a) => a.config.accountId)} matchedOnly={!!picked && selected.accounts.length > 1} range={selection} touch={touch} params={bp} />
+                        </Suspense>
+                      ) : bp.level ? (
                         <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}:${metaView?.choice.layout.columns.join() ?? ""}`} fallback={<BreakdownSkeleton />}>
-                          <MetaBreakdownView subAccountId={selected.sub.id} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} columns={metaView?.choice.layout.columns} />
+                          <MetaBreakdownView subAccountId={selected.sub.id} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} columns={metaView?.choice.layout.columns} custom={metaView?.custom} />
                         </Suspense>
                       ) : (
                         <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${metaView?.choice.layout.cards.join() ?? ""}`} fallback={<DashboardSkeleton />}>
-                          <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} cards={metaView?.choice.layout.cards} viewName={metaView?.choice.name} />
+                          <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} cards={metaView?.choice.layout.cards} viewName={metaView?.choice.name} custom={metaView?.custom} />
                         </Suspense>
                       )}
                     </>

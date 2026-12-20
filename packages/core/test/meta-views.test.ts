@@ -11,6 +11,7 @@ import {
   createMetaAdsView,
   createSubAccount,
   deleteMetaAdsView,
+  emptyMetaCrm,
   formatMetric,
   listMetaAdsViews,
   META_METRIC_CATEGORIES,
@@ -39,8 +40,9 @@ const input = (o: Partial<MetaMetricInput> = {}): MetaMetricInput => ({
   metaLeads: 20,
   metaPurchases: 4,
   metaPurchaseValue: 3000,
+  metaAddToCart: 12,
   video: { plays3s: 5000, p25: 2500, p50: 1500, p75: 1000, p100: 500, thruplay: 800 },
-  crm: { leads: 25, booked: 10, showed: 6, sales: 3, customers: 2, revenue: 450000, wonDeals: 1, wonValue: 100000 },
+  crm: { ...emptyMetaCrm(), leads: 25, booked: 10, showed: 6, sales: 3, customers: 2, revenue: 450000, wonDeals: 1, wonValue: 100000 },
   ...o,
 });
 
@@ -105,6 +107,7 @@ describe("metric catalog", () => {
     const crm = {
       model: "first" as const, currency: "INR", leads: 40, leadsFromAds: 25, booked: 12, bookedFromAds: 10, showed: 7, showedFromAds: 6, sales: 5, salesFromAds: 3, customersFromAds: 2,
       revenue: 900000, revenueFromAds: 450000, wonDeals: 2, wonDealsFromAds: 1, wonValue: 200000, wonValueFromAds: 100000,
+      noShowsFromAds: 2, newDealsFromAds: 3, newDealValueFromAds: 300000, openDealsFromAds: 1, openValueFromAds: 100000, lostDealsFromAds: 1, lostValueFromAds: 150000,
     };
     const f = adsFunnel(crm, [
       { currency: "USD", spend: 5000, impressions: 1, clicks: 0, linkClicks: 0, metaLeads: 0, metaPurchases: 0, metaPurchaseValue: 0 },
@@ -116,6 +119,9 @@ describe("metric catalog", () => {
     expect(metricValue("cpl", m)).toBe(40);
     expect(metricValue("true_roas", m)).toBe(4.5);
     expect(metricValue("hook_rate", m)).toBe(25);
+    expect(metricValue("no_shows", m)).toBe(2);
+    expect(metricValue("lost_value", m)).toBe(150000);
+    expect(metricValue("no_show_rate", m)).toBe(25);
   });
 });
 

@@ -1,4 +1,4 @@
-import { adsFunnelInput, ATTRIBUTION_MODELS, formatAdMoney, formatCount, formatMetric, formatMoney, formatRange, formatRoas, metaMetric, metricValue, STANDARD_VIEW, type AdsFunnel, type AttributionModel } from "@asr/core";
+import { adsFunnelInput, ATTRIBUTION_MODELS, formatAdMoney, formatCount, formatMoney, formatRange, formatRoas, metricCatalog, STANDARD_VIEW, type AdsFunnel, type AttributionModel, type MetaCustomMetric } from "@asr/core";
 import { StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader } from "@/components/ui";
 import { AdsTouchToggle } from "./controls";
@@ -23,10 +23,13 @@ export function AdsKpiCards({
   live = false,
   syncErrors = [],
   viewName,
+  custom = [],
 }: {
   funnel: AdsFunnel;
-  /** Metric ids from the catalog, in order. */
+  /** Metric ids from the catalog (or custom metrics' keys), in order. */
   cards: string[];
+  /** The person's custom metrics on this account. */
+  custom?: readonly MetaCustomMetric[];
   touch: AttributionModel;
   range: { since: string; until: string };
   syncedAt: Date | null;
@@ -37,7 +40,8 @@ export function AdsKpiCards({
 }) {
   const m = adsFunnelInput(funnel);
   const { crm, spend } = funnel;
-  const ids = (cards.length ? cards : STANDARD_VIEW.cards).filter((id) => metaMetric(id));
+  const catalog = metricCatalog(custom);
+  const ids = catalog.shown(cards.length ? cards : STANDARD_VIEW.cards, 16);
   const money = (minor: number) => formatMoney(minor, crm.currency);
   const hint = (id: string): string => {
     switch (id) {
@@ -71,8 +75,10 @@ export function AdsKpiCards({
             : "No Meta spend to compare";
       case "cac":
         return `Spend ÷ ${formatCount(crm.customersFromAds)} paying ${crm.customersFromAds === 1 ? "customer" : "customers"} from Meta ads`;
-      default:
-        return metaMetric(id)?.description ?? "";
+      default: {
+        const d = catalog.get(id);
+        return d?.category === "custom" ? `Custom: ${d.description}` : (d?.description ?? "");
+      }
     }
   };
   return (
@@ -86,7 +92,7 @@ export function AdsKpiCards({
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
           {ids.map((id) => (
             <div key={id} data-kpi-card={id}>
-              <StatTile label={metaMetric(id)!.label} value={formatMetric(id, metricValue(id, m), m)} hint={hint(id)} />
+              <StatTile label={catalog.get(id)!.label} value={catalog.format(id, catalog.value(id, m), m)} hint={hint(id)} />
             </div>
           ))}
         </div>

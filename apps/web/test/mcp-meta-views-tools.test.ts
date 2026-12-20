@@ -8,6 +8,9 @@ type Row = { id: string; name: string; cards: string[]; columns: string[]; share
 let store: Row[] = [];
 const calls: unknown[][] = [];
 let n = 0;
+type Metric = { id: string; key: string; name: string; formula: string; format: string; lowerIsBetter: boolean; description: string; shared: boolean; updatedAt: Date };
+let metrics: Metric[] = [];
+const funnelCalls: unknown[] = [];
 
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -35,6 +38,54 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.push(["delete", id]);
       store = store.filter((r) => r.id !== id);
     },
+    listMetaAdsCustomMetrics: async () => metrics.map((m) => ({ ...m })),
+    getMetaAdsCustomMetric: async (_tx: unknown, _sub: string, ref: string) => metrics.find((m) => m.id === ref || m.key === ref) ?? null,
+    createMetaAdsCustomMetric: async (_tx: unknown, _sub: string, user: string, input: Omit<Metric, "id" | "key" | "shared" | "updatedAt"> & { shared?: boolean }) => {
+      calls.push(["createMetric", user, input]);
+      const checked = real.checkFormula(input.formula);
+      if (!checked.ok) throw new real.UserFacingError(checked.error);
+      if (input.shared && user !== "manager") throw new real.UserFacingError('Saving a metric for the whole team needs "Connect and change Meta Ads".');
+      const m: Metric = { id: `10000000-0000-4000-8000-00000000000${++n}`, key: `cm_test${n}abcd`, name: input.name, formula: input.formula, format: input.format ?? "count", lowerIsBetter: !!input.lowerIsBetter, description: input.description ?? "", shared: !!input.shared, updatedAt: new Date() };
+      metrics.push(m);
+      return { ...m };
+    },
+    updateMetaAdsCustomMetric: async (_tx: unknown, _sub: string, ref: string, patch: Partial<Metric>) => {
+      calls.push(["updateMetric", ref, patch]);
+      const m = metrics.find((x) => x.id === ref || x.key === ref);
+      if (!m) throw new real.UserFacingError("That metric isn't there any more.");
+      for (const [k, v] of Object.entries(patch)) if (v !== undefined) (m as Record<string, unknown>)[k] = v;
+      return { ...m };
+    },
+    deleteMetaAdsCustomMetric: async (_tx: unknown, _sub: string, ref: string) => {
+      const m = metrics.find((x) => x.id === ref || x.key === ref);
+      if (!m) throw new real.UserFacingError("That metric isn't there any more.");
+      metrics = metrics.filter((x) => x !== m);
+      return m;
+    },
+    metaStageVariables: async () => [],
+    listMetaAdAccounts: async () => [{ id: "acc-1", adAccountId: "act_1", accountName: "Main" }],
+    metaMetricTotals: async () => {
+      const m = real.emptyMetaCrm();
+      return { currency: "INR", crmCurrency: "INR", spend: 100, impressions: 1000, reach: 0, clicks: 0, linkClicks: 0, metaAddToCart: 10, metaPurchases: 4, crm: { ...m, sales: 2, revenue: 300000, booked: 5, showed: 3, wonDeals: 1, wonValue: 200000 } } as never;
+    },
+    metaFunnel: async (_tx: unknown, _sub: string, opts: unknown) => {
+      funnelCalls.push(opts);
+      return {
+        model: "first",
+        crmCurrency: "INR",
+        spend: [{ currency: "INR", amount: 150 }],
+        steps: [
+          { key: "leads", label: "CRM leads", kind: "crm", count: 4, value: null, rate: null, dropOff: null, dropValue: null },
+          { key: "won", label: "Won", kind: "crm", count: 1, value: 100000, rate: 25, dropOff: 3, dropValue: 50000 },
+        ],
+        pipelines: [{ id: "20000000-0000-4000-8000-000000000001", name: "Sales" }],
+        pipelineId: "20000000-0000-4000-8000-000000000001",
+        leakage: { noShows: 1, lostDeals: 1, lostValue: 50000, openDeals: 1, openValue: 20000, addToCart: 10, purchases: 4, abandonedCarts: 6 },
+        options: { campaigns: [], adsets: [], ads: [] },
+        filter: { campaign: null, adset: null, ad: null },
+        capped: false,
+      };
+    },
   };
 });
 
@@ -60,7 +111,9 @@ function setup(opts: { modules?: string[]; userId?: string; permissions?: string
 describe("MCP saved Meta Ads views", () => {
   beforeEach(() => {
     store = [];
+    metrics = [];
     calls.length = 0;
+    funnelCalls.length = 0;
     n = 0;
   });
 
@@ -117,5 +170,61 @@ describe("MCP saved Meta Ads views", () => {
     expect(await t("delete_meta_ads_view")({ sub_account_id: SUB, view_id: v.id })).toEqual({ deleted: v.id });
     expect(store).toEqual([]);
     await expect(t("update_meta_ads_view")({ sub_account_id: SUB, view_id: v.id, pinned: true })).rejects.toThrow("isn't there");
+  });
+
+  it("creates a custom metric from a template, pins it on a view, and uses its key in views", async () => {
+    const t = setup();
+    const v = (await t("create_meta_ads_view")({ sub_account_id: SUB, name: "Mine", cards: ["spend"], columns: ["spend"], shared: false, is_default: false, pinned: true })) as Row;
+    const out = (await t("create_meta_ads_custom_metric")({ sub_account_id: SUB, template: "money_lost_carts", shared: false, add_to_view_id: v.id, add_as: "both" })) as { metric: Metric & { canEdit: boolean }; view: Row; appUrl: string };
+    expect(out.metric).toMatchObject({ name: "Money lost on abandoned carts", formula: "(meta_add_to_cart - meta_purchases) * aov", canEdit: true, shared: false });
+    expect(out.view.cards).toEqual(["spend", out.metric.key]);
+    expect(out.view.columns).toEqual(["spend", out.metric.key]);
+    expect(out.appUrl).toBe(`https://crm.example.test/s/${SUB}/meta-ads?view=${v.id}`);
+
+    // Views take custom keys the person sees, and refuse ones that aren't there.
+    const u = (await t("update_meta_ads_view")({ sub_account_id: SUB, view_id: v.id, remove_cards: [out.metric.key] })) as Row;
+    expect(u.cards).toEqual(["spend"]);
+    await expect(t("update_meta_ads_view")({ sub_account_id: SUB, view_id: v.id, add_columns: ["cm_nothere12"] })).rejects.toThrow("no custom metric cm_nothere12");
+
+    const list = (await t("list_meta_ads_custom_metrics")({ sub_account_id: SUB })) as { metrics: Metric[]; templates: { id: string }[]; canShare: boolean };
+    expect(list.metrics.map((m) => m.key)).toEqual([out.metric.key]);
+    expect(list.templates.map((x) => x.id)).toEqual(expect.arrayContaining(["abandoned_carts", "money_lost_carts", "money_lost_no_shows", "money_lost_deals"]));
+    expect(list.canShare).toBe(false);
+  });
+
+  it("refuses bad formulas and shared metrics without Meta Ads manage; updates and deletes", async () => {
+    const t = setup();
+    await expect(t("create_meta_ads_custom_metric")({ sub_account_id: SUB, name: "Bad", formula: "spend + nope", shared: false, add_as: "both" })).rejects.toThrow("isn't a metric");
+    await expect(t("create_meta_ads_custom_metric")({ sub_account_id: SUB, name: "Team", formula: "spend", shared: true, add_as: "both" })).rejects.toThrow('needs "Connect and change Meta Ads"');
+    await expect(t("create_meta_ads_custom_metric")({ sub_account_id: SUB, shared: false, add_as: "both" })).rejects.toThrow("Give a name and a formula");
+    const { metric } = (await t("create_meta_ads_custom_metric")({ sub_account_id: SUB, name: "Carts", formula: "meta_add_to_cart - meta_purchases", shared: false, add_as: "both" })) as { metric: Metric };
+    expect(await t("update_meta_ads_custom_metric")({ sub_account_id: SUB, metric: metric.key, name: "Abandoned", lower_is_better: true })).toMatchObject({ name: "Abandoned", lowerIsBetter: true, key: metric.key });
+    expect(await t("delete_meta_ads_custom_metric")({ sub_account_id: SUB, metric: metric.id })).toEqual({ deleted: { id: metric.id, key: metric.key, name: "Abandoned" } });
+    expect(metrics).toEqual([]);
+  });
+
+  it("previews a formula over the account's totals with each variable's value", async () => {
+    const t = setup();
+    const out = (await t("preview_meta_ads_custom_metric")({ sub_account_id: SUB, formula: "(meta_add_to_cart - meta_purchases) * aov", format: "crm_money", touch: "first", range: "last_30d" })) as { value: number; formatted: string; variables: Record<string, number | null> };
+    // AOV = 1,500 rupees; 6 abandoned carts → 9,000 rupees (kept in paise).
+    expect(out.variables).toMatchObject({ meta_add_to_cart: 10, meta_purchases: 4, aov: 1500 });
+    expect(out.value).toBe(900000);
+    expect(out.formatted).toContain("9,000");
+    await expect(t("preview_meta_ads_custom_metric")({ sub_account_id: SUB, touch: "first", range: "last_30d" })).rejects.toThrow("Give a metric");
+  });
+
+  it("returns the funnel with values in major units and a link to the Funnel tab", async () => {
+    const t = setup();
+    const out = (await t("get_meta_ads_funnel")({ sub_account_id: SUB, touch: "last", range: "last_7d", campaign_id: "123", pipeline_id: "all" })) as { steps: { key: string; value: number | null; dropValue: number | null }[]; leakage: { lostValue: number }; appUrl: string };
+    expect(funnelCalls[0]).toMatchObject({ model: "last", adAccountIds: ["act_1"], matchedOnly: false, campaignId: "123", pipelineId: "all" });
+    expect(out.steps.find((s) => s.key === "won")).toMatchObject({ value: 1000, dropValue: 500 });
+    expect(out.leakage.lostValue).toBe(500);
+    expect(out.appUrl).toBe(`https://crm.example.test/s/${SUB}/meta-ads?level=funnel&range=last_7d&touch=last&campaign=123&pipeline=all`);
+  });
+
+  it("refuses the custom metric and funnel tools without the Meta Ads module", async () => {
+    const t = setup({ modules: ["contacts"] });
+    await expect(t("list_meta_ads_custom_metrics")({ sub_account_id: SUB })).rejects.toThrow("Meta Ads isn't turned on");
+    await expect(t("get_meta_ads_funnel")({ sub_account_id: SUB, touch: "first", range: "last_30d" })).rejects.toThrow("Meta Ads isn't turned on");
   });
 });

@@ -1,4 +1,4 @@
-import { AdsError, buildAdsReport, combineAdsReports, formatAdMoney, formatCount, formatRange, metaAccountClient, metricDefs, type AdsConfig, type AdsReport, type AttributionModel, type DateSelection, type MetricKey } from "@asr/core";
+import { AdsError, buildAdsReport, combineAdsReports, formatAdMoney, formatCount, formatRange, metaAccountClient, metricDefs, needsStageCounts, type AdsConfig, type AdsReport, type AttributionModel, type DateSelection, type MetaCustomMetric, type MetricKey } from "@asr/core";
 import { ExternalLink } from "lucide-react";
 import { AdsKpiCards } from "@/components/ads-funnel/kpi-cards";
 import { DailyBars, StatTile } from "@/components/charts";
@@ -23,6 +23,7 @@ export async function AdsDashboard({
   touch = "first",
   cards = [],
   viewName,
+  custom = [],
 }: {
   subAccountId: string;
   accounts: DashboardAccount[];
@@ -34,6 +35,8 @@ export async function AdsDashboard({
   /** The view's KPI cards (metric ids; Standard's when empty) and its name. */
   cards?: string[];
   viewName?: string;
+  /** The person's custom metrics on this account (cards can be custom metrics). */
+  custom?: readonly MetaCustomMetric[];
 }) {
   // Tokens are read in one short transaction; Meta is called after it ends, not while it holds a connection.
   const sources = [...new Set(accounts.map((a) => a.source))];
@@ -59,6 +62,7 @@ export async function AdsDashboard({
   const funnel = await loadAdsFunnel(subAccountId, selection, touch, {
     adAccountIds: accounts.map((a) => a.config.accountId),
     live: groups.map((g) => ({ currency: g.currency, spend: g.report.totals.spend ?? 0 })),
+    stages: needsStageCounts(cards, custom),
   });
   return (
     <>
@@ -74,7 +78,7 @@ export async function AdsDashboard({
       ) : null}
       {groups.length > 1 ? <p className="-mt-2 mb-4 text-sm text-muted">These ad accounts spend in {groups.length} currencies, so each currency is added up on its own.</p> : null}
       <div className="mb-8">
-        <AdsKpiCards funnel={funnel.funnel} cards={cards} viewName={viewName} touch={touch} range={selection} syncedAt={funnel.syncedAt} live={funnel.live} syncErrors={funnel.syncErrors} />
+        <AdsKpiCards funnel={funnel.funnel} cards={cards} custom={custom} viewName={viewName} touch={touch} range={selection} syncedAt={funnel.syncedAt} live={funnel.live} syncErrors={funnel.syncErrors} />
       </div>
       <div className="space-y-10">
         {groups.map((g) => (
