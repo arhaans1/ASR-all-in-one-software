@@ -179,13 +179,22 @@ export async function disconnectMyCalendar(tx: UserTx, userId: string) {
 // ── Server side (withService) ───────────────────────────────────────────────────────────
 
 /**
- * Google Calendar through Composio's managed Google app, for people who connect it on My profile → Calendar
- * while ASR's own Google OAuth app waits for Google's verification. On when COMPOSIO_API_KEY is set; set
- * GOOGLE_CALENDAR_VIA_COMPOSIO=off to stop offering it and stop using those connections (a person's direct
- * Google connection always wins anyway; events already made stay in their Google Calendar).
+ * Whether Google Calendar connections made through Composio's managed Google app are used: busy times, booking events,
+ * Meet links, their status on My profile → Calendar and Disconnect. People connected that way while ASR's own Google
+ * app waited for Google's verification keep working until they reconnect (directly) or disconnect. On when
+ * COMPOSIO_API_KEY is set; GOOGLE_CALENDAR_VIA_COMPOSIO=off stops using them (rows stay; a person's direct Google
+ * connection always wins anyway; events already made stay in their Google Calendar). Zoom is separate (zoom.ts).
  */
 export const googleViaComposio = (env: Record<string, string | undefined> = process.env) =>
   !!env.COMPOSIO_API_KEY && !/^(off|0|false|no)$/i.test((env.GOOGLE_CALENDAR_VIA_COMPOSIO ?? "").trim());
+
+/**
+ * Whether a new "Connect Google Calendar" (or a reconnect) goes through Composio. By default it goes through ASR's own
+ * Google app (/api/calendar-oauth/google/start?for=me) whenever that's set up; Composio only when it isn't, or when
+ * GOOGLE_CALENDAR_VIA_COMPOSIO=true (on, 1, yes) forces it, and never once googleViaComposio() is off.
+ */
+export const googleConnectViaComposio = (env: Record<string, string | undefined> = process.env) =>
+  googleViaComposio(env) && (/^(on|1|true|yes)$/i.test((env.GOOGLE_CALENDAR_VIA_COMPOSIO ?? "").trim()) || !oauthApp("google", env));
 
 /** How a person's own calendar is connected: ASR's own OAuth app, or Google through Composio. */
 export type CalendarConnectionProvider = "google_direct" | "composio_google" | "microsoft";

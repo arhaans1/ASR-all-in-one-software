@@ -38,10 +38,12 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
   const { sync, zoom: zoomNotice, gcal } = await searchParams;
   const [conns, zoom] = await asUser(async (tx) => [await getMyCalendarConnections(tx, user.sub), await getMyZoomConnection(tx, user.sub)] as const);
   const conn = conns.direct;
-  // Google goes through Composio while that's on (ASR's own Google app waits for Google's verification).
+  // New connections and reconnects go through ASR's own Google app (verified); Composio only when that isn't set up
+  // or GOOGLE_CALENDAR_VIA_COMPOSIO=true forces it. A Google Calendar already connected through Composio keeps working.
   const viaComposio = conns.composioEnabled;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   const connectable = available.filter((p) => !(viaComposio && p === "google"));
+  const googleConnectHref = viaComposio ? "/api/google-calendar/connect" : "/api/calendar-oauth/google/start?for=me";
   const composioActive = conns.active === "composio_google";
   const ZoomNoticeTone = zoomNotice === "setup" || zoomNotice === "error" || zoomNotice === "failed" ? "alert" : "status";
   const gcalTone = gcal === "setup" || gcal === "error" || gcal === "failed" ? "alert" : "status";
@@ -76,7 +78,7 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
                   ) : null}
                   <div className="flex flex-wrap items-center gap-2">
                     {available.map((p) => (
-                      <ConnectButton key={p} href={`/api/calendar-oauth/${p}/start?for=me`} brand={p} provider={SYNC_PROVIDERS[p]} size="sm">
+                      <ConnectButton key={p} href={p === "google" ? googleConnectHref : `/api/calendar-oauth/${p}/start?for=me`} brand={p} provider={SYNC_PROVIDERS[p]} size="sm">
                         Reconnect {SYNC_PROVIDERS[p]}
                       </ConnectButton>
                     ))}
@@ -98,18 +100,22 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
                     </p>
                   ) : null}
                   <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <ConnectButton href="/api/google-calendar/connect" brand="google" provider="Google Calendar" size="sm">Reconnect Google Calendar</ConnectButton>
+                    <ConnectButton href={googleConnectHref} brand="google" provider="Google Calendar" size="sm">Reconnect Google Calendar</ConnectButton>
                     <ActionForm action={disconnectMyComposioGoogleAction}>
                       <SubmitButton variant="ghost" className="text-danger" aria-label="Disconnect Google Calendar">
                         Disconnect
                       </SubmitButton>
                     </ActionForm>
                   </div>
-                  <p className="mt-3 text-xs text-muted">Connected through Composio, the service we also use for Zoom.</p>
+                  <p className="mt-3 text-xs text-muted">
+                    {viaComposio
+                      ? "Connected through Composio, the service we also use for Zoom."
+                      : "Connected through Composio, the service we also use for Zoom. It keeps working; Reconnect moves it to our own Google connection."}
+                  </p>
                 </div>
               ) : viaComposio || connectable.length ? (
                 <>
-                  {conns.composioGoogle?.status === "active" && !viaComposio ? (
+                  {conns.composioGoogle?.status === "active" && !conns.composioInUse ? (
                     <p className="text-warning">Your Google Calendar connection needs to be made again. Connect it below.</p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">

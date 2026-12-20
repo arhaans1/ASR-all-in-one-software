@@ -1,4 +1,4 @@
-import { canManage, exchangeCode, saveCalendarConnection, saveMyCalendarConnection, UserFacingError, verifyState, type SyncProvider } from "@asr/core";
+import { canManage, disconnectMyComposioGoogle, exchangeCode, saveCalendarConnection, saveMyCalendarConnection, UserFacingError, verifyState, type SyncProvider } from "@asr/core";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, requireUser } from "@/lib/session";
@@ -21,6 +21,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     try {
       const tokens = await exchangeCode(provider as SyncProvider, code, `${origin}/api/calendar-oauth/${provider}/callback`);
       await asUser((tx) => saveMyCalendarConnection(tx, user.sub, provider as SyncProvider, tokens));
+      // Reconnected directly: a Google Calendar connected earlier through Composio is retired (at Composio too), so it
+      // can't come back if this one is later disconnected. Best effort; the direct connection wins either way.
+      if (provider === "google")
+        await asUser((tx) => disconnectMyComposioGoogle(tx, user.sub)).catch((error) => console.error("retiring the Composio Google connection failed", error instanceof Error ? error.message : error));
       return mine("connected");
     } catch (error) {
       if (!(error instanceof UserFacingError)) console.error("own calendar connect failed", error);

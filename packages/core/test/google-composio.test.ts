@@ -20,6 +20,7 @@ import {
   getPublicCalendar,
   clearComposioBusyCache,
   googleCalendarAuthConfigId,
+  googleConnectViaComposio,
   googleViaComposio,
   hostCalendarStatus,
   manageToken,
@@ -134,6 +135,18 @@ describe("connecting Google Calendar through Composio", () => {
     expect(googleViaComposio({ GOOGLE_CALENDAR_VIA_COMPOSIO: "on" })).toBe(false);
   });
 
+  it("new connections go through ASR's own Google app once it's set, unless GOOGLE_CALENDAR_VIA_COMPOSIO=true forces Composio", () => {
+    const app = { GOOGLE_OAUTH_CLIENT_ID: "gid", GOOGLE_OAUTH_CLIENT_SECRET: "gsecret" };
+    expect(googleConnectViaComposio({ COMPOSIO_API_KEY: "k", ...app })).toBe(false);
+    expect(googleConnectViaComposio({ COMPOSIO_API_KEY: "k", ...app, GOOGLE_CALENDAR_VIA_COMPOSIO: "true" })).toBe(true);
+    expect(googleConnectViaComposio({ COMPOSIO_API_KEY: "k", ...app, GOOGLE_CALENDAR_VIA_COMPOSIO: "on" })).toBe(true);
+    expect(googleConnectViaComposio({ COMPOSIO_API_KEY: "k" })).toBe(true); // no Google app: Composio
+    expect(googleConnectViaComposio({ COMPOSIO_API_KEY: "k", GOOGLE_CALENDAR_VIA_COMPOSIO: "off" })).toBe(false);
+    expect(googleConnectViaComposio({ ...app, GOOGLE_CALENDAR_VIA_COMPOSIO: "true" })).toBe(false); // no Composio key
+    // existing Composio connections stay in use by default
+    expect(googleViaComposio({ COMPOSIO_API_KEY: "k", ...app })).toBe(true);
+  });
+
   it("uses the managed googlecalendar auth config; the connection is the person's own and notes their Google address", async () => {
     const c = fake();
     expect(await googleCalendarAuthConfigId(c.f)).toBe("ac_gcal");
@@ -233,12 +246,29 @@ describe("provider switch", () => {
     expect((await as(owner, (tx) => getMyCalendarConnections(tx, owner))).active).toBe("composio_google"); // back to Composio, no reconnect
   });
 
+  it("with ASR's own Google app set, an existing Composio connection keeps working but new ones aren't offered through Composio", async () => {
+    process.env.GOOGLE_OAUTH_CLIENT_ID = "gid";
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET = "gsecret";
+    try {
+      const c = fake();
+      await server((tx) => externalBusy(tx, calendarId, new Date(), new Date(Date.now() + 86_400_000), c.f));
+      expect(c.proxied().map((x) => x.endpoint)).toEqual([`${GCAL}/freeBusy`]);
+      expect(await as(owner, (tx) => getMyCalendarConnections(tx, owner))).toMatchObject({ active: "composio_google", composioEnabled: false, composioInUse: true });
+      expect(await server((tx) => hostCalendarStatus(tx, calendarId))).toEqual([{ userId: owner, provider: "google", connection: "composio_google" }]);
+      await expect(as(owner, (tx) => startComposioGoogle(tx, owner, "https://x.test/cb", c.f))).rejects.toThrow("isn't switched on");
+      expect(await as(owner, (tx) => getMyComposioGoogle(tx, owner))).toMatchObject({ status: "active" }); // untouched
+    } finally {
+      delete process.env.GOOGLE_OAUTH_CLIENT_ID;
+      delete process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    }
+  });
+
   it("GOOGLE_CALENDAR_VIA_COMPOSIO=off stops using and offering it without deleting anything", async () => {
     process.env.GOOGLE_CALENDAR_VIA_COMPOSIO = "off";
     const c = fake();
     expect(await server((tx) => externalBusy(tx, calendarId, new Date(), new Date(Date.now() + 86_400_000), c.f))).toEqual([]);
     expect(c.calls).toHaveLength(0);
-    expect(await as(owner, (tx) => getMyCalendarConnections(tx, owner))).toMatchObject({ active: null, composioEnabled: false, composioGoogle: { status: "active" } });
+    expect(await as(owner, (tx) => getMyCalendarConnections(tx, owner))).toMatchObject({ active: null, composioEnabled: false, composioInUse: false, composioGoogle: { status: "active" } });
     expect(await server((tx) => hostCalendarStatus(tx, calendarId))).toEqual([]);
     await expect(as(owner, (tx) => startComposioGoogle(tx, owner, "https://x.test/cb", c.f))).rejects.toThrow("isn't switched on");
   });

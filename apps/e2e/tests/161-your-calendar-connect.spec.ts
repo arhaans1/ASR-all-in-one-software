@@ -27,6 +27,11 @@ test("Your calendar: two-column layout with brand logos; Connect Zoom reaches th
   // Official logos on the Connect buttons.
   const google = page.getByRole("link", { name: "Connect Google Calendar" });
   await expect(google.locator('svg[data-logo="google-calendar"]')).toBeVisible();
+  // New connections go through ASR's own Google app, also from the older Composio address.
+  await expect(google).toHaveAttribute("href", "/api/calendar-oauth/google/start?for=me");
+  const old = await page.request.get("/api/google-calendar/connect", { maxRedirects: 0 });
+  expect(old.status()).toBe(307);
+  expect(new URL(old.headers().location!).pathname + new URL(old.headers().location!).search).toBe("/api/calendar-oauth/google/start?for=me");
   const connectZoom = page.getByRole("link", { name: "Connect Zoom" });
   await expect(connectZoom.locator('svg[data-logo="zoom"]')).toBeVisible();
   await expect(zoom.locator('svg[data-logo="zoom"]').first()).toBeVisible();
