@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { metaTouch, orderTouchOf, type AttributionModel } from "./attribution";
 import { appResultsRange } from "./meta-ads-agency";
 import type { MetaSpendGroup } from "./meta-insights";
+import type { MetaMetricInput } from "./meta-metric-catalog";
 
 /**
  * The unified Meta + CRM strip (docs/META_ADS.md "Ads to revenue"): Meta's spend next to every outcome the app records,
@@ -128,5 +129,39 @@ export function adsFunnel(crm: AdsFunnelCrm, spendGroups: MetaSpendGroup[]): Ads
     cac: per(spend?.spend, crm.customersFromAds),
     trueRoas: roas(crm.revenueFromAds),
     roasAll: roas(crm.revenue),
+  };
+}
+
+/**
+ * The Overview's KPI cards (docs/META_ADS.md "Metrics, cards and columns"): the spend group the costs use, and the CRM's
+ * results from Meta ads by the attribution model, as the metric catalog takes them.
+ */
+export function adsFunnelInput(f: AdsFunnel): MetaMetricInput {
+  const s = f.spend;
+  const crm = f.crm;
+  return {
+    currency: s?.currency ?? crm.currency,
+    crmCurrency: crm.currency,
+    spend: s?.spend ?? 0,
+    impressions: s?.impressions ?? 0,
+    reach: s?.reach ?? 0,
+    clicks: s?.clicks ?? 0,
+    linkClicks: s?.linkClicks ?? 0,
+    outboundClicks: s?.outboundClicks ?? 0,
+    uniqueOutboundClicks: s?.uniqueOutboundClicks ?? 0,
+    metaLeads: s?.metaLeads ?? 0,
+    metaPurchases: s?.metaPurchases ?? 0,
+    metaPurchaseValue: s?.metaPurchaseValue ?? 0,
+    video: s?.video ?? { plays3s: 0, p25: 0, p50: 0, p75: 0, p100: 0, thruplay: 0 },
+    crm: {
+      leads: crm.leadsFromAds,
+      booked: crm.bookedFromAds,
+      showed: crm.showedFromAds,
+      sales: crm.salesFromAds,
+      customers: crm.customersFromAds,
+      revenue: crm.revenueFromAds,
+      wonDeals: crm.wonDealsFromAds,
+      wonValue: crm.wonValueFromAds,
+    },
   };
 }

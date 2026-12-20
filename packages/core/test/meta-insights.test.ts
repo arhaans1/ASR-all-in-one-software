@@ -135,7 +135,9 @@ describe("Meta daily insights", () => {
 
   it("reads the stored totals per currency, as the person (Reporting is enough)", async () => {
     const totals = await as(reporter, (tx) => metaInsightsTotals(tx, subA, { since: "2026-12-01", until: "2026-12-20" }));
-    expect(totals.groups).toEqual([{ currency: "INR", spend: 200, impressions: 20000, clicks: 400, linkClicks: 240, metaLeads: 40, metaPurchases: 20, metaPurchaseValue: 10000 }]);
+    expect(totals.groups).toHaveLength(1);
+    expect(totals.groups[0]).toMatchObject({ currency: "INR", spend: 200, impressions: 20000, clicks: 400, linkClicks: 240, metaLeads: 40, metaPurchases: 20, metaPurchaseValue: 10000, reach: 16000 });
+    expect(totals.groups[0]!.video?.plays3s).toBe(600);
     expect(totals.errors.map((e) => e.adAccountId).sort()).toEqual(["act_12345", "act_99999"]);
     expect((await as(reporter, (tx) => metaInsightsTotals(tx, subA, { since: "2026-12-19", until: "2026-12-20" }, ["act_12345"]))).groups[0]!.spend).toBe(20);
     expect((await as(reporter, (tx) => metaInsightsTotals(tx, subA, { since: "2026-12-19", until: "2026-12-20" }, []))).groups).toEqual([]);

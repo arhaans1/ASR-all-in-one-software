@@ -282,6 +282,11 @@ export type MetaSpendGroup = {
   metaLeads: number;
   metaPurchases: number;
   metaPurchaseValue: number;
+  /** Daily reach added up; outbound clicks; video plays (3 s) and how far they were watched. Optional: older callers. */
+  reach?: number;
+  outboundClicks?: number;
+  uniqueOutboundClicks?: number;
+  video?: { plays3s: number; p25: number; p50: number; p75: number; p100: number; thruplay: number };
 };
 
 export type MetaInsightsTotals = {
@@ -315,6 +320,15 @@ export async function metaInsightsTotals(tx: UserTx, subAccountId: string, range
         metaLeads: sql<string>`coalesce(sum(${metaDailyInsights.metaLeads}), 0)`,
         metaPurchases: sql<string>`coalesce(sum(${metaDailyInsights.metaPurchases}), 0)`,
         metaPurchaseValue: sql<string>`coalesce(sum(${metaDailyInsights.metaPurchaseValue}), 0)`,
+        reach: sql<string>`coalesce(sum(${metaDailyInsights.reach}), 0)`,
+        outboundClicks: sql<string>`coalesce(sum(${metaDailyInsights.outboundClicks}), 0)`,
+        uniqueOutboundClicks: sql<string>`coalesce(sum(${metaDailyInsights.uniqueOutboundClicks}), 0)`,
+        plays3s: sql<string>`coalesce(sum(${metaDailyInsights.video3sPlays}), 0)`,
+        p25: sql<string>`coalesce(sum(${metaDailyInsights.videoP25Watched}), 0)`,
+        p50: sql<string>`coalesce(sum(${metaDailyInsights.videoP50Watched}), 0)`,
+        p75: sql<string>`coalesce(sum(${metaDailyInsights.videoP75Watched}), 0)`,
+        p100: sql<string>`coalesce(sum(${metaDailyInsights.videoP100Watched}), 0)`,
+        thruplay: sql<string>`coalesce(sum(${metaDailyInsights.videoThruplay}), 0)`,
       })
       .from(metaDailyInsights)
       .where(and(...where))
@@ -333,6 +347,10 @@ export async function metaInsightsTotals(tx: UserTx, subAccountId: string, range
       metaLeads: num(g.metaLeads),
       metaPurchases: num(g.metaPurchases),
       metaPurchaseValue: num(g.metaPurchaseValue),
+      reach: num(g.reach),
+      outboundClicks: num(g.outboundClicks),
+      uniqueOutboundClicks: num(g.uniqueOutboundClicks),
+      video: { plays3s: num(g.plays3s), p25: num(g.p25), p50: num(g.p50), p75: num(g.p75), p100: num(g.p100), thruplay: num(g.thruplay) },
     })),
     syncedAt: syncedTimes.length === states.length && syncedTimes.length ? new Date(Math.min(...syncedTimes.map((d) => d.getTime()))) : null,
     synced: syncedTimes.length,

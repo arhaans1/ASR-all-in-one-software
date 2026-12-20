@@ -3,6 +3,13 @@ import {
   adsFunnel,
   metaBreakdown,
   META_BREAKDOWN_SORTS,
+  breakdownRowInput,
+  chooseMetaView,
+  formatMetric,
+  listMetaAdsViews,
+  MAX_COLUMNS,
+  metaMetric,
+  metricValue,
   type MetaBreakdownSort,
   type MetaCrmCounts,
   adsFunnelCrm,
@@ -276,7 +283,9 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       ...adAccountArg,
       level: z.enum(["campaign", "adset", "ad", "creative"]).default("campaign"),
       status: z.enum(["active", "all"]).default("all").describe("active: only what's running now (an ad's effective status ACTIVE; a campaign or ad set with an active ad)."),
-      sort_by: z.enum(Object.keys(META_BREAKDOWN_SORTS) as [MetaBreakdownSort, ...MetaBreakdownSort[]]).default("spend").describe("Costs (cpl, cost_per_booking, cac, cpm) sort cheapest first; everything else biggest first."),
+      sort_by: z.enum(Object.keys(META_BREAKDOWN_SORTS) as [MetaBreakdownSort, ...MetaBreakdownSort[]]).default("spend").describe("Any metric id from list_meta_ads_metrics. Costs (CPL, CPC, CPM, cost per booking, CAC…) sort cheapest first; everything else biggest first."),
+      view: z.string().regex(/^[a-z0-9_-]{1,40}$/i).optional().describe("A preset key or saved view id (list_meta_ads_views): each row also gets that view's table columns as metrics (value and formatted)."),
+      columns: z.array(z.enum(Object.keys(META_BREAKDOWN_SORTS) as [string, ...string[]])).max(MAX_COLUMNS).optional().describe("Metric ids for each row's metrics instead of a view's columns."),
       touch: z.enum(["first", "last"]).default("first"),
       range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_30d"),
       since: z.iso.date().optional(),
@@ -286,7 +295,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       search: z.string().max(100).optional().describe("Part of a name or id."),
       limit: z.number().int().min(1).max(200).default(50),
     },
-    async ({ sub_account_id, ad_account_id, level, status, sort_by, touch, range, since, until, campaign_id, adset_id, search, limit }) => {
+    async ({ sub_account_id, ad_account_id, level, status, sort_by, view, columns, touch, range, since, until, campaign_id, adset_id, search, limit }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const selection = since && until ? selectionFrom({ since, until }) : selectionFrom({ range });
@@ -294,8 +303,21 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         const all = await listMetaAdAccounts(tx, sub);
         const accounts = ad_account_id ? [requireMetaAdAccount(all, ad_account_id)] : all;
         if (!accounts.length) throw new UserFacingError("No Meta ad account is linked to this client account yet.");
-        return metaBreakdown(tx, sub, { since: selection.since, until: selection.until, level, model: touch, status, sort: sort_by, campaignId: campaign_id, adsetId: adset_id, q: search, adAccountIds: accounts.map((x) => x.adAccountId), limit });
+        const metrics = columns ?? (view ? chooseMetaView(await listMetaAdsViews(tx, sub), { view }).layout.columns : null);
+        const breakdown = await metaBreakdown(tx, sub, { since: selection.since, until: selection.until, level, model: touch, status, sort: sort_by, campaignId: campaign_id, adsetId: adset_id, q: search, adAccountIds: accounts.map((x) => x.adAccountId), limit });
+        return { ...breakdown, metrics };
       });
+      // The chosen columns per row, from the same catalog as the dashboard (null when a value can't be worked out).
+      const rowMetrics = (r: (typeof b.rows)[number]) => {
+        if (!b.metrics) return undefined;
+        const input = breakdownRowInput(r, b.crmCurrency.toUpperCase());
+        return Object.fromEntries(
+          b.metrics.map((id) => {
+            const value = metricValue(id, input);
+            return [id, { label: metaMetric(id)?.label ?? id, value, formatted: formatMetric(id, value, { currency: r.currency, crmCurrency: b.crmCurrency }) }];
+          }),
+        );
+      };
       const crm = (c: MetaCrmCounts) => ({ ...c, revenue: c.revenue / 100, wonValue: c.wonValue / 100 });
       const q = new URLSearchParams({ level });
       if (selection.preset === "custom") q.set("since", selection.since), q.set("until", selection.until);
@@ -303,6 +325,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       if (campaign_id) q.set("campaign", campaign_id);
       if (adset_id) q.set("adset", adset_id);
       if (touch !== "first") q.set("touch", touch);
+      if (view) q.set("view", view);
       return {
         level: b.level,
         touch: b.model,
@@ -314,7 +337,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         totals: b.totals,
         crm: crm(b.crm),
         unmatched: b.unmatched ? crm(b.unmatched) : null,
-        rows: b.rows.map((r) => ({ ...r, crm: crm(r.crm), creative: level === "creative" ? r.creative : undefined })),
+        rows: b.rows.map((r) => ({ ...r, crm: crm(r.crm), creative: level === "creative" ? r.creative : undefined, metrics: rowMetrics(r) })),
         appUrl: `${ctx.origin}/s/${sub}/meta-ads?${q.toString()}`,
         note: "Revenue and won values are in major units (rupees). Daily insights refresh about once an hour.",
       };

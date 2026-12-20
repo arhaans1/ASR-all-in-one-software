@@ -261,6 +261,8 @@ export * from "./meta-ads-summary";
 export * from "./meta-insights";
 export * from "./ads-funnel";
 export * from "./meta-breakdown";
+export * from "./meta-metric-catalog";
+export * from "./meta-views";
 export * from "./meta-capi";
 export * from "./meta-datasets";
 export * from "./meta-event-schema";

@@ -2823,6 +2823,41 @@ describe("meta ads", () => {
     await as(ids.clientAdmin, (tx) => tx.delete(metaAdAccounts).where(eq(metaAdAccounts.id, acc!.id)));
     expect(await t.admin.select().from(metaAdCreatives)).toEqual([]);
   });
+
+  it("saved Meta Ads views: shared ones for the team (Meta Ads manage to change), personal ones for their owner only", async () => {
+    const { metaAdsViews, subAccountMembers } = await import("../src/schema");
+    const view = (o: Partial<typeof metaAdsViews.$inferInsert>) => ({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "View", cards: ["spend"], columns: ["spend"], ...o });
+    // A shared view by the account's admin; one of their own.
+    const [shared] = await as(ids.clientAdmin, (tx) => tx.insert(metaAdsViews).values(view({ name: "Team", isDefault: true, createdBy: ids.clientAdmin })).returning({ id: metaAdsViews.id }));
+    await as(ids.clientAdmin, (tx) => tx.insert(metaAdsViews).values(view({ name: "Admin's", ownerId: ids.clientAdmin })));
+    // Someone else's personal view, or a made-up author, is refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsViews).values(view({ name: "x", ownerId: ids.clientUser }))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsViews).values(view({ name: "x", createdBy: ids.ownerA }))))).toBe("42501");
+    // One shared default per account.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsViews).values(view({ name: "Second", isDefault: true }))))).toBe("23505");
+    // Without the Meta Ads module: nothing to read, nothing to save.
+    const names = (who: string) => as(who, async (tx) => (await tx.select({ name: metaAdsViews.name }).from(metaAdsViews)).map((r) => r.name).sort());
+    expect(await names(ids.clientUser)).toEqual([]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdsViews).values(view({ name: "Mine", ownerId: ids.clientUser }))))).toBe("42501");
+    // With it (but not "Connect and change Meta Ads"): the shared view and their own, never the admin's own.
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "meta_ads"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    await as(ids.clientUser, (tx) => tx.insert(metaAdsViews).values(view({ name: "Mine", ownerId: ids.clientUser, createdBy: ids.clientUser })));
+    expect(await names(ids.clientUser)).toEqual(["Mine", "Team"]);
+    expect(await names(ids.clientAdmin)).toEqual(["Admin's", "Team"]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdsViews).values(view({ name: "Shared by user" }))))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.update(metaAdsViews).set({ name: "Renamed" }).where(eq(metaAdsViews.id, shared!.id)).returning({ id: metaAdsViews.id }))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(metaAdsViews).where(eq(metaAdsViews.id, shared!.id)).returning({ id: metaAdsViews.id }))).toEqual([]);
+    // Their own view can't be handed to the team.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(metaAdsViews).set({ ownerId: null }).where(eq(metaAdsViews.name, "Mine"))))).toBe("42501");
+    // Other agencies see none of it; anon has no access at all.
+    expect(await names(ids.ownerB)).toEqual([]);
+    const anonRead = await t.admin.execute<{ ok: boolean }>(sql`select has_table_privilege('anon', 'public.meta_ads_views', 'select') as ok`);
+    expect(anonRead[0]!.ok).toBe(false);
+    // Changes are audited.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'meta_ads_views'`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+  });
 });
 
 describe("oauth (MCP connector)", () => {

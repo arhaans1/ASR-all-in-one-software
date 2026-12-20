@@ -71,7 +71,8 @@ test("Meta Ads drill-down: campaigns, ad sets, ads and creatives with CRM result
   await page.waitForURL(/level=ad&/);
   const ads = page.locator("[data-breakdown-table=ad]");
   await expect(ads.locator("[data-breakdown-row]")).toHaveCount(1);
-  await expect(ads.locator("[data-breakdown-row='9001'] [data-label='Booked / showed']")).toHaveText("0 / 0");
+  await expect(ads.locator("[data-breakdown-row='9001'] [data-label='Booked']")).toHaveText("0");
+  await expect(ads.locator("[data-breakdown-row='9001'] [data-label='Showed']")).toHaveText("0");
   await expect(crumbs).toContainText("India 25-45");
   await page.locator("[data-clear-filter]").click();
   await expect(page.locator("[data-breakdown-table=ad] [data-breakdown-row]")).toHaveCount(3);

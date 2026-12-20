@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -300,5 +300,41 @@ export const metaAdCreatives = pgTable(
     index("meta_ad_creatives_agency_idx").on(t.agencyId),
     check("meta_ad_creatives_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
     check("meta_ad_creatives_ad_check", sql`${t.adId} ~ '^[0-9]{1,40}$'`),
+  ],
+);
+
+/**
+ * Saved Meta Ads views (docs/META_ADS.md "Metrics, cards and columns"): which KPI cards the Overview shows and which
+ * columns the Campaigns / Ad sets / Ads tables have, in order, as metric ids from the catalog
+ * (packages/core/src/meta-metric-catalog.ts). A view is shared with everyone who sees the account's Meta Ads
+ * (`owner_id` null; changing those needs "Connect and change Meta Ads") or kept for one person (`owner_id`, theirs
+ * only). One shared and one personal default each; pinned ones show as one-click chips next to the built-in presets.
+ */
+export const metaAdsViews = pgTable(
+  "meta_ads_views",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    /** Null: shared with the account's team. Else the one person who sees it. */
+    ownerId: uuid("owner_id").references(() => profiles.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    cards: text("cards").array().notNull().default(sql`'{}'::text[]`),
+    columns: text("columns").array().notNull().default(sql`'{}'::text[]`),
+    isDefault: boolean("is_default").notNull().default(false),
+    pinned: boolean("pinned").notNull().default(false),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_ads_views_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("meta_ads_views_sub_account_idx").on(t.subAccountId),
+    index("meta_ads_views_agency_idx").on(t.agencyId),
+    uniqueIndex("meta_ads_views_shared_default_key").on(t.subAccountId).where(sql`${t.isDefault} and ${t.ownerId} is null`),
+    uniqueIndex("meta_ads_views_own_default_key").on(t.subAccountId, t.ownerId).where(sql`${t.isDefault} and ${t.ownerId} is not null`),
+    check("meta_ads_views_name_check", sql`length(btrim(${t.name})) between 1 and 60`),
+    check("meta_ads_views_cards_check", sql`cardinality(${t.cards}) <= 16`),
+    check("meta_ads_views_columns_check", sql`cardinality(${t.columns}) <= 24`),
   ],
 );

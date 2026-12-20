@@ -26,12 +26,13 @@ import { PillTabs } from "@/components/pill-tabs";
 import { AdsRangeNav } from "@/components/ads-funnel/controls";
 import { refreshMetaInsights } from "@/lib/ads-funnel";
 import { BreakdownSkeleton, BreakdownTabs, breakdownHref, breakdownParams, MetaBreakdownView } from "@/components/meta-breakdown/view";
+import { loadMetaView, MetaViews } from "@/components/meta-breakdown/views";
 
 export const metadata = { title: "Meta Ads" };
 
 const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
-export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string; account?: string; touch?: string; level?: string; campaign?: string; adset?: string; q?: string; status?: string; sort?: string }> }) {
+export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string; account?: string; touch?: string; level?: string; campaign?: string; adset?: string; q?: string; status?: string; sort?: string; view?: string; cards?: string; cols?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   // The account's Meta link: started while the access check runs (RLS applies).
@@ -182,6 +183,10 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
     if (bp.level) u.set("level", bp.level);
     if (bp.status === "active") u.set("status", "active");
     if (bp.sort !== "spend") u.set("sort", bp.sort);
+    // The view (preset or saved, and unsaved cards / columns) stays too.
+    if (bp.view) u.set("view", bp.view);
+    if (bp.cards) u.set("cards", bp.cards);
+    if (bp.cols) u.set("cols", bp.cols);
     return `${base}?${u.toString()}`;
   };
   const bp = breakdownParams(sp);
@@ -189,22 +194,30 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
   const drillHref = breakdownHref(base, keep, bp);
   // Meta's stored daily numbers for these accounts are refreshed after the page is sent, if they're stale.
   refreshMetaInsights((picked ? [picked] : accounts).map((a) => a.id));
+  // The KPI cards and table columns: a preset, a saved view (RLS: the team's and the person's own) or unsaved changes.
+  const { views, choice } = await loadMetaView(subAccountId, bp);
+  const canShareViews = ctx.level === "platform_admin" || ctx.permissions.includes("meta_ads.manage");
 
   return (
     <>
       <PageHeader title="Meta Ads" description={picked ? accountName(picked) : accounts.length > 1 ? `${accounts.length} ad accounts` : accountName(accounts[0]!)} actions={tabs} />
       <AccountFilter accounts={accounts.map((a) => ({ id: a.id, name: accountName(a) }))} selected={picked?.id ?? null} href={(account) => q({ account })} />
       <AdsRangeNav presets={PRESETS} selection={selection} className="mb-4" />
-      <div className="mb-5">
+      <div className="mb-3">
         <BreakdownTabs level={bp.level} href={drillHref} />
       </div>
+      {bp.level !== "creative" ? (
+        <div className="mb-5">
+          <MetaViews subAccountId={subAccountId} views={views} choice={choice} canShare={canShareViews} focus={bp.level ? "columns" : "cards"} />
+        </div>
+      ) : null}
       {bp.level ? (
-        <Suspense key={`${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}`} fallback={<BreakdownSkeleton />}>
-          <MetaBreakdownView subAccountId={subAccountId} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} />
+        <Suspense key={`${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}:${choice.layout.columns.join()}`} fallback={<BreakdownSkeleton />}>
+          <MetaBreakdownView subAccountId={subAccountId} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} columns={choice.layout.columns} />
         </Suspense>
       ) : (
-        <Suspense key={`${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-          <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={team ? "team" : "client"} timeZone={ctx.subAccount.timezone} touch={touch} />
+        <Suspense key={`${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${choice.layout.cards.join()}`} fallback={<DashboardSkeleton />}>
+          <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={team ? "team" : "client"} timeZone={ctx.subAccount.timezone} touch={touch} cards={choice.layout.cards} viewName={choice.name} />
         </Suspense>
       )}
     </>

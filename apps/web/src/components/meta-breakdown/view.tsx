@@ -1,11 +1,17 @@
 import {
+  breakdownRowInput,
   formatAdMoney,
   formatCount,
+  formatMetric,
   formatPercent,
   formatRoas,
   META_BREAKDOWN_SORTS,
   META_LEVELS,
   metaBreakdown,
+  metaBreakdownSort,
+  metaMetric,
+  metricValue,
+  STANDARD_VIEW,
   type AttributionModel,
   type MetaBreakdownRow,
   type MetaBreakdownSort,
@@ -19,11 +25,26 @@ import { Badge, Card, cn, EmptyState, table } from "@/components/ui";
 import { asUser } from "@/lib/session";
 import { BreakdownFilters } from "./filters";
 
-/** The drill-down's own query values (`?level=&campaign=&adset=&q=&status=&sort=`). */
-export type BreakdownParams = { level: MetaLevel | null; campaign: string | null; adset: string | null; q: string; status: "active" | "all"; sort: MetaBreakdownSort };
+/**
+ * The drill-down's own query values (`?level=&campaign=&adset=&q=&status=&sort=`) and the view's (`?view=&cards=&cols=`:
+ * a preset or saved view, and the customise panel's unsaved cards and columns).
+ */
+export type BreakdownParams = {
+  level: MetaLevel | null;
+  campaign: string | null;
+  adset: string | null;
+  q: string;
+  status: "active" | "all";
+  sort: MetaBreakdownSort;
+  view: string | null;
+  cards: string | null;
+  cols: string | null;
+};
 
 const META_ID = /^[0-9]{1,40}$/;
-export function breakdownParams(sp: { level?: string; campaign?: string; adset?: string; q?: string; status?: string; sort?: string }): BreakdownParams {
+const VIEW_KEY = /^[a-z0-9_-]{1,40}$/i;
+const METRIC_LIST = /^[a-z0-9_,]{1,1200}$/;
+export function breakdownParams(sp: { level?: string; campaign?: string; adset?: string; q?: string; status?: string; sort?: string; view?: string; cards?: string; cols?: string }): BreakdownParams {
   const level = sp.level && sp.level in META_LEVELS ? (sp.level as MetaLevel) : null;
   return {
     level,
@@ -31,13 +52,16 @@ export function breakdownParams(sp: { level?: string; campaign?: string; adset?:
     adset: sp.adset && META_ID.test(sp.adset) ? sp.adset : null,
     q: (sp.q ?? "").trim().slice(0, 100),
     status: sp.status === "active" ? "active" : "all",
-    sort: sp.sort && sp.sort in META_BREAKDOWN_SORTS ? (sp.sort as MetaBreakdownSort) : "spend",
+    sort: metaBreakdownSort(sp.sort),
+    view: sp.view && VIEW_KEY.test(sp.view) ? sp.view : null,
+    cards: sp.cards && METRIC_LIST.test(sp.cards) ? sp.cards : null,
+    cols: sp.cols && METRIC_LIST.test(sp.cols) ? sp.cols : null,
   };
 }
 
 /** Builds the page's address: `keep` (range, account, touch, …) plus the drill-down's values, with `set` applied. */
 export function breakdownHref(base: string, keep: Record<string, string | null | undefined>, current: BreakdownParams) {
-  return (set: Partial<Record<"level" | "campaign" | "adset" | "q" | "status" | "sort", string | null>>) => {
+  return (set: Partial<Record<"level" | "campaign" | "adset" | "q" | "status" | "sort" | "view" | "cards" | "cols", string | null>>) => {
     const u = new URLSearchParams();
     for (const [k, v] of Object.entries(keep)) if (v) u.set(k, v);
     const now: Record<string, string | null> = {
@@ -47,6 +71,9 @@ export function breakdownHref(base: string, keep: Record<string, string | null |
       q: current.q || null,
       status: current.status === "active" ? "active" : null,
       sort: current.sort === "spend" ? null : current.sort,
+      view: current.view,
+      cards: current.cards,
+      cols: current.cols,
     };
     for (const [k, v] of Object.entries({ ...now, ...set })) if (v) u.set(k, v);
     const s = u.toString();
@@ -98,7 +125,6 @@ export function StatusBadge({ status }: { status: string | null }) {
   );
 }
 
-const TABLE_SORTS: MetaBreakdownSort[] = ["spend", "true_roas", "revenue", "crm_leads", "cpl", "cost_per_booking", "cac", "sales", "booked", "meta_leads", "impressions", "clicks", "ctr", "unique_outbound_ctr", "cpm"];
 const CREATIVE_SORTS: MetaBreakdownSort[] = ["spend", "true_roas", "revenue", "crm_leads", "cpl", "unique_outbound_ctr", "hook_rate", "p25_rate", "p50_rate", "p75_rate", "p100_rate", "thruplay_rate"];
 
 /** The drill-down: campaigns, ad sets, ads or creatives with Meta's numbers and the CRM's results (RLS applies). */
@@ -109,6 +135,7 @@ export async function MetaBreakdownView({
   touch,
   params,
   href,
+  columns = STANDARD_VIEW.columns,
 }: {
   subAccountId: string;
   /** The ad accounts shown (act_…); empty shows nothing. */
@@ -117,6 +144,8 @@ export async function MetaBreakdownView({
   touch: AttributionModel;
   params: BreakdownParams & { level: MetaLevel };
   href: Href;
+  /** The table's columns (metric ids from the catalog), from the view. */
+  columns?: string[];
 }) {
   const level = params.level;
   const b = await asUser((tx) =>
@@ -134,7 +163,9 @@ export async function MetaBreakdownView({
       limit: level === "creative" ? 60 : 200,
     }),
   );
-  const sorts = (level === "creative" ? CREATIVE_SORTS : TABLE_SORTS).map((key) => ({ key, label: META_BREAKDOWN_SORTS[key] }));
+  // The table sorts by any of its columns (and keeps a sort from the address that isn't one of them).
+  const tableSorts = [...new Set(["spend", ...columns, params.sort])].filter((k) => metaMetric(k));
+  const sorts = (level === "creative" ? CREATIVE_SORTS : tableSorts).map((key) => ({ key, label: META_BREAKDOWN_SORTS[key] ?? key }));
   const filtered = !!(b.campaign || b.adset);
   const crmCur = b.crmCurrency;
 
@@ -181,7 +212,7 @@ export async function MetaBreakdownView({
       ) : level === "creative" ? (
         <CreativeGrid rows={b.rows} crmCurrency={crmCur} />
       ) : (
-        <BreakdownTable rows={b.rows} level={level} href={href} sort={params.sort} crmCurrency={crmCur} />
+        <BreakdownTable rows={b.rows} level={level} href={href} sort={params.sort} crmCurrency={crmCur} columns={columns} />
       )}
       {b.count > b.rows.length ? <p className="text-xs text-muted">Showing the first {b.rows.length} of {b.count}. Search or filter to narrow it down.</p> : null}
     </div>
@@ -203,38 +234,37 @@ function Summary({ b }: { b: Awaited<ReturnType<typeof metaBreakdown>> }) {
       </p>
       {b.unmatched && b.unmatched.leads + b.unmatched.sales + b.unmatched.booked > 0 ? (
         <p className="text-xs">
-          Not matched to a {b.level === "campaign" ? "campaign" : b.level === "adset" ? "ad set" : "ad"} here: {formatCount(b.unmatched.leads)} leads, {formatCount(b.unmatched.booked)} bookings, {formatCount(b.unmatched.sales)} sales. Their tracking has no matching id, or a name more than one has.
+          Not matched to {b.level === "campaign" ? "a campaign" : b.level === "adset" ? "an ad set" : "an ad"} here: {formatCount(b.unmatched.leads)} leads, {formatCount(b.unmatched.booked)} bookings, {formatCount(b.unmatched.sales)} sales. Their tracking has no matching id, or a name more than one has.
         </p>
       ) : null}
     </div>
   );
 }
 
-type Col = { key: string; label: string; sort?: MetaBreakdownSort; value: (r: MetaBreakdownRow) => string };
+type Col = { key: string; label: string; sort: MetaBreakdownSort; ascending: boolean; value: (r: MetaBreakdownRow) => string };
 
-function columns(crmCurrency: string): Col[] {
-  return [
-    { key: "spend", label: "Spend", sort: "spend", value: (r) => formatAdMoney(r.spend, r.currency) },
-    { key: "impressions", label: "Impressions", sort: "impressions", value: (r) => formatCount(r.impressions) },
-    { key: "reach", label: "Reach", value: (r) => formatCount(r.reach) },
-    { key: "clicks", label: "Clicks", sort: "clicks", value: (r) => formatCount(r.clicks) },
-    { key: "ctr", label: "CTR", sort: "ctr", value: (r) => formatPercent(r.ctr) },
-    { key: "uctr", label: "Unique outbound CTR", sort: "unique_outbound_ctr", value: (r) => formatPercent(r.uniqueOutboundCtr) },
-    { key: "cpm", label: "CPM", sort: "cpm", value: (r) => formatAdMoney(r.cpm, r.currency) },
-    { key: "metaLeads", label: "Meta leads", sort: "meta_leads", value: (r) => formatCount(r.metaLeads) },
-    { key: "crmLeads", label: "CRM leads", sort: "crm_leads", value: (r) => formatCount(r.crm.leads) },
-    { key: "appts", label: "Booked / showed", sort: "booked", value: (r) => `${formatCount(r.crm.booked)} / ${formatCount(r.crm.showed)}` },
-    { key: "sales", label: "Sales", sort: "sales", value: (r) => formatCount(r.crm.sales) },
-    { key: "revenue", label: "Revenue", sort: "revenue", value: (r) => formatAdMoney(r.crm.revenue / 100, crmCurrency) },
-    { key: "cpl", label: "CPL", sort: "cpl", value: (r) => formatAdMoney(r.cpl, r.currency) },
-    { key: "cpb", label: "Cost per booking", sort: "cost_per_booking", value: (r) => formatAdMoney(r.costPerBooking, r.currency) },
-    { key: "cac", label: "CAC", sort: "cac", value: (r) => formatAdMoney(r.cac, r.currency) },
-    { key: "roas", label: "True ROAS", sort: "true_roas", value: (r) => formatRoas(r.trueRoas) },
-  ];
+/** The table's columns from the metric catalog: each one's value for a row, in the row's (or the CRM's) currency. */
+function tableColumns(ids: string[], crmCurrency: string): Col[] {
+  return ids.flatMap((id) => {
+    const m = metaMetric(id);
+    if (!m) return [];
+    return [
+      {
+        key: id,
+        label: m.label,
+        sort: id,
+        ascending: !!m.lowerIsBetter,
+        value: (r: MetaBreakdownRow) => {
+          const input = breakdownRowInput(r, crmCurrency);
+          return formatMetric(id, metricValue(id, input), input);
+        },
+      },
+    ];
+  });
 }
 
-function BreakdownTable({ rows, level, href, sort, crmCurrency }: { rows: MetaBreakdownRow[]; level: Exclude<MetaLevel, "creative">; href: Href; sort: MetaBreakdownSort; crmCurrency: string }) {
-  const cols = columns(crmCurrency);
+function BreakdownTable({ rows, level, href, sort, crmCurrency, columns }: { rows: MetaBreakdownRow[]; level: Exclude<MetaLevel, "creative">; href: Href; sort: MetaBreakdownSort; crmCurrency: string; columns: string[] }) {
+  const cols = tableColumns(columns.length ? columns : STANDARD_VIEW.columns, crmCurrency);
   const drill = (r: MetaBreakdownRow) =>
     level === "campaign" ? href({ level: "adset", campaign: r.id, adset: null, q: null }) : level === "adset" ? href({ level: "ad", campaign: r.campaignId, adset: r.id, q: null }) : null;
   const nameLabel = level === "campaign" ? "Campaign" : level === "adset" ? "Ad set" : "Ad";
@@ -245,14 +275,10 @@ function BreakdownTable({ rows, level, href, sort, crmCurrency }: { rows: MetaBr
           <tr>
             <th className={cn(table.th, "min-w-56")}>{nameLabel}</th>
             {cols.map((c) => (
-              <th key={c.key} className={cn(table.th, "whitespace-nowrap text-right")} aria-sort={c.sort && c.sort === sort ? (c.sort === "cpl" || c.sort === "cac" || c.sort === "cpm" || c.sort === "cost_per_booking" ? "ascending" : "descending") : undefined}>
-                {c.sort ? (
-                  <Link href={href({ sort: c.sort === "spend" ? null : c.sort })} className={cn("hover:text-ink", c.sort === sort && "text-ink")}>
-                    {c.label}
-                  </Link>
-                ) : (
-                  c.label
-                )}
+              <th key={c.key} className={cn(table.th, "whitespace-nowrap text-right")} aria-sort={c.sort === sort ? (c.ascending ? "ascending" : "descending") : undefined} data-column={c.key}>
+                <Link href={href({ sort: c.sort === "spend" ? null : c.sort })} className={cn("hover:text-ink", c.sort === sort && "text-ink")}>
+                  {c.label}
+                </Link>
               </th>
             ))}
           </tr>
