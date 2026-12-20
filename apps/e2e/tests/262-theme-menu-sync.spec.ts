@@ -19,9 +19,14 @@ async function themes(page: Page) {
   return { ticked: ticked.join(","), html };
 }
 
+/** Picks a theme and waits for it to be saved (the server action's POST), so a reload straight after reads it. */
 async function pick(page: Page, name: string) {
   await menuButton(page).click();
+  // The theme action's arguments are the choice (the page runs other actions of its own, so match on it).
+  const key = name === "Match device" ? "system" : name.toLowerCase();
+  const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.request().headers()["next-action"] !== undefined && r.request().postData() === JSON.stringify([key]));
   await page.getByRole("menuitem").filter({ hasText: name }).first().click();
+  await saved;
 }
 
 test("the account menu's theme tick always matches the page, after a switch and after the member portal", async ({ page }) => {
