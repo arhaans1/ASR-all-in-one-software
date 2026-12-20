@@ -154,7 +154,7 @@ function MessagePanel({ subAccountId, contactId, channel, to, kind }: { subAccou
     return (
       <p className="text-sm text-muted">
         {kind === "email" ? "Email isn't set up for this account yet." : "No WhatsApp number is connected yet."}{" "}
-        <Link href={`/s/${subAccountId}/conversations/channels`} className="font-medium text-brand hover:underline">
+        <Link href={`/s/${subAccountId}/conversations/channels?tab=${kind}`} className="font-medium text-brand hover:underline">
           Connect one
         </Link>
       </p>

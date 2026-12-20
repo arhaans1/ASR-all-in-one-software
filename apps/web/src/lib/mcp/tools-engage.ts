@@ -455,7 +455,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
       const settings = await ctx.as((tx) => getConversationAi(tx, a.scope.subAccountId));
-      return { ...settings, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations/channels` };
+      return { ...settings, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations/channels?tab=chat` };
     },
     { readOnly: true },
   );
@@ -487,7 +487,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         ...(max_replies !== undefined ? { maxReplies: max_replies } : {}),
       };
       await ctx.as((tx) => saveConversationAi(tx, a.scope, next));
-      return { ...(await ctx.as((tx) => getConversationAi(tx, a.scope.subAccountId))), url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations/channels` };
+      return { ...(await ctx.as((tx) => getConversationAi(tx, a.scope.subAccountId))), url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations/channels?tab=chat` };
     },
   );
 

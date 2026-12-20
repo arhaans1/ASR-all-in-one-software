@@ -78,7 +78,7 @@ export default async function MyEmailPage() {
                         )}
                       </div>
                       {m?.problem ? <Badge tone="danger"><AlertTriangle className="size-3" /> Needs attention</Badge> : m ? <Badge tone="success">Connected</Badge> : null}
-                      <Link href={`/s/${a.id}/conversations/channels`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
+                      <Link href={`/s/${a.id}/conversations/channels?tab=email`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
                         {m ? "Manage" : "Connect"}<span className="sr-only"> mailbox for {a.name}</span> <ArrowUpRight className="size-4" />
                       </Link>
                     </li>

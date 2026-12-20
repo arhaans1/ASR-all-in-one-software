@@ -42,7 +42,7 @@ test("My profile: short menu, profile details, email with mailboxes, password an
   const mailboxes = page.getByTestId("my-mailboxes");
   await expect(mailboxes).toContainText("MyProf Clinic");
   await expect(mailboxes).toContainText("No mailbox connected");
-  await expect(mailboxes.getByRole("link", { name: "Connect mailbox for MyProf Clinic" })).toHaveAttribute("href", `/s/${subAccountId}/conversations/channels`);
+  await expect(mailboxes.getByRole("link", { name: "Connect mailbox for MyProf Clinic" })).toHaveAttribute("href", `/s/${subAccountId}/conversations/channels?tab=email`);
 
   // Sign-in & security: a new password, then signing out other devices.
   await sections.getByRole("link", { name: "Sign-in & security" }).click();

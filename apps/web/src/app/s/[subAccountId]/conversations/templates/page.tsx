@@ -91,7 +91,7 @@ export default async function TemplatesPage({
   ) : null;
   return (
     <>
-      <Link href={`/s/${subAccountId}/conversations/channels`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+      <Link href={`/s/${subAccountId}/conversations/channels?tab=whatsapp`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Channels
       </Link>
       <PageHeader

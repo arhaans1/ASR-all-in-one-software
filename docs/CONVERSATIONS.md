@@ -183,7 +183,10 @@ tab's section shows (`channels/channel-tabs.tsx`; `role="tablist"`, arrow keys, 
   reload or a link opens the same tab. Switching tabs only rewrites the address (`history.replaceState`); every section
   is already on the page, hidden when its tab isn't open, so dialogs and live checks keep their state. Connecting
   something (Connect with Facebook, a QR scan, a saved form) refreshes the page at the same address, so you stay on the
-  channel you just connected. Old links to a section (`#whatsapp`, `#email`, `#chat`) open its tab.
+  channel you just connected. Old links to a section (`#whatsapp`, `#email`, `#chat`) open its tab. Links from
+  elsewhere open the tab they're about: My profile's "Connect mailbox" (Email), WhatsApp templates' back link
+  (WhatsApp), a contact's "Connect one" when email or WhatsApp isn't set up, and the `url` the MCP chat widget and AI
+  reply tools return (chat).
 - **On each tab:** a small green count of what's connected (WhatsApp: linked QR numbers plus the Business API; Email:
   SMTP and IMAP) or on (chat: the widget and AI replies), and an amber mark when something there needs attention.
   Screen readers hear it with the tab's name ("Email, 1 connected").
