@@ -174,6 +174,25 @@ Bcc).
   `packages/core/src/conversations.ts`, `deliverEmail` in `packages/core/src/email-service.ts`.
 - MCP connector: `send_message` takes `cc` and `bcc`.
 
+## The Channels page
+Conversations → Channels has one tab per kind of channel: **WhatsApp** (the QR numbers and the Business API),
+**Email** (your own SMTP and two-way IMAP) and **Website chat and AI** (the chat widget and AI replies). Only the open
+tab's section shows (`channels/channel-tabs.tsx`; `role="tablist"`, arrow keys, Home and End move between tabs).
+
+- **In the address:** the open tab is `?tab=whatsapp|email|chat` (WhatsApp when there's none, or an unknown one), so a
+  reload or a link opens the same tab. Switching tabs only rewrites the address (`history.replaceState`); every section
+  is already on the page, hidden when its tab isn't open, so dialogs and live checks keep their state. Connecting
+  something (Connect with Facebook, a QR scan, a saved form) refreshes the page at the same address, so you stay on the
+  channel you just connected. Old links to a section (`#whatsapp`, `#email`, `#chat`) open its tab.
+- **On each tab:** a small green count of what's connected (WhatsApp: linked QR numbers plus the Business API; Email:
+  SMTP and IMAP) or on (chat: the widget and AI replies), and an amber mark when something there needs attention.
+  Screen readers hear it with the tab's name ("Email, 1 connected").
+- **Above the tabs:** what needs attention, whichever tab is open (the Business API's last error or pending
+  registration, disconnected QR numbers, an SMTP or IMAP error), each with **Open** for its tab.
+- **Phones:** the tab row scrolls sideways inside itself if it must (the chat tab is "Chat and AI" there), never the page.
+
+Team members who aren't admins see only their own WhatsApp (QR) number, with no tabs.
+
 ## WhatsApp (QR) numbers
 
 A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited WhatsApp" and number selection: each team member links their own phone, and the account keeps one **default** number. The line an account had before became its default (migration 0264). The official WhatsApp API channel is unchanged (one per account).

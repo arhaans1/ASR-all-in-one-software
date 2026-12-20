@@ -24,7 +24,7 @@ test("AI replies: add business details from one of the account's pages", async (
   ];
   await db`update pages set content = jsonb_set(content, '{sections}', ${db.json(sections)}) where id = ${pageId}`;
 
-  await page.goto(`/s/${subAccountId}/conversations/channels`);
+  await page.goto(`/s/${subAccountId}/conversations/channels?tab=chat`);
   await page.getByRole("button", { name: "Set up AI replies" }).click();
   const dialog = page.getByRole("dialog", { name: "AI replies" });
   const details = dialog.getByLabel("Business details");

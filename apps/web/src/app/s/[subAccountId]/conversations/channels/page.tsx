@@ -15,12 +15,15 @@ import { QrNumbersCard } from "./qr-numbers";
 import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
 import { WhatsAppGuideBody, WhatsAppGuideLive } from "./whatsapp-guide";
 import { SetupDialog } from "./setup-dialog";
+import { ChannelTabs, type ChannelNotice, type TabStatus } from "./channel-tabs";
+import { isChannelTab, type ChannelTabId } from "./channel-tab-ids";
 import { setWabaAction } from "../templates/actions";
 
 export const metadata = { title: "Channels" };
 
-export default async function ChannelsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function ChannelsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   const { subAccountId } = await params;
+  const { tab } = await searchParams;
   const ctx = await requireModule(subAccountId, "conversations");
   const admin = canManage(ctx.level);
   const [channels, qrNumbers, people] = await asUser((tx) =>
@@ -64,6 +67,27 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const waPending = waEmbedded && waSettings.registration === "pending";
   const waWebhook = wa && !waEmbedded ? { url: `${origin}/api/channels/whatsapp/${wa.id}`, token: wa.verifyToken ?? "" } : null;
 
+  // Each tab shows how many of its channels are connected (or on), and whether one needs attention; what needs
+  // attention is also listed above the tabs, so it isn't missed on a tab that isn't open.
+  const qrUp = qrNumbers.filter((n) => n.status === "connected").length;
+  const qrDown = qrNumbers.filter((n) => n.status === "disconnected").length;
+  const notices: ChannelNotice[] = [];
+  if (wa?.lastError) notices.push({ tab: "whatsapp", text: `WhatsApp Business API needs attention: ${wa.lastError}` });
+  else if (waPending) notices.push({ tab: "whatsapp", text: "WhatsApp Business API is saved but not registered with WhatsApp yet." });
+  if (qrDown) notices.push({ tab: "whatsapp", text: `${qrDown === 1 ? "A WhatsApp (QR) number is" : `${qrDown} WhatsApp (QR) numbers are`} disconnected. Scan its QR code again to reconnect.` });
+  if (email?.lastError) notices.push({ tab: "email", text: `Your own email (SMTP) needs attention: ${email.lastError}` });
+  if (imap?.lastError) notices.push({ tab: "email", text: `Two-way email (IMAP) needs attention: ${imap.lastError}` });
+  const tabStatus = (count: number, attention: boolean, word: string): TabStatus => ({
+    count,
+    attention,
+    summary: attention ? `${count ? `${count} ${word}, ` : ""}needs attention` : count ? `${count} ${word}` : word === "on" ? "off" : "not connected",
+  });
+  const status: Record<ChannelTabId, TabStatus> = {
+    whatsapp: tabStatus(qrUp + (wa ? 1 : 0), notices.some((n) => n.tab === "whatsapp"), "connected"),
+    email: tabStatus((email ? 1 : 0) + (imap ? 1 : 0), notices.some((n) => n.tab === "email"), "connected"),
+    chat: tabStatus((chat && chatSettings.enabled ? 1 : 0) + (ai.enabled ? 1 : 0), false, "on"),
+  };
+
   return (
     <>
       <Link href={`/s/${subAccountId}/conversations`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
@@ -73,18 +97,12 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
         title="Channels"
         description="Where your messages come in and go out. Connect each channel once; everything lands in one inbox."
       />
-      <nav aria-label="Channels" className="-mt-2 mb-8 flex flex-wrap gap-2">
-        {[
-          { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
-          { id: "email", label: "Email", icon: Mail },
-          { id: "chat", label: "Website chat and AI", icon: Bot },
-        ].map((l) => (
-          <a key={l.id} href={`#${l.id}`} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-sm text-ink shadow-xs transition-colors hover:bg-surface-muted">
-            <l.icon className="size-3.5 text-muted" aria-hidden /> {l.label}
-          </a>
-        ))}
-      </nav>
-      <div className="space-y-10">
+      <ChannelTabs
+        initial={isChannelTab(tab) ? tab : "whatsapp"}
+        status={status}
+        notices={notices}
+        panels={{
+          whatsapp: (
         <ChannelSection id="whatsapp" icon={MessageCircle} title="WhatsApp" description="Scan a QR code to link your WhatsApp numbers in a minute, or connect the official WhatsApp Business API for templates and broadcasts.">
           {qrCard}
         <Card className="lg:col-span-2">
@@ -179,7 +197,8 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
         </Card>
 
         </ChannelSection>
-
+          ),
+          email: (
         <ChannelSection
           id="email"
           icon={Mail}
@@ -256,7 +275,8 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
         </Card>
 
         </ChannelSection>
-
+          ),
+          chat: (
         <ChannelSection id="chat" icon={Bot} title="Website chat and AI" description="A chat button for your website, and an AI assistant that answers chat and WhatsApp for you.">
         <Card data-chat-card="">
           <CardHeader
@@ -377,15 +397,17 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
         </Card>
 
         </ChannelSection>
-      </div>
+          ),
+        }}
+      />
     </>
   );
 }
 
-/** One group of channels: a heading with an icon and a line on what it's for, then its cards. */
+/** One group of channels (a tab's panel): a heading with an icon and a line on what it's for, then its cards. */
 function ChannelSection({ id, icon: Icon, title, description, actions, children }: { id: string; icon: LucideIcon; title: string; description: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-6">
+    <section aria-labelledby={`${id}-title`}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand" aria-hidden>
