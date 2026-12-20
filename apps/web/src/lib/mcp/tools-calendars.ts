@@ -11,6 +11,7 @@ import {
   saveBookingMenu,
   getCalendar,
   getCalendarConnection,
+  googleConnectViaComposio,
   googleViaComposio,
   hostCalendarStatus,
   oauthApp,
@@ -189,6 +190,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       calendar: calendarProvider,
       hosts: list,
       googleViaComposio: googleViaComposio(),
+      googleConnectViaComposio: googleConnectViaComposio(),
       googleDirectAvailable: !!oauthApp("google"),
       meetReady: calendarProvider === "google" || (list.length > 0 && list.every((h) => google(h.calendar))),
       zoomReady: list.length > 0 && list.every((h) => h.zoom),
@@ -295,7 +297,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_calendar",
-    "A calendar's full settings, team and messages, with its booking link and embed code. `connections` says which hosts have their own calendar connected and how (google_direct: ASR's Google app; composio_google: Google through Composio, used until ASR's Google app is approved; microsoft), whether each has Zoom, and whether bookings get a Meet / Zoom link.",
+    "A calendar's full settings, team and messages, with its booking link and embed code. `connections` says which hosts have their own calendar connected and how (google_direct: ASR's Google app; composio_google: a Google Calendar connected earlier through Composio, still used until the host reconnects (new connections use ASR's Google app) or disconnects; microsoft), whether each has Zoom, and whether bookings get a Meet / Zoom link.",
     { ...subArg, calendar_id: z.uuid() },
     async ({ sub_account_id, calendar_id }) => {
       const a = await ctx.account(sub_account_id);

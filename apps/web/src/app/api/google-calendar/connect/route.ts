@@ -1,17 +1,24 @@
-import { composioFailureReason, googleDirectFallback, googleViaComposio, startComposioGoogle, UserFacingError } from "@asr/core";
+import { composioFailureReason, googleConnectViaComposio, googleDirectFallback, oauthApp, startComposioGoogle, UserFacingError } from "@asr/core";
 import { NextResponse } from "next/server";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireNotOnboardingHeld, requireUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-/** "Connect Google Calendar" (through Composio's managed Google app): sends the person to Google's approval screen. */
+/**
+ * "Connect Google Calendar": sends the person to Google's approval screen. Through ASR's own Google app
+ * (/api/calendar-oauth/google/start?for=me) whenever that's set up, the default since it was verified; through
+ * Composio's managed Google app only when it isn't, or GOOGLE_CALENDAR_VIA_COMPOSIO=true forces it.
+ */
 export async function GET() {
   const user = await requireUser();
   // A client held by onboarding locks everywhere they work connects nothing until it's done.
   await requireNotOnboardingHeld();
-  if (!googleViaComposio()) return new Response("Not found", { status: 404 });
   const origin = await appUrl();
+  if (!googleConnectViaComposio()) {
+    if (oauthApp("google")) return NextResponse.redirect(`${origin}/api/calendar-oauth/google/start?for=me`);
+    return new Response("Not found", { status: 404 });
+  }
   try {
     const redirect = await asUser((tx) => startComposioGoogle(tx, user.sub, `${origin}/api/google-calendar/callback`));
     return NextResponse.redirect(redirect);

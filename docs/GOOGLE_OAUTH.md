@@ -7,12 +7,25 @@ One Google OAuth app, owned by ASR Media Pro, is used for:
   "Google Meet". Scopes: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
 - **Sign in with Google** (dashboard and student portal): `openid`, `email`, `profile`.
 
-**Until Google verifies this app, "Connect Google Calendar" on My profile → Calendar goes through
-Composio** (its managed Google app; set `COMPOSIO_API_KEY`, and `GOOGLE_CALENDAR_VIA_COMPOSIO=off` turns
-it off). Composio is the main path. Only when Composio refuses because of a setup problem on our side
-(a rejected key, a missing auth config) does the button fall back to this app (`googleDirectFallback`),
-and until verification that only works for the test users listed on the consent screen. A direct
-connection always wins over a Composio one.
+**The app is verified and in production (20 Dec 2026), so "Connect Google Calendar" and "Reconnect
+Google Calendar" on My profile → Calendar use it** (`/api/calendar-oauth/google/start?for=me`; the
+older `/api/google-calendar/connect` sends there too) whenever `GOOGLE_OAUTH_CLIENT_ID` and
+`GOOGLE_OAUTH_CLIENT_SECRET` are set (`googleConnectViaComposio` is false).
+
+Before verification, Google Calendar was connected through **Composio** (its managed Google app). Those
+connections keep working, with busy times, booking events, Meet links, their status and Disconnect,
+until the person reconnects or disconnects (`googleViaComposio`, on while `COMPOSIO_API_KEY` is set). A
+direct connection always wins over a Composio one, and a direct Google reconnect removes the person's
+Composio Google connection (at Composio too). The switch `GOOGLE_CALENDAR_VIA_COMPOSIO`:
+
+- unset (the default): new connections direct, existing Composio ones still used;
+- `true` (`on`, `1`, `yes`): new connections through Composio again. If Composio then refuses because
+  of a setup problem on our side (a rejected key, a missing auth config), the button falls back to this
+  app (`googleDirectFallback`);
+- `off` (`false`, `0`, `no`): Composio Google connections aren't used at all. Their rows stay, so
+  turning it back on needs no reconnect.
+
+Zoom goes through Composio either way (zoom.ts); this switch doesn't touch it.
 
 **Scopes in the current verification request: `openid`, `email`, `profile`, `calendar.events`,
 `calendar.freebusy`.** Nothing else.

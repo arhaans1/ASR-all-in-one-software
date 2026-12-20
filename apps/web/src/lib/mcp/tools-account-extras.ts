@@ -182,7 +182,7 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_my_connections",
-    "Your own connections on My profile: your calendar (Google or Outlook, or Google through Composio) with its account and any error, Zoom, and the AI apps connected to your sign-in. Connecting happens in the app (it needs the browser).",
+    "Your own connections on My profile: your calendar (Google or Outlook through ASR's own apps, or a Google Calendar connected earlier through Composio, which keeps working until you reconnect or disconnect it) with its account and any error, Zoom, and the AI apps connected to your sign-in. Connecting happens in the app (it needs the browser): Connect Google Calendar uses ASR's own Google app.",
     {},
     async () => {
       const [cal, zoom, apps] = await ctx.as((tx) => Promise.all([getMyCalendarConnections(tx, ctx.userId), getMyZoomConnection(tx, ctx.userId), listMyOAuthApps(tx)]));

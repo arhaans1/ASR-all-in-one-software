@@ -4,13 +4,16 @@
  * back; they need no Composio account and we never hold the tokens. Once connected, calendar-sync.ts uses it for
  * busy times, booking events and Google Meet links (through Composio's proxy to Google's own Calendar API).
  *
- * Provider switch: a person's direct Google connection (user_calendar_connections) always wins when both exist; set
- * GOOGLE_CALENDAR_VIA_COMPOSIO=off to stop offering and using this path once the direct app is approved. Rows stay,
- * so turning it back on needs no reconnect. Optional COMPOSIO_GOOGLE_CALENDAR_AUTH_CONFIG_ID picks the auth config.
+ * Provider switch: ASR's own Google app is approved, so new connections and reconnects go through it whenever it's set
+ * up (googleConnectViaComposio; GOOGLE_CALENDAR_VIA_COMPOSIO=true forces Composio). Connections already made here keep
+ * working (googleViaComposio) until the person reconnects directly (the direct callback then removes this one) or
+ * disconnects. A direct connection always wins when both exist; GOOGLE_CALENDAR_VIA_COMPOSIO=off stops using this path
+ * altogether. Rows stay, so turning it back on needs no reconnect. Optional COMPOSIO_GOOGLE_CALENDAR_AUTH_CONFIG_ID
+ * picks the auth config.
  */
 import { userMeetingConnections, type UserTx } from "@asr/db";
 import { and, eq } from "drizzle-orm";
-import { googleViaComposio, oauthApp, type CalendarConnectionProvider, getMyCalendarConnection } from "./calendar-sync";
+import { googleConnectViaComposio, googleViaComposio, oauthApp, type CalendarConnectionProvider, getMyCalendarConnection } from "./calendar-sync";
 import { UserFacingError } from "./errors";
 import { composioAccountState, composioFailureReason, composioLink, composioProxy, composioUserId, deleteComposioAccount, managedAuthConfigId, type Fetch } from "./composio";
 
@@ -40,7 +43,7 @@ export async function getMyComposioGoogle(tx: UserTx, userId: string) {
 
 /** Starts connecting: returns Google's approval page (via Composio); they come back to `callbackUrl`. */
 export async function startComposioGoogle(tx: UserTx, userId: string, callbackUrl: string, f: Fetch = fetch) {
-  if (!googleViaComposio()) throw new UserFacingError(OFF);
+  if (!googleConnectViaComposio()) throw new UserFacingError(OFF);
   const link = await composioLink(await googleCalendarAuthConfigId(f), userId, callbackUrl, f, OFF);
   const [before] = await tx.select({ accountId: userMeetingConnections.externalAccountId, status: userMeetingConnections.status }).from(userMeetingConnections).where(own(userId));
   const values = { externalAccountId: link.connected_account_id, externalUserId: composioUserId(userId), status: "pending", lastError: null };
@@ -78,23 +81,26 @@ export async function disconnectMyComposioGoogle(tx: UserTx, userId: string, f: 
 }
 
 export type MyCalendarConnections = {
-  /** The connection bookings use: direct first, then Google through Composio while that's on. */
+  /** The connection bookings use: direct first, then Google through Composio while those are used. */
   active: CalendarConnectionProvider | null;
   accountEmail: string | null;
   lastError: string | null;
   direct: Awaited<ReturnType<typeof getMyCalendarConnection>>;
   composioGoogle: Awaited<ReturnType<typeof getMyComposioGoogle>>;
-  /** Whether "Connect Google Calendar" goes through Composio right now. */
+  /** Whether a new "Connect Google Calendar" (or a reconnect) goes through Composio right now (else ASR's own Google app). */
   composioEnabled: boolean;
+  /** Whether a Google Calendar already connected through Composio is used (busy times, events, Meet links). */
+  composioInUse: boolean;
 };
 
 /** A person's calendar connections (their own rows, through RLS) and which one is used. */
 export async function getMyCalendarConnections(tx: UserTx, userId: string): Promise<MyCalendarConnections> {
   const direct = await getMyCalendarConnection(tx, userId);
   const composioGoogle = await getMyComposioGoogle(tx, userId);
-  const composioEnabled = googleViaComposio();
-  if (direct) return { active: direct.provider === "google" ? "google_direct" : "microsoft", accountEmail: direct.accountEmail, lastError: direct.lastError, direct, composioGoogle, composioEnabled };
-  if (composioEnabled && composioGoogle?.status === "active")
-    return { active: "composio_google", accountEmail: composioGoogle.accountEmail, lastError: composioGoogle.lastError, direct, composioGoogle, composioEnabled };
-  return { active: null, accountEmail: null, lastError: null, direct, composioGoogle, composioEnabled };
+  const composioEnabled = googleConnectViaComposio();
+  const composioInUse = googleViaComposio();
+  const base = { direct, composioGoogle, composioEnabled, composioInUse };
+  if (direct) return { active: direct.provider === "google" ? "google_direct" : "microsoft", accountEmail: direct.accountEmail, lastError: direct.lastError, ...base };
+  if (composioInUse && composioGoogle?.status === "active") return { active: "composio_google", accountEmail: composioGoogle.accountEmail, lastError: composioGoogle.lastError, ...base };
+  return { active: null, accountEmail: null, lastError: null, ...base };
 }
