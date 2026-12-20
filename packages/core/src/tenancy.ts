@@ -238,6 +238,11 @@ export type SubAccountAccess = {
   /** They're on the agency's own team (an agency-wide membership), not only the client's. */
   agencyMember: boolean;
   /**
+   * They work on this account as the agency's team: agency-wide, or assigned to it with an agency role (app.assign_staff).
+   * They use the agency's Client Hub for its chat (docs/COMM-HUB.md "Who sees which clients").
+   */
+  agencyTeam: boolean;
+  /**
    * The names of the roles behind their access here, for labels: their agency-wide role (every client account) and
    * their own role in this account. Someone with both holds the permissions of both (app.my_permissions).
    */
@@ -281,7 +286,7 @@ export async function getSubAccountAccess(
     agency_id: string;
     agency_name: string;
     branding: Record<string, unknown>;
-    mine: { subAccountId: string | null; roleKey: string | null; roleName: string }[];
+    mine: { subAccountId: string | null; roleKey: string | null; roleName: string; roleLevel: string }[];
     permissions: string[];
     features: Record<string, "enabled" | "locked" | "hidden">;
     platform: boolean;
@@ -289,7 +294,7 @@ export async function getSubAccountAccess(
   }>(sql`
     select s.id, s.name, s.timezone, s.kind, s.management, s.onboarding_lock, s.billing_paused_at, s.billing_pause_reason, a.billing_paused_at as agency_billing_paused_at,
       a.id as agency_id, a.name as agency_name, a.branding,
-      coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key, 'roleName', r.name))
+      coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key, 'roleName', r.name, 'roleLevel', r.level))
         from public.memberships m join public.roles r on r.id = m.role_id
         where m.user_id = ${userId} and m.agency_id = a.id and m.status = 'active'), '[]'::json) as mine,
       array(select app.my_permissions(s.id)) as permissions,
@@ -322,6 +327,7 @@ export async function getSubAccountAccess(
     billing: { pausedAt: row.billing_paused_at === null ? null : new Date(row.billing_paused_at), reason: row.billing_pause_reason as ClientBilling["reason"] },
     agencyBilling: agencyBillingState(row.agency_billing_paused_at),
     agencyMember: agencyWide !== undefined,
+    agencyTeam: agencyWide !== undefined || here?.roleLevel === "agency",
     roleNames: { agency: agencyWide?.roleName ?? null, account: here?.roleName ?? null },
     onboardingLock: row.onboarding_lock,
     // The same rule as app.can_uncached's lock (0871 + 1208).
@@ -342,6 +348,11 @@ export type AgencyAccess = {
   permissions: string[];
   /** The name of their agency-wide role (Agency owner, Agency admin, a custom role…); null for platform staff. */
   roleName: string | null;
+  /**
+   * On the agency's team but assigned to some client accounts only (no agency-wide membership): they open the Client
+   * Hub for those clients and nothing else of the agency (docs/COMM-HUB.md "Who sees which clients").
+   */
+  assigned?: true;
 };
 
 /** The user's role in an agency, from their agency-wide membership (platform admins count as owners), or null. One query. */
@@ -360,6 +371,24 @@ export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: stri
   if (row.member) return { agency, role: row.role_key === "agency_owner" ? "owner" : "staff", permissions: row.permissions, roleName: row.role_name };
   if (row.platform_admin) return { agency, role: "platform_admin", permissions: row.permissions, roleName: null };
   return null; // e.g. a sub-account user can read the agency's branding but has no agency role
+}
+
+/**
+ * {@link getAgencyAccess}, or for the agency's team assigned to some client accounts only, a Client Hub-only access
+ * (`assigned`, no agency permissions; app.comm_hub_member). The agency's frame and the Client Hub use this; every other
+ * agency page keeps getAgencyAccess.
+ */
+export async function getAgencyHubAccess(tx: UserTx, userId: string, agencyId: string): Promise<AgencyAccess | null> {
+  const access = await getAgencyAccess(tx, userId, agencyId);
+  if (access) return access;
+  const [row] = await tx.execute<{ id: string; name: string; slug: string; branding: Record<string, unknown>; hub: boolean; role_name: string | null }>(sql`
+    select a.id, a.name, a.slug, a.branding, app.comm_hub_member(a.id) as hub,
+      (select r.name from public.memberships m join public.roles r on r.id = m.role_id
+        where m.agency_id = a.id and m.user_id = ${userId} and m.sub_account_id is not null and m.status = 'active' and r.level = 'agency'
+        order by r.rank desc, r.name limit 1) as role_name
+    from public.agencies a where a.id = ${agencyId} and a.deleted_at is null`);
+  if (!row?.hub) return null;
+  return { agency: { id: row.id, name: row.name, slug: row.slug, branding: row.branding }, role: "staff", permissions: [], roleName: row.role_name, assigned: true };
 }
 
 export async function listSubAccounts(tx: UserTx, agencyId: string) {

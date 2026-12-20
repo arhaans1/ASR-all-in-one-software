@@ -6,6 +6,7 @@ import {
   type AgencySectionId,
   isSupportStaff,
   getAgencyAccess,
+  getAgencyHubAccess,
   getSubAccountAccess,
   isModuleKey,
   isPlatformAdmin,
@@ -124,14 +125,14 @@ export const requireSubAccount = cache(async (subAccountId: string): Promise<Sub
  */
 /** An agency page of one section (docs/HIERARCHY.md "Agency sections"): without it, the "You don't have access" page. */
 export async function requireAgencySection(agencyId: string, section: AgencySectionId | AgencySectionId[]) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencyHub(agencyId);
   if (![section].flat().some((s) => canSeeAgencySection(ctx, s))) redirect(`/agency/${agencyId}/no-access`);
   return ctx;
 }
 
 /** The same for a section's server actions: they refuse with a message instead. Pass several when any of them will do. */
 export async function assertAgencySection(agencyId: string, section: AgencySectionId | AgencySectionId[]) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencyHub(agencyId);
   if (![section].flat().some((s) => canSeeAgencySection(ctx, s))) throw new UserFacingError(NO_AGENCY_SECTION);
   return ctx;
 }
@@ -178,6 +179,19 @@ export const requireAgency = cache(async (agencyId: string): Promise<AgencyAcces
   if (!/^[0-9a-f-]{36}$/i.test(agencyId)) notFound();
   const user = await requireUser();
   const access = await asUser((tx) => getAgencyAccess(tx, user.sub, agencyId));
+  if (!access) notFound();
+  return { ...access, userId: user.sub };
+});
+
+/**
+ * {@link requireAgency}, or for the agency's team assigned to some client accounts only, a Client Hub-only access
+ * (`assigned`: canSeeAgencySection lets them open "chat" and nothing else; docs/COMM-HUB.md "Who sees which clients").
+ * The agency's frame and the section checks use this; pages that call requireAgency directly stay agency-wide.
+ */
+export const requireAgencyHub = cache(async (agencyId: string): Promise<AgencyAccess & { userId: string }> => {
+  if (!/^[0-9a-f-]{36}$/i.test(agencyId)) notFound();
+  const user = await requireUser();
+  const access = await asUser((tx) => getAgencyHubAccess(tx, user.sub, agencyId));
   if (!access) notFound();
   return { ...access, userId: user.sub };
 });

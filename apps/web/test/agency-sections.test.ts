@@ -29,7 +29,7 @@ vi.mock("@asr/core/two-factor", () => ({ mfaRequired: async () => false }));
 vi.mock("@asr/core", async () => {
   const sections = await vi.importActual<typeof import("@asr/core/agency-sections")>("@asr/core/agency-sections");
   class UserFacingError extends Error {}
-  return { ...sections, UserFacingError, getAgencyAccess: async () => access };
+  return { ...sections, UserFacingError, getAgencyAccess: async () => access, getAgencyHubAccess: async () => access };
 });
 
 const { requireAgencySection, assertAgencySection } = await import("../src/lib/session");

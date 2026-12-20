@@ -9,16 +9,20 @@ import {
   checkChatFileBytes,
   commClientUnread,
   commHubHref,
+  commStageCounts,
+  commStageOf,
   commTeamRows,
   createAgency,
   createCommGroup,
   createCommTopic,
+  createProject,
   createSubAccount,
   ensureCommClientConversation,
   filterCommClients,
   findCommMentions,
   finishChatUploads,
   getCommConversation,
+  getClientHubRail,
   getCommHubRail,
   getCommMessage,
   getCommThread,
@@ -33,6 +37,7 @@ import {
   runCommPush,
   UserFacingError,
   type ChatFileStore,
+  type CommClientProject,
   type CommRail,
 } from "../src";
 
@@ -78,7 +83,7 @@ describe("chat files (no database)", () => {
   it("orders the TEAM rows and filters clients", () => {
     const s = (at: string | null, unread = 0) => ({ last: null, unread, last_message_at: at, conversation_id: at ? `conv-${at}` : null });
     const rail: CommRail = {
-      me: "me", can_manage_groups: false, team: { ...s("2026-01-01"), members: 3 },
+      me: "me", agency_wide: true, can_manage_groups: false, team: { ...s("2026-01-01"), members: 3 },
       groups: [{ ...s("2026-01-03"), name: "Design", members: 2 }],
       teammates: [{ ...s(null), user_id: "u1", name: "Asha", online: false }, { ...s("2026-01-05", 2), user_id: "u2", name: "Zed", online: true }],
       clients: [{ ...s("2026-01-02", 1), sub_account_id: "s1", name: "Acme", mine: true }, { ...s(null), sub_account_id: "s2", name: "Bravo", mine: false }],
@@ -88,6 +93,21 @@ describe("chat files (no database)", () => {
     expect(filterCommClients(rail.clients, "mine").map((c) => c.name)).toEqual(["Acme"]);
     expect(filterCommClients(rail.clients, "unread").map((c) => c.name)).toEqual(["Acme"]);
     expect(filterCommClients(rail.clients, "all", "bra").map((c) => c.name)).toEqual(["Bravo"]);
+    // Stage chips and warning counts (docs/COMM-HUB.md "Projects in the Client Hub").
+    const project = (status: string, extra: Partial<CommClientProject> = {}): CommClientProject => ({
+      id: `p-${status}`, name: "Funnel", status, statusLabel: status, stage: commStageOf(status), overdue: false, onboarding: false, pendingApproval: false, count: 1, ...extra,
+    });
+    const projects = { s1: project("in_progress", { overdue: true }), s2: project("on_hold", { overdue: true }) };
+    expect(commStageCounts(rail.clients, projects)).toEqual({
+      stages: { active: 1, launched: 0, paused: 1, closed: 0 },
+      // A paused project's overdue phase doesn't count (like the old Projects page: Active and Launched only).
+      warnings: { onboarding: 0, pending_approval: 0, overdue: 1 },
+    });
+    expect(filterCommClients(rail.clients, "paused", "", projects).map((c) => c.name)).toEqual(["Bravo"]);
+    expect(filterCommClients(rail.clients, "overdue", "", projects).map((c) => c.name)).toEqual(["Acme"]);
+    expect(filterCommClients(rail.clients, "launched", "", projects)).toEqual([]);
+    // Someone assigned to some clients only: no Internal Team row.
+    expect(commTeamRows({ ...rail, agency_wide: false, team: null, groups: [], teammates: [] })).toEqual([]);
     expect(commHubHref("ag", { kind: "client", id: "c", subAccountId: "s1" }, { topic: "t1", thread: "m1" })).toBe("/agency/ag/chat?c=s1&topic=t1&thread=m1");
     expect(commHubHref("ag", { kind: "dm", id: "c", otherUserId: "u1" })).toBe("/agency/ag/chat?team=dm%3Au1");
     expect(commHubHref("ag", { kind: "client_dm", id: "c", subAccountId: "s1", otherUserId: "u9" })).toBe("/agency/ag/chat?c=s1&dm=u9");
@@ -131,6 +151,19 @@ describe("the hub as people use it", () => {
     expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toBe(0);
     const rail = await as(owner, (tx) => getCommHubRail(tx, agencyId));
     expect(rail.clients[0]).toMatchObject({ sub_account_id: subAccountId, last: { body: "Welcome aboard!", author: "priya" } });
+  });
+
+  it("the rail carries each client's current project: its stage and how many projects it has", async () => {
+    const empty = await as(owner, (tx) => getClientHubRail(tx, agencyId));
+    expect(empty.projects?.[subAccountId]).toBeUndefined();
+    const details = { operatorId: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: null };
+    await as(owner, (tx) => createProject(tx, { agencyId, subAccountId, userId: owner }, { ...details, name: "Old funnel", status: "closed" }));
+    const current = await as(owner, (tx) => createProject(tx, { agencyId, subAccountId, userId: owner }, { ...details, name: "Webinar funnel", status: "in_progress" }));
+    const rail = await as(owner, (tx) => getClientHubRail(tx, agencyId));
+    expect(rail.agency_wide).toBe(true);
+    // The furthest from finished wins (Active over Closed), with how many listed projects the client has.
+    expect(rail.projects?.[subAccountId]).toMatchObject({ id: current, name: "Webinar funnel", status: "in_progress", statusLabel: "In progress", stage: "active", count: 2 });
+    expect(commStageCounts(rail.clients, rail.projects).stages).toMatchObject({ active: 1, closed: 0 });
   });
 
   it("reads one message back as the person (the chat swaps its \"Sending…\" copy for it)", async () => {

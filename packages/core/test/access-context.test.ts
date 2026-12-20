@@ -14,7 +14,7 @@ async function legacySubAccountAccess(tx: UserTx, userId: string, subAccountId: 
     .where(and(eq(subAccounts.id, subAccountId), isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)));
   if (!row) return null;
   const mine = await tx
-    .select({ subAccountId: memberships.subAccountId, roleKey: roles.key, roleName: roles.name })
+    .select({ subAccountId: memberships.subAccountId, roleKey: roles.key, roleName: roles.name, roleLevel: roles.level })
     .from(memberships)
     .innerJoin(roles, eq(roles.id, memberships.roleId))
     .where(and(eq(memberships.userId, userId), eq(memberships.agencyId, row.agencyId), eq(memberships.status, "active")));
@@ -39,6 +39,8 @@ async function legacySubAccountAccess(tx: UserTx, userId: string, subAccountId: 
     // Added with 0463 (ASR's billing of the agency); none of these agencies is paused.
     agencyBilling: { paused: false, pausedAt: null },
     agencyMember: agencyWide !== undefined,
+    // Added with 1469 (the agency's team assigned to some clients works with them in the Client Hub).
+    agencyTeam: agencyWide !== undefined || here?.roleLevel === "agency",
     roleNames: { agency: agencyWide?.roleName ?? null, account: here?.roleName ?? null },
     // Added with 1207 (onboarding lock); none of these accounts is locked.
     onboardingLock: "open",

@@ -45,7 +45,9 @@ const useToday = () => useSyncExternalStore(noSubscribe, () => new Date().toLoca
 /** A due date is a calendar day: read and shown as that day in UTC, so it's the same day on every device. */
 const DUE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
 const DONE_ON = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const projectHref = (agencyId: string, t: { projectId: string | null }) => (t.projectId ? `/agency/${agencyId}/projects?open=${t.projectId}` : null);
+/** A project task opens its client's Projects & Tasks in the Client Hub (docs/COMM-HUB.md "Projects in the Client Hub"). */
+const projectHref = (agencyId: string, t: { projectId: string | null; subAccountId?: string | null }) =>
+  t.projectId && t.subAccountId ? `/agency/${agencyId}/chat?c=${t.subAccountId}&tab=projects&project=${t.projectId}` : t.projectId ? `/agency/${agencyId}/projects?open=${t.projectId}` : null;
 
 export function TeamBoardView({ agencyId, boardUserId, me, canSeeAll, team, clients, tasks: initial, previousDone, doneDays }: { agencyId: string; boardUserId: string; me: string; canSeeAll: boolean; team: Opt[]; clients: Opt[]; tasks: Task[]; previousDone: number; doneDays: number }) {
   const router = useRouter();
