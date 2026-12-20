@@ -117,7 +117,7 @@ export function SocialImport({
             id="social-csv"
             type="file"
             accept=".csv,text/csv"
-            className="mt-1 block text-sm"
+            className="mt-1 block w-full max-w-full text-sm"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) readFile(f);
