@@ -26,8 +26,10 @@ test("Reporting: tiles and charts count the same calendar days, in the account's
   const day = (offset: number) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(Date.now() - offset * 86_400_000));
 
   await page.goto(`/s/${subAccountId}/reporting?days=7`);
-  const tile = (label: string) => page.locator("div.rounded-xl").filter({ has: page.getByText(label, { exact: true }) });
-  await expect(page.getByRole("link", { name: "Last 7 days" })).toHaveAttribute("aria-current", "page");
+  // The report's own tiles and dates (the Ads to revenue strip above them has its own).
+  const tile = (label: string) => page.locator("[data-reporting-kpis] div.rounded-xl").filter({ has: page.getByText(label, { exact: true }) });
+  const range = page.getByRole("navigation", { name: "Date range", exact: true });
+  await expect(range.getByRole("link", { name: "Last 7 days" })).toHaveAttribute("aria-current", "page");
   await expect(tile("New leads").locator("p.text-2xl")).toHaveText("3");
   await expect(tile("New leads")).toContainText("▲ 200% vs previous period");
   await expect(tile("Sales").locator("p.text-2xl")).toHaveText("1");
@@ -47,7 +49,7 @@ test("Reporting: tiles and charts count the same calendar days, in the account's
   await expect(sources).toContainText("Added by the team");
 
   // Thirty days take in the one just before the seventh day.
-  await page.getByRole("link", { name: "Last 30 days" }).click();
+  await range.getByRole("link", { name: "Last 30 days" }).click();
   await expect(page).toHaveURL(/days=30/);
   await expect(tile("New leads").locator("p.text-2xl")).toHaveText("4");
   await expect(page.getByRole("img", { name: /^New leads per day:/ })).toHaveAccessibleName("New leads per day: 4 in total");
@@ -60,7 +62,7 @@ test("Reporting: tiles and charts count the same calendar days, in the account's
   await expect(page.locator("aside[data-safe-area=side]")).toBeHidden();
   await expect(page.getByRole("navigation", { name: "Reports" })).toBeHidden();
   await expect(page.getByRole("img", { name: /^New leads per day:/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "page");
+  await expect(range.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "page");
   await page.emulateMedia({ media: "screen" });
   await expect(page.locator("aside[data-safe-area=side]")).toBeVisible();
 });

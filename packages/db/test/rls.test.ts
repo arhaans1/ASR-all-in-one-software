@@ -2731,6 +2731,55 @@ describe("meta ads", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.social_meta_user_disconnect('9001')`)))).toBe("42501");
     await as(ids.clientAdmin, (tx) => tx.delete(metaAdAccounts).where(eq(metaAdAccounts.subAccountId, ids.subA1)));
   });
+
+  it("daily insights: only the sync writes them (service role); Meta Ads or Reporting reads them; other agencies see none", async () => {
+    const { metaAdAccounts, metaDailyInsights, metaInsightsSync, subAccountMembers } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [acc] = await as(ids.clientAdmin, (tx) => tx.insert(metaAdAccounts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId: "act_55555", source: "agency", currency: "INR" }).returning({ id: metaAdAccounts.id }));
+    // Due, with the agency's token; people can't ask for it.
+    const due = await service((tx) => tx.execute<{ account_id: string; encrypted_token: string | null; backfill_done: boolean }>(sql`select * from app.meta_insights_due(10, array[${acc!.id}::uuid], 55)`));
+    expect(due).toHaveLength(1);
+    expect(due[0]).toMatchObject({ account_id: acc!.id, encrypted_token: "v1.agency", backfill_done: false });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.meta_insights_due(10, null, 55)`)))).toBe("42501");
+    const rows = [
+      { date: "2026-12-01", ad_id: "1001", ad_name: "A", campaign_id: "9", campaign_name: "C", spend: "120.50", impressions: "1000", meta_leads: "3", currency: "inr", actions: [{ action_type: "lead", value: "3" }] },
+      { date: "2026-12-01", ad_id: "1001", spend: "999" }, // a duplicate is kept once
+      { date: "2026-12-02", ad_id: "1002", spend: "abc", impressions: "-5" }, // junk numbers count as 0
+      { date: "2025-01-01", ad_id: "1003", spend: "5" }, // outside the range: ignored
+      { date: "2026-12-02", ad_id: "not-an-id", spend: "5" },
+    ];
+    const save = (r: unknown[], recent = true) => service((tx) => tx.execute<{ n: number }>(sql`select app.meta_insights_save(${acc!.id}::uuid, '2026-12-01', '2026-12-02', ${JSON.stringify(r)}::jsonb, ${recent}, '2026-12-01', false) as n`));
+    expect(Number((await save(rows))[0]!.n)).toBe(2);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.meta_insights_save(${acc!.id}::uuid, '2026-12-01', '2026-12-02', '[]'::jsonb, true, null, false)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaDailyInsights).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId: "act_55555", date: "2026-12-03", adId: "1" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.meta_insights_fail(${acc!.id}::uuid, 'x', 5)`)))).toBe("42501");
+    // Read: the module (or Reporting); not without either, not another agency.
+    const read = (who: string) => as(who, (tx) => tx.select({ ad: metaDailyInsights.adId, spend: metaDailyInsights.spend, impressions: metaDailyInsights.impressions, currency: metaDailyInsights.currency }).from(metaDailyInsights).orderBy(metaDailyInsights.date));
+    expect(await read(ids.clientAdmin)).toEqual([
+      { ad: "1001", spend: "120.5000", impressions: 1000, currency: "INR" },
+      { ad: "1002", spend: "0.0000", impressions: 0, currency: "INR" },
+    ]);
+    expect(await read(ids.ownerB)).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await read(ids.clientUser)).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "reporting"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await read(ids.clientUser)).toHaveLength(2);
+    expect(await as(ids.clientUser, (tx) => tx.select({ synced: metaInsightsSync.syncedAt }).from(metaInsightsSync))).toHaveLength(1);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    // Saving the range again replaces its rows; the sync isn't audited row by row.
+    const audited = async () => Number((await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'meta_daily_insights'`))[0]!.n);
+    const before = await audited();
+    await save([{ date: "2026-12-02", ad_id: "1004", spend: "7" }]);
+    expect((await read(ids.clientAdmin)).map((r) => r.ad)).toEqual(["1004"]);
+    expect(await audited()).toBe(before);
+    // Fresh and backfilling: still due (backfill not done); a failure holds it back until retry_at.
+    await service((tx) => tx.execute(sql`select app.meta_insights_fail(${acc!.id}::uuid, 'rate limited', 15)`));
+    expect(await service((tx) => tx.execute(sql`select * from app.meta_insights_due(10, array[${acc!.id}::uuid], 55)`))).toHaveLength(0);
+    // Unlinking the ad account removes its numbers and sync state.
+    await as(ids.clientAdmin, (tx) => tx.delete(metaAdAccounts).where(eq(metaAdAccounts.id, acc!.id)));
+    expect(await t.admin.select().from(metaDailyInsights)).toEqual([]);
+    expect(await t.admin.select().from(metaInsightsSync)).toEqual([]);
+  });
 });
 
 describe("oauth (MCP connector)", () => {

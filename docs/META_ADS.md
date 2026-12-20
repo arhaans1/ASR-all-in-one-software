@@ -79,7 +79,7 @@ A client account can link any number of ad accounts (`meta_ad_accounts`, `packag
   CTR (weighted by impressions) and ROAS are worked out again; days, breakdowns, campaigns and ads are merged (each
   campaign and ad names its account). **Currencies are never added together**: there is one section per currency
   with a note. A pill per account shows one at a time (`?account=<row id>`). An account Meta refuses is named above the
-  rest. **From this app** (agency view) compares the orders with the spend in the same currency.
+  rest. **Ads to revenue** (below) compares the app's orders with the spend in the same currency.
 - **Launcher**: the builder has an **Ad account** select when several are linked; Pages, Instagram accounts and
   pixels load for the chosen one and are cleared when it changes. The draft records its ad account
   (`meta_ad_launches.ad_account_id`), and launching, activating and live status use that account's connection
@@ -112,13 +112,7 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
   - **Ad accounts**: the client's linked accounts with their connection and **Unlink** (see "Who can connect" below).
   - **Dashboard**: the client's full dashboard (all its ad accounts added up, or one picked with the pills), with the
     range presets and the previous-period comparison.
-  - **From this app**, for the same dates (`metaAppResults`, RLS applies):
-    - new contacts (leads) and paid orders (sales, revenue before refunds, in the main order currency);
-    - each also counted "from ads", meaning the contact's or order's tracking has an `fbclid` or a Facebook /
-      Instagram `utm_source`;
-    - cost per lead from ads;
-    - **ROAS from ads** (revenue from ads ÷ Meta spend) and ROAS on all revenue. Both are shown only when the orders
-      and the ad account use the same currency.
+  - **Ads to revenue**, the same strip as the client's own dashboard (below), with First touch / Last touch.
   - **Campaigns**: the launcher's campaigns for that client.
   - **New campaign** opens the builder in the client account. It shows only to people with `meta_ads.launch` there.
   - **Link ad account** / **Add ad account** adds one of the agency's ad accounts (never replaces), with the agency's
@@ -190,6 +184,60 @@ the app can finish it.
 - Meta is read with the light report (account totals and ad set results, no campaign or ad lists), 4 ad accounts at a
   time, with the same cache as the dashboards. The app's numbers for every client come from one statement
   (`metaAppResultsMany`).
+
+## Ads to revenue
+
+Every Meta Ads dashboard (the client's own and the agency view) and the client account's **Reporting** page start with
+one strip that shows **every objective side by side** for the chosen dates, whatever an ad account's result setting
+(`meta_ad_accounts.result_type`, still used for the report's own "Results" tiles below it) says:
+
+- **Ad spend** (Meta). On the dashboard it's the spend just read from Meta; on Reporting it's the stored daily numbers
+  (below). Spend in another currency than the orders' is shown in the hint and **never added in**.
+- **Leads**: new contacts in the range, how many came from Meta ads, and the leads Meta itself reports.
+- **Appointments**: booked in the range (not waiting for payment) and how many of those came from ads; **showed** is
+  the appointments that took place in the range and were marked Completed.
+- **Sales** and **Revenue**: paid orders in the range in the orders' main currency (revenue before refunds), with the
+  part from ads, and the purchases Meta reports.
+- **Cost per lead** (spend ÷ leads from ads; the hint shows spend ÷ Meta's leads), **Cost per booking** (spend ÷
+  bookings from ads), **CAC** (spend ÷ distinct paying customers from ads) and **True ROAS** (revenue from ads ÷ spend,
+  only in the same currency; the hint shows ROAS on all revenue).
+- **Won deals**: deals won in the range, their value in the orders' currency, and how many came from ads.
+
+"From Meta ads" means the contact's (or order's) tracking has an `fbclid` or a Facebook / Instagram `utm_source`.
+**First touch / Last touch** (`?touch=last`; first is the default) picks which visit counts: the first ad click the
+tracker saw (`first_*` fields) or the latest. For orders, last touch uses the order's own tracking when it has one,
+like the Attribution report (`orderTouchOf`, `metaTouch` in `packages/core/src/attribution.ts`).
+
+Dates: the Meta Ads presets (Today, Yesterday, Last 7 / 14 / 30 days, This month, Last month, Lifetime) and
+**Custom** (any two days, `?since=&until=`). Everything is read as the signed-in person (RLS), so a module they can't
+open counts as zero. Code: `adsFunnelCrm` / `adsFunnel` in `packages/core/src/ads-funnel.ts`, the strip in
+`apps/web/src/components/ads-funnel/`, `loadAdsFunnel` in `apps/web/src/lib/ads-funnel.ts`. MCP:
+`get_meta_ads_report` returns it as `adsToRevenue` (with `touch`, and `since` / `until`).
+
+## Daily insights
+
+Meta's numbers are also stored per ad, per day (`meta_daily_insights`), so reports don't depend on Meta answering
+while a page loads and Reporting can show spend without calling Meta.
+
+- **What's stored**: one row per linked ad account, day (the ad account's own days, as Meta reports them) and ad, with
+  campaign / ad set / ad ids and names, the ad's status (recent days), currency, and spend, impressions, reach,
+  frequency, clicks, link clicks, outbound and unique outbound clicks (and CTR), CPM, CPC, CTR, the raw `actions`,
+  `action_values`, `conversions` and `conversion_values`, 3-second video plays and the 25 / 50 / 75 / 100% and
+  ThruPlay counts, add to cart, Meta's leads, purchases and purchase value.
+- **Sync** (`runMetaInsightsSync` in `packages/core/src/meta-insights.ts`, Graph API `META_GRAPH_VERSION`, v27.0 by
+  default, `level=ad`, `time_increment=1`): the jobs tick takes a few due accounts each minute. An account's **last 3
+  days** are fetched again when they're older than about an hour, then **one 14-day step** of its history, until the
+  history reaches `META_INSIGHTS_BACKFILL_DAYS` (90 by default, 3–400). Each save replaces exactly the days it
+  fetched. Opening a Meta Ads dashboard or Reporting also refreshes the accounts the person can see once the page is
+  sent, if their numbers are older than 15 minutes (stale-while-revalidate, `refreshMetaInsights`).
+- **Failures**: Meta's rate limit holds the account back 15 minutes and ends that run; an expired token or no access
+  6 hours; an account without a token yet (Meta not connected, or the client's own connection missing) 6 hours; other
+  errors an hour. The error shows under the strip.
+- **Who can write and read**: only the service role writes (`app.meta_insights_due`, `app.meta_insights_save`,
+  `app.meta_insights_fail`; people can't insert or change rows). People with Meta Ads **or** Reporting in the client
+  account can read them (RLS). Unlinking an ad account removes its stored numbers and sync state. Sync state:
+  `meta_insights_sync` (last sync, how far back, retry time, last error).
+- Migrations 1470 (tables) and 1471 (functions, RLS).
 
 ## Launcher
 

@@ -1,5 +1,8 @@
 import "server-only";
 import {
+  adsFunnel,
+  adsFunnelCrm,
+  metaInsightsTotals,
   AdsError,
   agencyAppOrigin,
   agencyEmailBrand,
@@ -185,20 +188,29 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "get_meta_ads_report",
     "Facebook/Instagram ad results: spend, results, cost per result, ROAS, by day and campaign, plus the app's own leads, sales and revenue for the same dates (app; amounts in minor units) with ROAS from real orders. " +
-      "With several linked ad accounts, leave out ad_account_id for all of them added up (one group per currency: spend in different currencies isn't summed; campaigns name their account), or pass one (list_meta_ad_accounts).",
-    { ...subArg, ...adAccountArg, range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d") },
-    async ({ sub_account_id, ad_account_id, range }) => {
+      "adsToRevenue is every objective side by side whatever the account's result setting: spend, leads (the app's, and Meta's reported), appointments booked and showed, paid orders, revenue and won deals (minor units), each also counted from Meta ads by touch (first or last), with cost per lead, cost per booking, CAC and true ROAS in one currency. " +
+      "With several linked ad accounts, leave out ad_account_id for all of them added up (one group per currency: spend in different currencies isn't summed; campaigns name their account), or pass one (list_meta_ad_accounts). since and until (YYYY-MM-DD, both) replace range.",
+    {
+      ...subArg,
+      ...adAccountArg,
+      range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d"),
+      since: z.iso.date().optional(),
+      until: z.iso.date().optional(),
+      touch: z.enum(["first", "last"]).default("first").describe("Attribution for \"from Meta ads\": the first ad click the tracker saw, or the latest."),
+    },
+    async ({ sub_account_id, ad_account_id, range, since, until, touch }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
-      const selection = selectionFrom({ range });
+      const selection = since && until ? selectionFrom({ since, until }) : selectionFrom({ range });
       // Tokens and the app's numbers are read in the transaction; Meta is called after it ends.
-      const { accounts, clients, app } = await ctx.as(async (tx) => {
+      const { accounts, clients, app, crm, stored } = await ctx.as(async (tx) => {
         const all = await listMetaAdAccounts(tx, sub);
         const accounts = ad_account_id ? [requireMetaAdAccount(all, ad_account_id)] : all;
         if (!accounts.length) throw new UserFacingError("No Meta ad account is linked to this client account yet.");
         const sources = [...new Set(accounts.map((x) => x.source))];
         const clients = new Map(await Promise.all(sources.map(async (s) => [s, await metaAccountClient(tx, sub, s)] as const)));
-        return { accounts, clients, app: await metaAppResults(tx, sub, selection) };
+        const [app, crm, stored] = await Promise.all([metaAppResults(tx, sub, selection), adsFunnelCrm(tx, sub, selection, touch), metaInsightsTotals(tx, sub, selection, accounts.map((x) => x.adAccountId))]);
+        return { accounts, clients, app, crm, stored };
       });
       const errors: { adAccountId: string; error: string }[] = [];
       const reports = (
@@ -234,6 +246,14 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         ...(errors.length ? { errors } : {}),
         // The app's own numbers for the same dates (amounts in minor units, e.g. paise), and ROAS from them.
         app: { ...app, comparedWith: main.currency, roasFromAds: appRoas(app.revenueFromAds, main.totals.spend, app.currency, main.currency), roasAll: appRoas(app.revenue, main.totals.spend, app.currency, main.currency) },
+        // Spend just read from Meta; Meta's reported leads and purchases from the stored daily numbers.
+        adsToRevenue: adsFunnel(
+          crm,
+          groups.map((g) => {
+            const s = stored.groups.find((x) => x.currency.toUpperCase() === g.currency.toUpperCase());
+            return { currency: g.currency, impressions: 0, clicks: 0, linkClicks: 0, metaLeads: 0, metaPurchases: 0, metaPurchaseValue: 0, ...s, spend: g.totals.spend ?? 0 };
+          }),
+        ),
       };
     },
     { readOnly: true },

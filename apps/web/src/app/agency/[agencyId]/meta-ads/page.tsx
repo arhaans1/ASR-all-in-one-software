@@ -1,4 +1,5 @@
 import {
+  attributionModel,
   canConnectAgencyMeta,
   configFromAccount,
   getSubAccountAccess,
@@ -24,6 +25,8 @@ import { Badge, ButtonLink, buttonClass, Card, CardBody, CardHeader, cn, EmptySt
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads/dashboard";
+import { CustomRange } from "@/components/ads-funnel/controls";
+import { refreshMetaInsights } from "@/lib/ads-funnel";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
 import { removeAgencyMetaAction, removeClientConnectionAction, saveAgencyMetaAction } from "./actions";
 import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
@@ -35,7 +38,7 @@ export const metadata = { title: "Meta Ads" };
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string };
 
 /** What staff without "Connect Meta and link ad accounts" see instead of the connection's controls. */
 const ASK_FOR_CONNECT = "Ask your agency owner for the Connect Meta permission.";
@@ -81,6 +84,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   // The selected client: from the address, else the first linked one, else the first (none on "All clients").
   const selected = all ? null : rows.find((r) => r.sub.id === sp.client) ?? rows.find((r) => r.state === "linked") ?? rows.find((r) => r.accounts.length) ?? rows[0] ?? null;
   const selection = selectionFrom(sp);
+  const touch = attributionModel(sp.touch);
   const tab = sp.tab === "campaigns" ? "campaigns" : "dashboard";
   const base = `/agency/${agencyId}/meta-ads`;
   /** Links keep the client, tab and dates unless one of them changes. */
@@ -97,6 +101,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     if (o.range) q.set("range", o.range);
     else if (selection.preset !== "custom") q.set("range", selection.preset);
     else q.set("since", selection.since), q.set("until", selection.until);
+    if (touch !== "first") q.set("touch", touch);
     return `${base}?${q.toString()}`;
   };
 
@@ -109,6 +114,8 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   const canView = !!access && (access.level === "platform_admin" || access.modules.includes("meta_ads"));
   const canLaunch = !!access && (access.level === "platform_admin" || access.permissions.includes("meta_ads.launch"));
   const shown = selected ? (picked ? [picked] : selected.accounts).map((a) => ({ id: a.id, source: a.source, name: nameOf(a), config: configFromAccount(a) })) : [];
+  // Meta's stored daily numbers for the shown accounts are refreshed after the page is sent, if they're stale.
+  if (canView && tab === "dashboard") refreshMetaInsights(shown.map((a) => a.id));
   const linked = rows.filter((r) => r.state === "linked").length;
 
   const ranges = (
@@ -123,6 +130,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
           {p.label}
         </Link>
       ))}
+      <CustomRange since={selection.since} until={selection.until} active={selection.preset === "custom"} />
     </nav>
   );
 
@@ -314,8 +322,8 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                     {tab === "dashboard" ? ranges : null}
                   </div>
                   {tab === "dashboard" ? (
-                    <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-                      <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} appResults />
+                    <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+                      <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} />
                     </Suspense>
                   ) : !launches?.length ? (
                     <EmptyState icon={Megaphone} title="No campaigns yet">

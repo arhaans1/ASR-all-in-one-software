@@ -1,6 +1,7 @@
 import type { UserTx } from "@asr/db";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { META_UTM_SOURCES } from "./meta-ads-agency";
 import type { ReportDays } from "./reports";
 
 /**
@@ -85,6 +86,22 @@ function labelOf(t: SQL, model: AttributionModel, group: AttributionGroup) {
 
 const n = (v: unknown) => Number(v ?? 0);
 
+/**
+ * The tracking an order is attributed with (orders `o` joined to their contact `c`): for last touch the order's own
+ * tracking (the visit that bought) when it has one, else the contact's; for first touch the contact's, else the order's.
+ */
+export function orderTouchOf(model: AttributionModel): SQL {
+  return model === "last"
+    ? sql`case when o.tracking ?| array['utm_source', 'fbclid', 'gclid', 'msclkid'] then o.tracking else coalesce(c.custom_fields, o.tracking) end`
+    : sql`case when c.id is not null then c.custom_fields else o.tracking end`;
+}
+
+/** Did this touch (first or last, by the model) come from a Meta ad: a Facebook / Instagram utm_source or an fbclid. */
+export function metaTouch(t: SQL, model: AttributionModel): SQL {
+  const sources = sql.join(META_UTM_SOURCES.map((s) => sql`${s}`), sql`, `);
+  return sql`(lower(coalesce(${pick(t, "utm_source", model)}, '')) in (${sources}) or ${pick(t, "fbclid", model)} is not null)`;
+}
+
 export async function attributionReport(
   tx: UserTx,
   subAccountId: string,
@@ -96,10 +113,7 @@ export async function attributionReport(
   const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
   const since = sql`(((now() at time zone ${tz})::date - (${days} - 1))::timestamp at time zone ${tz})`;
   // An order's own tracking (the visit that bought) is its last touch when it has one; otherwise the contact's.
-  const orderTouch =
-    model === "last"
-      ? sql`case when o.tracking ?| array['utm_source', 'fbclid', 'gclid', 'msclkid'] then o.tracking else coalesce(c.custom_fields, o.tracking) end`
-      : sql`case when c.id is not null then c.custom_fields else o.tracking end`;
+  const orderTouch = orderTouchOf(model);
   const [r] = await tx.execute<Record<string, unknown>>(sql`
     with o as materialized (
       select o.amount, o.currency, ${labelOf(orderTouch, model, group)} as label
