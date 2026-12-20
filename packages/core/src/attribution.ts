@@ -96,6 +96,11 @@ export function orderTouchOf(model: AttributionModel): SQL {
     : sql`case when c.id is not null then c.custom_fields else o.tracking end`;
 }
 
+/** One tracking value of a touch by the model (first_x then x for first touch, the other way round for last touch). */
+export function touchValue(t: SQL, key: string, model: AttributionModel): SQL {
+  return pick(t, key, model);
+}
+
 /** Did this touch (first or last, by the model) come from a Meta ad: a Facebook / Instagram utm_source or an fbclid. */
 export function metaTouch(t: SQL, model: AttributionModel): SQL {
   const sources = sql.join(META_UTM_SOURCES.map((s) => sql`${s}`), sql`, `);

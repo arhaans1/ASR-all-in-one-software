@@ -5083,6 +5083,20 @@
       "when": 1797773676361,
       "tag": "1471_meta_insights_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 728,
+      "version": "7",
+      "when": 1797779111604,
+      "tag": "1472_meta_ad_creatives",
+      "breakpoints": true
+    },
+    {
+      "idx": 729,
+      "version": "7",
+      "when": 1797779126870,
+      "tag": "1473_meta_creatives_fns",
+      "breakpoints": true
     }
   ]
 }

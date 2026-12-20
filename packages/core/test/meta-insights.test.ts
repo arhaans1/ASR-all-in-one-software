@@ -24,7 +24,20 @@ function graph(opts: { fail?: number } = {}) {
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
     if (opts.fail) return new Response(JSON.stringify({ error: { message: "User request limit reached", code: opts.fail } }), { status: 400 });
-    if (url.pathname.endsWith("/ads")) return Response.json({ data: [{ id: "501", effective_status: "ACTIVE" }] });
+    if (url.pathname.endsWith("/ads"))
+      return Response.json({
+        data: [
+          {
+            id: "501",
+            name: "Reel",
+            effective_status: "ACTIVE",
+            campaign_id: "11",
+            adset_id: "21",
+            preview_shareable_link: "https://fb.me/abc",
+            creative: { id: "901", thumbnail_url: "https://scontent.example/501.jpg", body: "Book a free call", title: "Free call", call_to_action_type: "BOOK_NOW", object_type: "VIDEO", video_id: "77" },
+          },
+        ],
+      });
     const range = JSON.parse(url.searchParams.get("time_range") ?? "{}") as { since: string; until: string };
     ranges.push(`${range.since}..${range.until}`);
     const data = [];
@@ -103,6 +116,9 @@ describe("Meta daily insights", () => {
     const [row] = await t.admin.execute<Record<string, unknown>>(sql`select spend::float8 as spend, meta_leads::int, meta_purchases::int, meta_purchase_value::float8 as value, video_3s_plays::int, outbound_clicks::int, status, currency from meta_daily_insights where date = '2026-12-20'`);
     expect(row).toMatchObject({ spend: 10, meta_leads: 2, meta_purchases: 1, value: 500, video_3s_plays: 30, outbound_clicks: 4, status: "ACTIVE", currency: "INR" });
     expect(noToken).toBeTruthy();
+    // The ad's creative, for the Creatives leaderboard.
+    const [creative] = await t.admin.execute<Record<string, unknown>>(sql`select ad_id, ad_name, campaign_id, adset_id, effective_status, creative_id, thumbnail_url, call_to_action_type, object_type, preview_url from meta_ad_creatives`);
+    expect(creative).toEqual({ ad_id: "501", ad_name: "Reel", campaign_id: "11", adset_id: "21", effective_status: "ACTIVE", creative_id: "901", thumbnail_url: "https://scontent.example/501.jpg", call_to_action_type: "BOOK_NOW", object_type: "VIDEO", preview_url: "https://fb.me/abc" });
   });
 
   it("stops at Meta's rate limit and holds the account back for a while", async () => {

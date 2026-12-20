@@ -27,6 +27,7 @@ import { zoneTime } from "@/lib/zone-time";
 import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads/dashboard";
 import { CustomRange } from "@/components/ads-funnel/controls";
 import { refreshMetaInsights } from "@/lib/ads-funnel";
+import { BreakdownSkeleton, BreakdownTabs, breakdownHref, breakdownParams, MetaBreakdownView } from "@/components/meta-breakdown/view";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
 import { removeAgencyMetaAction, removeClientConnectionAction, saveAgencyMetaAction } from "./actions";
 import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
@@ -38,7 +39,7 @@ export const metadata = { title: "Meta Ads" };
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string; touch?: string; level?: string; campaign?: string; adset?: string; q?: string; status?: string };
 
 /** What staff without "Connect Meta and link ad accounts" see instead of the connection's controls. */
 const ASK_FOR_CONNECT = "Ask your agency owner for the Connect Meta permission.";
@@ -102,8 +103,20 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     else if (selection.preset !== "custom") q.set("range", selection.preset);
     else q.set("since", selection.since), q.set("until", selection.until);
     if (touch !== "first") q.set("touch", touch);
+    // The drill-down's view stays for the same client (its campaign or ad set filter only for the same accounts).
+    if (client !== "all" && client === selected?.sub.id && (o.tab ?? tab) === "dashboard" && bp.level) {
+      q.set("level", bp.level);
+      if (bp.status === "active") q.set("status", "active");
+      if (bp.sort !== "spend") q.set("sort", bp.sort);
+      if (o.account === undefined) {
+        if (bp.campaign) q.set("campaign", bp.campaign);
+        if (bp.adset) q.set("adset", bp.adset);
+        if (bp.q) q.set("q", bp.q);
+      }
+    }
     return `${base}?${q.toString()}`;
   };
+  const bp = breakdownParams(selected ? sp : {});
 
   // The selected client's access (Meta Ads module, launch permission) and, on the Campaigns tab, its campaigns.
   const [access, launches] = selected
@@ -117,6 +130,18 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   // Meta's stored daily numbers for the shown accounts are refreshed after the page is sent, if they're stale.
   if (canView && tab === "dashboard") refreshMetaInsights(shown.map((a) => a.id));
   const linked = rows.filter((r) => r.state === "linked").length;
+  const drillHref = breakdownHref(
+    base,
+    {
+      client: selected?.sub.id,
+      account: picked?.id,
+      range: selection.preset !== "custom" ? selection.preset : null,
+      since: selection.preset === "custom" ? selection.since : null,
+      until: selection.preset === "custom" ? selection.until : null,
+      touch: touch !== "first" ? touch : null,
+    },
+    bp,
+  );
 
   const ranges = (
     <nav className="flex flex-wrap gap-1.5" aria-label="Date range">
@@ -322,9 +347,20 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                     {tab === "dashboard" ? ranges : null}
                   </div>
                   {tab === "dashboard" ? (
-                    <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-                      <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} />
-                    </Suspense>
+                    <>
+                      <div className="mb-5">
+                        <BreakdownTabs level={bp.level} href={drillHref} />
+                      </div>
+                      {bp.level ? (
+                        <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}:${JSON.stringify(bp)}`} fallback={<BreakdownSkeleton />}>
+                          <MetaBreakdownView subAccountId={selected.sub.id} adAccountIds={shown.map((a) => a.config.accountId)} range={selection} touch={touch} params={{ ...bp, level: bp.level }} href={drillHref} />
+                        </Suspense>
+                      ) : (
+                        <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+                          <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} touch={touch} />
+                        </Suspense>
+                      )}
+                    </>
                   ) : !launches?.length ? (
                     <EmptyState icon={Megaphone} title="No campaigns yet">
                       {canLaunch ? "Build a campaign with New campaign. It's created in Meta paused; nothing spends until someone activates it." : "Campaigns made from the app show here."}
