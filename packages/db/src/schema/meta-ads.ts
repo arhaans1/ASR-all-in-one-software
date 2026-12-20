@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -166,5 +166,100 @@ export const metaAdAccounts = pgTable(
     check("meta_ad_accounts_currency_check", sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`),
     check("meta_ad_accounts_page_check", sql`${t.pageId} is null or ${t.pageId} ~ '^[0-9]{1,30}$'`),
     check("meta_ad_accounts_instagram_check", sql`${t.instagramUserId} is null or ${t.instagramUserId} ~ '^[0-9]{1,30}$'`),
+  ],
+);
+
+const count = (name: string) => bigint(name, { mode: "number" }).notNull().default(0);
+const amount = (name: string) => numeric(name, { precision: 16, scale: 4 });
+
+/**
+ * Meta's numbers per ad and day (docs/META_ADS.md "Daily insights"), kept so reports read the database instead of
+ * waiting for Meta. Written only by the sync (app.meta_insights_save, the server's service role); people with Meta Ads or
+ * Reporting read them. One row per linked ad account, day (the ad account's own time zone, as Meta reports it) and ad.
+ * Amounts are in the ad account's currency (currencies are never added together).
+ */
+export const metaDailyInsights = pgTable(
+  "meta_daily_insights",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    date: date("date").notNull(),
+    campaignId: text("campaign_id"),
+    campaignName: text("campaign_name"),
+    adsetId: text("adset_id"),
+    adsetName: text("adset_name"),
+    adId: text("ad_id").notNull(),
+    adName: text("ad_name"),
+    currency: text("currency"),
+    /** The ad's effective status when it was synced (ACTIVE, PAUSED, …). */
+    status: text("status"),
+    spend: amount("spend").notNull().default("0"),
+    impressions: count("impressions"),
+    reach: count("reach"),
+    frequency: amount("frequency"),
+    clicks: count("clicks"),
+    inlineLinkClicks: count("inline_link_clicks"),
+    outboundClicks: count("outbound_clicks"),
+    uniqueOutboundClicks: count("unique_outbound_clicks"),
+    uniqueOutboundClicksCtr: amount("unique_outbound_clicks_ctr"),
+    cpm: amount("cpm"),
+    cpc: amount("cpc"),
+    ctr: amount("ctr"),
+    actionsJson: jsonb("actions_json"),
+    actionValuesJson: jsonb("action_values_json"),
+    conversionsJson: jsonb("conversions_json"),
+    conversionValuesJson: jsonb("conversion_values_json"),
+    video3sPlays: count("video_3s_plays"),
+    videoP25Watched: count("video_p25_watched"),
+    videoP50Watched: count("video_p50_watched"),
+    videoP75Watched: count("video_p75_watched"),
+    videoP100Watched: count("video_p100_watched"),
+    videoThruplay: count("video_thruplay"),
+    addToCart: count("add_to_cart"),
+    metaLeads: count("meta_leads"),
+    metaPurchases: count("meta_purchases"),
+    metaPurchaseValue: amount("meta_purchase_value").notNull().default("0"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_daily_insights_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("meta_daily_insights_ad_day_key").on(t.subAccountId, t.adAccountId, t.date, t.adId),
+    index("meta_daily_insights_sub_date_idx").on(t.subAccountId, t.date),
+    index("meta_daily_insights_agency_date_idx").on(t.agencyId, t.date),
+    index("meta_daily_insights_campaign_idx").on(t.subAccountId, t.campaignId, t.date),
+    check("meta_daily_insights_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
+    check("meta_daily_insights_currency_check", sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`),
+    check("meta_daily_insights_spend_check", sql`${t.spend} >= 0`),
+  ],
+);
+
+/**
+ * Where the daily insights sync stands for each linked ad account (docs/META_ADS.md "Daily insights"): when the recent
+ * days were last read, how far back the one-time backfill has got, and the last error (no token yet, rate limit). Written
+ * only by the sync; people with Meta Ads or Reporting read it ("Synced 5 minutes ago").
+ */
+export const metaInsightsSync = pgTable(
+  "meta_insights_sync",
+  {
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    /** When today and the days just before it were last read from Meta. */
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
+    /** The earliest day read so far; the backfill carries on before it until backfillDoneAt is set. */
+    backfilledFrom: date("backfilled_from"),
+    backfillDoneAt: timestamp("backfill_done_at", { withTimezone: true }),
+    /** Not before this time again (a rate limit, or a missing or refused token). */
+    retryAt: timestamp("retry_at", { withTimezone: true }),
+    error: text("error"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "meta_insights_sync_pkey", columns: [t.subAccountId, t.adAccountId] }),
+    foreignKey({ name: "meta_insights_sync_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("meta_insights_sync_due_idx").on(t.syncedAt),
+    check("meta_insights_sync_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
   ],
 );

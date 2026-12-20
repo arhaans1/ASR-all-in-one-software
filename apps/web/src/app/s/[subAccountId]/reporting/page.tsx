@@ -1,4 +1,7 @@
-import { canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, reportDays } from "@asr/core";
+import { attributionModel, canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, listMetaAdAccounts, PRESETS, reportDays, selectionFrom } from "@asr/core";
+import { AdsRangeNav } from "@/components/ads-funnel/controls";
+import { AdsFunnelStrip } from "@/components/ads-funnel/strip";
+import { loadAdsFunnel, refreshMetaInsights } from "@/lib/ads-funnel";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { PrintReportButton } from "@/components/print-report-button";
@@ -10,15 +13,23 @@ import { GoalsCard } from "./goals-card";
 export const metadata = { title: "Reporting" };
 const num = (v: number) => v.toLocaleString("en-IN");
 
-export default async function ReportingPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string }> }) {
+export default async function ReportingPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string; range?: string; since?: string; until?: string; touch?: string }> }) {
   const { subAccountId } = await params;
-  const days = reportDays((await searchParams).days);
+  const sp = await searchParams;
+  const days = reportDays(sp.days);
+  // Ads to revenue (docs/META_ADS.md): Meta's stored daily spend with the app's leads, appointments and sales, over the
+  // Meta Ads date presets (its own range, next to the report's days) and first or last touch.
+  const adsRange = selectionFrom(sp);
+  const touch = attributionModel(sp.touch);
+  const ads = startLoading(Promise.all([loadAdsFunnel(subAccountId, adsRange, touch), asUser((tx) => listMetaAdAccounts(tx, subAccountId)).catch(() => [])]));
   // The report's two halves load side by side, and alongside the access check (which still decides first).
   const report = startLoading(clientReportParallel(asUser, subAccountId, days));
   const goalsList = startLoading(asUser((tx) => listGoals(tx, subAccountId, { archived: true })));
   const ctx = await requireModule(subAccountId, "reporting");
   const canEdit = canManage(ctx.level);
-  const [r, goals, options] = await Promise.all([report(), goalsList(), canEdit ? asUser((tx) => goalFilterOptions(tx, subAccountId)) : null]);
+  const [r, goals, options, [adsFunnel, adAccounts]] = await Promise.all([report(), goalsList(), canEdit ? asUser((tx) => goalFilterOptions(tx, subAccountId)) : null, ads()]);
+  // Stale-while-revalidate: the linked accounts the viewer can see (their own read) are refreshed after the page is sent.
+  refreshMetaInsights(adAccounts.map((a) => a.id));
   const currency = r.kpis.revenue?.currency ?? "INR";
   const money = (v: number) => formatMoney(v, currency);
   const k = r.kpis;
@@ -27,7 +38,11 @@ export default async function ReportingPage({ params, searchParams }: { params: 
     <>
       <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={`/s/${subAccountId}/reporting`} days={days} /><PrintReportButton /></div>} />
       <GoalsCard subAccountId={subAccountId} goals={goals} canEdit={canEdit} options={options} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label="Ads to revenue" className="mb-6" data-reporting-ads="">
+        <AdsRangeNav presets={PRESETS} selection={adsRange} className="mb-3" label="Ads date range" />
+        <AdsFunnelStrip funnel={adsFunnel.funnel} touch={touch} range={adsRange} syncedAt={adsFunnel.syncedAt} syncErrors={adsFunnel.syncErrors} noAccounts={!adAccounts.length} />
+      </section>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-reporting-kpis="">
         <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />
         <Link href={`/s/${subAccountId}/reporting/appointments?days=${days}`} className="block rounded-xl hover:ring-2 hover:ring-brand/30" data-appointment-report-link="">
           <StatTile label="Appointments booked" value={num(k.appointmentsBooked)} hint={k.appointmentsCompleted + k.noShows ? `${pct(k.noShows, k.appointmentsCompleted + k.noShows)} no-shows` : "Appointment report →"} />

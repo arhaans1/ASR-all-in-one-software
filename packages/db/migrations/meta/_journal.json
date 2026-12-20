@@ -5069,6 +5069,20 @@
       "when": 1797682690069,
       "tag": "1469_client_hub_access",
       "breakpoints": true
+    },
+    {
+      "idx": 726,
+      "version": "7",
+      "when": 1797773654195,
+      "tag": "1470_meta_daily_insights",
+      "breakpoints": true
+    },
+    {
+      "idx": 727,
+      "version": "7",
+      "when": 1797773676361,
+      "tag": "1471_meta_insights_fns",
+      "breakpoints": true
     }
   ]
 }

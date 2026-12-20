@@ -1,4 +1,5 @@
 import {
+  attributionModel,
   canManage,
   clientMetaAccess,
   configFromAccount,
@@ -22,12 +23,14 @@ import { AccountFilter } from "./account-filter";
 import { AdsDashboard, DashboardSkeleton } from "./dashboard";
 import { MetaSettings } from "./settings";
 import { PillTabs } from "@/components/pill-tabs";
+import { AdsRangeNav } from "@/components/ads-funnel/controls";
+import { refreshMetaInsights } from "@/lib/ads-funnel";
 
 export const metadata = { title: "Meta Ads" };
 
 const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
-export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string; account?: string }> }) {
+export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string; account?: string; touch?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   // The account's Meta link: started while the access check runs (RLS applies).
@@ -166,29 +169,26 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
   // The dashboard: every linked ad account added up ("All accounts"), or the one picked.
   const picked = accounts.find((a) => a.id === sp.account) ?? null;
   const shown = (picked ? [picked] : accounts).map((a) => ({ id: a.id, source: a.source, name: accountName(a), config: configFromAccount(a) }));
-  const q = (o: { range?: string; account?: string | null }) => {
+  const touch = attributionModel(sp.touch);
+  const q = (o: { account?: string | null }) => {
     const u = new URLSearchParams();
-    const range = o.range ?? (selection.preset !== "custom" ? selection.preset : null);
-    if (range) u.set("range", range);
+    if (selection.preset !== "custom") u.set("range", selection.preset);
     else u.set("since", selection.since), u.set("until", selection.until);
     const account = o.account === undefined ? picked?.id : o.account;
     if (account) u.set("account", account);
+    if (touch !== "first") u.set("touch", touch);
     return `${base}?${u.toString()}`;
   };
+  // Meta's stored daily numbers for these accounts are refreshed after the page is sent, if they're stale.
+  refreshMetaInsights((picked ? [picked] : accounts).map((a) => a.id));
 
   return (
     <>
       <PageHeader title="Meta Ads" description={picked ? accountName(picked) : accounts.length > 1 ? `${accounts.length} ad accounts` : accountName(accounts[0]!)} actions={tabs} />
       <AccountFilter accounts={accounts.map((a) => ({ id: a.id, name: accountName(a) }))} selected={picked?.id ?? null} href={(account) => q({ account })} />
-      <nav className="mb-5 flex flex-wrap gap-1.5" aria-label="Date range">
-        {PRESETS.map((p) => (
-          <Link key={p.id} href={q({ range: p.id })} aria-current={selection.preset === p.id ? "page" : undefined} className={cn("rounded-full border px-3 py-1 text-xs font-medium", selection.preset === p.id ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink")}>
-            {p.label}
-          </Link>
-        ))}
-      </nav>
-      <Suspense key={`${picked?.id ?? "all"}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-        <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={team ? "team" : "client"} timeZone={ctx.subAccount.timezone} />
+      <AdsRangeNav presets={PRESETS} selection={selection} className="mb-5" />
+      <Suspense key={`${picked?.id ?? "all"}:${touch}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+        <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={team ? "team" : "client"} timeZone={ctx.subAccount.timezone} touch={touch} />
       </Suspense>
     </>
   );

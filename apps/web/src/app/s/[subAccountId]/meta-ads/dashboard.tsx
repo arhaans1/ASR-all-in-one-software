@@ -1,7 +1,9 @@
-import { AdsError, appRoas, buildAdsReport, combineAdsReports, formatAdMoney, formatCount, formatMoney, formatRange, formatRoas, metaAccountClient, metaAppResults, metricDefs, type AdsConfig, type AdsReport, type DateSelection, type MetaAppResults, type MetricKey } from "@asr/core";
+import { AdsError, buildAdsReport, combineAdsReports, formatAdMoney, formatCount, formatRange, metaAccountClient, metricDefs, type AdsConfig, type AdsReport, type AttributionModel, type DateSelection, type MetricKey } from "@asr/core";
 import { ExternalLink } from "lucide-react";
+import { AdsFunnelStrip } from "@/components/ads-funnel/strip";
 import { DailyBars, StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, table } from "@/components/ui";
+import { loadAdsFunnel } from "@/lib/ads-funnel";
 import { asUser } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 
@@ -12,14 +14,10 @@ export type DashboardAccount = { id: string; source: string; name: string; confi
  * several ad accounts their numbers are added up, one section per currency (spend in different currencies can't
  * be summed), and an account Meta refuses is named above the rest.
  */
-export async function AdsDashboard({ subAccountId, accounts, selection, audience, timeZone, appResults = false }: { subAccountId: string; accounts: DashboardAccount[]; selection: DateSelection; audience: "team" | "client"; timeZone: string; /** Also show the app's own leads, sales and revenue for the same dates (the agency view). */ appResults?: boolean }) {
+export async function AdsDashboard({ subAccountId, accounts, selection, audience, timeZone, touch = "first" }: { subAccountId: string; accounts: DashboardAccount[]; selection: DateSelection; audience: "team" | "client"; timeZone: string; /** First or last touch for "from Meta ads" in the Ads to revenue strip. */ touch?: AttributionModel }) {
   // Tokens are read in one short transaction; Meta is called after it ends, not while it holds a connection.
-  // The app's own numbers are read side by side with Meta's reports.
   const sources = [...new Set(accounts.map((a) => a.source))];
-  const [clients, app] = await Promise.all([
-    asUser((tx) => Promise.all(sources.map((s) => metaAccountClient(tx, subAccountId, s)))),
-    appResults ? asUser((tx) => metaAppResults(tx, subAccountId, selection)) : null,
-  ]);
+  const clients = await asUser((tx) => Promise.all(sources.map((s) => metaAccountClient(tx, subAccountId, s))));
   const clientFor = (source: string) => clients[sources.indexOf(source)] ?? null;
   const results = await Promise.all(
     accounts.map(async (a): Promise<{ report: AdsReport } | { error: string; name: string }> => {
@@ -36,8 +34,12 @@ export async function AdsDashboard({ subAccountId, accounts, selection, audience
   const reports = results.flatMap((r) => ("report" in r ? [r.report] : []));
   const errors = results.flatMap((r) => ("error" in r ? [r] : []));
   const groups = combineAdsReports(reports);
-  // The app's orders are compared with the spend in the same currency (else the biggest spender's).
-  const appGroup = app ? (groups.find((g) => g.currency === app.currency.toUpperCase()) ?? groups[0]) : undefined;
+  // Every objective side by side (docs/META_ADS.md "Ads to revenue"): the spend just read from Meta, Meta's stored daily
+  // leads and purchases, and the app's own leads, appointments and sales, whatever each account's result setting is.
+  const funnel = await loadAdsFunnel(subAccountId, selection, touch, {
+    adAccountIds: accounts.map((a) => a.config.accountId),
+    live: groups.map((g) => ({ currency: g.currency, spend: g.report.totals.spend ?? 0 })),
+  });
   return (
     <>
       {errors.length ? (
@@ -51,12 +53,14 @@ export async function AdsDashboard({ subAccountId, accounts, selection, audience
         </div>
       ) : null}
       {groups.length > 1 ? <p className="-mt-2 mb-4 text-sm text-muted">These ad accounts spend in {groups.length} currencies, so each currency is added up on its own.</p> : null}
-      {!groups.length && app ? <AppResults app={app} spend={null} adCurrency={app.currency} /> : null}
+      <div className="mb-8">
+        <AdsFunnelStrip funnel={funnel.funnel} touch={touch} range={selection} syncedAt={funnel.syncedAt} live={funnel.live} syncErrors={funnel.syncErrors} />
+      </div>
       <div className="space-y-10">
         {groups.map((g) => (
           <section key={g.currency} aria-label={groups.length > 1 ? `Spend in ${g.currency}` : undefined}>
             {groups.length > 1 ? <h2 className="mb-2 text-base font-semibold text-ink">In {g.currency}</h2> : null}
-            <ReportView report={g.report} names={g.accounts.length > 1 ? g.accounts.map((x) => x.name) : null} app={g === appGroup ? app : null} timeZone={timeZone} />
+            <ReportView report={g.report} names={g.accounts.length > 1 ? g.accounts.map((x) => x.name) : null} timeZone={timeZone} />
           </section>
         ))}
       </div>
@@ -64,7 +68,7 @@ export async function AdsDashboard({ subAccountId, accounts, selection, audience
   );
 }
 
-function ReportView({ report, names, app, timeZone }: { report: AdsReport; names: string[] | null; app: MetaAppResults | null; timeZone: string }) {
+function ReportView({ report, names, timeZone }: { report: AdsReport; names: string[] | null; timeZone: string }) {
   const defs = metricDefs(report.resultType);
   const tiles: MetricKey[] = ["spend", "results", "costPerResult", ...(report.showRoas ? (["roas"] as const) : []), "lpv", "costPerLpv", "uniqueOutboundCtr", "cpm"];
   return (
@@ -90,7 +94,6 @@ function ReportView({ report, names, app, timeZone }: { report: AdsReport; names
             );
           })}
         </div>
-        {app ? <AppResults app={app} spend={report.totals.spend} adCurrency={report.account.currency} /> : null}
         {report.breakdown.length > 1 ? (
           <p className="text-sm text-muted">
             {report.breakdown.map((b) => `${formatCount(b.count)} ${b.label.toLowerCase()}`).join(" · ")}
@@ -173,30 +176,6 @@ function ReportView({ report, names, app, timeZone }: { report: AdsReport; names
         <p className="text-xs text-subtle">From Meta, updated {zoneTime(report.updatedAt, timeZone)}. Results are what the Meta pixel reports.</p>
       </div>
     </>
-  );
-}
-
-/** Leads, sales and revenue recorded in the app over the same dates, with ROAS from real orders. */
-function AppResults({ app, spend, adCurrency }: { app: MetaAppResults; spend: number | null; adCurrency: string }) {
-  const roasAds = appRoas(app.revenueFromAds, spend, app.currency, adCurrency);
-  const roasAll = appRoas(app.revenue, spend, app.currency, adCurrency);
-  const perLead = spend && app.leadsFromAds ? spend / app.leadsFromAds : null;
-  return (
-    <Card>
-      <CardHeader
-        title="From this app"
-        description="New contacts and paid orders recorded here over the same dates. “From ads” means the visitor's tracking shows a Meta ad (fbclid or a Facebook / Instagram UTM source)."
-      />
-      <CardBody>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <StatTile label="Leads" value={formatCount(app.leads)} hint={`${formatCount(app.leadsFromAds)} from ads`} />
-          <StatTile label="Cost per lead from ads" value={formatAdMoney(perLead, adCurrency)} hint="Meta spend ÷ leads from ads" />
-          <StatTile label="Sales" value={formatCount(app.sales)} hint={`${formatCount(app.salesFromAds)} from ads`} />
-          <StatTile label="Revenue" value={formatMoney(app.revenue, app.currency)} hint={`${formatMoney(app.revenueFromAds, app.currency)} from ads, before refunds`} />
-          <StatTile label="ROAS from ads" value={formatRoas(roasAds)} hint={roasAll != null ? `${formatRoas(roasAll)} on all revenue` : app.currency !== adCurrency.toUpperCase() ? `Orders are in ${app.currency}, the ad account in ${adCurrency}` : "No Meta spend to compare"} />
-        </div>
-      </CardBody>
-    </Card>
   );
 }
 

@@ -5,6 +5,11 @@ numbers for the last 7, 30 or 90 days in the account's time zone: goals (docs/GO
 sales and where leads came from. Everything is read as the signed-in person (row-level security), so a module the
 person can't open counts as zero rather than failing.
 
+At the top, **Ads to revenue** puts Meta's ad spend next to the account's leads, appointments, sales, revenue and won
+deals, with cost per lead, cost per booking, CAC and true ROAS, for its own dates (the Meta Ads presets or Custom) and
+First touch / Last touch. Spend comes from Meta's stored daily numbers (docs/META_ADS.md "Ads to revenue" and "Daily
+insights"), so it shows without calling Meta.
+
 ## Print or save as PDF
 
 Every report (the Reporting page, Attribution, Appointments, Pipeline, Conversations, Team, Emails, each custom
