@@ -2545,6 +2545,22 @@ describe("whatsapp (QR) logins", () => {
     expect((await read()).map((r) => r.key)).toEqual(["creds"]);
     await service((tx) => tx.execute(sql`select app.wa_qr_set_state(${ch!.id}, 'connected', '+919800000000', null)`));
     expect((await service((tx) => tx.execute<{ id: string; status: string }>(sql`select * from app.wa_qr_channels()`))).find((r) => r.id === ch!.id)?.status).toBe("connected");
+
+    // Copies of sent messages (for recipients' retry requests) are pruned after 7 days, unaudited; login keys stay.
+    await service((tx) => tx.execute(sql`select app.wa_auth_write(${ch!.id}, '{"sent-msg-OLD":"v1.o","sent-msg-NEW":"v1.n","pre-key-9":"v1.k"}'::jsonb)`));
+    await t.admin.execute(sql`update whatsapp_qr_auth set updated_at = now() - interval '8 days' where channel_id = ${ch!.id} and key in ('sent-msg-OLD', 'pre-key-9')`);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.wa_sent_prune(7)`)))).toBe("42501");
+    expect(await pgError(service((tx) => tx.execute(sql`select app.wa_sent_prune(0)`)))).toBe("P0001");
+    const audits = async () => (await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'whatsapp_qr_auth' and sub_account_id = ${ids.subA1}`))[0]!.n;
+    const auditsBefore = await audits();
+    const [pruned] = await service((tx) => tx.execute<{ n: number }>(sql`select app.wa_sent_prune(7) as n`));
+    expect(pruned!.n).toBeGreaterThanOrEqual(1);
+    const keys = () => service((tx) => tx.execute<{ key: string }>(sql`select key from app.wa_auth_read(${ch!.id}, array['sent-msg-OLD','sent-msg-NEW','pre-key-9','creds']) order by key`)).then((r) => r.map((x) => x.key));
+    expect(await keys()).toEqual(["creds", "pre-key-9", "sent-msg-NEW"]);
+    expect(await audits()).toBe(auditsBefore);
+    // Removing a login key is still audited.
+    await service((tx) => tx.execute(sql`select app.wa_auth_write(${ch!.id}, '{"pre-key-9":null}'::jsonb)`));
+    expect(await audits()).toBe(auditsBefore + 1);
     // Removing the channel removes the login.
     await as(ids.clientAdmin, (tx) => tx.delete(messagingChannels).where(eq(messagingChannels.id, ch!.id)));
     expect(await t.admin.select().from(whatsappQrAuth)).toEqual([]);

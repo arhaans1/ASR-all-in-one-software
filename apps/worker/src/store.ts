@@ -14,6 +14,8 @@ export interface WorkerStore {
   /** Plain JSON strings (encrypted here), or null to remove. */
   write(channelId: string, values: Record<string, string | null>): Promise<void>;
   clear(channelId: string): Promise<void>;
+  /** Removes copies of sent messages (keys "sent-msg-<id>") older than `days` on every channel; returns how many. */
+  pruneSent(days: number): Promise<number>;
   setState(channelId: string, status: QrStatus, phone: string | null, error: string | null): Promise<void>;
   channels(): Promise<{ id: string; status: string }[]>;
   inbound(channelId: string, from: string, name: string | null, body: string, providerId: string): Promise<void>;
@@ -47,6 +49,10 @@ export function dbStore(db?: Database): WorkerStore {
     },
     async clear(channelId) {
       await run((tx) => tx.execute(sql`select app.wa_auth_clear(${channelId}::uuid)`));
+    },
+    async pruneSent(days) {
+      const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.wa_sent_prune(${days}::int) as n`));
+      return Number(row?.n ?? 0);
     },
     async setState(channelId, status, phone, error) {
       await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${channelId}::uuid, ${status}, ${phone}, ${error})`));

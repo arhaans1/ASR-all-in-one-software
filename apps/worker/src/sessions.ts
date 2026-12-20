@@ -2,10 +2,11 @@
  * One WhatsApp Web session per QR channel (client account). Shows a QR until the client scans it,
  * reconnects after drops, puts incoming messages and delivery receipts into the inbox, and sends.
  */
-import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, fetchLatestBaileysVersion, type AuthenticationState, type WAVersion, type WASocket } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, fetchLatestBaileysVersion, type AuthenticationState, type proto, type WAMessageKey, type WAVersion, type WASocket } from "@whiskeysockets/baileys";
 import { decryptSecret, encryptSecret } from "@asr/core";
 import pino from "pino";
 import { dbAuthState } from "./auth-state";
+import { jidKind, SentMessages } from "./sent-messages";
 import type { QrStatus, WorkerStore } from "./store";
 
 /** The parts of a Baileys socket we use (so tests can pass a fake). */
@@ -14,7 +15,9 @@ export type SocketLike = Pick<WASocket, "ev" | "sendMessage" | "logout" | "end">
   /** The groups the number is in (WhatsApp groups: docs/CONVERSATIONS.md). */
   groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string | null; size?: number | null; participants?: unknown[] | null }>>;
 };
-export type SocketFactory = (auth: AuthenticationState, version?: WAVersion) => SocketLike;
+/** getMessage: a sent message by its key, for Baileys to send again when the recipient's phone asks (sent-messages.ts). */
+export type SocketOptions = { getMessage: (key: WAMessageKey) => Promise<proto.IMessage | undefined> };
+export type SocketFactory = (auth: AuthenticationState, version?: WAVersion, options?: SocketOptions) => SocketLike;
 
 /**
  * WhatsApp rejects old WhatsApp Web versions with a 405 "Connection Failure" before any QR is shown, and the version
@@ -32,10 +35,12 @@ export async function currentWaVersion(fetchLatest: typeof fetchLatestBaileysVer
   }
 }
 
-export const baileysFactory: SocketFactory = (auth, version) =>
+export const baileysFactory: SocketFactory = (auth, version, options) =>
   makeWASocket({
     auth,
     ...(version ? { version } : {}),
+    // Without it a retry receipt addressed by "@lid" finds nothing to resend: "Waiting for this message" for good.
+    ...(options?.getMessage ? { getMessage: options.getMessage } : {}),
     browser: Browsers.ubuntu("ASR All-in-One"),
     printQRInTerminal: false,
     syncFullHistory: false,
@@ -188,6 +193,8 @@ export function openMediaRef(raw: string): Record<string, unknown> | null {
 
 export class SessionManager {
   private sessions = new Map<string, Session>();
+  /** Copies of sent messages, for retries (sent-messages.ts). */
+  readonly sent: SentMessages;
   constructor(
     private store: WorkerStore,
     private factory: SocketFactory = baileysFactory,
@@ -196,7 +203,10 @@ export class SessionManager {
     private backoff: (retries: number) => number = (retries) => Math.min(60_000, 1000 * 2 ** Math.min(retries, 6)),
     /** Pause between a number's group messages: 3–6 s for text, 7–10 s with files (sending to groups fast gets numbers banned). */
     private groupGap: (media: boolean) => number = (media) => (media ? 7000 : 3000) + Math.random() * 3000,
-  ) {}
+    warn: (msg: string, extra?: unknown) => void = (msg, extra) => console.warn(`[wa] ${msg}`, extra ?? ""),
+  ) {
+    this.sent = new SentMessages(store, log, warn);
+  }
 
   private groupQueue = new Map<string, { tail: Promise<unknown>; waiting: number; last: number }>();
 
@@ -262,7 +272,7 @@ export class SessionManager {
     s.status = "connecting";
     s.error = null;
     await this.store.setState(channelId, "connecting", null, null);
-    const sock = this.factory(state, this.factory === baileysFactory ? await currentWaVersion() : undefined);
+    const sock = this.factory(state, this.factory === baileysFactory ? await currentWaVersion() : undefined, { getMessage: (key) => this.sent.get(channelId, key) });
     s.sock = sock;
     sock.ev.on("creds.update", () => void saveCreds().catch((e) => this.log("saving creds failed", e)));
     sock.ev.on("connection.update", (u) => void this.onConnection(channelId, s, sock, u));
@@ -368,6 +378,8 @@ export class SessionManager {
     const sent = GROUP_JID.test(jid) ? await this.paced(channelId, false, () => sock.sendMessage(jid, { text })) : await sock.sendMessage(jid, { text });
     const id = sent?.key?.id;
     if (!id) throw new Error("WhatsApp didn't accept the message.");
+    await this.sent.remember(channelId, sent);
+    this.log(`sent ${id} (${jidKind(jid)})`);
     return id;
   }
 
@@ -380,23 +392,32 @@ export class SessionManager {
     const s = this.sessions.get(channelId);
     if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
     const jid = recipientJid(to);
-    if (GROUP_JID.test(jid)) return this.paced(channelId, true, () => this.sendFilesTo(s.sock!, jid, text, files, f));
-    return this.sendFilesTo(s.sock, jid, text, files, f);
+    if (GROUP_JID.test(jid)) return this.paced(channelId, true, () => this.sendFilesTo(channelId, s.sock!, jid, text, files, f));
+    return this.sendFilesTo(channelId, s.sock, jid, text, files, f);
   }
 
-  private async sendFilesTo(sock: SocketLike, jid: string, text: string, files: FileLink[], f: typeof fetch): Promise<string> {
+  private async sendFilesTo(channelId: string, sock: SocketLike, jid: string, text: string, files: FileLink[], f: typeof fetch): Promise<string> {
     // Download everything first, so a bad link doesn't leave the person with half the files.
     const loaded = [];
     for (const file of files) loaded.push({ ...file, data: await downloadFile(file, f) });
     let id: string | null | undefined = null;
     let caption = text.trim();
     // Voice notes and audio can't carry a caption: send the text on its own first.
+    const sendOne = async (content: Parameters<SocketLike["sendMessage"]>[1]) => {
+      const sent = await sock.sendMessage(jid, content);
+      const sentId = sent?.key?.id;
+      if (sentId) {
+        await this.sent.remember(channelId, sent);
+        this.log(`sent ${sentId} (${jidKind(jid)})`);
+      }
+      return sentId;
+    };
     if (caption && loaded[0]!.contentType.startsWith("audio/")) {
-      id = (await sock.sendMessage(jid, { text: caption }))?.key?.id;
+      id = await sendOne({ text: caption });
       caption = "";
     }
     for (const file of loaded) {
-      id = (await sock.sendMessage(jid, fileContent(file, caption)))?.key?.id;
+      id = await sendOne(fileContent(file, caption));
       caption = "";
     }
     if (!id) throw new Error("WhatsApp didn't accept the message.");
