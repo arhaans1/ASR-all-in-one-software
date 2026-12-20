@@ -120,9 +120,11 @@ Pick a client on the left. You see:
 - **Dashboard** tab: the client's full ads dashboard (spend, results, costs, the funnel, campaigns and ads) for the
   chosen dates, compared with the period before, plus the leads, sales and revenue recorded in the app for the same
   dates. Its view tabs **Campaigns**, **Ad sets**, **Ads** and **Creatives** break the numbers down and drill from a
-  campaign into its ad sets and ads, next to the client's CRM leads, appointments, sales and revenue from each. The
-  view chips and **Customize** choose the KPI cards and table columns, and saved views are the client account's own
-  (see [Meta Ads](/help/meta-ads)).
+  campaign into its ad sets and ads, next to the client's CRM leads, appointments, sales and revenue from each.
+  **Funnel** follows the client's leads from the ads to booked, showed, each pipeline stage, won and paid, with the
+  drop-off at each step. The view chips and **Customize** choose the KPI cards and table columns (and the client's
+  custom formula metrics, such as money lost on no-shows), and saved views and custom metrics are the client account's
+  own (see [Meta Ads](/help/meta-ads)).
 - **Campaigns** tab: campaigns built in the app for this client, with **Status**, **Objective** and **Updated**. Click a
   campaign to open it in the client account.
 - **Open in the account**: opens the client's own Meta Ads page.
@@ -173,6 +175,9 @@ tracking shows they came from a Facebook or Instagram ad. ROAS compares revenue 
 - `list_meta_ad_accounts`: the ad accounts linked to a client account, and the ones its connections can see.
 - `list_meta_ads_views`, `create_meta_ads_view`, `update_meta_ads_view`, `pin_meta_ads_view`,
   `set_default_meta_ads_view`, `delete_meta_ads_view`: a client's saved dashboard views (KPI cards and table columns).
+- `list_meta_ads_custom_metrics`, `create_meta_ads_custom_metric`, `update_meta_ads_custom_metric`,
+  `delete_meta_ads_custom_metric`, `preview_meta_ads_custom_metric`: a client's custom formula metrics.
+- `get_meta_ads_funnel`: a client's funnel from the ads to paid, with drop-offs.
 - `list_agency_meta_ad_accounts`: the ad accounts your agency's connection can see.
 - `link_client_meta_ad_account`, `unlink_client_meta_ad_account`: link one to a client account, or unlink it.
 - `disconnect_agency_meta`: removes your agency's Meta connection. Connecting is done in the app.

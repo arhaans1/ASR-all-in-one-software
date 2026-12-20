@@ -338,3 +338,41 @@ export const metaAdsViews = pgTable(
     check("meta_ads_views_columns_check", sql`cardinality(${t.columns}) <= 24`),
   ],
 );
+
+/**
+ * Custom formula metrics for Meta Ads (docs/META_ADS.md "Custom metrics"): a formula over the metric catalog (+ - * /,
+ * brackets, numbers), its format and whether lower is better, usable as a KPI card, a table column, a sort and in saved
+ * views by its key (`cm_…`). Shared with the account's team (owner_id null; changing those needs "Connect and change
+ * Meta Ads") or kept for one person. Read and written as the person (RLS: Meta Ads module); anon gets nothing.
+ */
+export const metaAdsCustomMetrics = pgTable(
+  "meta_ads_custom_metrics",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    /** Null: shared with the account's team. Else the one person who sees it. */
+    ownerId: uuid("owner_id").references(() => profiles.id, { onDelete: "cascade" }),
+    /** Its id in views and addresses: cm_ and 6 to 16 lowercase letters or digits, unique in the account. */
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    formula: text("formula").notNull(),
+    format: text("format").notNull().default("count"),
+    lowerIsBetter: boolean("lower_is_better").notNull().default(false),
+    description: text("description").notNull().default(""),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_ads_custom_metrics_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("meta_ads_custom_metrics_sub_account_idx").on(t.subAccountId),
+    index("meta_ads_custom_metrics_agency_idx").on(t.agencyId),
+    uniqueIndex("meta_ads_custom_metrics_key").on(t.subAccountId, t.key),
+    check("meta_ads_custom_metrics_key_check", sql`${t.key} ~ '^cm_[a-z0-9]{6,16}$'`),
+    check("meta_ads_custom_metrics_name_check", sql`length(btrim(${t.name})) between 1 and 60`),
+    check("meta_ads_custom_metrics_formula_check", sql`length(btrim(${t.formula})) between 1 and 500`),
+    check("meta_ads_custom_metrics_format_check", sql`${t.format} in ('money', 'crm_money', 'count', 'decimal', 'percent', 'roas')`),
+    check("meta_ads_custom_metrics_description_check", sql`length(${t.description}) <= 200`),
+  ],
+);

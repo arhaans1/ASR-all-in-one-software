@@ -5,11 +5,13 @@ import {
   META_BREAKDOWN_SORTS,
   breakdownRowInput,
   chooseMetaView,
-  formatMetric,
+  CUSTOM_METRIC_KEY,
+  isCustomMetricKey,
+  listMetaAdsCustomMetrics,
+  metricCatalog,
+  needsStageCounts,
   listMetaAdsViews,
   MAX_COLUMNS,
-  metaMetric,
-  metricValue,
   type MetaBreakdownSort,
   type MetaCrmCounts,
   adsFunnelCrm,
@@ -283,9 +285,16 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       ...adAccountArg,
       level: z.enum(["campaign", "adset", "ad", "creative"]).default("campaign"),
       status: z.enum(["active", "all"]).default("all").describe("active: only what's running now (an ad's effective status ACTIVE; a campaign or ad set with an active ad)."),
-      sort_by: z.enum(Object.keys(META_BREAKDOWN_SORTS) as [MetaBreakdownSort, ...MetaBreakdownSort[]]).default("spend").describe("Any metric id from list_meta_ads_metrics. Costs (CPL, CPC, CPM, cost per booking, CAC…) sort cheapest first; everything else biggest first."),
+      sort_by: z
+        .union([z.enum(Object.keys(META_BREAKDOWN_SORTS) as [MetaBreakdownSort, ...MetaBreakdownSort[]]), z.string().regex(CUSTOM_METRIC_KEY)])
+        .default("spend")
+        .describe("Any metric id from list_meta_ads_metrics, or a custom metric's key (cm_…, list_meta_ads_custom_metrics). Costs (CPL, CPC, CPM, cost per booking, CAC…) and custom metrics marked lowerIsBetter sort cheapest first; everything else biggest first."),
       view: z.string().regex(/^[a-z0-9_-]{1,40}$/i).optional().describe("A preset key or saved view id (list_meta_ads_views): each row also gets that view's table columns as metrics (value and formatted)."),
-      columns: z.array(z.enum(Object.keys(META_BREAKDOWN_SORTS) as [string, ...string[]])).max(MAX_COLUMNS).optional().describe("Metric ids for each row's metrics instead of a view's columns."),
+      columns: z
+        .array(z.union([z.enum(Object.keys(META_BREAKDOWN_SORTS) as [string, ...string[]]), z.string().regex(CUSTOM_METRIC_KEY)]))
+        .max(MAX_COLUMNS)
+        .optional()
+        .describe("Metric ids (or custom metrics' cm_… keys) for each row's metrics instead of a view's columns."),
       touch: z.enum(["first", "last"]).default("first"),
       range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_30d"),
       since: z.iso.date().optional(),
@@ -303,9 +312,29 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         const all = await listMetaAdAccounts(tx, sub);
         const accounts = ad_account_id ? [requireMetaAdAccount(all, ad_account_id)] : all;
         if (!accounts.length) throw new UserFacingError("No Meta ad account is linked to this client account yet.");
-        const metrics = columns ?? (view ? chooseMetaView(await listMetaAdsViews(tx, sub), { view }).layout.columns : null);
-        const breakdown = await metaBreakdown(tx, sub, { since: selection.since, until: selection.until, level, model: touch, status, sort: sort_by, campaignId: campaign_id, adsetId: adset_id, q: search, adAccountIds: accounts.map((x) => x.adAccountId), limit });
-        return { ...breakdown, metrics };
+        // The person's custom metrics (RLS: the team's and their own), for cm_… columns and sorts.
+        const custom = await listMetaAdsCustomMetrics(tx, sub);
+        const catalog = metricCatalog(custom);
+        const unknown = [sort_by, ...(columns ?? [])].find((id) => isCustomMetricKey(id) && !catalog.get(id));
+        if (unknown) throw new UserFacingError(`There's no custom metric ${unknown} here (call list_meta_ads_custom_metrics).`);
+        const wanted = columns ?? (view ? chooseMetaView(await listMetaAdsViews(tx, sub), { view }).layout.columns : null);
+        const metrics = wanted ? catalog.shown(wanted, MAX_COLUMNS) : null;
+        const breakdown = await metaBreakdown(tx, sub, {
+          since: selection.since,
+          until: selection.until,
+          level,
+          model: touch,
+          status,
+          sort: sort_by,
+          campaignId: campaign_id,
+          adsetId: adset_id,
+          q: search,
+          adAccountIds: accounts.map((x) => x.adAccountId),
+          limit,
+          custom,
+          stages: needsStageCounts([sort_by, ...(metrics ?? [])], custom),
+        });
+        return { ...breakdown, metrics, catalog };
       });
       // The chosen columns per row, from the same catalog as the dashboard (null when a value can't be worked out).
       const rowMetrics = (r: (typeof b.rows)[number]) => {
@@ -313,12 +342,19 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         const input = breakdownRowInput(r, b.crmCurrency.toUpperCase());
         return Object.fromEntries(
           b.metrics.map((id) => {
-            const value = metricValue(id, input);
-            return [id, { label: metaMetric(id)?.label ?? id, value, formatted: formatMetric(id, value, { currency: r.currency, crmCurrency: b.crmCurrency }) }];
+            const value = b.catalog.value(id, input);
+            return [id, { label: b.catalog.get(id)?.label ?? id, value, formatted: b.catalog.format(id, value, { currency: r.currency, crmCurrency: b.crmCurrency }) }];
           }),
         );
       };
-      const crm = (c: MetaCrmCounts) => ({ ...c, revenue: c.revenue / 100, wonValue: c.wonValue / 100 });
+      const crm = ({ stages: _stages, ...c }: MetaCrmCounts) => ({
+        ...c,
+        revenue: c.revenue / 100,
+        wonValue: c.wonValue / 100,
+        newDealValue: c.newDealValue / 100,
+        openValue: c.openValue / 100,
+        lostValue: c.lostValue / 100,
+      });
       const q = new URLSearchParams({ level });
       if (selection.preset === "custom") q.set("since", selection.since), q.set("until", selection.until);
       else q.set("range", selection.preset);
@@ -338,8 +374,9 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         crm: crm(b.crm),
         unmatched: b.unmatched ? crm(b.unmatched) : null,
         rows: b.rows.map((r) => ({ ...r, crm: crm(r.crm), creative: level === "creative" ? r.creative : undefined, metrics: rowMetrics(r) })),
+        sortedBy: { id: sort_by, label: b.catalog.get(sort_by)?.label ?? sort_by },
         appUrl: `${ctx.origin}/s/${sub}/meta-ads?${q.toString()}`,
-        note: "Revenue and won values are in major units (rupees). Daily insights refresh about once an hour.",
+        note: "Revenue and deal values (won, new, open, lost) are in major units (rupees). Daily insights refresh about once an hour.",
       };
     },
     { readOnly: true },

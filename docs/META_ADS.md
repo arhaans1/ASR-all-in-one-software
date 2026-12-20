@@ -294,9 +294,13 @@ better (costs: sorted cheapest first) and how it's worked out from one row or th
 | Delivery | Spend, Impressions, Reach, Frequency, CPM |
 | Engagement | Clicks, Link clicks, Outbound clicks, Unique outbound clicks, CTR, Unique outbound CTR, CPC |
 | Video | 3-second views, Hook rate (3-second views ÷ impressions), 25 / 50 / 75 / 100% and ThruPlay rates (÷ 3-second views) |
-| Meta conversions | Meta leads, Cost per Meta lead, Meta purchases, Meta purchase value, Meta ROAS |
-| CRM & Revenue | CRM leads, Booked, Showed, Show rate, Sales, Customers, Revenue, Won deals, Won value (from Meta ads, by touch) |
-| Unit economics | CPL, Cost per booking, CAC, True ROAS (only when the ad account and the CRM use the same currency) |
+| Meta conversions | Meta leads, Cost per Meta lead, Add to carts, Cost per add to cart, Meta purchases, Meta purchase value, Meta AOV, Meta ROAS |
+| CRM & Revenue | CRM leads, Booked, Showed, No-shows, No-show rate, Show rate, Sales, Customers, Revenue, AOV, Won deals, Won value, New deals, New deal value, Open deals, Open value, Lost deals, Lost value, Average deal value, Close rate (won deals ÷ showed) (from Meta ads, by touch) |
+| Unit economics | CPL, Cost per booking, Cost per show, CAC, True ROAS (only when the ad account and the CRM use the same currency) |
+| Custom metrics | the account's own formula metrics (below) |
+
+CRM counts are of leads from Meta ads by touch, in the range: no-shows are their appointments marked no-show that
+start in it; new, open and lost deals (lost or abandoned) are their deals created in it.
 
 - **KPI cards**: the Overview's "Ads to revenue" cards on the client's Meta Ads page and the agency view
   (`AdsKpiCards`), from the chosen spend group (an ad account or one currency) and the CRM's counts from Meta ads
@@ -305,9 +309,9 @@ better (costs: sorted cheapest first) and how it's worked out from one row or th
   heading sorts by its metric. The Creatives leaderboard keeps its own columns.
 - **Views** (`components/meta-breakdown/customize.tsx`): chips under the view tabs for the built-in presets
   (**Standard**, **Call funnel / Lead gen**, **E-commerce / Low-ticket**, **Creative testing**, **Executive summary**,
-  `META_VIEW_PRESETS`) and pinned saved views, a **Saved views** menu, and **Customize**: a panel with KPI cards and
-  Table columns tabs (add by category, move up / down, remove; up to 16 cards and 24 columns), **Apply** (to the
-  address only), **Reset**, **Save changes to …**, **Save as a new view** (name, pin, open by default, share with the
+  `META_VIEW_PRESETS`) and pinned saved views, a **Saved views** menu, and **Customize**: a panel with KPI cards,
+  Table columns and Custom metrics tabs (add by category, move up / down, remove; up to 16 cards and 24 columns), **Apply** (to the
+  address only; cards and columns together, whichever tab was edited), **Reset** (both kept at the panel's bottom), **Save changes to …**, **Save as a new view** (name, pin, open by default, share with the
   team) and pin / default / delete for the open view.
 - **Address**: `?view=<preset key or saved view id>`, `&cards=<ids>` and `&cols=<ids>` (comma-separated, unsaved
   changes), next to the others. `chooseMetaView` (`packages/core/src/meta-views.ts`) picks `?view`, else the
@@ -442,6 +446,53 @@ UI isn't obvious, and a test ad account. Record at 1080p, about 2–3 minutes, n
 For `pages_read_engagement` / `pages_show_list` / `instagram_basic` / `business_management`, reuse steps 2–4 (picking
 the Page and Instagram account the ads run as).
 
+## Custom metrics
+
+The account's own formula metrics (`packages/core/src/meta-custom-metrics.ts`, Customize → **Custom metrics**): a name,
+a formula, a format (`money`, `crm_money`, `count`, `percent`, `decimal`, `roas`), lower is better and a description.
+Each gets a key (`cm_` and 10 hex) and is used by that key everywhere a catalog id is: KPI cards, table columns, sorts,
+saved views (`meta_ads_views`), the address (`cards`, `cols`, `sort`) and the MCP tools. They show under "Custom
+metrics" in the panel's metric list.
+
+- **Formulas** (`packages/core/src/meta-formula.ts`): catalog metric ids, numbers, `+ - * /` and parentheses, parsed by
+  a small recursive-descent parser (no `eval`; up to 500 characters, 200 tokens, 40 levels). Unknown names are refused
+  when saving (`checkFormula`); a custom metric can't use another one. In a formula, percentages are fractions (CTR 2%
+  is 0.02) and CRM money is in major units; the result is stored as the catalog keeps that format (percent ×100, CRM
+  money in minor units). Division by 0 shows —, and so does mixing Meta money and CRM money when the ad account and the
+  CRM use different currencies.
+- **Pipeline stages**: `stage_<first 8 hex of the stage id>` is the number of deals created in the range (of leads
+  from Meta ads) that reached the stage (its furthest stage, from `deal_stage_moves` and the current one, is at or
+  after it, or it was won), `stage_<8 hex>_value` their value. They're counted only when a shown metric uses one
+  (`needsStageCounts`). The panel's "Insert a metric" lists every pipeline's stages.
+- **Templates** (`META_CUSTOM_METRIC_TEMPLATES`), one click to add, then change: **Abandoned carts**
+  (`meta_add_to_cart - meta_purchases`), **Money lost on abandoned carts** (`(meta_add_to_cart - meta_purchases) * aov`),
+  **Money lost on no-shows** (`(booked - showed) * close_rate * avg_deal_value`), **Money lost on lost deals**
+  (`lost_value`) and **Unconverted pipeline value** (`open_value + lost_value`). Replace `aov` or
+  `avg_deal_value` with a number for a fixed value.
+- **Preview**: the panel's Preview works the formula out over the shown dates, touch and accounts (as the person).
+- **Stored** in `meta_ads_custom_metrics` (client account, `owner_id` (null: shared with the team), `created_by`,
+  `key` (unique per account), name, formula, format, `lower_is_better`, description). RLS like `meta_ads_views`: the
+  Meta Ads module to read shared ones and one's own; anyone with the module saves, changes and deletes their own;
+  shared ones need **Connect and change Meta Ads**. `anon` has nothing. Audit and `set_updated_at` triggers. Up to 100
+  per account. Deleting one leaves its key in views, which then don't show it. Migration 1476.
+
+## Funnel
+
+The **Funnel** tab (`?level=funnel`, on the client's Meta Ads page and the agency view;
+`packages/core/src/meta-funnel.ts`, `components/meta-breakdown/funnel.tsx`): a waterfall from Meta's **Impressions**
+and **Link clicks** for the ads shown to the **CRM leads** whose first or last touch (the toggle) was a Meta ad and who
+were added in the range, then of those people: **Booked**, **Showed**, **Got a deal**, each **stage** of a pipeline,
+**Won** and **Paid**, whenever that happened. Each step has its count, its value (deals: their values; paid: revenue),
+its rate from the step before and the drop-off (people and value). Below: leakage cards (no-shows, lost deals and
+their value, open deals and their value, carts Meta saw abandoned).
+
+- **Filters** (`?campaign=&adset=&ad=`): the leads whose tracking matches the campaign, ad set or ad (by Meta's id,
+  else a name only one has, as in the drill-down), and Meta's numbers of those ads. With one ad account picked (of
+  several), only leads matched to its ads count.
+- **Pipeline** (`?pipeline=<id>`, or `all`): whose stages are shown; by default the one most of these leads' deals are
+  in. "All pipelines" shows deals in any pipeline and no stages.
+- Read as the person (RLS): a CRM module they can't see counts as nothing. Up to 20,000 leads.
+
 ## MCP tools
 
 `apps/web/src/lib/mcp/tools-meta-ads.ts`, for AI tools connected to the app's MCP server. They run as the signed-in
@@ -460,13 +511,18 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
 | `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`) and every linked ad account with the connection it uses |
 | `get_meta_agency_summary` | agency member | every client's Meta spend and results per currency for a range, next to the app's leads, sales and revenue (in rupees) and ROAS from ads, with totals, refused ad accounts and unlinked clients (the All clients table) |
-| `get_meta_ads_breakdown` | the module | the drill-down: per campaign, ad set, ad or creative (`level`), Meta's stored numbers next to CRM leads, appointments, sales, revenue and won deals by `touch`, with CPL, cost per booking, CAC and true ROAS; `status`, `sort_by` (any catalog metric), `campaign_id`, `adset_id`, `search`, `range` or `since` / `until`; `view` (a preset or saved view) or `columns` add each row's `metrics` (value and formatted) (in `tools-more.ts`) |
-| `list_meta_ads_metrics` | — | the metric catalog by category (id, label, format, description, lower is better), the limits and the presets |
+| `get_meta_ads_breakdown` | the module | the drill-down: per campaign, ad set, ad or creative (`level`), Meta's stored numbers next to CRM leads, appointments, sales, revenue and won deals by `touch`, with CPL, cost per booking, CAC and true ROAS; `status`, `sort_by` (any catalog metric or custom metric key), `campaign_id`, `adset_id`, `search`, `range` or `since` / `until`; `view` (a preset or saved view) or `columns` (catalog ids or `cm_…` keys) add each row's `metrics` (value and formatted) (in `tools-more.ts`) |
+| `list_meta_ads_metrics` | — | the metric catalog by category (id, label, format, description, lower is better), the limits and the presets (custom metrics: `list_meta_ads_custom_metrics`) |
 | `list_meta_ads_views` | the module | the presets and the saved views the person sees, which opens by default for them, and whether they can share (in `tools-meta-views.ts`, as are the next five) |
 | `create_meta_ads_view` | the module (`meta_ads.manage` to share) | save a view: `cards` / `columns`, or `from_preset` / `from_view_id` with `add_*` / `remove_*`; `shared`, `is_default`, `pinned` |
 | `update_meta_ads_view` | own view, or `meta_ads.manage` for shared | rename, replace or add / remove cards and columns, pin, default |
 | `pin_meta_ads_view`, `set_default_meta_ads_view` | as above | pin or unpin; make a view the default, or clear the person's own (or with `shared`, the team's) default |
 | `delete_meta_ads_view` | as above | delete a saved view (destructive; presets can't be deleted) |
+| `list_meta_ads_custom_metrics` | the module | the custom metrics the person sees (key, formula, format, shared, whether they can change it), the templates, the pipeline-stage variables and the formats |
+| `create_meta_ads_custom_metric` | the module (`meta_ads.manage` to share) | a formula metric from `name` / `formula` / `format` or a `template`; `add_to_view_id` with `add_as` (card, column, both) puts it on a saved view |
+| `update_meta_ads_custom_metric`, `delete_meta_ads_custom_metric` | own metric, or `meta_ads.manage` for shared | change name, formula, format, lower is better, description (the key stays); delete (destructive) |
+| `preview_meta_ads_custom_metric` | the module | a saved metric or an unsaved formula worked out over the totals for a range and touch, with each variable's value |
+| `get_meta_ads_funnel` | the module | the Funnel tab: steps with counts, values (rupees), rates and drop-offs, leakage; `campaign_id`, `adset_id`, `ad_id`, `pipeline_id` (or `all`), `touch`, `range` or `since` / `until` |
 | `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`); without `ad_account_id`, all linked accounts added up (`currencies` when they spend in more than one) |
 
 Every tool that works in one ad account takes an optional `ad_account_id` (`act_…` or digits, from

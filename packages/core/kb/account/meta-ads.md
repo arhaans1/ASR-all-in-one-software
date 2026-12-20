@@ -229,15 +229,49 @@ To change one:
 
 1. Click **Customize**.
 2. On **KPI cards** or **Table columns**, tick the metrics you want. They're grouped as **Delivery**, **Engagement**,
-   **Video**, **Meta conversions**, **CRM & Revenue** and **Unit economics** (up to 16 cards and 24 columns).
+   **Video**, **Meta conversions**, **CRM & Revenue**, **Unit economics** and your **Custom metrics** (up to 16 cards
+   and 24 columns).
 3. Use the arrows to change the order, or **Remove**. **Reset** goes back to the view you started from.
-4. Click **Apply** to try it (only for you, in this page's address), or **Save as a new view**: give it a name and
+4. Click **Apply** to try it (only for you, in this page's address; it applies the cards and the columns together),
+   or **Save as a new view**: give it a name and
    choose **Pin** (a chip above the dashboard), **Open by default** and, with **Connect and change Meta Ads**, **Share
    with the team**.
 
 Pick a saved view from **Saved views**. With a saved view open, **Customize** can save your changes to it, pin or unpin
 it, make it the default, or delete it. Your own default opens before the team's; without either, **Standard** opens.
 Views you save for yourself are only seen by you.
+
+## Custom metrics
+
+Make your own numbers from the others with a formula. In **Customize**, open **Custom metrics**:
+
+1. Click a template to start from it, or **New metric**. Templates:
+   - **Abandoned carts**: add to carts minus purchases (Meta's numbers).
+   - **Money lost on abandoned carts**: abandoned carts × average order value.
+   - **Money lost on no-shows**: (booked − showed) × close rate × average deal value.
+   - **Money lost on lost deals**: the value of deals lost or abandoned.
+   - **Unconverted pipeline value**: open plus lost deal value.
+2. Give it a name and a formula. Use metric names from **Insert a metric** (for example `meta_add_to_cart`, `booked`,
+   `aov`), numbers, `+ - * /` and brackets. Percentages count as fractions (a 2% CTR is 0.02) and CRM money is in
+   rupees, so `(booked - showed) * 5000` is ₹5,000 for each no-show. A pipeline's stages are in the list too: the
+   deals from Meta ads that reached the stage, and their value.
+3. Choose how it's shown (money, CRM money, count, percent, decimal or ROAS), whether lower is better (sorted cheapest
+   first), and, with **Connect and change Meta Ads**, **Share with the team**.
+4. Click **Preview** to see its value for the dates shown, then **Save**. Tick **Card** or **Column** to show it.
+
+Custom metrics work like any other: as KPI cards, table columns, a sort, and in saved views. A result shows **—** when
+it can't be worked out (dividing by zero, or adding Meta's money to the CRM's when they're in different currencies).
+
+## Funnel
+
+The **Funnel** tab shows the whole path from the ads to the money: **Impressions** and **Link clicks** (Meta), then
+the **CRM leads** whose first or last touch was a Meta ad and who came in during the dates shown, and of those people,
+how many **Booked**, **Showed**, **Got a deal**, reached each **stage** of a pipeline, **Won** and **Paid**. Each step
+shows the rate from the step before and what dropped off (people and deal value). Cards below show the leaks:
+no-shows, lost deals, deals still open and carts Meta saw abandoned.
+
+Narrow it to a **Campaign**, **Ad set** or **Ad**, switch between first and last touch, and pick the **Pipeline**
+whose stages to show (or **All pipelines**).
 
 ## Use it from AI apps (MCP)
 
@@ -249,8 +283,12 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
   appointments, sales and revenue from each, by first or last touch (with a view's columns for each row).
 - `list_meta_ads_metrics`: every metric you can show as a card or column, by category, and the presets.
 - `list_meta_ads_views`, `create_meta_ads_view`, `update_meta_ads_view`, `pin_meta_ads_view`,
-  `set_default_meta_ads_view` and `delete_meta_ads_view`: saved views (cards and columns), pinned chips and which view
-  opens by default.
+  `set_default_meta_ads_view` and `delete_meta_ads_view`: saved views (cards and columns, custom metrics too), pinned
+  chips and which view opens by default.
+- `list_meta_ads_custom_metrics`, `create_meta_ads_custom_metric`, `update_meta_ads_custom_metric`,
+  `delete_meta_ads_custom_metric` and `preview_meta_ads_custom_metric`: custom formula metrics, their templates, and
+  their value for some dates (create can add one to a saved view).
+- `get_meta_ads_funnel`: the Funnel tab's steps, drop-offs and leaks.
 - `list_meta_ad_accounts`: linked ad accounts and the ones the connections can see (can refresh).
 - `list_meta_pages`: Pages, Instagram accounts and pixels an ad account can use, and the saved ad identity.
 - `search_meta_interests` and `search_meta_locations`: targeting and location search.

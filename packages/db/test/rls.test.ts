@@ -2858,6 +2858,43 @@ describe("meta ads", () => {
     expect(audited[0]!.n).toBeGreaterThan(0);
     await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
   });
+
+  it("Meta Ads custom metrics: shared ones for the team (Meta Ads manage to change), personal ones for their owner only", async () => {
+    const { metaAdsCustomMetrics, subAccountMembers } = await import("../src/schema");
+    const metric = (o: Partial<typeof metaAdsCustomMetrics.$inferInsert>) => ({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "cm_team0001", name: "Abandoned carts", formula: "meta_add_to_cart - meta_purchases", ...o });
+    const [shared] = await as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ createdBy: ids.clientAdmin })).returning({ id: metaAdsCustomMetrics.id }));
+    await as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_admin0001", name: "Admin's", ownerId: ids.clientAdmin })));
+    // Keys are unique in the account and must look like cm_…; formats are the catalog's.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ name: "Dup", ownerId: ids.clientAdmin }))))).toBe("23505");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "spend", ownerId: ids.clientAdmin }))))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_badfmt01", format: "html", ownerId: ids.clientAdmin }))))).toBe("23514");
+    // Someone else's personal metric, or a made-up author, is refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_x0000001", ownerId: ids.clientUser }))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_x0000002", createdBy: ids.ownerA }))))).toBe("42501");
+    // Without the Meta Ads module: nothing to read, nothing to save.
+    const names = (who: string) => as(who, async (tx) => (await tx.select({ name: metaAdsCustomMetrics.name }).from(metaAdsCustomMetrics)).map((r) => r.name).sort());
+    expect(await names(ids.clientUser)).toEqual([]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_user0001", name: "Mine", ownerId: ids.clientUser }))))).toBe("42501");
+    // With it (but not "Connect and change Meta Ads"): the shared metric and their own, never the admin's own.
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "meta_ads"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    await as(ids.clientUser, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_user0001", name: "Mine", ownerId: ids.clientUser, createdBy: ids.clientUser })));
+    expect(await names(ids.clientUser)).toEqual(["Abandoned carts", "Mine"]);
+    expect(await names(ids.clientAdmin)).toEqual(["Abandoned carts", "Admin's"]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdsCustomMetrics).values(metric({ key: "cm_user0002", name: "Shared by user" }))))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.update(metaAdsCustomMetrics).set({ name: "Renamed" }).where(eq(metaAdsCustomMetrics.id, shared!.id)).returning({ id: metaAdsCustomMetrics.id }))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(metaAdsCustomMetrics).where(eq(metaAdsCustomMetrics.id, shared!.id)).returning({ id: metaAdsCustomMetrics.id }))).toEqual([]);
+    // Their own metric can't be handed to the team.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(metaAdsCustomMetrics).set({ ownerId: null }).where(eq(metaAdsCustomMetrics.name, "Mine"))))).toBe("42501");
+    // Other agencies see none of it; anon has no access at all.
+    expect(await names(ids.ownerB)).toEqual([]);
+    const anon = await t.admin.execute<{ ok: boolean }>(sql`select has_table_privilege('anon', 'public.meta_ads_custom_metrics', 'select') or has_table_privilege('anon', 'public.meta_ads_custom_metrics', 'insert') as ok`);
+    expect(anon[0]!.ok).toBe(false);
+    // Changes are audited, and updated_at is kept.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'meta_ads_custom_metrics'`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+    await as(ids.clientAdmin, (tx) => tx.update(metaAdsCustomMetrics).set({ formula: "meta_add_to_cart" }).where(eq(metaAdsCustomMetrics.id, shared!.id)));
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+  });
 });
 
 describe("oauth (MCP connector)", () => {

@@ -286,6 +286,7 @@ export type MetaSpendGroup = {
   reach?: number;
   outboundClicks?: number;
   uniqueOutboundClicks?: number;
+  addToCart?: number;
   video?: { plays3s: number; p25: number; p50: number; p75: number; p100: number; thruplay: number };
 };
 
@@ -323,6 +324,7 @@ export async function metaInsightsTotals(tx: UserTx, subAccountId: string, range
         reach: sql<string>`coalesce(sum(${metaDailyInsights.reach}), 0)`,
         outboundClicks: sql<string>`coalesce(sum(${metaDailyInsights.outboundClicks}), 0)`,
         uniqueOutboundClicks: sql<string>`coalesce(sum(${metaDailyInsights.uniqueOutboundClicks}), 0)`,
+        addToCart: sql<string>`coalesce(sum(${metaDailyInsights.addToCart}), 0)`,
         plays3s: sql<string>`coalesce(sum(${metaDailyInsights.video3sPlays}), 0)`,
         p25: sql<string>`coalesce(sum(${metaDailyInsights.videoP25Watched}), 0)`,
         p50: sql<string>`coalesce(sum(${metaDailyInsights.videoP50Watched}), 0)`,
@@ -350,6 +352,7 @@ export async function metaInsightsTotals(tx: UserTx, subAccountId: string, range
       reach: num(g.reach),
       outboundClicks: num(g.outboundClicks),
       uniqueOutboundClicks: num(g.uniqueOutboundClicks),
+      addToCart: num(g.addToCart),
       video: { plays3s: num(g.plays3s), p25: num(g.p25), p50: num(g.p50), p75: num(g.p75), p100: num(g.p100), thruplay: num(g.thruplay) },
     })),
     syncedAt: syncedTimes.length === states.length && syncedTimes.length ? new Date(Math.min(...syncedTimes.map((d) => d.getTime()))) : null,
