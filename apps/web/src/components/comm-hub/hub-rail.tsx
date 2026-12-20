@@ -111,7 +111,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   const heading = "px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase";
 
   return (
-    <nav aria-label="Chats" className={cn("flex min-h-0 flex-col border-line lg:w-80 lg:shrink-0 lg:border-r", hidden && "hidden lg:flex")}>
+    <nav aria-label="Chats" className={cn("flex min-h-0 w-full min-w-0 flex-col border-line lg:w-80 lg:shrink-0 lg:border-r", hidden && "hidden lg:flex")}>
       <div className="space-y-2 border-b border-line p-3">
         <label className="relative block">
           <span className="sr-only">Search clients, team and messages</span>

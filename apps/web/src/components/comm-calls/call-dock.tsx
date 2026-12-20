@@ -284,6 +284,9 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const restarting = useRef(false);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Bumped whenever a call is closed here: a call still being set up (microphone, routes, the start request) sees it
+  // changed and stops, so Cancel works from the first moment.
+  const attempt = useRef(0);
   phaseRef.current = phase;
 
   const go = (p: Phase) => {
@@ -300,6 +303,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
 
   /** Closes the connection and microphone; `message` stays on screen for a moment. */
   const cleanup = useCallback((message: string | null = null) => {
+    attempt.current++;
     if (ringTimer.current) clearTimeout(ringTimer.current);
     ringTimer.current = null;
     if (flushTimer.current) clearTimeout(flushTimer.current);
@@ -425,8 +429,8 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     if (!retryTimer.current) retryTimer.current = setInterval(() => stillDown() && void restartRef.current(), 5000);
   };
 
-  /** A connection with the microphone on, for either side. */
-  const connect = async (): Promise<RTCPeerConnection> => {
+  /** A connection with the microphone on, for either side; stops (and lets the microphone go) if the call was closed meanwhile. */
+  const connect = async (n: number): Promise<RTCPeerConnection> => {
     const ice = await callIceAction();
     const servers: IceServer[] = ice.ok ? ice.data : [{ urls: "stun:stun.l.google.com:19302" }];
     let stream: MediaStream;
@@ -434,6 +438,10 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
       throw new Error("Allow the microphone to make or take calls.");
+    }
+    if (n !== attempt.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error("The call was cancelled.");
     }
     local.current = stream;
     const conn = new RTCPeerConnection({ iceServers: servers });
@@ -623,13 +631,21 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     setNotice(null);
     go("preparing");
     role.current = "caller";
+    const n = ++attempt.current;
     try {
-      const conn = await connect();
+      const conn = await connect(n);
       await conn.setLocalDescription(await conn.createOffer());
       await gathered(conn);
+      // Cancelled while setting up: nothing went out yet.
+      if (n !== attempt.current) return;
       const sdp = conn.localDescription?.sdp ?? "";
       described.current = true;
       const r = await start(sdp);
+      // Cancelled while the call was being started: it's ended at once (the other side stops ringing).
+      if (n !== attempt.current) {
+        if (r.ok && r.data.ok) void endCallAction(r.data.id);
+        return;
+      }
       if (!r.ok) throw new Error(r.error);
       if (!r.data.ok) {
         cleanup(null);
@@ -650,6 +666,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
         fb?.("no_answer", `${name.split(" ")[0]} didn't pick up.`);
       }, CALL_RING_TIMEOUT_MS);
     } catch (error) {
+      if (n !== attempt.current) return;
       cleanup(null);
       onError(error instanceof Error ? error.message : "The call couldn't start.");
     }
@@ -674,8 +691,9 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     if (!c?.offer || phaseRef.current !== "incoming") return;
     go("connecting");
     role.current = "callee";
+    const n = attempt.current;
     try {
-      const conn = await connect();
+      const conn = await connect(n);
       await conn.setRemoteDescription({ type: "offer", sdp: c.offer });
       await applyCandidates(conn, c.candidates);
       await conn.setLocalDescription(await conn.createAnswer());
@@ -686,6 +704,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       if (!r.ok) throw new Error(r.error);
       scheduleFlush();
     } catch (error) {
+      if (n !== attempt.current) return;
       cleanup(error instanceof Error ? error.message : "The call couldn't connect.");
     }
   };
@@ -752,10 +771,12 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     return () => sw.removeEventListener("message", onMessage);
   }, [router]);
 
+  /** Cancel, Decline or Hang up: works in every state, including while the call is still being set up. */
   const hangUp = () => {
     const id = callId.current;
+    const p = phaseRef.current;
     if (id) void endCallAction(id);
-    cleanup(phaseRef.current === "incoming" ? null : "Call ended.");
+    cleanup(p === "incoming" ? null : p === "preparing" || p === "outgoing" ? "Call cancelled." : "Call ended.");
   };
   /** Declines and posts a short message in the client's chat instead. */
   const declineWithMessage = async (text: string) => {

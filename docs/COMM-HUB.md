@@ -313,7 +313,9 @@ shown or dialled anywhere.
   person's initials, name, who they are (the client's name, or "Account Manager"), the state ("Ringing… 0:07",
   "Connecting…", "Reconnecting…", the timer `[data-call-timer]`) and big round buttons: Accept and Decline (plus
   "Message": decline with a quick reply or your own words, posted in the client's # General by
-  `declineWithMessageAction`), Mute and Hang up (Cancel while it rings). The chevron minimises it to a bar at the top
+  `declineWithMessageAction`), Mute and Hang up (Cancel while it rings, and already while it's still being set up
+  ("Calling…"): the setup stops, the microphone is let go, and a call the server already started is ended as cancelled,
+  so the other side stops ringing). The chevron minimises it to a bar at the top
   (`[data-call-minimised]`: name, state, Accept / Decline or Hang up; tap to return), and so does the phone's Back
   button (the open screen has its own history entry, taken off when the call ends).
 - **The team calls the client** (`app.comm_call_client(sub, callee, offer)`): the Client Hub's **Call** button
