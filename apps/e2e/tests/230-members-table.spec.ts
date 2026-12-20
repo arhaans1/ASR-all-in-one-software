@@ -32,8 +32,11 @@ test("members table: counts, sort, CSV export and lesson progress export", async
   await db`insert into lesson_progress (agency_id, sub_account_id, enrollment_id, lesson_id) values (${row!.agency_id}, ${subAccountId}, ${row!.enrollment_id}, ${row!.lesson_id})`;
   await db`insert into lesson_watch_stats (agency_id, sub_account_id, enrollment_id, lesson_id, seconds_watched, max_position, last_position, duration_seconds, coverage, percent_watched)
     values (${row!.agency_id}, ${subAccountId}, ${row!.enrollment_id}, ${row!.lesson_id}, 720, 780, 780, 800, ${"1".repeat(97) + "000"}, 97)`;
-  await db`insert into portal_visits (agency_id, sub_account_id, contact_id, day) values
-    (${row!.agency_id}, ${subAccountId}, ${row!.contact_id}, current_date - 1), (${row!.agency_id}, ${subAccountId}, ${row!.contact_id}, current_date)`;
+  // Days in the account's time zone, as the table counts them (the lesson's completion is today there too, even when
+  // the database's UTC date is still yesterday).
+  await db`insert into portal_visits (agency_id, sub_account_id, contact_id, day)
+    select ${row!.agency_id}, ${subAccountId}, ${row!.contact_id}, (now() at time zone coalesce(nullif(s.timezone, ''), 'Asia/Kolkata'))::date - d
+    from sub_accounts s, (values (0), (1)) as x(d) where s.id = ${subAccountId}`;
 
   await page.goto(`/s/${subAccountId}/learning/members`);
   const table = page.getByTestId("portal-members");
