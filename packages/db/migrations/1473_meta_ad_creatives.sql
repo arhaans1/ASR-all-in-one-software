@@ -25,6 +25,6 @@ CREATE TABLE "meta_ad_creatives" (
 --> statement-breakpoint
 ALTER TABLE "meta_ad_creatives" ADD CONSTRAINT "meta_ad_creatives_sub_account_fk" FOREIGN KEY ("sub_account_id","agency_id") REFERENCES "public"."sub_accounts"("id","agency_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "meta_ad_creatives_agency_idx" ON "meta_ad_creatives" USING btree ("agency_id");--> statement-breakpoint
--- Row-level security from the start (the policies come in 1473); no one but the owner reads until then.
+-- Row-level security from the start (the policies come in 1474); no one but the owner reads until then.
 ALTER TABLE "meta_ad_creatives" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 REVOKE ALL ON "meta_ad_creatives" FROM anon;

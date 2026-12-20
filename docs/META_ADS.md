@@ -280,7 +280,7 @@ views. Sort by any of them; Active / All and search as above.
   read, as before.
 - People with Meta Ads or Reporting read them (RLS); nobody writes them directly. Unlinking an ad account removes them
   (`app.meta_insights_forget`).
-- Migrations 1472 (table) and 1473 (policies, functions).
+- Migrations 1473 (table) and 1474 (policies, functions).
 
 ## Launcher
 
