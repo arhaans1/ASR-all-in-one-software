@@ -85,7 +85,7 @@ test("Plain /login: no open signup without ALLOW_AGENCY_SIGNUP, and the server r
 });
 
 test("Invitation /login: the email is locked, and a first-time invitee signs in with an email code and joins", async ({ page, browser }) => {
-  const { subAccountId } = await newWorkspace(page, "InviteCode");
+  const { subAccountId } = await newWorkspace(page, "Joincode");
   const invited = `${unique("first-timer")}@e2e.test`;
   const path = await createInviteLink(page, subAccountId, invited);
   expect(await db`select 1 from auth.users where lower(email) = ${invited}`).toHaveLength(0);
@@ -95,7 +95,7 @@ test("Invitation /login: the email is locked, and a first-time invitee signs in 
   await them.goto(`${CLOSED}${path}`);
   await expect(them).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(path)}`));
   await expect(them.getByRole("heading", { name: "Accept your invitation" })).toBeVisible();
-  await expect(them.getByText(`Sign in with Google or get a one-time code sent to ${invited} to join InviteCode Clinic.`)).toBeVisible();
+  await expect(them.getByText(`Sign in with Google or get a one-time code sent to ${invited} to join Joincode Clinic.`)).toBeVisible();
   const email = them.getByLabel("Email ID");
   await expect(email).toHaveValue(invited);
   await expect(email).not.toBeEditable();
@@ -124,7 +124,7 @@ test("Invitation /login: the email is locked, and a first-time invitee signs in 
 });
 
 test("Invitation /login: creating a password takes only the invited email, and the password form is locked too", async ({ page, browser }) => {
-  const { subAccountId } = await newWorkspace(page, "InvitePw");
+  const { subAccountId } = await newWorkspace(page, "Joinpw");
   const invited = `${unique("pw-invitee")}@e2e.test`;
   const path = await createInviteLink(page, subAccountId, invited);
 
