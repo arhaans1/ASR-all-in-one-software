@@ -65,6 +65,15 @@ export function canConnectAgencyAnalytics(access: AgencySectionAccess): boolean 
   return access.role !== "staff" || access.permissions.includes("agency_analytics.connect");
 }
 
+/**
+ * Whether someone can change the agency's Google Ads connection (ASR's manager account) and link or unlink client
+ * customer accounts from the agency Google Ads page (docs/GOOGLE_ADS.md): the agency's owners, platform staff on a
+ * support visit, and roles with "Connect Google Ads and link ad accounts". The database checks app.can_agency_google_ads.
+ */
+export function canConnectAgencyGoogleAds(access: AgencySectionAccess): boolean {
+  return access.role !== "staff" || access.permissions.includes("agency_google_ads.connect");
+}
+
 /** Section paths under /agency/<id>, in menu order: where someone without the Client accounts list lands instead. */
 export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
   ["clients", ""],
@@ -76,6 +85,7 @@ export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
   ["prospecting", "/prospecting"],
   ["meta_ads", "/meta-ads"],
   ["google_analytics", "/google-analytics"],
+  ["google_ads", "/google-ads"],
   ["reports", "/reports"],
   ["revenue", "/revenue"],
   ["activity", "/activity"],

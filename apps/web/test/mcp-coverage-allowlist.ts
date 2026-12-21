@@ -107,6 +107,17 @@ export const NOT_IN_MCP: Record<string, string> = {
     "startImpersonation",
     "zoomStartUrl",
   ]),
+  ...because("Google Ads connections and account linking: done in the app with a Google sign-in (docs/GOOGLE_ADS.md); no MCP Google Ads tools yet", [
+    "assertClientGoogleAds",
+    "canConnectAgencyGoogleAds",
+    "disconnectAgencyGoogleAds",
+    "linkGoogleAdsAccount",
+    "listLinkableGoogleAdsAccounts",
+    "removeClientGoogleAds",
+    "revokeGoogleToken",
+    "setAgencyGoogleAdsManager",
+    "unlinkGoogleAdsAccount",
+  ]),
   ...because("A browser upload; MCP uploads with upload_media and upload_library_file, then attach_onboarding_file", [
     "intakeQuestionFileLocation",
     "registerIntakeQuestionFile",

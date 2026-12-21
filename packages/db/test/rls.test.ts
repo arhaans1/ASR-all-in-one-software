@@ -8456,3 +8456,121 @@ describe("client calls, callbacks and voice notes (Communication Hub Phase C)", 
     await run(ids.clientAdmin, sql`select app.comm_call_end(${call}::uuid, null) as v`);
   });
 });
+
+describe("google ads", () => {
+  beforeAll(async () => {
+    await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);
+  });
+  afterAll(async () => {
+    await t.admin.execute(sql`update sub_accounts set management = 'managed' where id = ${ids.subA1}::uuid`);
+    await t.admin.execute(sql`delete from google_ads_accounts; delete from google_ads_links; delete from google_ads_connections`);
+  });
+
+  it("agency owners save the MCC connection; refresh tokens are never readable; other agencies see nothing", async () => {
+    const { googleAdsConnections, googleAdsLinks } = await import("../src/schema");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(googleAdsConnections).values({ agencyId: ids.agencyA, encryptedRefreshToken: "v1.x", tokenHint: "abcd" })))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.insert(googleAdsConnections).values({ agencyId: ids.agencyA, encryptedRefreshToken: "v1.agency", tokenHint: "abcd", loginCustomerId: "1234567890" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(googleAdsConnections).values({ agencyId: ids.agencyB, encryptedRefreshToken: "v1.x", tokenHint: "abcd" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(googleAdsConnections).set({ loginCustomerId: "123-456-7890" }).where(eq(googleAdsConnections.agencyId, ids.agencyA))))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select encrypted_refresh_token from google_ads_connections`)))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ m: googleAdsConnections.loginCustomerId }).from(googleAdsConnections))).toEqual([{ m: "1234567890" }]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ a: googleAdsConnections.agencyId }).from(googleAdsConnections))).toEqual([]);
+    // The agency's credentials: its Google Ads people only.
+    expect((await as(ids.ownerA, (tx) => tx.execute<{ encrypted_refresh_token: string; login_customer_id: string }>(sql`select * from app.get_agency_google_ads_credentials(${ids.agencyA})`)))[0]).toMatchObject({ encrypted_refresh_token: "v1.agency", login_customer_id: "1234567890" });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.get_agency_google_ads_credentials(${ids.agencyA})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select * from app.get_agency_google_ads_credentials(${ids.agencyA})`)))).toBe("42501");
+
+    // A self-managed account's admin connects its own Google sign-in; plain users can't; the token is write-only.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(googleAdsLinks).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, encryptedRefreshToken: "v1.c", tokenHint: "zz" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(googleAdsLinks).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, encryptedRefreshToken: "v1.client", tokenHint: "wxyz", googleEmail: "ads@client.example" }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select encrypted_refresh_token from google_ads_links`)))).toBe("42501");
+    expect((await as(ids.clientAdmin, (tx) => tx.execute<{ encrypted_refresh_token: string }>(sql`select * from app.get_client_google_ads_credentials(${ids.subA1})`)))[0]!.encrypted_refresh_token).toBe("v1.client");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select * from app.get_client_google_ads_credentials(${ids.subA1})`)))).toBe("42501");
+    // On a managed account only the agency's Google Ads people may change it.
+    await t.admin.execute(sql`update sub_accounts set management = 'managed' where id = ${ids.subA1}::uuid`);
+    expect(await as(ids.clientAdmin, (tx) => tx.update(googleAdsLinks).set({ googleEmail: "x@y.z" }).returning({ id: googleAdsLinks.id }))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(googleAdsLinks).set({ googleEmail: "agency@y.z" }).returning({ id: googleAdsLinks.id }))).toHaveLength(1);
+    await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);
+  });
+
+  it("linked accounts: the agency's MCC accounts only by its Google Ads people; the module reads; credentials follow each account", async () => {
+    const { googleAdsAccounts, subAccountMembers } = await import("../src/schema");
+    const row = (customerId: string, source = "agency") => ({ agencyId: ids.agencyA, subAccountId: ids.subA1, customerId, source });
+    // The client's admin can link with its own connection, not through the agency's manager account.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(googleAdsAccounts).values(row("1111111111"))))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(googleAdsAccounts).values(row("2222222222", "client")));
+    await as(ids.ownerA, (tx) => tx.insert(googleAdsAccounts).values(row("1111111111")));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(googleAdsAccounts).values(row("1111111111"))))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(googleAdsAccounts).values(row("123-456-7890"))))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(googleAdsAccounts).values({ ...row("3333333333"), source: "other" })))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(googleAdsAccounts).values(row("4444444444", "client"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(googleAdsAccounts).values({ ...row("5555555555"), agencyId: ids.agencyB })))).toBeDefined();
+    expect(await as(ids.ownerB, (tx) => tx.select().from(googleAdsAccounts))).toEqual([]);
+    // Plain members: only with the Google Ads module.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(googleAdsAccounts))).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "google_ads"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect((await as(ids.clientUser, (tx) => tx.select({ c: googleAdsAccounts.customerId }).from(googleAdsAccounts))).map((r) => r.c).sort()).toEqual(["1111111111", "2222222222"]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(googleAdsAccounts).returning({ id: googleAdsAccounts.id }))).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    // The sync's view: the agency's token and MCC for 'agency', the client's own for 'client'; people can't ask.
+    const due = await withService(t.admin, (tx) => tx.execute<{ customer_id: string; encrypted_refresh_token: string | null; login_customer_id: string | null }>(sql`select * from app.google_ads_insights_due(10, null, 55) order by customer_id`));
+    expect(due.map((d) => [d.customer_id, d.encrypted_refresh_token, d.login_customer_id])).toEqual([
+      ["1111111111", "v1.agency", "1234567890"],
+      ["2222222222", "v1.client", null],
+    ]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.google_ads_insights_due(10, null, 55)`)))).toBe("42501");
+  });
+
+  it("daily insights: only the sync writes; Google Ads or Reporting reads; currencies stay apart; unlinking removes them", async () => {
+    const { googleAdsAccounts, googleAdsDailyInsights, googleAdsInsightsSync, subAccountMembers } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [acc] = await as(ids.ownerA, (tx) => tx.select({ id: googleAdsAccounts.id }).from(googleAdsAccounts).where(eq(googleAdsAccounts.customerId, "1111111111")));
+    const rows = [
+      { date: "2026-12-01", campaign_id: "9", campaign_name: "Search", channel_type: "SEARCH", ad_group_id: "8", ad_id: "701", cost: "120.5", impressions: "1000", clicks: "40", conversions: "2.5" },
+      { date: "2026-12-01", campaign_id: "9", ad_group_id: "8", ad_id: "701", cost: "999" }, // a duplicate is kept once
+      { date: "2026-12-02", campaign_id: "10", channel_type: "VIDEO", ad_group_id: "11", ad_id: "702", cost: "50", impressions: "500", video_trueview_views: "100", video_trueview_view_rate: "0.2", trueview_average_cpv: "0.5", video_quartile_p25_rate: "0.6", video_quartile_p100_rate: "7" },
+      { date: "2026-12-02", campaign_id: "12", channel_type: "PERFORMANCE_MAX", cost: "abc" }, // a campaign-level row; junk counts as 0
+      { date: "2026-12-02", campaign_id: "13", ad_id: "703" }, // an ad needs its ad group
+      { date: "2025-01-01", campaign_id: "9", ad_group_id: "8", ad_id: "701", cost: "5" }, // outside the range
+      { date: "2026-12-02", campaign_id: "x", cost: "5" },
+    ];
+    const save = (r: unknown[]) => service((tx) => tx.execute<{ n: number }>(sql`select app.google_ads_insights_save(${acc!.id}::uuid, '2026-12-01', '2026-12-02', ${JSON.stringify(r)}::jsonb, true, '2026-12-01', false, 'usd', 'America/New_York') as n`));
+    expect(Number((await save(rows))[0]!.n)).toBe(3);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.google_ads_insights_save(${acc!.id}::uuid, '2026-12-01', '2026-12-02', '[]'::jsonb, true, null, false)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(googleAdsDailyInsights).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, customerId: "1111111111", date: "2026-12-03", campaignId: "1" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.google_ads_insights_fail(${acc!.id}::uuid, 'x', 5)`)))).toBe("42501");
+    // The account learned its currency and time zone.
+    expect(await as(ids.ownerA, (tx) => tx.select({ c: googleAdsAccounts.currency, z: googleAdsAccounts.timeZone }).from(googleAdsAccounts).where(eq(googleAdsAccounts.id, acc!.id)))).toEqual([{ c: "USD", z: "America/New_York" }]);
+    const read = (who: string) =>
+      as(who, (tx) =>
+        tx
+          .select({ level: googleAdsDailyInsights.level, campaign: googleAdsDailyInsights.campaignId, cost: googleAdsDailyInsights.cost, views: googleAdsDailyInsights.videoTrueviewViews, p25: googleAdsDailyInsights.videoQuartileP25Rate, p100: googleAdsDailyInsights.videoQuartileP100Rate, currency: googleAdsDailyInsights.currency })
+          .from(googleAdsDailyInsights)
+          .orderBy(googleAdsDailyInsights.date, googleAdsDailyInsights.campaignId),
+      );
+    expect(await read(ids.clientAdmin)).toEqual([
+      { level: "ad", campaign: "9", cost: "120.5000", views: 0, p25: null, p100: null, currency: "USD" },
+      { level: "ad", campaign: "10", cost: "50.0000", views: 100, p25: "0.60000000", p100: "1.00000000", currency: "USD" },
+      { level: "campaign", campaign: "12", cost: "0.0000", views: 0, p25: null, p100: null, currency: "USD" },
+    ]);
+    expect(await read(ids.ownerB)).toEqual([]);
+    expect(await read(ids.clientUser)).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "reporting"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await read(ids.clientUser)).toHaveLength(3);
+    expect(await as(ids.clientUser, (tx) => tx.select({ s: googleAdsInsightsSync.syncedAt }).from(googleAdsInsightsSync))).toHaveLength(1);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    // Saving again replaces the range, without auditing every row.
+    const audited = async () => Number((await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'google_ads_daily_insights'`))[0]!.n);
+    const before = await audited();
+    await save([{ date: "2026-12-02", campaign_id: "9", ad_group_id: "8", ad_id: "704", cost: "7" }]);
+    expect((await read(ids.clientAdmin)).map((r) => r.cost)).toEqual(["7.0000"]);
+    expect(await audited()).toBe(before);
+    // A failure holds it back until retry_at.
+    await service((tx) => tx.execute(sql`select app.google_ads_insights_fail(${acc!.id}::uuid, 'rate limited', 15)`));
+    expect(await service((tx) => tx.execute(sql`select * from app.google_ads_insights_due(10, array[${acc!.id}::uuid], 55)`))).toHaveLength(0);
+    // Unlinking removes the numbers and the sync state.
+    await as(ids.ownerA, (tx) => tx.delete(googleAdsAccounts).where(eq(googleAdsAccounts.id, acc!.id)));
+    expect(await t.admin.select().from(googleAdsDailyInsights)).toEqual([]);
+    expect(await t.admin.select().from(googleAdsInsightsSync)).toEqual([]);
+  });
+});
