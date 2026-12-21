@@ -190,6 +190,7 @@ export * from "./community-rewards";
 export * from "./community-journey";
 export * from "./community-point-actions";
 export * from "./community-challenges";
+export * from "./community-apps";
 export * from "./community-analytics";
 export * from "./portal-words";
 export * from "./portals";

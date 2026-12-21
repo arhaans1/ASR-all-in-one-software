@@ -20,6 +20,7 @@
     "./lesson-images": "./src/lesson-images.ts",
     "./group-course-rules": "./src/group-course-rules.ts",
     "./portal-words": "./src/portal-words.ts",
+    "./community-app-runtime": "./src/community-app-runtime.ts",
     "./member-messages-view": "./src/member-messages-view.ts",
     "./comm-calls-client": "./src/comm-calls-client.ts",
     "./goal-metrics": "./src/goal-metrics.ts",

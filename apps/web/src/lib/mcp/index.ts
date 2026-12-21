@@ -30,6 +30,7 @@ import { communityStructureTools } from "./tools-community-structure";
 import { communityEngagementTools } from "./tools-community-engagement";
 import { communityRewardsTools } from "./tools-community-rewards";
 import { communityGrowthTools } from "./tools-community-growth";
+import { communityAppTools } from "./tools-community-apps";
 import { communityFeedTools } from "./tools-community-feed";
 import { communityMessageTools } from "./tools-community-messages";
 import { funnelTypeTools } from "./tools-funnel-types";
@@ -154,6 +155,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   communityEngagementTools(tool, ctx);
   communityRewardsTools(tool, ctx);
   communityGrowthTools(tool, ctx);
+  communityAppTools(tool, ctx);
   communityFeedTools(tool, ctx);
   communityMessageTools(tool, ctx);
   productTools(tool, ctx);
