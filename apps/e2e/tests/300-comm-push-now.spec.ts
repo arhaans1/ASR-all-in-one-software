@@ -108,17 +108,19 @@ test("chat and DM pushes go out at once, with high urgency, even while the chat 
   await cara.page.context().close();
 });
 
+type Shown = { tag: string; icon: string | null; badge: string | null };
+
 /**
- * Hands a push to this browser's service worker (public/sw.js), as its "push" handler gets it, and returns the tags of
- * the notifications it showed (showNotification is recorded instead: headless Chromium has no notifications).
+ * Hands a push to this browser's service worker (public/sw.js), as its "push" handler gets it, and returns the
+ * notifications it showed (showNotification is recorded instead: headless Chromium has no notifications).
  */
-async function pushHere(context: BrowserContext, page: Page, payload: Record<string, unknown>): Promise<string[]> {
+async function shownHere(context: BrowserContext, page: Page, payload: Record<string, unknown>): Promise<Shown[]> {
   const origin = new URL(page.url()).origin;
   const worker = context.serviceWorkers().find((w) => w.url() === `${origin}/sw.js`) ?? (await context.waitForEvent("serviceworker"));
   return worker.evaluate(async (data) => {
-    const shown: string[] = [];
+    const shown: Shown[] = [];
     const reg = (self as unknown as { registration: ServiceWorkerRegistration }).registration;
-    reg.showNotification = async (_title: string, options?: NotificationOptions) => void shown.push(options?.tag ?? "");
+    reg.showNotification = async (_title: string, options?: NotificationOptions) => void shown.push({ tag: options?.tag ?? "", icon: options?.icon ?? null, badge: options?.badge ?? null });
     reg.getNotifications = async () => [];
     // App badges aren't there in headless Chromium either.
     for (const name of ["setAppBadge", "clearAppBadge"]) Object.defineProperty(self.navigator, name, { value: async () => undefined, configurable: true });
@@ -134,6 +136,7 @@ async function pushHere(context: BrowserContext, page: Page, payload: Record<str
     return shown;
   }, JSON.stringify(payload));
 }
+const pushHere = async (context: BrowserContext, page: Page, payload: Record<string, unknown>) => (await shownHere(context, page, payload)).map((n) => n.tag);
 
 test("a device skips a chat push only while it's showing that topic in a visible, focused window", async ({ page, context }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "PushHere");
@@ -157,4 +160,28 @@ test("a device skips a chat push only while it's showing that topic in a visible
   await page.goto(`/agency/${agencyId}/contacts`);
   await expect(page.getByTestId("comm-messages")).toHaveCount(0);
   expect(await pushHere(context, page, message(general!.id, "comm-left"))).toEqual(["comm-left"]);
+});
+
+test("notifications show ASR Media Pro's icon and badge, or the agency's own icon when the push brings one", async ({ page, context }) => {
+  const { agencyId } = await newWorkspace(page, "PushIcon");
+  await page.goto(`/agency/${agencyId}/contacts`);
+  expect(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).active)).toBe(true);
+  // The new worker took over and dropped the placeholder's cache (asr-v1).
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual(expect.arrayContaining(["asr-v2-static"]));
+  expect((await page.evaluate(() => caches.keys())).some((k) => k.startsWith("asr-v1"))).toBe(false);
+  for (const path of ["/icon-192.png", "/brand/push-badge.png"]) {
+    const res = await page.request.get(path);
+    expect(res.status(), path).toBe(200);
+    expect(res.headers()["content-type"], path).toBe("image/png");
+  }
+
+  const alert = { title: "Alert", body: "Hi", link: "/", tag: "icon-default" };
+  expect(await shownHere(context, page, alert)).toEqual([{ tag: "icon-default", icon: "/icon-192.png", badge: "/brand/push-badge.png" }]);
+  // A white-label agency's push: its own app icon, and the browser's own badge instead of ASR's.
+  const own = "/api/app-icon?p=branding%2Fa%2Flogo-1.png&k=192&c=0f766e&v=1";
+  expect(await shownHere(context, page, { ...alert, tag: "icon-own", icon: own })).toEqual([{ tag: "icon-own", icon: own, badge: null }]);
+  // Only a path in this app: anything else falls back to ASR Media Pro's.
+  for (const icon of ["https://evil.test/x.png", "//evil.test/x.png", "/\\evil.test/x.png", "javascript:alert(1)", 42]) {
+    expect(await shownHere(context, page, { ...alert, tag: "icon-bad", icon }), String(icon)).toEqual([{ tag: "icon-bad", icon: "/icon-192.png", badge: "/brand/push-badge.png" }]);
+  }
 });

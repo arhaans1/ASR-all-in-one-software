@@ -21,7 +21,7 @@ import {
   setCommMutedAction,
 } from "./actions";
 import { Composer } from "./composer";
-import { refreshCommRail } from "./rail-refresh";
+import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
 import { CommPaneContext, dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
@@ -123,11 +123,25 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     }
   }, [jump, messages, thread, threadId, feed.more, feed.loadEarlier]);
 
-  // Read while looking: on open and whenever new messages arrive in the open topic.
+  // Read while looking: on open, whenever new messages arrive in the open topic, and on coming back to the tab. The
+  // Client Hub's list drops this chat's unread badge at once (to what's left in its other topics), then reads itself
+  // again once the read is saved.
   const newest = messages.at(-1)?.id;
+  const convId = conv.id;
+  const othersUnread = conv.topics.reduce((n, t) => (t.id === topicId ? n : n + t.unread), 0);
+  const left = useRef(othersUnread);
+  left.current = othersUnread;
   useEffect(() => {
-    if (document.visibilityState === "visible") void markCommReadAction(topicId);
-  }, [topicId, newest]);
+    const read = () => {
+      if (document.visibilityState !== "visible") return;
+      const detail = { conversationId: convId, left: left.current };
+      markCommRailRead({ ...detail, saved: false });
+      void markCommReadAction(topicId).then(() => markCommRailRead({ ...detail, saved: true }));
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [convId, topicId, newest]);
   // Online dots: a heartbeat every 30 s while the chat is open and visible. Hidden, closed or left, the person is no
   // longer on this topic. Pushes don't depend on it: every device gets them, and each one skips what it's showing.
   useEffect(() => {

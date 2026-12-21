@@ -10,6 +10,7 @@
 import { createCipheriv, createECDH, createHmac, createPrivateKey, randomBytes, sign, type KeyObject } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { UserTx } from "@asr/db";
+import { agencyAppBrand, appIconPath, platformAppBrand } from "./app-brand";
 import { UserFacingError } from "./errors";
 
 export type PushSubscriptionKeys = { endpoint: string; p256dh: string; auth: string };
@@ -22,7 +23,11 @@ export type PushKind = "call" | "missed-call" | "call-ended";
  * `topic` (chat and DM messages) names the Client Hub / Team Chat topic the message is in, so a device that's showing
  * that topic in a visible, focused window can skip it (public/sw.js); every other device still shows it.
  */
-export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null; topic?: string | null };
+/**
+ * `icon` (an app path, e.g. `/api/app-icon?…`) is the agency's own icon for pushes about its screens (pushIcons), so a
+ * white-label agency's people see its logo; without one the service worker shows ASR Media Pro's.
+ */
+export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null; topic?: string | null; icon?: string | null };
 export type PushDevice = { id: string; label: string; createdAt: string; lastSentAt: string | null };
 
 const b64u = (b: Buffer) => b.toString("base64url");
@@ -102,7 +107,7 @@ export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, 
   if (!publicKey || !privateKey) throw new Error("Push notifications aren't set up (VAPID keys).");
   if (!pushEndpointOk(sub.endpoint)) return { ok: false, gone: true, status: 0 };
   const subject = process.env.VAPID_SUBJECT?.trim() || (await import("./trigger-links")).appOrigin() || "https://example.com";
-  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null, ...(message.kind ? { kind: message.kind } : {}), ...(message.topic ? { topic: message.topic } : {}) }));
+  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null, ...(message.kind ? { kind: message.kind } : {}), ...(message.topic ? { topic: message.topic } : {}), ...(message.icon ? { icon: message.icon } : {}) }));
   const res = await (opts.fetch ?? fetch)(sub.endpoint, {
     method: "POST",
     redirect: "error",
@@ -161,6 +166,54 @@ export async function sendTestPush(tx: UserTx, opts: { fetch?: typeof fetch } = 
   return { sent, devices: subs.length };
 }
 
+// ── The agency's own icon (withService) ──────────────────────────────────────────────────────────────────────────
+
+const SCOPE = /^\/(agency|s)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[/?#]|$)/i;
+const scopeOf = (link: string | null | undefined) => {
+  const m = link ? SCOPE.exec(link) : null;
+  return m ? { key: `${m[1]}:${m[2]!.toLowerCase()}`, kind: m[1] as "agency" | "s", id: m[2]!.toLowerCase() } : null;
+};
+type IconBrandRow = { name: string | null; logo_url: string | null; primary_color: string | null };
+export type PushIconOf = (link: string | null | undefined) => string | null;
+
+/**
+ * The notification icon for each push link (docs/PUSH.md "Look"): the agency's own app icon (the installed app's,
+ * GET /api/app-icon) when the link is on its screens (`/agency/<id>/…`, or `/s/<client account>/…` of one of its
+ * clients) and it has its own logo; null otherwise (the service worker then shows ASR Media Pro's). `tx` is withService
+ * (app.auth_email_brand, app.sub_account_email_brands). Never throws: a lookup that fails just means no icon.
+ */
+export async function pushIcons(tx: UserTx, links: (string | null | undefined)[]): Promise<PushIconOf> {
+  const icons = new Map<string, string | null>();
+  try {
+    const platform = platformAppBrand();
+    const iconOf = (r: IconBrandRow) => {
+      const brand = agencyAppBrand({ name: r.name ?? "", branding: { logoUrl: r.logo_url, primaryColor: r.primary_color } });
+      return brand.logoPath && brand.logoPath !== platform.logoPath ? appIconPath(brand, "192") : null;
+    };
+    const scopes = [...new Map(links.map(scopeOf).filter((x) => !!x).map((x) => [x.key, x])).values()];
+    for (const a of scopes.filter((x) => x.kind === "agency")) {
+      const [r] = await tx.execute<IconBrandRow>(sql`select name, logo_url, primary_color from app.auth_email_brand(null::uuid, '', ${a.id}::uuid)`);
+      icons.set(a.key, r ? iconOf(r) : null);
+    }
+    const subs = scopes.filter((x) => x.kind === "s").map((x) => x.id);
+    if (subs.length) {
+      const rows = await tx.execute<IconBrandRow & { sub_account_id: string }>(sql`select sub_account_id, name, logo_url, primary_color from app.sub_account_email_brands(${`{${subs.join(",")}}`}::uuid[])`);
+      for (const r of rows) icons.set(`s:${r.sub_account_id}`, iconOf(r));
+    }
+  } catch (error) {
+    console.error("push icons failed", error instanceof Error ? error.message : "error");
+  }
+  return (link) => {
+    const scope = scopeOf(link);
+    return (scope && icons.get(scope.key)) ?? null;
+  };
+}
+
+/** pushIcons in its own withService step; no icons at all when that fails. */
+export async function pushIconsVia(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, links: (string | null | undefined)[]): Promise<PushIconOf> {
+  return run((tx) => pushIcons(tx, links)).catch((): PushIconOf => () => null);
+}
+
 // ── The every-minute tick (withService) ──────────────────────────────────────────────────────────────────────────
 
 type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushSubscriptionKeys[] | null };
@@ -175,10 +228,11 @@ export async function runPushNotifications(
   let sent = 0;
   let removed = 0;
   const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+  const iconOf = due.length ? await pushIconsVia(run, due.map((d) => d.link)) : () => null;
   for (const d of due) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     for (const s of d.subs ?? []) {
-      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag }, { fetch: opts.fetch }).catch((error) => {
+      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag, icon: iconOf(d.link) }, { fetch: opts.fetch }).catch((error) => {
         console.error("push failed", error instanceof Error ? error.message : "error");
         return { ok: false, gone: false, status: 0 };
       });

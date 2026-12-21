@@ -38,7 +38,7 @@ import {
 } from "./comm-calls-client";
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
 import { hasPgCode, UserFacingError } from "./errors";
-import { pushPublicKey, sendPush, type PushMessage, type PushSubscriptionKeys } from "./push";
+import { pushIconsVia, pushPublicKey, sendPush, type PushMessage, type PushSubscriptionKeys } from "./push";
 
 export * from "./comm-calls-client";
 
@@ -460,18 +460,20 @@ export async function sendCallAlert(
   if (!pushPublicKey()) return { sent: 0 };
   try {
     const rows = [...(await run((tx) => tx.execute<AlertRow>(sql`select * from app.comm_call_alert_claim(${kind}, ${id}::uuid)`)))];
+    // The agency's own icon, looked up once for the whole ring (the links stay on the same screens).
+    const iconOf = rows.length ? await pushIconsVia(run, rows.map((r) => r.link)) : () => null;
     let sent = 0;
     for (const r of rows) {
       // A ring only matters for a minute; it goes out at once.
       sent += await deliver(
         run,
         r.subs,
-        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null },
+        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null, icon: iconOf(r.link) },
         kind === "call" ? { ttl: 60, urgency: "high" } : { ttl: 86_400 },
         opts.fetch,
       );
     }
-    if (kind === "call" && rows.length) sent += await ringAgain(run, id, opts);
+    if (kind === "call" && rows.length) sent += await ringAgain(run, id, { ...opts, icon: iconOf(rows[0]!.link) });
     return { sent };
   } catch (error) {
     console.error("call push failed", error instanceof Error ? error.message : "error");
@@ -479,7 +481,7 @@ export async function sendCallAlert(
   }
 }
 
-async function ringAgain(run: Run, id: string, opts: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> }): Promise<number> {
+async function ringAgain(run: Run, id: string, opts: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; icon?: string | null }): Promise<number> {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let sent = 0;
   // At most 80 seconds: a ring the caller never ended expires after 60.
@@ -489,14 +491,14 @@ async function ringAgain(run: Run, id: string, opts: { fetch?: typeof fetch; sle
     if (!r) return sent;
     if (r.status === "ringing") {
       if (r.age_ms <= CALL_RING_TIMEOUT_MS) {
-        sent += await deliver(run, r.subs, { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: "call" }, { ttl: 30, urgency: "high" }, opts.fetch);
+        sent += await deliver(run, r.subs, { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: "call", icon: opts.icon }, { ttl: 30, urgency: "high" }, opts.fetch);
       }
       continue;
     }
     const missed = r.status === "missed" || r.status === "cancelled";
     const message: PushMessage = missed
-      ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call" }
-      : { title: r.title.replace(/ is calling( you back)?$/, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended" };
+      ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call", icon: opts.icon }
+      : { title: r.title.replace(/ is calling( you back)?$/, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon };
     sent += await deliver(run, r.subs, message, missed ? { ttl: 86_400 } : { ttl: 60, urgency: "high" }, opts.fetch);
     return sent;
   }

@@ -1,15 +1,15 @@
 "use client";
 
-import { COMM_STAGES, COMM_WARNINGS, commHubHref, commStageCounts, commTeamRows, filterCommClients, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit, type CommStage } from "@asr/core/comm-hub-client";
+import { COMM_STAGES, COMM_WARNINGS, commHubHref, commRailRead, commStageCounts, commTeamRows, filterCommClients, newerCommRail, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit, type CommStage } from "@asr/core/comm-hub-client";
 import { Hash, Lock, Plus, Search, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Avatar, Button, cn, Input } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { createCommGroupAction, openCommDmAction } from "./actions";
 import { timeOf } from "./message-parts";
-import { COMM_RAIL_REFRESH } from "./rail-refresh";
+import { COMM_RAIL_READ, COMM_RAIL_REFRESH, type CommRailReadDetail } from "./rail-refresh";
 import { useCommChannel, usePoll } from "./use-comm-feed";
 
 const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
@@ -31,7 +31,8 @@ export function Unread({ n }: { n: number }) {
  * Internal Team, Groups, and everyone on the team (DMs). My clients: the stage chips (Active, Launched, Paused, Closed)
  * and warning counts (In onboarding, Pending client approval, Overdue), each a filter, the client DMs, and every client
  * account they work with, newest message first (WhatsApp-style), with its project's stage. The agency's team assigned
- * to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it.
+ * to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it; opening
+ * a chat clears its badge at once (docs/COMM-HUB.md "Rail, unread and search").
  */
 export function HubRail({ agencyId, initial, active, hidden }: { agencyId: string; initial: CommRail; active: string | null; hidden?: boolean }) {
   const router = useRouter();
@@ -43,22 +44,59 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CommSearchHit[]>([]);
   const [newGroup, setNewGroup] = useState(false);
-  useEffect(() => setRail(initial), [initial]);
   useEffect(() => {
     if (wide && onTeamChat) setView("team");
   }, [wide, onTeamChat]);
 
-  const refresh = async () => {
+  // Chats opened whose read isn't saved yet: every copy of the list (the page's own, a refetch that started too early)
+  // shows them read until the refetch after the save comes back.
+  const reading = useRef(new Map<string, CommRailReadDetail>());
+  const withReads = (r: CommRail) => [...reading.current.values()].reduce((acc, d) => commRailRead(acc, d.conversationId, d.left), r);
+  // Every copy goes through newerCommRail: going Back to a cached page keeps the newer list on screen.
+  const refresh = async (then?: () => void) => {
     const res = await fetch(`/api/comm-hub/rail?agency=${agencyId}`, { cache: "no-store" }).catch(() => null);
-    if (res?.ok) setRail((await res.json()) as CommRail);
+    const next = res?.ok ? ((await res.json().catch(() => null)) as CommRail | null) : null;
+    then?.();
+    if (next) {
+      const shown = withReads(next);
+      setRail((cur) => newerCommRail(cur, shown));
+    }
   };
   const connected = useCommChannel(`comm-rail-${agencyId}`, { onChange: () => void refresh() });
   usePoll(() => void refresh(), connected);
-  // Your own send, edit or delete shows in the list at once, without waiting for the live ping.
+  // A fresh read on every navigation (Back included), on coming back to the tab or the app (pageshow), and after your
+  // own send, edit or delete; opening a chat clears its badge at once (markCommRailRead).
+  useEffect(() => {
+    const shown = withReads(initial);
+    setRail((cur) => newerCommRail(cur, shown));
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh and withReads only read agencyId and refs
+  }, [initial, active]);
   useEffect(() => {
     const on = () => void refresh();
+    const onVisible = () => document.visibilityState === "visible" && void refresh();
+    const onRead = (e: Event) => {
+      const d = (e as CustomEvent<CommRailReadDetail>).detail;
+      if (!d.saved) {
+        reading.current.set(d.conversationId, d);
+        setRail((cur) => commRailRead(cur, d.conversationId, d.left));
+        return;
+      }
+      const mark = reading.current.get(d.conversationId);
+      void refresh(() => {
+        if (reading.current.get(d.conversationId) === mark) reading.current.delete(d.conversationId);
+      });
+    };
     window.addEventListener(COMM_RAIL_REFRESH, on);
-    return () => window.removeEventListener(COMM_RAIL_REFRESH, on);
+    window.addEventListener(COMM_RAIL_READ, onRead);
+    window.addEventListener("pageshow", on);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener(COMM_RAIL_REFRESH, on);
+      window.removeEventListener(COMM_RAIL_READ, onRead);
+      window.removeEventListener("pageshow", on);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh only reads agencyId
   }, [agencyId]);
 

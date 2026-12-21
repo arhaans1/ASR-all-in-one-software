@@ -32,6 +32,13 @@ never floods anyone). After each send `app.push_sent` records the result: a devi
 - `public/sw.js` shows the notification and, on a tap, focuses an open tab (or opens one) at the notification's link.
   Links are always paths in the app (`//host` is refused). Where the system supports app badges, the installed
   app's icon shows how many notifications are waiting; opening the app clears it.
+- **Look**: ASR Media Pro's icon beside each notification (`public/icon-192.png`) and its mark alone in the status bar
+  (`public/brand/push-badge.png`, white on transparent: Android draws only the badge's shape). A push about a white-label
+  agency's screens (a link under `/agency/<id>/` or one of its clients' `/s/<id>/`) carries that agency's own app icon
+  instead (`icon`: the installed app's `/api/app-icon?…`, from `pushIcons` with `app.auth_email_brand` /
+  `app.sub_account_email_brands`), only when the agency has its own logo, and then no ASR badge; the service worker
+  takes it only as a path in the app. Changing the built-in icons means bumping `VERSION` in `sw.js` so installed phones
+  drop the old cache.
 - On iPhone and iPad, Web Push only works in the installed app (Share → Add to Home Screen, iOS 16.4+); the page says so. The agency's and client accounts' pages require notifications to be on (docs/COMM-HUB.md "Notifications are required").
 
 ## Setup (once)
