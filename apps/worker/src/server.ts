@@ -5,12 +5,15 @@
  *   GET  /sessions/:channelId          current status and QR
  *   POST /sessions/:channelId/logout   unlink and forget
  *   GET  /sessions/:channelId/groups   the groups the number is in → { groups: [{ jid, name, size }] }
+ *   GET  /sessions/:channelId/retries  what happened to recipients' retry receipts (newest first; ids, no numbers)
+ *                                      → { baileysRetryPatched, events: [{ at, step, id, detail }] } (retry-log.ts)
  *   POST /sessions/:channelId/send     { to, text } → { id }   (to: a phone with country code, or a group id …@g.us)
  *   POST /sessions/:channelId/send-files { to, text, files: [{ url, filename, contentType }] } → { id }
  *   POST /sessions/:channelId/media    { kind, raw, maxBytes } → the incoming file's bytes (413 too big, 410 gone)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { baileysRetryPatched } from "./retry-log";
 import { baileysDownload, openMediaRef, type FileLink, type MediaDownloader, type MediaKind, type SessionManager } from "./sessions";
 import type { WorkerStore } from "./store";
 
@@ -53,11 +56,12 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
       const url = new URL(req.url ?? "/", "http://worker");
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
       if (!authorized(req, secret)) return send(res, 401, { error: "Unauthorized" });
-      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files|media|groups))?$/);
+      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files|media|groups|retries))?$/);
       if (!m || !UUID.test(m[1]!)) return send(res, 404, { error: "Not found" });
       const channelId = m[1]!.toLowerCase();
       const action = m[2];
       if (req.method === "GET" && !action) return send(res, 200, manager.snapshot(channelId));
+      if (req.method === "GET" && action === "retries") return send(res, 200, { baileysRetryPatched: baileysRetryPatched(), events: manager.retries.list(channelId) });
       if (req.method === "GET" && action === "groups") {
         try {
           return send(res, 200, { groups: await manager.groups(channelId) });

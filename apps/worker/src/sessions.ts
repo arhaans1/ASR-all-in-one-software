@@ -2,10 +2,11 @@
  * One WhatsApp Web session per QR channel (client account). Shows a QR until the client scans it,
  * reconnects after drops, puts incoming messages and delivery receipts into the inbox, and sends.
  */
-import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, fetchLatestBaileysVersion, type AuthenticationState, type proto, type WAMessageKey, type WAVersion, type WASocket } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, fetchLatestBaileysVersion, type AuthenticationState, type BinaryNode, type proto, type WAMessageKey, type WAVersion, type WASocket } from "@whiskeysockets/baileys";
 import { decryptSecret, encryptSecret } from "@asr/core";
 import pino from "pino";
 import { dbAuthState } from "./auth-state";
+import { baileysRetryLine, describeRetryReceipt, RetryLog, type RetryStep } from "./retry-log";
 import { jidKind, SentMessages } from "./sent-messages";
 import type { QrStatus, WorkerStore } from "./store";
 
@@ -15,8 +16,14 @@ export type SocketLike = Pick<WASocket, "ev" | "sendMessage" | "logout" | "end">
   /** The groups the number is in (WhatsApp groups: docs/CONVERSATIONS.md). */
   groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string | null; size?: number | null; participants?: unknown[] | null }>>;
 };
-/** getMessage: a sent message by its key, for Baileys to send again when the recipient's phone asks (sent-messages.ts). */
-export type SocketOptions = { getMessage: (key: WAMessageKey) => Promise<proto.IMessage | undefined> };
+/**
+ * getMessage: a sent message by its key, for Baileys to send again when the recipient's phone asks (sent-messages.ts).
+ * onRetry: each step of handling a retry receipt, for the diagnostics (retry-log.ts).
+ */
+export type SocketOptions = {
+  getMessage: (key: WAMessageKey) => Promise<proto.IMessage | undefined>;
+  onRetry?: (step: RetryStep, id: string | null | undefined, detail: string) => void;
+};
 export type SocketFactory = (auth: AuthenticationState, version?: WAVersion, options?: SocketOptions) => SocketLike;
 
 /**
@@ -35,8 +42,35 @@ export async function currentWaVersion(fetchLatest: typeof fetchLatestBaileysVer
   }
 }
 
-export const baileysFactory: SocketFactory = (auth, version, options) =>
-  makeWASocket({
+const PINO_LEVELS: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60, silent: Infinity };
+
+/**
+ * Baileys' logger: prints at WA_LOG_LEVEL (default warn), and hands its lines about retry receipts (mostly "debug") to
+ * onRetry whatever the level. Other debug lines stop in the hook, before pino formats them.
+ */
+export function baileysLogger(onRetry?: SocketOptions["onRetry"], level = process.env.WA_LOG_LEVEL ?? "warn", destination?: pino.DestinationStream) {
+  const threshold = PINO_LEVELS[level] ?? PINO_LEVELS.warn!;
+  const options: pino.LoggerOptions = {
+    level: onRetry && threshold > PINO_LEVELS.debug! ? "debug" : level,
+    hooks: {
+      logMethod(args, method, lvl) {
+        if (onRetry) {
+          const line = baileysRetryLine(args as unknown[]);
+          if (line) {
+            onRetry(line.step, line.id, line.detail);
+            return;
+          }
+        }
+        if (lvl >= threshold) method.apply(this, args);
+      },
+    },
+  };
+  return destination ? pino(options, destination) : pino(options);
+}
+
+/** The real Baileys socket (tests pass `overrides`, e.g. a local WebSocket address). */
+export function makeBaileysSocket(auth: AuthenticationState, version?: WAVersion, options?: SocketOptions, overrides: Partial<Parameters<typeof makeWASocket>[0]> = {}): SocketLike {
+  const sock = makeWASocket({
     auth,
     ...(version ? { version } : {}),
     // Without it a retry receipt addressed by "@lid" finds nothing to resend: "Waiting for this message" for good.
@@ -45,8 +79,22 @@ export const baileysFactory: SocketFactory = (auth, version, options) =>
     printQRInTerminal: false,
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    logger: pino({ level: process.env.WA_LOG_LEVEL ?? "warn" }),
-  }) as unknown as SocketLike;
+    logger: baileysLogger(options?.onRetry),
+    ...overrides,
+  });
+  // Every retry receipt as it arrives (Baileys handles it on its own listener).
+  const onRetry = options?.onRetry;
+  if (onRetry) {
+    sock.ws.on("CB:receipt", (node: BinaryNode) => {
+      if (node.attrs.type !== "retry") return;
+      const { id, detail } = describeRetryReceipt(node);
+      onRetry("receipt", id, detail);
+    });
+  }
+  return sock as unknown as SocketLike;
+}
+
+export const baileysFactory: SocketFactory = (auth, version, options) => makeBaileysSocket(auth, version, options);
 
 /** A file the app wants sent: a short-lived https link to it, its name and type. */
 export type FileLink = { url: string; filename: string; contentType: string };
@@ -195,6 +243,8 @@ export class SessionManager {
   private sessions = new Map<string, Session>();
   /** Copies of sent messages, for retries (sent-messages.ts). */
   readonly sent: SentMessages;
+  /** What happened to each retry receipt, per channel (retry-log.ts, GET /sessions/:id/retries). */
+  readonly retries: RetryLog;
   constructor(
     private store: WorkerStore,
     private factory: SocketFactory = baileysFactory,
@@ -206,6 +256,7 @@ export class SessionManager {
     warn: (msg: string, extra?: unknown) => void = (msg, extra) => console.warn(`[wa] ${msg}`, extra ?? ""),
   ) {
     this.sent = new SentMessages(store, log, warn);
+    this.retries = new RetryLog((line) => log(line));
   }
 
   private groupQueue = new Map<string, { tail: Promise<unknown>; waiting: number; last: number }>();
@@ -272,7 +323,14 @@ export class SessionManager {
     s.status = "connecting";
     s.error = null;
     await this.store.setState(channelId, "connecting", null, null);
-    const sock = this.factory(state, this.factory === baileysFactory ? await currentWaVersion() : undefined, { getMessage: (key) => this.sent.get(channelId, key) });
+    const sock = this.factory(state, this.factory === baileysFactory ? await currentWaVersion() : undefined, {
+      getMessage: async (key) => {
+        const { message, source } = await this.sent.lookup(channelId, key);
+        this.retries.add(channelId, "lookup", key.id, source === "none" ? `no copy (asked by ${jidKind(key.remoteJid)})` : source === "error" ? "couldn't read the copy" : `copy found in ${source} (asked by ${jidKind(key.remoteJid)})`);
+        return message;
+      },
+      onRetry: (step, id, detail) => this.retries.add(channelId, step, id, detail),
+    });
     s.sock = sock;
     sock.ev.on("creds.update", () => void saveCreds().catch((e) => this.log("saving creds failed", e)));
     sock.ev.on("connection.update", (u) => void this.onConnection(channelId, s, sock, u));
@@ -375,11 +433,13 @@ export class SessionManager {
     if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
     const jid = recipientJid(to);
     const sock = s.sock;
+    const started = Date.now();
     const sent = GROUP_JID.test(jid) ? await this.paced(channelId, false, () => sock.sendMessage(jid, { text })) : await sock.sendMessage(jid, { text });
     const id = sent?.key?.id;
     if (!id) throw new Error("WhatsApp didn't accept the message.");
     await this.sent.remember(channelId, sent);
-    this.log(`sent ${id} (${jidKind(jid)})`);
+    // How long Baileys took (device lists, sessions and encryption go through the database): a copy is saved after it.
+    this.log(`sent ${id} (${jidKind(jid)}) in ${Date.now() - started} ms`);
     return id;
   }
 
@@ -404,11 +464,12 @@ export class SessionManager {
     let caption = text.trim();
     // Voice notes and audio can't carry a caption: send the text on its own first.
     const sendOne = async (content: Parameters<SocketLike["sendMessage"]>[1]) => {
+      const started = Date.now();
       const sent = await sock.sendMessage(jid, content);
       const sentId = sent?.key?.id;
       if (sentId) {
         await this.sent.remember(channelId, sent);
-        this.log(`sent ${sentId} (${jidKind(jid)})`);
+        this.log(`sent ${sentId} (${jidKind(jid)}) in ${Date.now() - started} ms`);
       }
       return sentId;
     };
@@ -437,6 +498,7 @@ export class SessionManager {
       }
       this.sessions.delete(channelId);
     }
+    this.retries.forget(channelId);
     await this.store.clear(channelId);
     await this.store.setState(channelId, "disconnected", null, null);
   }
