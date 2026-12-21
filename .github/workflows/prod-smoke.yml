@@ -25,7 +25,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - run: pnpm install --frozen-lockfile --filter @asr/e2e...
       - run: pnpm --filter @asr/e2e exec playwright install --with-deps chromium
       - run: pnpm --filter @asr/e2e smoke

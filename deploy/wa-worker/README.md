@@ -1,15 +1,16 @@
 # WhatsApp (QR) worker server
 
-The always-on server that keeps clients' WhatsApp Web sessions (see `apps/worker/README.md` for
-what it does). Production: Vultr Mumbai, Ubuntu 24.04, 1 vCPU / 1 GB, `wa.asrmediapro.com`.
+The always-on server that keeps clients' WhatsApp Web sessions (the Go worker, `apps/wa-worker/README.md`) and runs
+the social planner's publisher (Node, `apps/worker/README.md`). Production: Vultr Mumbai, Ubuntu 24.04,
+1 vCPU / 1 GB, `wa.asrmediapro.com`.
 
 | File | What |
 |---|---|
 | `setup.sh` | One-shot setup of a fresh Ubuntu 24.04 box: 2 GB swap, Docker, firewall (22/80/443), read-only deploy key, secrets, build, start, HTTPS check. Safe to re-run. |
-| `update.sh` | Pull the latest `main`, rebuild, restart. |
+| `update.sh` | Pull the latest `main`, rebuild, restart, then wait up to 30 s for `/health`. |
 | `auto-update.sh` | Run by a timer every 5 minutes: updates the worker by itself after merges (see below). |
 | `install-auto-update.sh` | Turns that timer on. Run once. |
-| `docker-compose.yml` | The worker (memory-capped) and Caddy (HTTPS). Both restart on failure and after reboots. |
+| `docker-compose.yml` | The WhatsApp worker (`worker`, Go), the social publisher (`social`, Node) and Caddy (HTTPS). All memory-capped; all restart on failure and after reboots. |
 | `Caddyfile` | Reverse proxy with automatic Let's Encrypt certificates. |
 | `.env.example` | Every setting the worker reads. The real file is `/opt/asr/deploy/wa-worker/.env` on the server. |
 
@@ -38,13 +39,13 @@ already set in Vercel.
 Once turned on, the server keeps the worker on the latest `main` by itself: a systemd timer runs `auto-update.sh` every
 5 minutes. It fetches `main` with the server's read-only deploy key (no server key is stored in GitHub) and:
 
-- **the worker's own files changed** (`apps/worker`, `docker-compose.yml`, `Caddyfile`, the lockfile): runs `update.sh`
+- **the workers' own files changed** (`apps/wa-worker`, `apps/worker`, `docker-compose.yml`, `Caddyfile`, the lockfile): runs `update.sh`
   within about 5 minutes;
 - **only shared code changed** (`packages/core`, `packages/db`): waits for 21:00 UTC (02:30 IST), so merges elsewhere in
   the app restart WhatsApp at most once a day;
 - **nothing the worker uses changed**: moves the checkout to `main` without a rebuild.
 
-A failed update is tried again at most once an hour. WhatsApp logins are kept (they live in the database).
+A failed update is tried again at most once an hour. WhatsApp logins are kept (see "WhatsApp logins" below).
 
 Turn it on once, in the server's console as root (it updates first, then installs the timer):
 
@@ -53,6 +54,18 @@ cd /opt/asr && GIT_SSH_COMMAND="ssh -i /root/.ssh/asr_deploy -o IdentitiesOnly=y
 ```
 
 What it did: `journalctl -u asr-wa-worker-update -n 50`. Turn it off: `systemctl disable --now asr-wa-worker-update.timer`.
+
+## WhatsApp logins
+
+The worker keeps every linked number's login, Signal and LID keys in one SQLite file on this server:
+`/var/lib/asr-wa-worker/data/whatsmeow.db` (owned by uid 65532, mode 600; `update.sh` creates the directory). Updates,
+restarts and reboots keep it. **If that directory is lost (a new server, a wiped disk), every number needs a new QR**:
+back it up with the server's snapshots, or copy it while the worker is stopped
+(`docker compose stop worker`). Only one copy of the worker may run per number at a time: WhatsApp drops the other one.
+
+Numbers linked by the old (Baileys) worker are imported once, the first time the new worker starts them, from the
+login it kept in the database (`whatsapp_qr_auth`), so they don't need a new QR. If an import doesn't work, the number
+shows "WhatsApp was unlinked" in the app and needs a new QR.
 
 ## Day to day
 
@@ -63,6 +76,10 @@ ssh root@65.20.78.46 'bash -s' < deploy/wa-worker/update.sh
 
 ```bash
 ssh root@65.20.78.46 'cd /opt/asr/deploy/wa-worker && docker compose logs --tail 100 worker'
+```
+
+```bash
+ssh root@65.20.78.46 'cd /opt/asr/deploy/wa-worker && docker compose logs --tail 100 social'
 ```
 
 Never paste the values from `.env` into chats or tickets.

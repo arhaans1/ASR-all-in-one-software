@@ -29,6 +29,7 @@ skip=(
   ':(exclude)deploy/**'
   ':(exclude)apps/e2e/**'
   ':(exclude)apps/worker/**'
+  ':(exclude)apps/wa-worker/**'
   ':(exclude)skill-pack/**'
   ':(exclude).github/**'
   ':(exclude).claude/**'

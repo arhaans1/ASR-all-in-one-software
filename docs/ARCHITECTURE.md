@@ -573,7 +573,8 @@ Rough figures — check current pricing before signing up.
 | --- | --- | --- |
 | `apps/web` | Dashboard for agencies, staff and clients (Next.js) | Phase 1 started |
 | `apps/sites` | Published funnels/sites/booking pages, routed by custom domain | Phase 2 |
-| `apps/worker` | Always-on WhatsApp (QR) sessions, Docker; see `apps/worker/README.md` | Built |
+| `apps/wa-worker` | Always-on WhatsApp (QR) sessions (Go, whatsmeow), Docker; see `apps/wa-worker/README.md` | Built |
+| `apps/worker` | The social planner's publisher, next to the WhatsApp worker; see `apps/worker/README.md` | Built |
 | `apps/web/src/app/api/mcp` | MCP server for AI page building (and later CRM tools), stateless Streamable HTTP (POST only: GET answers 405, since a stateless server has no event stream to keep open; every POST gets one JSON response that ends, `enableJsonResponse`. Tests: `apps/web/test/mcp-route-get.test.ts`, `mcp-route-post.test.ts`) | Done |
 | `packages/db` | Schema, migrations, RLS policies, typed client | Phase 1 |
 | `packages/core` | Business rules per module, no UI | Phase 1 |

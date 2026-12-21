@@ -129,8 +129,10 @@ if [ -n "$MY_IP" ] && [ "$MY_IP" != "$DNS_IP" ]; then
 fi
 
 say "Building and starting the worker (first build takes a few minutes)"
+# whatsmeow's SQLite store: the WhatsApp logins (the worker runs as uid 65532).
+mkdir -p /var/lib/asr-wa-worker/data && chown 65532:65532 /var/lib/asr-wa-worker/data && chmod 700 /var/lib/asr-wa-worker/data
 cd "$DIR/deploy/wa-worker"
-docker compose up -d --build
+docker compose up -d --build --remove-orphans
 docker image prune -f >/dev/null
 
 say "Waiting for https://$DOMAIN/health"

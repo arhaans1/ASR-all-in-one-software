@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Always-on WhatsApp (QR) worker: one WhatsApp Web session per client account.",
+  "description": "The social planner's publisher (runs next to the WhatsApp worker, apps/wa-worker).",
   "scripts": {
     "start": "tsx src/main.ts",
     "dev": "tsx watch src/main.ts",
@@ -13,10 +13,7 @@
   "dependencies": {
     "@asr/core": "workspace:*",
     "@asr/db": "workspace:*",
-    "@whiskeysockets/baileys": "7.2.1",
-    "pino": "^9.6.0",
-    "tsx": "^4.19.0",
-    "drizzle-orm": "0.45.4"
+    "tsx": "^4.19.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
