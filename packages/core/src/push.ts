@@ -18,7 +18,11 @@ export type PushSubscriptionKeys = { endpoint: string; p256dh: string; auth: str
  * "missed-call" replaces the ring with a normal notification, "call-ended" replaces it quietly and closes it.
  */
 export type PushKind = "call" | "missed-call" | "call-ended";
-export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null };
+/**
+ * `topic` (chat and DM messages) names the Client Hub / Team Chat topic the message is in, so a device that's showing
+ * that topic in a visible, focused window can skip it (public/sw.js); every other device still shows it.
+ */
+export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null; topic?: string | null };
 export type PushDevice = { id: string; label: string; createdAt: string; lastSentAt: string | null };
 
 const b64u = (b: Buffer) => b.toString("base64url");
@@ -98,7 +102,7 @@ export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, 
   if (!publicKey || !privateKey) throw new Error("Push notifications aren't set up (VAPID keys).");
   if (!pushEndpointOk(sub.endpoint)) return { ok: false, gone: true, status: 0 };
   const subject = process.env.VAPID_SUBJECT?.trim() || (await import("./trigger-links")).appOrigin() || "https://example.com";
-  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null, ...(message.kind ? { kind: message.kind } : {}) }));
+  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null, ...(message.kind ? { kind: message.kind } : {}), ...(message.topic ? { topic: message.topic } : {}) }));
   const res = await (opts.fetch ?? fetch)(sub.endpoint, {
     method: "POST",
     redirect: "error",

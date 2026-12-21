@@ -47,10 +47,61 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-// Push notifications (docs/PUSH.md): { title, body, link, tag, kind } from the every-minute tick. A tag replaces the
-// earlier notification for the same conversation instead of stacking them. Calls (docs/COMM-HUB.md "Calls"): "call"
-// rings (Answer / Decline, vibration, stays on screen; sent again every 2 s while it rings, each one alerting again),
-// "missed-call" replaces it with a normal notification, "call-ended" replaces it quietly and closes it.
+// Push notifications (docs/PUSH.md): { title, body, link, tag, kind, topic }. A tag replaces the earlier notification for
+// the same conversation instead of stacking them. Calls (docs/COMM-HUB.md "Calls"): "call" rings (Answer / Decline,
+// vibration, stays on screen; sent again every 2 s while it rings, each one alerting again), "missed-call" replaces it
+// with a normal notification, "call-ended" replaces it quietly and closes it. Chat and DM messages carry their topic:
+// every device gets them, and this one skips showing it only while one of its own windows is visible, focused and on
+// that very topic (docs/COMM-HUB.md "Push").
+const TOPIC_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Safari ends a push subscription after a few pushes that showed nothing, so there a skipped one is shown silently and
+// closed at once instead.
+const MUST_SHOW = (() => {
+  const ua = (self.navigator && self.navigator.userAgent) || "";
+  return /AppleWebKit/.test(ua) && !/(Chrome|Chromium|CriOS|Edg|Android)/.test(ua);
+})();
+
+/** Which topic an open window shows (its chat answers; anything that doesn't answer within 300 ms shows nothing). */
+function askShowing(win) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      resolve(v);
+    };
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (e) => finish(e.data || null);
+      win.postMessage({ type: "asr-showing-topic" }, [channel.port2]);
+    } catch {
+      finish(null);
+    }
+    setTimeout(() => finish(null), 300);
+  });
+}
+
+/** True only when this device has a visible, focused window of the app showing `topic`. When unsure: false (show it). */
+function showingHere(topic) {
+  if (!topic || !TOPIC_ID.test(topic)) return Promise.resolve(false);
+  return self.clients
+    .matchAll({ type: "window", includeUncontrolled: true })
+    .then((wins) => {
+      const open = wins.filter((w) => w.visibilityState === "visible" && w.focused && new URL(w.url).origin === self.location.origin);
+      return Promise.all(open.map(askShowing));
+    })
+    .then((answers) => answers.some((a) => a && a.topic === topic && a.visible === true && a.focused === true))
+    .catch(() => false);
+}
+
+function showSkipped() {
+  if (!MUST_SHOW) return Promise.resolve();
+  return self.registration
+    .showNotification("ASR", { tag: "asr-seen", silent: true, data: { link: "/" } })
+    .then(() => self.registration.getNotifications({ tag: "asr-seen" }))
+    .then((list) => list.forEach((n) => n.close()));
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -82,16 +133,17 @@ self.addEventListener("push", (event) => {
       { action: "answer", title: "Answer" },
     ];
   }
-  const shown = self.registration.showNotification(String(data.title || "ASR"), options);
-  event.waitUntil(
-    (kind === "call-ended"
+  const show = () => {
+    const shown = self.registration.showNotification(String(data.title || "ASR"), options);
+    return kind === "call-ended"
       ? shown
           .then(() => new Promise((resolve) => setTimeout(resolve, 3000)))
           .then(() => self.registration.getNotifications({ tag }))
           .then((list) => list.forEach((n) => n.data && n.data.kind === "call-ended" && n.close()))
-      : shown
-    ).then(updateBadge),
-  );
+      : shown;
+  };
+  const topic = !kind && typeof data.topic === "string" ? data.topic : null;
+  event.waitUntil((topic ? showingHere(topic).then((here) => (here ? showSkipped() : show())) : show()).then(updateBadge));
 });
 
 // The installed app's icon shows how many notifications are waiting (where the system supports app badges).

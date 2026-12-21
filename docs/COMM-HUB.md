@@ -164,17 +164,32 @@ false in it for everyone, it has one topic (# General, no new topics) and its fi
 `comm-rail-<agency>` through `realtime.send` (skipped when Realtime isn't there). The browser
 (`use-comm-feed.ts`) then refetches through the API routes, which read as the person (RLS). It also polls: every 30 s
 while the channel is connected, every 8 s when not. Typing sends `{user_id, topic_id}` on the same channel; online
-dots come from `app.comm_heartbeat` every 30 s (`comm_presence`, online for 90 s).
+dots come from `app.comm_heartbeat` every 30 s while the chat is visible (`comm_presence`, online for 90 s); hiding the
+tab, leaving the page or closing the chat clears the topic being looked at (`app.comm_presence_leave`, only the
+person's own row and only while it still points at that topic). Presence is per person, not per device, so pushes
+don't depend on it.
 
 ## Push
 
-App push only (Web Push, docs/PUSH.md). A trigger on `comm_messages` puts each new user message in `comm_push_queue`;
-the jobs tick calls `runCommPush`, which claims due messages with `app.comm_push_due` (role `app_service`; a message
-waits 2 s, so quick edits and deletes win) and sends to each recipient's devices. Recipients: everyone in the
-conversation but the author; for a thread reply only people in that thread, mentioned, or when it's also sent to the
-topic; muted chats only for mentions; nobody who has that topic open right now. Links go to the Client Hub for the
-team and to `/s/<sub>/team-chat` for the client. Rows older than an hour are skipped, claimed rows are deleted after
-a day.
+App push only (Web Push, docs/PUSH.md). A trigger on `comm_messages` puts each new user message in `comm_push_queue`.
+
+- **At once**: right after the person's own post went through, `postCommMessageAction` (and the MCP
+  `comm_hub_post_message`) calls `sendCommMessagePush` (in `after()` in the app, so the reply isn't held up):
+  `app.comm_push_claim(message)` as `app_service` claims that message's row if nothing has yet and returns its
+  recipients, and Web Push sends with **urgency high** (like calls), so a phone in Doze or in the background wakes up
+  and shows it now. It never throws.
+- **Fallback**: the jobs tick's `runCommPush` claims whatever is left with `app.comm_push_due` (messages at least 2 s
+  old, so it rarely races the post's own push; voice notes and callback requests posted by the call flow go this way).
+  A row is claimed once (`claimed_at IS NULL` in the same `UPDATE`), so nobody gets a message twice.
+
+Recipients (`app.comm_push_rows`): everyone in the conversation but the author; for a thread reply only people in that
+thread, mentioned, or when it's also sent to the topic; muted chats only for mentions. Every device of each recipient
+gets it: having the chat open somewhere (a desktop tab, or one closed a moment ago) no longer holds it back. Each push
+carries its `topic`, and `public/sw.js` asks the device's own open windows which topic they show (`asr-showing-topic`,
+answered by the chat pane within 300 ms); it skips the notification only when one of them is visible, focused and on
+that topic. Anything unsure is shown. On Safari, which ends a push subscription after pushes that show nothing, a
+skipped one is shown silently and closed at once. Links go to the Client Hub for the team and to `/s/<sub>/team-chat`
+for the client. Rows older than an hour are skipped, claimed rows are deleted after a day.
 
 ## Notifications are required
 

@@ -7,6 +7,7 @@ import {
   chatFileType,
   chatUploadTarget,
   commHeartbeat,
+  commPresenceLeave,
   commTopicForUpload,
   commTyping,
   commUploadedFileInput,
@@ -22,6 +23,7 @@ import {
   openCommDm,
   postCommMessage,
   renameCommGroup,
+  sendCommMessagePush,
   renameCommTopic,
   setCommGroupMembers,
   setCommMuted,
@@ -29,6 +31,8 @@ import {
   type ChatUpload,
 } from "@asr/core";
 import type { CommMessage } from "@asr/core/comm-hub-client";
+import { getDatabase, withService } from "@asr/db";
+import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, assertAgencySection } from "@/lib/session";
@@ -80,6 +84,8 @@ const postSchema = z.object({
 /**
  * Sends a message (or a thread reply). Uploaded files are read back and checked by their bytes first. Returns the saved
  * message, read as the person (RLS), so the chat swaps its "Sending…" copy for it without waiting for the next refresh.
+ * Its push goes out once the response is on its way (sendCommMessagePush, withService: app.comm_push_claim, only after
+ * the person's own post went through; the every-minute tick sends anything this missed).
  */
 export async function postCommMessageAction(input: z.input<typeof postSchema>): Promise<DataResult<CommMessage>> {
   return runDataAction(async () => {
@@ -93,13 +99,15 @@ export async function postCommMessageAction(input: z.input<typeof postSchema>): 
       checked = await finishChatUploads(store, conv, files);
     }
     try {
-      return await asUser(async (tx) => {
+      const saved = await asUser(async (tx) => {
         const id = await postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [] }, checked);
         // A new message was never moved, so the operator-only "moved from" note doesn't come into it.
-        const saved = await getCommMessage(tx, id, { isOperator: false });
-        if (!saved) throw new UserFacingError("That didn't send. Please try again.");
-        return saved;
+        const message = await getCommMessage(tx, id, { isOperator: false });
+        if (!message) throw new UserFacingError("That didn't send. Please try again.");
+        return message;
       });
+      after(() => sendCommMessagePush((fn) => withService(getDatabase(), fn), saved.id).then(() => undefined));
+      return saved;
     } catch (error) {
       // Refused: the files go again (nothing points at them).
       if (store) await Promise.all(checked.map((f) => store.remove(f.bucket, f.storage, f.path)));
@@ -121,10 +129,15 @@ export async function markCommReadAction(topicId: string): Promise<void> {
   if (!uuid.safeParse(topicId).success) return;
   await asUser((tx) => markCommRead(tx, topicId)).catch(() => undefined);
 }
-/** Every 30 s while the chat is open: online dots, and no push for the topic being looked at. */
+/** Every 30 s while the chat is open and visible: online dots and the topic being looked at. */
 export async function commHeartbeatAction(agencyId: string, topicId: string | null): Promise<void> {
   if (!uuid.safeParse(agencyId).success) return;
   await asUser((tx) => commHeartbeat(tx, agencyId, topicId && uuid.safeParse(topicId).success ? topicId : null)).catch(() => undefined);
+}
+/** The chat was hidden, closed or left (best effort; pushes don't depend on it). */
+export async function commPresenceLeaveAction(topicId: string): Promise<void> {
+  if (!uuid.safeParse(topicId).success) return;
+  await asUser((tx) => commPresenceLeave(tx, topicId)).catch(() => undefined);
 }
 export async function commTypingAction(topicId: string): Promise<void> {
   if (!uuid.safeParse(topicId).success) return;

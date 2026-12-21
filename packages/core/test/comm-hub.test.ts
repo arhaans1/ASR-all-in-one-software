@@ -1,6 +1,6 @@
 import { agencyMembers, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
-import { createECDH } from "node:crypto";
+import { createDecipheriv, createECDH, createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -21,6 +21,7 @@ import {
   filterCommClients,
   findCommMentions,
   finishChatUploads,
+  commHeartbeat,
   getCommConversation,
   getClientHubRail,
   getCommHubRail,
@@ -35,6 +36,7 @@ import {
   postCommMessage,
   pushVapidKeys,
   runCommPush,
+  sendCommMessagePush,
   UserFacingError,
   type ChatFileStore,
   type CommClientProject,
@@ -43,6 +45,33 @@ import {
 
 // A 1×1 PNG.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+const hmac = (key: Buffer, data: Buffer) => createHmac("sha256", key).update(data).digest();
+/** A browser's push keys, and a way to read what was sent to it (RFC 8291). */
+function device(endpoint: string) {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const auth = Buffer.alloc(16, 7);
+  return {
+    endpoint,
+    p256dh: ecdh.getPublicKey().toString("base64url"),
+    auth: auth.toString("base64url"),
+    decrypt(body: Buffer) {
+      const salt = body.subarray(0, 16);
+      const idLen = body[20]!;
+      const asPublic = body.subarray(21, 21 + idLen);
+      const ikm = hmac(hmac(auth, ecdh.computeSecret(asPublic)), Buffer.concat([Buffer.from("WebPush: info\0"), ecdh.getPublicKey(), asPublic, Buffer.from([1])]));
+      const prk = hmac(salt, ikm);
+      const cek = hmac(prk, Buffer.from("Content-Encoding: aes128gcm\0\x01")).subarray(0, 16);
+      const nonce = hmac(prk, Buffer.from("Content-Encoding: nonce\0\x01")).subarray(0, 12);
+      const data = body.subarray(21 + idLen);
+      const d = createDecipheriv("aes-128-gcm", cek, nonce);
+      d.setAuthTag(data.subarray(data.length - 16));
+      const plain = Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()]);
+      return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString()) as Record<string, unknown>;
+    },
+  };
+}
 
 describe("chat files (no database)", () => {
   it("says what a file will be, or why it can't be sent", () => {
@@ -224,6 +253,63 @@ describe("the hub as people use it", () => {
     const bad = chatUploadTarget(view, { ext: "pdf", kind: "doc" });
     await expect(finishChatUploads(store, view, [{ bucket: bad.bucket, storage: "supabase", path: bad.path, name: "x.pdf", mime: "application/pdf" }])).rejects.toThrow(UserFacingError);
     expect(removed).toEqual([bad.path]);
+  });
+
+  it("pushes a new message at once, with high urgency and its topic, to every device (the tick doesn't send it again)", async () => {
+    const keys = pushVapidKeys();
+    Object.assign(process.env, { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: "mailto:support@example.test" });
+    try {
+      await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+      await t.admin.execute(sql`delete from push_subscriptions where user_id = ${client}`);
+      // Two devices: the client's laptop (where the chat may be open) and their phone. Both get it.
+      const laptop = device("https://fcm.googleapis.com/fcm/send/laptop");
+      const phone = device("https://web.push.apple.com/phone");
+      for (const d of [laptop, phone]) {
+        await t.admin.execute(sql`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values (${client}, ${d.endpoint}, ${d.p256dh}, ${d.auth})`);
+      }
+      const general = pickCommTopic((await as(staff, (tx) => getCommConversation(tx, conv)))!)!.id;
+      // Being on the topic somewhere (presence is per person, not per device) no longer holds it back.
+      await as(client, (tx) => commHeartbeat(tx, agencyId, general));
+      const id = await as(staff, (tx) => postCommMessage(tx, { topicId: general, body: "Your invoice is ready" }));
+      const sent: { url: string; headers: Headers; body: Buffer }[] = [];
+      const fakeFetch = (async (url: string, init: RequestInit) => {
+        sent.push({ url: String(url), headers: new Headers(init.headers), body: Buffer.from(init.body as Uint8Array) });
+        return new Response(null, { status: 201 });
+      }) as unknown as typeof fetch;
+      // Straight after the post (no 2-second wait for the tick).
+      const out = await sendCommMessagePush((fn) => withService(t.admin, fn), id, { fetch: fakeFetch });
+      expect(out).toEqual({ notifications: 1, sent: 2 });
+      expect(sent.map((s) => s.url).sort()).toEqual([laptop.endpoint, phone.endpoint].sort());
+      for (const s of sent) {
+        expect(s.headers.get("urgency")).toBe("high");
+        const d = s.url === laptop.endpoint ? laptop : phone;
+        expect(d.decrypt(s.body)).toMatchObject({ body: expect.stringContaining("Your invoice is ready"), tag: `comm-${conv}`, topic: general, link: expect.stringContaining(`topic=${general}`) });
+      }
+      // Sent once: not again by a second call, nor by the tick.
+      expect(await sendCommMessagePush((fn) => withService(t.admin, fn), id, { fetch: fakeFetch })).toEqual({ notifications: 0, sent: 0 });
+      await t.admin.execute(sql`update comm_push_queue set created_at = now() - interval '5 seconds' where claimed_at is null`);
+      expect(await runCommPush((fn) => withService(t.admin, fn), { fetch: fakeFetch })).toEqual({ notifications: 0, sent: 0 });
+      expect(sent).toHaveLength(2);
+    } finally {
+      await t.admin.execute(sql`delete from push_subscriptions where user_id = ${client}`);
+      delete process.env.VAPID_PUBLIC_KEY;
+      delete process.env.VAPID_PRIVATE_KEY;
+      delete process.env.VAPID_SUBJECT;
+    }
+  });
+
+  it("never throws when the push can't go out (the tick still has it)", async () => {
+    const keys = pushVapidKeys();
+    Object.assign(process.env, { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey });
+    try {
+      const failing = (async () => {
+        throw new Error("database down");
+      }) as <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+      expect(await sendCommMessagePush(failing, "00000000-0000-4000-8000-000000000000")).toEqual({ notifications: 0, sent: 0 });
+    } finally {
+      delete process.env.VAPID_PUBLIC_KEY;
+      delete process.env.VAPID_PRIVATE_KEY;
+    }
   });
 
   it("sends push to the people who weren't looking", async () => {

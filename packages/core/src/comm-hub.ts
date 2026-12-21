@@ -332,6 +332,10 @@ export function setCommMuted(tx: UserTx, conversationId: string, muted: boolean)
 export function commHeartbeat(tx: UserTx, agencyId: string, activeTopicId: string | null): Promise<void> {
   return call<void>(tx, sql`select app.comm_heartbeat(${agencyId}::uuid, ${activeTopicId}::uuid) as v`);
 }
+/** The chat was hidden, closed or left: no longer "looking at" that topic (online dots only; pushes don't depend on it). */
+export function commPresenceLeave(tx: UserTx, topicId: string): Promise<void> {
+  return call<void>(tx, sql`select app.comm_presence_leave(${topicId}::uuid) as v`);
+}
 export function commTyping(tx: UserTx, topicId: string): Promise<void> {
   return call<void>(tx, sql`select app.comm_typing(${topicId}::uuid) as v`);
 }
@@ -512,23 +516,25 @@ export async function getCommAttachment(tx: UserTx, attachmentId: string) {
   return row ? { bucket: row.bucket, storage: row.storage, path: row.path, name: row.file_name, mime: row.mime, removed: row.removed } : null;
 }
 
-// ── Push (the every-minute tick, withService) ────────────────────────────────────────────────────────────────────
+// ── Push (withService: right after a post, and the every-minute tick as the fallback) ────────────────────────────────
 
-type DueCommPush = { user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushSubscriptionKeys[] | null };
+type DueCommPush = { user_id: string; title: string; body: string; link: string | null; tag: string | null; topic_id: string | null; subs: PushSubscriptionKeys[] | null };
+type ServiceRun = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-/** Sends new chat messages' notifications (app.comm_push_due). Does nothing when push isn't set up. */
-export async function runCommPush(
-  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
-  opts: { fetch?: typeof fetch; limit?: number; deadline?: number } = {},
-): Promise<{ notifications: number; sent: number }> {
-  if (!pushPublicKey()) return { notifications: 0, sent: 0 };
-  const due = [...(await run((tx) => tx.execute<DueCommPush>(sql`select * from app.comm_push_due(${opts.limit ?? 100}::int)`)))];
+/**
+ * Chat and DM pushes go out with high urgency, so a phone in Doze (Android) or in the background (iOS) wakes up and shows
+ * them at once, like calls. They go to every device of everyone the message is for (mutes and thread rules apply in
+ * app.comm_push_rows); the topic rides along so the one device already showing it can skip it (public/sw.js).
+ */
+export const COMM_PUSH_OPTIONS = { ttl: 86_400, urgency: "high" } as const;
+
+async function deliverCommPush(run: ServiceRun, due: DueCommPush[], opts: { fetch?: typeof fetch; deadline?: number }): Promise<number> {
   let sent = 0;
   const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
   for (const d of due) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     for (const s of d.subs ?? []) {
-      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag }, { fetch: opts.fetch }).catch((error) => {
+      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag, topic: d.topic_id }, { fetch: opts.fetch, ...COMM_PUSH_OPTIONS }).catch((error) => {
         console.error("chat push failed", error instanceof Error ? error.message : "error");
         return { ok: false, gone: false, status: 0 };
       });
@@ -541,5 +547,28 @@ export async function runCommPush(
       for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
     });
   }
-  return { notifications: due.length, sent };
+  return sent;
+}
+
+/**
+ * Sends one new message's notifications right after it was posted (app.comm_push_claim). `run` is withService; call it
+ * only after the person's own post went through, e.g. in after() once the response is on its way. Never throws (push
+ * is a bonus): anything it doesn't send, the tick's runCommPush still does, and a message is only ever sent once.
+ */
+export async function sendCommMessagePush(run: ServiceRun, messageId: string, opts: { fetch?: typeof fetch } = {}): Promise<{ notifications: number; sent: number }> {
+  if (!pushPublicKey()) return { notifications: 0, sent: 0 };
+  try {
+    const due = [...(await run((tx) => tx.execute<DueCommPush>(sql`select * from app.comm_push_claim(${messageId}::uuid)`)))];
+    return { notifications: due.length, sent: await deliverCommPush(run, due, opts) };
+  } catch (error) {
+    console.error("chat push failed", error instanceof Error ? error.message : "error");
+    return { notifications: 0, sent: 0 };
+  }
+}
+
+/** The every-minute tick's fallback: new messages nothing has sent yet (app.comm_push_due). Does nothing when push isn't set up. */
+export async function runCommPush(run: ServiceRun, opts: { fetch?: typeof fetch; limit?: number; deadline?: number } = {}): Promise<{ notifications: number; sent: number }> {
+  if (!pushPublicKey()) return { notifications: 0, sent: 0 };
+  const due = [...(await run((tx) => tx.execute<DueCommPush>(sql`select * from app.comm_push_due(${opts.limit ?? 100}::int)`)))];
+  return { notifications: due.length, sent: await deliverCommPush(run, due, opts) };
 }
