@@ -5167,6 +5167,20 @@
       "when": 1797847719097,
       "tag": "1483_google_ads_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 740,
+      "version": "7",
+      "when": 1797852486236,
+      "tag": "1484_login_invite",
+      "breakpoints": true
+    },
+    {
+      "idx": 741,
+      "version": "7",
+      "when": 1797852501285,
+      "tag": "1485_login_invite_fns",
+      "breakpoints": true
     }
   ]
 }

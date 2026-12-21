@@ -14,7 +14,7 @@ import { UserFacingError } from "./errors";
 import { ChannelError, WHATSAPP_GRAPH } from "./messaging-providers";
 
 export type OtpChannel = "email" | "whatsapp";
-export type OtpPurpose = "login" | "verify_phone";
+export type OtpPurpose = "login" | "verify_phone" | "invite";
 
 export const OTP_LENGTH = 6;
 export const OTP_TTL_MINUTES = 10;
@@ -154,16 +154,60 @@ export async function sendWhatsAppOtp(tx: UserTx, to: string, code: string, deps
   return json.messages[0].id;
 }
 
+// ── Invitations on /login ──────────────────────────────────────────────────────────
+
+/** Which invitation link a /login?next= points at: /invite/<token> (an agency or client account) or /admin/join/<token>. */
+export type LoginInviteKind = "team" | "super_admin";
+export type LoginInviteRef = { kind: LoginInviteKind; token: string };
+/** The pending invitation behind a link: its own email (lower case), and the agency or client account's name. */
+export type LoginInvitation = LoginInviteRef & { email: string; place: string | null; next: string };
+
+const INVITE_TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
+
+/** The invitation link in a /login `next` (only the path, exactly as the invitation pages take it), or null. */
+export function inviteFromNext(next: string | null | undefined): LoginInviteRef | null {
+  const m = /^\/(invite|admin\/join)\/([^/?#]+)\/?(?:[?#].*)?$/.exec(String(next ?? "").trim());
+  if (!m || !INVITE_TOKEN.test(m[2]!)) return null;
+  return { kind: m[1] === "invite" ? "team" : "super_admin", token: m[2]! };
+}
+
+/** The invitation link's own path, for `next` after signing in. */
+export function invitePath(ref: LoginInviteRef): string {
+  return ref.kind === "team" ? `/invite/${ref.token}` : `/admin/join/${ref.token}`;
+}
+
+/**
+ * The pending invitation behind a /login `next` (app.login_invitation, withService: the visitor isn't signed in yet and
+ * holds the link), or null for anything else, or a link that's unknown, used, cancelled or expired.
+ */
+export async function loginInvitation(tx: UserTx, next: string | null | undefined): Promise<LoginInvitation | null> {
+  const ref = inviteFromNext(next);
+  if (!ref) return null;
+  const [r] = await tx.execute<{ kind: string; email: string; place: string | null }>(sql`select * from app.login_invitation(${ref.kind}, ${ref.token})`);
+  if (!r?.email) return null;
+  return { ...ref, email: r.email, place: r.place, next: invitePath(ref) };
+}
+
+/** Whether `email` (as typed) is the invitation's own email. */
+export function isInvitedEmail(invite: Pick<LoginInvitation, "email">, email: string | null | undefined): boolean {
+  return normalizeEmail(email) === invite.email;
+}
+
+export const INVITED_EMAIL_ONLY = "This invitation is for a different email address. Use the email it was sent to.";
+
 // ── Issuing and checking ───────────────────────────────────────────────────────────
 
 export type IssueStatus = "sent" | "cooldown" | "rate_limited" | "taken";
-/** `deliver` is set only when an account matched: the server sends `code` to `to` (and answers the same either way). */
-export type IssueResult = { status: IssueStatus; waitSeconds: number; deliver: { userId: string; to: string; code: string } | null };
+/**
+ * `deliver` is set only when an account matched, or for an invitation's code (its email may have no account yet: userId
+ * null): the server sends `code` to `to` (and answers the same either way).
+ */
+export type IssueResult = { status: IssueStatus; waitSeconds: number; deliver: { userId: string | null; to: string; code: string } | null };
 
 /** Makes and records a new code (app.login_otp_issue, withService). The code is returned only for sending. */
 export async function issueLoginCode(
   tx: UserTx,
-  input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; ip?: string | null; userId?: string | null },
+  input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; ip?: string | null; userId?: string | null; invite?: LoginInviteRef | null },
   deps: { env?: Env; generate?: () => string } = {},
 ): Promise<IssueResult> {
   if (input.channel === "whatsapp" && !whatsAppSignInEnabled(deps.env)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
@@ -171,13 +215,14 @@ export async function issueLoginCode(
   const code = (deps.generate ?? generateOtp)();
   const salt = newOtpSalt();
   const [r] = await tx.execute<{ status: IssueStatus; otp_id: string | null; user_id: string | null; wait_seconds: number }>(
-    sql`select * from app.login_otp_issue(${input.channel}, ${input.purpose}, ${input.identifier}, ${hashIp(input.ip, secret)}, ${hashOtp(code, salt, secret)}, ${salt}, ${input.userId ?? null}::uuid)`,
+    sql`select * from app.login_otp_issue(${input.channel}, ${input.purpose}, ${input.identifier}, ${hashIp(input.ip, secret)}, ${hashOtp(code, salt, secret)}, ${salt}, ${input.userId ?? null}::uuid, ${input.invite?.kind ?? null}, ${input.invite?.token ?? null})`,
   );
   if (!r) throw new Error("login_otp_issue returned nothing");
+  const send = r.status === "sent" && (r.user_id || input.purpose === "invite");
   return {
     status: r.status,
     waitSeconds: Number(r.wait_seconds) || 0,
-    deliver: r.status === "sent" && r.user_id ? { userId: r.user_id, to: input.identifier, code } : null,
+    deliver: send ? { userId: r.user_id, to: input.identifier, code } : null,
   };
 }
 
@@ -187,14 +232,14 @@ export type VerifyResult = { status: VerifyStatus; userId: string | null; email:
 /** Checks a typed code against the newest code for that address or number (withService). */
 export async function checkLoginCode(
   tx: UserTx,
-  input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; code: string; userId?: string | null },
+  input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; code: string; userId?: string | null; invite?: LoginInviteRef | null },
   deps: { env?: Env } = {},
 ): Promise<VerifyResult> {
   if (input.channel === "whatsapp" && !whatsAppSignInEnabled(deps.env)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
   const [p] = await tx.execute<{ otp_id: string; salt: string }>(sql`select * from app.login_otp_pending(${input.channel}, ${input.purpose}, ${input.identifier})`);
   if (!p) return { status: "invalid", userId: null, email: null, attemptsLeft: 0 };
   const [r] = await tx.execute<{ status: VerifyStatus; user_id: string | null; email: string | null; attempts_left: number }>(
-    sql`select * from app.login_otp_verify(${p.otp_id}::uuid, ${hashOtp(input.code, p.salt, otpSecret(deps.env))}, ${input.userId ?? null}::uuid)`,
+    sql`select * from app.login_otp_verify(${p.otp_id}::uuid, ${hashOtp(input.code, p.salt, otpSecret(deps.env))}, ${input.userId ?? null}::uuid, ${input.invite?.kind ?? null}, ${input.invite?.token ?? null})`,
   );
   if (!r) return { status: "invalid", userId: null, email: null, attemptsLeft: 0 };
   return { status: r.status, userId: r.user_id, email: r.email, attemptsLeft: Number(r.attempts_left) || 0 };
@@ -255,6 +300,29 @@ export async function magicLinkTokenHash(email: string, env: Env = process.env, 
     throw new UserFacingError("Couldn't sign you in just now. Try again, or sign in with your password.");
   }
   return hash;
+}
+
+/**
+ * Makes the Supabase account for an invited email that has none yet (Supabase Auth's admin users endpoint with the
+ * server key, the email confirmed: the person just proved it with the code sent to it). An address that already has an
+ * account is fine (made meanwhile). Only after a right invitation code for exactly that email.
+ */
+export async function ensureInvitedAccount(email: string, env: Env = process.env, f: typeof fetch = fetch): Promise<void> {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  const key = env.SUPABASE_SECRET_KEY || env.E2E_FORM_FILES_KEY || "";
+  if (!base || !key) throw new UserFacingError("Signing in with a code isn't set up yet. Sign in with Google or create a password.");
+  const res = await f(`${base}/auth/v1/admin/users`, {
+    method: "POST",
+    headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ email, email_confirm: true }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.ok) return;
+  const body = (await res.json().catch(() => ({}))) as { msg?: string; message?: string; error_code?: string; code?: string | number };
+  const text = `${body.error_code ?? ""} ${body.msg ?? body.message ?? ""}`;
+  if (res.status === 422 && /email_exists|already (been )?registered/i.test(text)) return;
+  console.warn("login code: invited account not made", res.status, text.trim().slice(0, 200));
+  throw new UserFacingError("Couldn't sign you in just now. Try again, or sign in with Google.");
 }
 
 // ── The person's own sign-in WhatsApp number ──────────────────────────────────────

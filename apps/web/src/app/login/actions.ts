@@ -1,10 +1,12 @@
 "use server";
 
-import { UserFacingError } from "@asr/core";
+import { INVITED_EMAIL_ONLY, isInvitedEmail, UserFacingError } from "@asr/core";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formText, runAction, type ActionState } from "@/lib/actions";
+import { invitationFor } from "@/lib/login-codes";
+import { agencySignupAllowed } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { sendSignInLink } from "@/lib/supabase/sign-in-link";
@@ -19,6 +21,9 @@ export async function signIn(_: ActionState, form: FormData): Promise<ActionStat
   let needsCode = false;
   const result = await runAction(async () => {
     const { email, password } = credentials.parse({ email: formText(form, "email"), password: formText(form, "password") });
+    // From an invitation's /login: only the invited email (it's locked on the page too).
+    const invite = await invitationFor(formText(form, "next"));
+    if (invite && !isInvitedEmail(invite, email)) throw new UserFacingError(INVITED_EMAIL_ONLY);
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw new UserFacingError("Wrong email or password.");
@@ -34,10 +39,20 @@ export async function signIn(_: ActionState, form: FormData): Promise<ActionStat
   return result;
 }
 
+/** Signup refused on a plain /login while open signup is off (ALLOW_AGENCY_SIGNUP not "true"). */
+const SIGNUP_BY_INVITATION = "New accounts are made by invitation. Open the invitation link you were sent, or sign in.";
+
+/**
+ * Creating an account with a password. Open signup only with ALLOW_AGENCY_SIGNUP=true; otherwise only from a pending
+ * invitation's /login (next=/invite/<token> or /admin/join/<token>), and only for the invited email.
+ */
 export async function signUp(_: ActionState, form: FormData): Promise<ActionState> {
   let signedIn = false;
   const result = await runAction(async () => {
+    const invite = await invitationFor(formText(form, "next"));
+    if (!invite && !agencySignupAllowed()) throw new UserFacingError(SIGNUP_BY_INVITATION);
     const { email, password } = credentials.parse({ email: formText(form, "email"), password: formText(form, "password") });
+    if (invite && !isInvitedEmail(invite, email)) throw new UserFacingError(INVITED_EMAIL_ONLY);
     const fullName = formText(form, "fullName").trim().slice(0, 100);
     if (fullName.length < 2) throw new UserFacingError("Enter your name");
 

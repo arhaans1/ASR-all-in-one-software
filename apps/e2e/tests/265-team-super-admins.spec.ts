@@ -147,7 +147,9 @@ test("super admins: list, add someone with an account, invite someone new who ac
   const freshCtx = await browser.newContext();
   const fresh = await freshCtx.newPage();
   await fresh.goto(new URL(link).pathname);
-  await expect(fresh.getByText("You've been invited.")).toBeVisible();
+  // Signed out, the invitation's /login: its own email, locked.
+  await expect(fresh.getByRole("heading", { name: "Accept your invitation" })).toBeVisible();
+  await expect(fresh.getByLabel("Email ID")).toHaveValue(newEmail.toLowerCase());
   await signUp(fresh, "Farah New", newEmail);
   await fresh.goto(new URL(firstLink).pathname);
   await expect(fresh.getByRole("heading", { name: "Invitation not found" })).toBeVisible();

@@ -3,11 +3,16 @@ import {
   checkLoginCode,
   cleanOtpCode,
   clientIp,
+  ensureInvitedAccount,
   generateOtp,
   hashIp,
   hashOtp,
   issueLoginCode,
+  inviteFromNext,
+  invitePath,
+  isInvitedEmail,
   issueMessage,
+  loginInvitation,
   magicLinkTokenHash,
   newOtpSalt,
   normalizeEmail,
@@ -215,10 +220,33 @@ describe("issuing and checking (database calls recorded)", () => {
       attemptsLeft: 0,
     });
     expect(calls[1]!.text).toContain("app.login_otp_verify");
-    expect(calls[1]!.params).toEqual(["o1", hashOtp("314159", salt, otpSecret(ENV)), null]);
+    expect(calls[1]!.params).toEqual(["o1", hashOtp("314159", salt, otpSecret(ENV)), null, null, null]);
 
     const nothing = fakeTx([[]]);
     expect(await checkLoginCode(nothing.tx, { channel: "email", purpose: "login", identifier: "x@example.com", code: "000000" }, { env: ENV })).toMatchObject({ status: "invalid" });
+  });
+
+  it("sends an invitation's code to its email even with no account yet, and passes the invitation link to the check", async () => {
+    const token = "t".repeat(32);
+    const invite = { kind: "team" as const, token };
+    const { tx, calls } = fakeTx([[{ status: "sent", otp_id: "o3", user_id: null, wait_seconds: 0 }]]);
+    expect(await issueLoginCode(tx, { channel: "email", purpose: "invite", identifier: "new@example.com", invite }, { env: ENV, generate: () => "271828" })).toEqual({
+      status: "sent",
+      waitSeconds: 0,
+      deliver: { userId: null, to: "new@example.com", code: "271828" },
+    });
+    expect(calls[0]!.params.slice(0, 3)).toEqual(["email", "invite", "new@example.com"]);
+    expect(calls[0]!.params.slice(-2)).toEqual(["team", token]);
+
+    const salt = "ef".repeat(16);
+    const check = fakeTx([[{ otp_id: "o3", salt }], [{ status: "ok", user_id: null, email: "new@example.com", attempts_left: 0 }]]);
+    expect(await checkLoginCode(check.tx, { channel: "email", purpose: "invite", identifier: "new@example.com", code: "271828", invite }, { env: ENV })).toEqual({
+      status: "ok",
+      userId: null,
+      email: "new@example.com",
+      attemptsLeft: 0,
+    });
+    expect(check.calls[1]!.params).toEqual(["o3", hashOtp("271828", salt, otpSecret(ENV)), null, "team", token]);
   });
 
   it("says what happened without saying whether an account exists", () => {
@@ -249,5 +277,57 @@ describe("the Supabase session", () => {
     const reply = (status: number, body: object) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
     await expect(magicLinkTokenHash("a@x.test", {}, reply(200, {}))).rejects.toThrow(/isn't set up/);
     await expect(magicLinkTokenHash("a@x.test", ENV, reply(422, { msg: "User is banned" }))).rejects.toThrow(/Couldn't sign you in/);
+  });
+});
+
+describe("invitations on /login", () => {
+  const token = "AbC_12-xyz".repeat(3);
+
+  it("reads only an invitation link's path from next", () => {
+    expect(inviteFromNext(`/invite/${token}`)).toEqual({ kind: "team", token });
+    expect(inviteFromNext(`/admin/join/${token}`)).toEqual({ kind: "super_admin", token });
+    expect(inviteFromNext(`/invite/${token}/`)).toEqual({ kind: "team", token });
+    expect(inviteFromNext(`/invite/${token}?x=1`)).toEqual({ kind: "team", token });
+    for (const bad of [null, undefined, "", "/", "/invite/", "/invite/short", `/invite/${token}/more`, `https://evil.test/invite/${token}`, `//invite/${token}`, `/x/invite/${token}`, `/invite/${token}!`]) {
+      expect(inviteFromNext(bad)).toBeNull();
+    }
+    expect(invitePath({ kind: "team", token })).toBe(`/invite/${token}`);
+    expect(invitePath({ kind: "super_admin", token })).toBe(`/admin/join/${token}`);
+  });
+
+  it("looks the invitation up by its link and takes only its own email", async () => {
+    const seen: unknown[][] = [];
+    const tx = (rows: Record<string, unknown>[]) =>
+      ({
+        execute: async (q: { queryChunks: unknown[] }) => {
+          seen.push(q.queryChunks.filter((c) => typeof c === "string"));
+          return rows;
+        },
+      }) as never;
+    const found = await loginInvitation(tx([{ kind: "team", email: "new@example.com", place: "Acme" }]), `/invite/${token}`);
+    expect(found).toEqual({ kind: "team", token, email: "new@example.com", place: "Acme", next: `/invite/${token}` });
+    expect(seen[0]).toEqual(["team", token]);
+    expect(await loginInvitation(tx([]), `/invite/${token}`)).toBeNull();
+    const before = seen.length;
+    expect(await loginInvitation(tx([{ email: "x@example.com" }]), "/dashboard")).toBeNull();
+    expect(seen.length).toBe(before);
+
+    expect(isInvitedEmail(found!, " New@Example.com ")).toBe(true);
+    expect(isInvitedEmail(found!, "other@example.com")).toBe(false);
+    expect(isInvitedEmail(found!, "")).toBe(false);
+  });
+
+  it("makes the invited account confirmed with the server key, and is fine when it already exists", async () => {
+    const seen: { url: string; body: unknown }[] = [];
+    const reply = (status: number, body: object) =>
+      (async (url: string, init: RequestInit) => {
+        seen.push({ url, body: JSON.parse(String(init.body)) });
+        return new Response(JSON.stringify(body), { status });
+      }) as typeof fetch;
+    await ensureInvitedAccount("new@example.com", ENV, reply(200, { id: "u1" }));
+    expect(seen).toEqual([{ url: "https://proj.supabase.test/auth/v1/admin/users", body: { email: "new@example.com", email_confirm: true } }]);
+    await ensureInvitedAccount("new@example.com", ENV, reply(422, { error_code: "email_exists", msg: "A user with this email address has already been registered" }));
+    await expect(ensureInvitedAccount("new@example.com", ENV, reply(500, { msg: "boom" }))).rejects.toThrow(/Couldn't sign you in/);
+    await expect(ensureInvitedAccount("new@example.com", {}, reply(200, {}))).rejects.toThrow(/isn't set up/);
   });
 });

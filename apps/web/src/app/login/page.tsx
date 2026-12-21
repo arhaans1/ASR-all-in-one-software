@@ -2,6 +2,7 @@ import { agencyAppBrand, parseAppManifestQuery, resolveAppDomain, whatsAppSignIn
 import { getDatabase, withAnon } from "@asr/db";
 import { CheckCircle2, Mail, MessageCircle } from "lucide-react";
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
@@ -11,6 +12,8 @@ import { GoogleButton } from "@/components/google-button";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
+import { invitationFor } from "@/lib/login-codes";
+import { agencySignupAllowed } from "@/lib/session";
 import { CodeSignIn } from "./code-sign-in";
 
 export const viewport = appViewport;
@@ -68,12 +71,18 @@ export default async function LoginPage({
   ) : (
     <img src={ASR_LOGO_ON_DARK} alt="" width={40} height={40} fetchPriority="high" className="size-10 rounded-full" />
   );
-  const signup = mode === "signup";
+  // A pending invitation behind next=/invite/<token> or /admin/join/<token> (docs/ARCHITECTURE.md "Invitations on
+  // /login"): its own email is the only one this page then takes (Google, a code, a password or a new password).
+  const invite = await invitationFor(next).catch(() => null);
+  const inviteLink = next.startsWith("/invite/") || next.startsWith("/admin/join/");
+  // Open signup only with ALLOW_AGENCY_SIGNUP=true; otherwise accounts start from an invitation.
+  const openSignup = agencySignupAllowed() && !invite;
+  const signup = mode === "signup" && (openSignup || !!invite);
   const forgot = mode === "forgot";
   const emailLink = mode === "link";
   // How to sign in (docs/ARCHITECTURE.md "Sign-in codes"): a 6-digit code by email (the default), on WhatsApp once
   // OTP_WHATSAPP_CHANNEL_ID is set, or the email + password form ("Use your password instead").
-  const whatsappOn = whatsAppSignInEnabled();
+  const whatsappOn = whatsAppSignInEnabled() && !invite;
   const method = sp.method === "password" ? "password" : sp.method === "whatsapp" && whatsappOn ? "whatsapp" : "email";
   /** A /login address with these params, keeping where to go after signing in. */
   const loginHref = (params: Record<string, string> = {}) => {
@@ -82,6 +91,9 @@ export default async function LoginPage({
     const s = q.toString();
     return s ? `/login?${s}` : "/login";
   };
+  if (mode === "signup" && !signup) redirect(loginHref());
+  /** The invited email, prefilled and read-only (the server checks it against the invitation too). */
+  const lockedEmail = invite ? { defaultValue: invite.email, readOnly: true, "aria-readonly": true, hint: "From your invitation" } : {};
   const otherWays = (links: [string, string][]) => (
     <p className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted">
       {links.map(([label, href], i) => (
@@ -172,15 +184,34 @@ export default async function LoginPage({
             </>
           ) : (
           <>
-          <h2 className="text-2xl font-semibold tracking-tight text-ink">{signup ? "Create your account" : "Welcome back"}</h2>
-          <p className="mt-1 text-sm text-muted">
-            {signup ? "It takes less than a minute." : "Sign in to continue to your workspaces."}
-          </p>
+          {invite ? (
+            <>
+              <h2 className="text-2xl font-semibold tracking-tight text-ink">{signup ? "Create a password" : "Accept your invitation"}</h2>
+              <p className="mt-1 text-sm text-muted">
+                {signup ? (
+                  <>
+                    Make your account for <b className="font-medium text-ink">{invite.email}</b>
+                    {invite.place ? <> to join {invite.place}</> : null}.
+                  </>
+                ) : (
+                  <>
+                    Sign in with Google or get a one-time code sent to <b className="font-medium text-ink">{invite.email}</b> to join
+                    {invite.place ? <> {invite.place}</> : null}.
+                  </>
+                )}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-2xl font-semibold tracking-tight text-ink">{signup ? "Create your account" : "Welcome back"}</h2>
+              <p className="mt-1 text-sm text-muted">{signup ? "It takes less than a minute." : "Sign in to continue to your workspaces."}</p>
+            </>
+          )}
 
-          {next.startsWith("/invite/") || next.startsWith("/admin/join/") ? (
-            <div className="mt-6 flex gap-3 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2.5 text-sm text-ink">
+          {inviteLink && !invite ? (
+            <div className="mt-6 flex gap-3 rounded-lg border border-line bg-surface-muted px-3 py-2.5 text-sm text-ink">
               <Mail className="mt-0.5 size-4 shrink-0 text-brand" />
-              You've been invited. Sign in, or create an account with the email address the invitation was sent to.
+              This invitation link has expired or was already used. Sign in, or ask whoever invited you for a new link.
             </div>
           ) : null}
           {error ? (
@@ -210,7 +241,7 @@ export default async function LoginPage({
               <ActionForm action={signUp} className="mt-6 space-y-4" successMessage="Check your email for a confirmation link.">
                 <input type="hidden" name="next" value={next} />
                 <Field label="Your name" name="fullName" autoComplete="name" required />
-                <Field label="Email" name="email" type="email" autoComplete="email" required />
+                <Field label="Email" name="email" type="email" autoComplete="email" required {...lockedEmail} />
                 <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={8} required hint="8+ characters" />
                 <SubmitButton className="w-full">Create account</SubmitButton>
               </ActionForm>
@@ -225,7 +256,7 @@ export default async function LoginPage({
             <>
               <ActionForm action={signIn} className="mt-6 space-y-4">
                 <input type="hidden" name="next" value={next} />
-                <Field label="Email" name="email" type="email" autoComplete="email" required />
+                <Field label="Email" name="email" type="email" autoComplete="email" required {...lockedEmail} />
                 <Field label="Password" name="password" type="password" autoComplete="current-password" required />
                 <SubmitButton className="w-full">Sign in</SubmitButton>
                 <p className="text-center text-sm">
@@ -234,10 +265,17 @@ export default async function LoginPage({
                   </Link>
                 </p>
               </ActionForm>
-              {otherWays([
-                ["Sign in with an email code instead", loginHref()],
-                ["Send a sign-in link", loginHref({ mode: "link" })],
-              ])}
+              {otherWays(
+                invite
+                  ? [
+                      ["Get an email code instead", loginHref()],
+                      ["Create a password instead", loginHref({ mode: "signup" })],
+                    ]
+                  : [
+                      ["Sign in with an email code instead", loginHref()],
+                      ["Send a sign-in link", loginHref({ mode: "link" })],
+                    ],
+              )}
             </>
           ) : (
             <>
@@ -264,14 +302,21 @@ export default async function LoginPage({
                   ))}
                 </nav>
               ) : null}
-              <CodeSignIn key={method} channel={method} next={next} />
-              {otherWays([
-                ["Send a sign-in link", loginHref({ mode: "link" })],
-                ["Use your password instead", loginHref({ method: "password" })],
-              ])}
+              <CodeSignIn key={method} channel={method} next={next} lockedEmail={invite?.email} />
+              {otherWays(
+                invite
+                  ? [
+                      ["Use your password instead", loginHref({ method: "password" })],
+                      ["Create a password instead", loginHref({ mode: "signup" })],
+                    ]
+                  : [
+                      ["Send a sign-in link", loginHref({ mode: "link" })],
+                      ["Use your password instead", loginHref({ method: "password" })],
+                    ],
+              )}
             </>
           )}
-          {!signup ? (
+          {!signup && openSignup ? (
             <p className="mt-8 text-center text-sm text-muted">
               New here?{" "}
               <Link href={loginHref({ mode: "signup" })} className="font-medium text-brand hover:underline">

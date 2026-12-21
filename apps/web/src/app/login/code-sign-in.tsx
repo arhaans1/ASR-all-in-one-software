@@ -12,11 +12,14 @@ const RESEND_SECONDS = 60;
 /**
  * Sign in with a 6-digit code by email or WhatsApp (docs/ARCHITECTURE.md "Sign-in codes"): ask for a code, then type it.
  * The same answer whether or not the address or number has an account.
+ *
+ * `lockedEmail`: an invitation's own email (/login?next=/invite/<token>): shown read-only, and the server takes no other.
  */
-export function CodeSignIn({ channel, next }: { channel: "email" | "whatsapp"; next: string }) {
+export function CodeSignIn({ channel, next, lockedEmail }: { channel: "email" | "whatsapp"; next: string; lockedEmail?: string | null }) {
   const whatsapp = channel === "whatsapp";
+  const locked = !whatsapp && !!lockedEmail;
   const [step, setStep] = useState<"ask" | "code">("ask");
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(locked ? lockedEmail! : "");
   const [country, setCountry] = useState<CountryCode>("IN");
   const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
@@ -41,7 +44,7 @@ export function CodeSignIn({ channel, next }: { channel: "email" | "whatsapp"; n
     setBusy("send");
     setError(null);
     setNotice(null);
-    const r = await sendLoginCodeAction({ channel, value: step === "code" ? identifier : value, country });
+    const r = await sendLoginCodeAction({ channel, value: locked ? lockedEmail! : step === "code" ? identifier : value, country, next });
     setBusy(null);
     if (!r.ok) {
       setError(r.error);
@@ -84,10 +87,16 @@ export function CodeSignIn({ channel, next }: { channel: "email" | "whatsapp"; n
       >
         <div className="flex gap-3 rounded-lg border border-line bg-surface-muted px-3 py-2.5 text-sm text-ink">
           {whatsapp ? <MessageCircle className="mt-0.5 size-4 shrink-0 text-brand" /> : <Mail className="mt-0.5 size-4 shrink-0 text-brand" />}
-          <p className="min-w-0 break-words">
-            If <b className="font-medium">{identifier}</b> {whatsapp ? "is saved for sign-in on an account" : "has an account"}, a 6-digit code is on its way
-            {whatsapp ? " on WhatsApp" : " (check spam too)"}. It works once, for 10 minutes.
-          </p>
+          {locked ? (
+            <p className="min-w-0 break-words">
+              A 6-digit code is on its way to <b className="font-medium">{identifier}</b> (check spam too). It works once, for 10 minutes.
+            </p>
+          ) : (
+            <p className="min-w-0 break-words">
+              If <b className="font-medium">{identifier}</b> {whatsapp ? "is saved for sign-in on an account" : "has an account"}, a 6-digit code is on its way
+              {whatsapp ? " on WhatsApp" : " (check spam too)"}. It works once, for 10 minutes.
+            </p>
+          )}
         </div>
         <div>
           <Label htmlFor="login-code">6-digit code</Label>
@@ -123,19 +132,21 @@ export function CodeSignIn({ channel, next }: { channel: "email" | "whatsapp"; n
         <Button type="submit" className="w-full" disabled={busy !== null || code.length !== 6}>
           {busy === "verify" ? <Loader2 className="animate-spin" /> : null} Continue
         </Button>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-muted hover:text-ink hover:underline"
-            onClick={() => {
-              setStep("ask");
-              setError(null);
-              setNotice(null);
-              setCode("");
-            }}
-          >
-            <ArrowLeft className="size-3.5" /> {whatsapp ? "Different number" : "Different email"}
-          </button>
+        <div className={cn("flex flex-wrap items-center gap-2 text-sm", locked ? "justify-end" : "justify-between")}>
+          {locked ? null : (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-muted hover:text-ink hover:underline"
+              onClick={() => {
+                setStep("ask");
+                setError(null);
+                setNotice(null);
+                setCode("");
+              }}
+            >
+              <ArrowLeft className="size-3.5" /> {whatsapp ? "Different number" : "Different email"}
+            </button>
+          )}
           <button type="button" className="text-brand hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline" disabled={wait > 0 || busy !== null} onClick={() => void send()}>
             {wait > 0 ? `Resend in ${wait}s` : "Resend code"}
           </button>
@@ -168,7 +179,22 @@ export function CodeSignIn({ channel, next }: { channel: "email" | "whatsapp"; n
       ) : (
         <div>
           <Label htmlFor="login-email">Email ID</Label>
-          <input id="login-email" type="email" autoComplete="email" required placeholder="you@business.com" value={value} onChange={(e) => setValue(e.target.value)} className={cn(inputClass, "h-9")} />
+          {locked ? (
+            <>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                readOnly
+                aria-readonly="true"
+                value={lockedEmail!}
+                className={cn(inputClass, "h-9 cursor-not-allowed bg-surface-muted text-muted")}
+              />
+              <p className="mt-1.5 text-xs text-muted">The email your invitation was sent to.</p>
+            </>
+          ) : (
+            <input id="login-email" type="email" autoComplete="email" required placeholder="you@business.com" value={value} onChange={(e) => setValue(e.target.value)} className={cn(inputClass, "h-9")} />
+          )}
         </div>
       )}
       {error ? (

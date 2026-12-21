@@ -103,7 +103,9 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - People join by **invitation link**: the inviter gets a link to send (WhatsApp, email…). It
   works once, expires after 7 days, and only for the email it was sent to. Only a hash of the
   link is stored. Emailing invitations automatically comes later with Amazon SES.
-- Agency self-signup is off unless `ALLOW_AGENCY_SIGNUP=true`.
+- Agency self-signup is off unless `ALLOW_AGENCY_SIGNUP=true`. Without it, plain `/login` has no "Create an account"
+  either (`?mode=signup` goes back to `/login`, and the `signUp` action refuses): new accounts start from an
+  invitation's `/login` (see "Invitations on /login").
 
 ## Decisions
 
@@ -216,7 +218,7 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   email sign-in), which turns into the 6-digit code box (resend after a minute, "Different email"); below it, in small
   muted links that stay there on the code step too, **Send a sign-in link** (`?mode=link`) and **Use your password
   instead** (`?method=password`: email + password, with "Forgot password?" inside it); then "New here? Create an
-  account" (`?mode=signup`). Every link keeps `?next=`. With `OTP_WHATSAPP_CHANNEL_ID` set, an Email / WhatsApp choice
+  account" (`?mode=signup`), only with `ALLOW_AGENCY_SIGNUP=true`. Every link keeps `?next=`. With `OTP_WHATSAPP_CHANNEL_ID` set, an Email / WhatsApp choice
   sits above the code form (`?method=whatsapp`, India `+91` picked by default, any country can be chosen).
 - A code is 6 random digits (`crypto.randomInt`). Only an HMAC-SHA256 of `<salt>:<code>` is stored, with a random salt
   per code and a server-side secret (`OTP_HASH_SECRET`, else derived from `APP_ENCRYPTION_KEY`) that never reaches the
@@ -248,6 +250,27 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   go to `/auth/mfa`, as after a password. Without `SUPABASE_SECRET_KEY` the code tabs say to sign in with a password.
 - Code: `packages/core/src/login-otp.ts`, `apps/web/src/lib/login-codes.ts`, `apps/web/src/app/login/code-actions.ts`
   and `code-sign-in.tsx`, `apps/web/src/app/account/security/login-phone.tsx`.
+
+### Invitations on /login
+- An invitation link opened signed out goes to `/login?next=/invite/<token>` (or `/admin/join/<token>` for super
+  admins). The server looks the pending invitation up from the token in `next` (`app.login_invitation(kind, token)`,
+  `app_service` only, migration 1485: the invited email and the agency or client account's name; nothing for an
+  unknown, used, cancelled or expired link, which `/login` then says).
+- `/login` then reads **Accept your invitation** ("Sign in with Google or get a one-time code sent to <email> to join
+  <place>."), with the invited email prefilled and read-only, and three ways in, all for that email: **Continue with
+  Google** (keeps `next`; the invitation page still checks that Google's email is the invited one); **Email me a code**;
+  and, in the muted links, **Use your password instead** and **Create a password instead** (`?mode=signup`, name +
+  password, the email locked). WhatsApp codes and "Send a sign-in link" aren't offered there.
+- The server takes no other email: `sendLoginCodeAction` / `verifyLoginCodeAction`, `signIn` and `signUp` look the
+  invitation up again from `next` and refuse any other address.
+- An invitation's code (`purpose` `invite`, email only): `app.login_otp_issue` records it only for the pending
+  invitation's own email (given the link's kind and token), and it is sent whether or not that email has an account.
+  `app.login_otp_verify` accepts it only while the invitation is still pending; a right code for an email with no
+  account yet answers `ok` with no user, and the server then makes the account for exactly that email, already
+  confirmed (Supabase Auth admin `POST /auth/v1/admin/users` with `email_confirm: true` and `SUPABASE_SECRET_KEY`,
+  `ensureInvitedAccount`), opens the session the same way (magic-link token + `verifyOtp`) and goes on to the
+  invitation to accept it. A plain `/login` code (`purpose` `login`) still never makes an account and answers the same
+  for unknown addresses.
 
 ### Changing your sign-in email
 - People change only their own sign-in email: My profile (and Sign-in & security) → "Change email" → the new address →
