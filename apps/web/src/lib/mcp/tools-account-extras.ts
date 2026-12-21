@@ -44,7 +44,8 @@ import {
   emailChangeLinks,
   emailChangeWait,
   myPendingEmailChange,
-  submitIntake,
+  seesClientSide,
+  submitOnboarding,
   switcherPrefs,
   syncIntakeSteps,
   UserFacingError,
@@ -472,11 +473,10 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
       const a = await onboarding(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
-        const r = await submitIntake(tx, a.scope);
-        const ticked = await syncIntakeSteps(tx, sub);
-        // Every required step done too: onboarding is complete (a locked account opens; docs/ONBOARDING-REVAMP.md "Onboarding lock").
-        const done = await completeOnboarding(tx, sub);
-        return { ...intakeResult(sub, r, ticked), onboardingComplete: done.complete, appUnlocked: done.unlocked };
+        // Every required step done too: onboarding is complete (a locked account opens; docs/ONBOARDING-REVAMP.md
+        // "Onboarding lock"). The client's own first submit also posts their line in Team Chat.
+        const r = await submitOnboarding(tx, a.scope, { clientSide: seesClientSide(a) });
+        return { ...intakeResult(sub, r, r.ticked), onboardingComplete: r.complete, appUnlocked: r.unlocked, ...(r.chatMessageId ? { teamChatPosted: true } : {}) };
       });
     },
   );

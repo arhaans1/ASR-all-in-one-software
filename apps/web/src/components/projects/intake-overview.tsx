@@ -1,6 +1,6 @@
 import type { IntakeOverview } from "@asr/core";
 import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, type IntakeCamField, type IntakeSecretKind } from "@asr/core/client-intake-form";
-import { CheckCircle2, Circle, ExternalLink, FileVideo, Lock } from "lucide-react";
+import { CheckCircle2, Circle, ExternalLink, FileText, FileVideo, Lock } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
 import { OpenQuestionFile } from "./intake-question-files";
@@ -138,12 +138,12 @@ export function IntakeOverviewView({
                     <ul className="grid grid-cols-4 gap-1.5">
                       {files.slice(0, 8).map((u) => (
                         <li key={u.id}>
-                          <a href={u.url} target="_blank" rel="noreferrer" title={u.name} className="block overflow-hidden rounded-md border border-line bg-surface-muted">
-                            {u.mime.startsWith("video/") ? (
-                              <span className="flex aspect-square items-center justify-center text-muted"><FileVideo className="size-5" /></span>
-                            ) : (
+                          <a href={u.url ?? `/s/${subAccountId}/media`} target="_blank" rel="noreferrer" title={u.source === "library" ? `${u.name} (added in the Library)` : u.name} className="block overflow-hidden rounded-md border border-line bg-surface-muted">
+                            {u.mime.startsWith("image/") && u.url ? (
                               // eslint-disable-next-line @next/next/no-img-element -- public library files
                               <img src={u.url} alt={u.name} className="aspect-square w-full object-contain" loading="lazy" />
+                            ) : (
+                              <span className="flex aspect-square items-center justify-center text-muted">{u.mime.startsWith("video/") ? <FileVideo className="size-5" /> : <FileText className="size-5" />}</span>
                             )}
                           </a>
                         </li>

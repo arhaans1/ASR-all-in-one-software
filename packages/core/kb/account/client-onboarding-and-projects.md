@@ -41,7 +41,17 @@ There are no separate menu items for them.
 4. Your answers save as you type ("Saving", then "Saved"). Questions from Section A on show examples to guide you. The
    pillar table starts with four rows and you can add more (up to 12).
 5. On the last step click **Submit**. You see "Thank you! Our team has your answers. You can still change them here."
-   You can change answers later and click **Submit again**.
+   You can change answers later and click **Submit again**. The first time you submit, a message from you also
+   appears in **Team Chat** ("Onboarding submitted and completed.", or "Onboarding form submitted. A few onboarding
+   steps are still to do." if some steps are still open), so the team sees it there too. Changing answers or
+   submitting again doesn't post another message.
+
+### Need help? Use Team Chat
+
+While your app is locked until onboarding is complete, **Team Chat** stays open in the menu (everything else shows a
+lock). It's highlighted, and a tip points at it: "Need help with the onboarding worksheet? Click **Team Chat** anytime
+to message our team." On a phone the tip points at the menu button and has an **Open Team Chat** link. Click **Got
+it** to hide the tip; Team Chat stays highlighted until onboarding is done, then the highlight goes away.
 
 ### Logins and keys
 
@@ -76,6 +86,9 @@ Google Drive.
 - Images: PNG, JPEG, WebP or GIF up to 15 MB. Testimonial videos: MP4 or MOV up to 50 MB.
 - Files land in the account's [Library](/help/library) (Logos, Coach Images and Testimonials folders). You can remove
   files you added yourself.
+- Already sent your files to the team? Files they put in the Library's Logos, Coach Images, Testimonials or Case
+  Studies folders (or a folder inside them) show here too, marked **In your Library**, and count for the step. You
+  don't need to upload them again. The team removes those in the Library.
 
 ### Steps tick themselves
 
@@ -113,6 +126,16 @@ access), payment gateway (Razorpay connected, the Key Secret sent, or the gatewa
    onboarding) and send a one-time sign-in link that opens the form ("Sign-in link sent. It opens the form and works
    once."). It never creates an account: invite the person from the Team page first. Available while the form isn't
    submitted.
+
+### Files you put straight into the Library
+
+If you have the client's logo, photos or testimonials already, put them in the Library's **Logos**, **Coach Images**,
+**Testimonials** or **Case Studies** folder (or a folder inside one), from the app or with `upload_media`,
+`upload_library_file` or `move_library_files`. They count for the client's **Upload your logo**, **Upload your
+photos** and **Upload testimonials & case studies** steps straight away, show under **Your files** on the client's
+form, and the Project overview unlocks once the other steps are done too. Files that were there before the project
+count the next time anyone opens the Dashboard. Archiving a file takes it off **Your files**; a step that's already
+ticked stays ticked.
 
 ## For the team: launch and run the project
 

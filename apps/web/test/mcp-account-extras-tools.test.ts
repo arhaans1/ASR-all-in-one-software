@@ -75,6 +75,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     applyIntakeTaxProfile: async () => (calls.push(["intakeTax"]), "pending"),
     syncIntakeSteps: async () => ["worksheet"],
     submitIntake: async () => (calls.push(["submit"]), { status: "submitted", completion: 100 }),
+    // The client's own submit also posts their Team Chat line (onboarding-submit.ts); the team's doesn't.
+    submitOnboarding: async (_tx: unknown, scope: { subAccountId: string }, opts: { clientSide: boolean }) => (
+      calls.push(["submit", opts.clientSide], ["complete", scope.subAccountId]),
+      { status: "submitted", completion: 100, ticked: ["worksheet"], complete: true, unlocked: true, firstSubmit: true, chatMessageId: opts.clientSide ? "m1" : null }
+    ),
     removeIntakeUpload: async (_tx: unknown, sub: string, id: string) => void calls.push(["removeFile", sub, id]),
     setClientTaskDone: async (_tx: unknown, id: string, done: boolean) => void calls.push(["step", id, done]),
     completeOnboarding: async (_tx: unknown, sub: string) => (calls.push(["complete", sub]), { complete: true, unlocked: true }),
@@ -262,11 +267,11 @@ describe("Client onboarding tools", () => {
     expect(form.files).toEqual([expect.objectContaining({ id: FILE })]);
     for (const q of form.sections.flatMap((s) => s.questions)) if ("note" in q) expect(q).not.toHaveProperty("value");
     expect(await t("save_onboarding_answers")({ sub_account_id: SUB, section_key: "business", answers: { gstin: "x" } })).toMatchObject({ completion: 40, stepsTicked: ["worksheet"], note: expect.stringMatching(/GST details are saved/) });
-    expect(await t("submit_onboarding_form")({ sub_account_id: SUB })).toMatchObject({ status: "submitted", onboardingComplete: true, appUnlocked: true });
+    expect(await t("submit_onboarding_form")({ sub_account_id: SUB })).toMatchObject({ status: "submitted", onboardingComplete: true, appUnlocked: true, teamChatPosted: true });
     await t("remove_onboarding_file")({ sub_account_id: SUB, file_id: FILE });
     expect(await t("set_onboarding_step")({ sub_account_id: SUB, task_id: TASK, done: true })).toMatchObject({ onboardingComplete: true });
     expect(await t("set_onboarding_step")({ sub_account_id: SUB, task_id: TASK, done: false })).toMatchObject({ onboardingComplete: false });
-    expect(calls).toEqual([["saveSection", "business", { gstin: "x" }], ["intakeTax"], ["submit"], ["complete", SUB], ["removeFile", SUB, FILE], ["step", TASK, true], ["complete", SUB], ["step", TASK, false]]);
+    expect(calls).toEqual([["saveSection", "business", { gstin: "x" }], ["intakeTax"], ["submit", true], ["complete", SUB], ["removeFile", SUB, FILE], ["step", TASK, true], ["complete", SUB], ["step", TASK, false]]);
   });
 });
 

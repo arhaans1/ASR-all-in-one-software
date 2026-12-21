@@ -1,7 +1,10 @@
-import { subAccounts, type UserTx } from "@asr/db";
-import { eq, sql } from "drizzle-orm";
+import { projects, projectTasks, subAccounts, type UserTx } from "@asr/db";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { syncIntakeSteps } from "./client-intake";
+import { INTAKE_UPLOADS } from "./client-intake-form";
 import { getClientWorkspace } from "./client-workspace";
 import { guarded } from "./permissions";
+import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 
 /**
  * Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): a managed client account can keep its client's own
@@ -67,6 +70,46 @@ export async function completeOnboarding(tx: UserTx, subAccountId: string): Prom
   if (ws.intake.status !== "submitted" || !ws.onboardingDone) return { complete: false, unlocked: false };
   const [row] = await guarded(() => tx.execute<{ r: { complete: boolean; unlocked: boolean } }>(sql`select app.complete_onboarding(${subAccountId}::uuid) as r`));
   return row?.r ?? { complete: false, unlocked: false };
+}
+
+/**
+ * The client account's workspace for the Dashboard tabs. When reading it caught steps up (the files were already in
+ * the Library), onboarding finishes too if that completed it, so a locked account opens without a re-upload.
+ */
+export async function loadClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null) {
+  const ws = await getClientWorkspace(tx, subAccountId, projectId);
+  if (ws.caughtUp.length && ws.intake.status === "submitted" && ws.onboardingDone) {
+    await tx.transaction((sp) => completeOnboarding(sp, subAccountId)).catch((error: unknown) => console.error("completeOnboarding after catch-up failed", (error as Error)?.message));
+  }
+  return ws;
+}
+
+const UPLOAD_STEPS = [...new Set(Object.values(INTAKE_UPLOADS).map((u) => u.step))];
+
+/**
+ * After a file is added to or moved in the Library (the app or MCP): when the account still has an onboarding file
+ * step to do (logo, photos, testimonials), the steps catch up with the Library and onboarding finishes if that
+ * completed it. One small read otherwise. Never fails the Library change itself.
+ */
+export async function syncOnboardingFiles(tx: UserTx, subAccountId: string): Promise<{ ticked: string[]; unlocked: boolean }> {
+  try {
+    return await tx.transaction(async (sp) => {
+      const [open] = await sp
+        .select({ id: projectTasks.id })
+        .from(projectTasks)
+        .innerJoin(projects, eq(projects.id, projectTasks.projectId))
+        .where(and(eq(projectTasks.subAccountId, subAccountId), eq(projectTasks.owner, "client"), eq(projectTasks.done, false), inArray(projectTasks.taskKey, UPLOAD_STEPS), notInArray(projects.status, [...FINISHED_PROJECT_STATUSES])))
+        .limit(1);
+      if (!open) return { ticked: [], unlocked: false };
+      const ticked = await syncIntakeSteps(sp, subAccountId);
+      if (!ticked.length) return { ticked, unlocked: false };
+      const { unlocked } = await sp.transaction((inner) => completeOnboarding(inner, subAccountId)).catch(() => ({ unlocked: false }));
+      return { ticked, unlocked };
+    });
+  } catch (error) {
+    console.error("onboarding file sync failed", (error as Error)?.message);
+    return { ticked: [], unlocked: false };
+  }
 }
 
 /**

@@ -1,12 +1,14 @@
-import { clientIntake, clientIntakeSecrets, mediaAssets, projects, projectTasks, type UserTx } from "@asr/db";
-import { and, arrayContains, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { clientIntake, clientIntakeSecrets, mediaAssets, mediaFolders, projects, projectTasks, type UserTx } from "@asr/db";
+import { and, arrayContains, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { decryptSecret, encryptSecret } from "./ai";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import {
   INTAKE_FILE_ACCEPT_LABELS,
-  INTAKE_UPLOAD_KINDS,
+  INTAKE_UPLOAD_CATEGORIES,
   INTAKE_UPLOADS,
+  intakeAssetFolders,
+  intakeUploadKindOf,
   intakeFileAccepts,
   intakeFileClass,
   intakeQuestionTag,
@@ -241,12 +243,20 @@ export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise
   const [uploads, form, files] = await Promise.all([listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId), listIntakeQuestionFiles(tx, subAccountId)]);
   const uploaded = [...new Set(uploads.map((u) => u.kind))];
   const want = intakeStepsDone(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", uploaded, form.sections);
+  return tickClientSteps(tx, subAccountId, want);
+}
+
+/**
+ * Ticks the client's onboarding steps with these keys that aren't done yet on the account's open projects (each in its
+ * own savepoint; steps the person can't tick are left). Returns the keys it ticked.
+ */
+export async function tickClientSteps(tx: UserTx, subAccountId: string, want: readonly string[]): Promise<string[]> {
   if (!want.length) return [];
   const tasks = await tx
     .select({ id: projectTasks.id, key: projectTasks.taskKey })
     .from(projectTasks)
     .innerJoin(projects, eq(projects.id, projectTasks.projectId))
-    .where(and(eq(projectTasks.subAccountId, subAccountId), eq(projectTasks.owner, "client"), eq(projectTasks.done, false), inArray(projectTasks.taskKey, want), notInArray(projects.status, [...FINISHED_PROJECT_STATUSES])));
+    .where(and(eq(projectTasks.subAccountId, subAccountId), eq(projectTasks.owner, "client"), eq(projectTasks.done, false), inArray(projectTasks.taskKey, [...want]), notInArray(projects.status, [...FINISHED_PROJECT_STATUSES])));
   const ticked: string[] = [];
   for (const t of tasks) {
     try {
@@ -261,17 +271,63 @@ export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise
 }
 
 
-/** The onboarding files still in the library, newest first. The client and the team both see them. */
+/**
+ * The account's Library folders that hold onboarding files (Logos, Coach Images, Testimonials, Case Studies, and the
+ * folders inside them), with their kind. A fixed folder's category comes from the agency's template
+ * (app.library_folder_category, which the client can call too: Client onboarding gives Library access).
+ */
+export async function intakeLibraryFolders(tx: UserTx, subAccountId: string) {
+  const folders = await tx
+    .select({
+      id: mediaFolders.id,
+      parentId: mediaFolders.parentId,
+      name: mediaFolders.name,
+      systemKey: mediaFolders.systemKey,
+      category: sql<string | null>`case when ${mediaFolders.systemKey} is not null then app.library_folder_category(${mediaFolders.id}) end`,
+    })
+    .from(mediaFolders)
+    .where(eq(mediaFolders.subAccountId, subAccountId));
+  return intakeAssetFolders(folders);
+}
+
+/**
+ * The onboarding files still in the library, newest first: the ones added from the onboarding form, and the logos,
+ * photos and testimonials the team put straight into the Library (by category, or in the matching folder or one inside
+ * it), so either way the step counts (docs/ONBOARDING-REVAMP.md "Files from the Library"). The client and the team
+ * both see them.
+ */
 export async function listIntakeUploads(tx: UserTx, subAccountId: string): Promise<IntakeUpload[]> {
+  const assetFolders = await intakeLibraryFolders(tx, subAccountId);
+  const folderIds = [...assetFolders.keys()];
   const rows = await tx
-    .select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, storage: mediaAssets.storage, mime: mediaAssets.mime, sizeBytes: mediaAssets.sizeBytes, tags: mediaAssets.tags, createdAt: mediaAssets.createdAt })
+    .select({
+      id: mediaAssets.id,
+      name: mediaAssets.name,
+      path: mediaAssets.path,
+      bucket: mediaAssets.bucket,
+      storage: mediaAssets.storage,
+      mime: mediaAssets.mime,
+      sizeBytes: mediaAssets.sizeBytes,
+      tags: mediaAssets.tags,
+      category: mediaAssets.folder,
+      folderId: mediaAssets.folderId,
+      generated: mediaAssets.generated,
+      createdAt: mediaAssets.createdAt,
+    })
     .from(mediaAssets)
-    .where(and(eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding"]), isNull(mediaAssets.deletedAt)))
+    .where(
+      and(
+        eq(mediaAssets.subAccountId, subAccountId),
+        isNull(mediaAssets.deletedAt),
+        or(arrayContains(mediaAssets.tags, ["onboarding"]), inArray(mediaAssets.folder, INTAKE_UPLOAD_CATEGORIES), folderIds.length ? inArray(mediaAssets.folderId, folderIds) : undefined),
+      ),
+    )
     .orderBy(desc(mediaAssets.createdAt))
     .limit(300);
   return rows.flatMap((r) => {
-    const kind = INTAKE_UPLOAD_KINDS.find((k) => r.tags.includes(k));
-    return kind ? [{ id: r.id, kind, name: r.name, url: mediaFileUrl(r), mime: r.mime, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString() }] : [];
+    const found = intakeUploadKindOf(r, assetFolders);
+    if (!found) return [];
+    return [{ id: r.id, kind: found.kind, name: r.name, url: r.bucket === "media" ? mediaFileUrl(r) : null, mime: r.mime, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString(), source: found.source }];
   });
 }
 
@@ -310,7 +366,7 @@ export async function registerIntakeUpload(
       .returning({ id: mediaAssets.id, createdAt: mediaAssets.createdAt });
     id = row!.id;
     const ticked = await syncIntakeSteps(tx, scope.subAccountId);
-    return { upload: { id, kind, name, url: mediaFileUrl({ path: input.path, storage }), mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString() }, ticked };
+    return { upload: { id, kind, name, url: mediaFileUrl({ path: input.path, storage }), mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString(), source: "form" }, ticked };
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You can't add files to this onboarding form.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That file is already uploaded.");

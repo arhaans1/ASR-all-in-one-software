@@ -1,7 +1,7 @@
 "use client";
 
 import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, type IntakeUpload, type IntakeUploadKind } from "@asr/core/client-intake-form";
-import { CheckCircle2, FileVideo, Loader2, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, FileText, FileVideo, Library, Loader2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge, Card } from "@/components/ui";
@@ -24,7 +24,9 @@ export type IntakeFileActions = {
 
 /**
  * Logo, photos and testimonials, added from the onboarding form straight into the media library's brand and
- * testimonials folders. Several files at once; each kind's step ticks itself on the first upload.
+ * testimonials folders. Several files at once; each kind's step ticks itself on the first upload. Files the team put
+ * straight into the Library's matching folders show here too ("In your Library") and count the same; they're removed
+ * in the Library, not here.
  */
 export function IntakeUploads({
   initial,
@@ -134,15 +136,21 @@ export function IntakeUploads({
                 <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {mine.map((u) => (
                     <li key={u.id} className="group relative overflow-hidden rounded-lg border border-line bg-surface-muted">
-                      {u.mime.startsWith("video/") ? (
-                        <div className="flex aspect-square flex-col items-center justify-center gap-1 p-2 text-center text-xs text-muted">
-                          <FileVideo className="size-6" aria-hidden />
-                          <span className="line-clamp-2 break-all">{u.name}</span>
-                        </div>
-                      ) : (
+                      {u.mime.startsWith("image/") && u.url ? (
                         // eslint-disable-next-line @next/next/no-img-element -- public library files of any size
                         <img src={u.url} alt={u.name} className="aspect-square w-full object-contain" loading="lazy" />
+                      ) : (
+                        <div className="flex aspect-square flex-col items-center justify-center gap-1 p-2 text-center text-xs text-muted">
+                          {u.mime.startsWith("video/") ? <FileVideo className="size-6" aria-hidden /> : <FileText className="size-6" aria-hidden />}
+                          <span className="line-clamp-2 break-all">{u.name}</span>
+                        </div>
                       )}
+                      {u.source === "library" ? (
+                        <span className="absolute bottom-1 left-1 inline-flex items-center gap-1 rounded-md bg-surface/90 px-1.5 py-0.5 text-[10px] text-muted shadow-xs" title="Added by our team in your Library">
+                          <Library className="size-3" aria-hidden />
+                          In your Library
+                        </span>
+                      ) : (
                       <button
                         type="button"
                         onClick={() => void remove(u)}
@@ -151,6 +159,7 @@ export function IntakeUploads({
                       >
                         <Trash2 className="size-3.5" />
                       </button>
+                      )}
                     </li>
                   ))}
                 </ul>

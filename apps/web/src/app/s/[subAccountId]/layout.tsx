@@ -31,6 +31,7 @@ import { RememberAppBrand } from "@/components/remember-app-brand";
 import { NotificationsGate } from "@/components/notifications-gate";
 import { notificationsGateKey } from "@/lib/notifications-gate";
 import { OnboardingVideoOverlay } from "@/components/projects/onboarding-video";
+import { TeamChatCoachmark } from "@/components/shell/team-chat-coachmark";
 import { dismissOnboardingVideoAction } from "./onboarding/lock-actions";
 
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
@@ -255,11 +256,14 @@ export default async function SubAccountLayout({
           .map((sec) => ({
             label: sec.label,
             // Team Chat stays open: the client can talk to the agency while onboarding.
-            items: sec.items.filter((i) => i.icon !== "dashboard").map((i) => (i.icon === "team_chat" ? i : { href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true })),
+            // Highlighted too, with a coachmark pointing at it (TeamChatCoachmark) until onboarding is done.
+            items: sec.items.filter((i) => i.icon !== "dashboard").map((i) => (i.icon === "team_chat" ? { ...i, highlight: true } : { href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true })),
           }))
           .filter((sec) => sec.items.length > 0),
       ]
     : null;
+  // Team Chat, as the locked menu lists it (the client's own chat with the agency), for the coachmark.
+  const teamChatHref = lockedNav?.flatMap((sec) => sec.items).find((i) => i.icon === "team_chat" && i.href === `${base}/team-chat`)?.href ?? null;
   // The agency's onboarding video over the app, the first time this client opens it (docs/ONBOARDING-REVAMP.md
   // "Onboarding video"); kept mounted after that so the Onboarding tab can replay it.
   const onboardingVideo = ctx.onboardingLocked ? await asUser((tx, user) => getOnboardingVideoFor(tx, user.sub, subAccountId)).catch(() => null) : null;
@@ -374,6 +378,8 @@ export default async function SubAccountLayout({
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
           <CallDock me={ctx.userId}>{children}</CallDock>
           {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
+          {/* Points the onboarding client at Team Chat (docs/ONBOARDING-REVAMP.md "Onboarding lock"); gone once it opens. */}
+          {ctx.onboardingLocked && teamChatHref ? <TeamChatCoachmark subAccountId={subAccountId} teamChatHref={teamChatHref} /> : null}
           {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} posterUrl={onboardingVideo.posterUrl} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
         </>
       )}

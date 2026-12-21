@@ -6,7 +6,8 @@ slots below; nothing here references the Community (docs/COMMUNITY.md) or member
 
 - Agency: **Client Hub**, `/agency/<id>/chat` (the agency menu's former "Team chat", same section key `chat`).
 - Client account: **Team Chat**, `/s/<sub>/team-chat` (Workspace menu, every person on the account, open during the
-  onboarding lock, with an unread badge). It always shows the client's view, also to the agency's own team: no move
+  onboarding lock (highlighted there, with a coachmark, and the client's first onboarding submit posts "Onboarding
+  submitted and completed." from them; docs/ONBOARDING-REVAMP.md "Onboarding lock"), with an unread badge). It always shows the client's view, also to the agency's own team: no move
   notes, no "Moved from", no topic or move controls (the page passes `clientView`; its feed asks `?view=client`).
   The ⋯ menu's "Open in Client Hub" takes the team to where they manage the chat.
 

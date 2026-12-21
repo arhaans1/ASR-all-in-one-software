@@ -45,6 +45,7 @@ import {
   type LibraryFolder,
   type LibraryNative,
   type MediaImportStore,
+  syncOnboardingFiles,
 } from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -289,7 +290,17 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
           results.push({ ok: false, source, error: error instanceof UserFacingError ? error.message : "Couldn't add this file. Try again." });
         }
       }
-      return { folder: folder ? folder_path : null, added: results.filter((r) => r.ok && !r.existing).length, existing: results.filter((r) => r.ok && r.existing).length, failed: results.filter((r) => !r.ok).length, files: results };
+      const added = results.filter((r) => r.ok && !r.existing).length;
+      // A logo, photo or testimonial filed here ticks its onboarding step (docs/ONBOARDING-REVAMP.md "Files from the Library").
+      const onboarding = added ? await ctx.as((tx) => syncOnboardingFiles(tx, sub)) : null;
+      return {
+        folder: folder ? folder_path : null,
+        added,
+        existing: results.filter((r) => r.ok && r.existing).length,
+        failed: results.filter((r) => !r.ok).length,
+        files: results,
+        ...(onboarding?.ticked.length ? { onboardingStepsTicked: onboarding.ticked } : {}),
+      };
     },
     { strict: true },
   );
@@ -319,7 +330,8 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const a = await ctx.account(sub_account_id);
       const folder = to_path.trim().toLowerCase() === "unfiled" ? null : await folderAt(a, to_path, false);
       await ctx.as((tx) => moveLibraryFiles(tx, a.scope.subAccountId, file_ids, folder?.id ?? null));
-      return { moved: file_ids.length, to: folder ? to_path : "Unfiled" };
+      const onboarding = folder ? await ctx.as((tx) => syncOnboardingFiles(tx, a.scope.subAccountId)) : null;
+      return { moved: file_ids.length, to: folder ? to_path : "Unfiled", ...(onboarding?.ticked.length ? { onboardingStepsTicked: onboarding.ticked } : {}) };
     },
   );
 
