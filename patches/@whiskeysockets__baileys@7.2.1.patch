@@ -1,0 +1,20 @@
+diff --git a/lib/Socket/messages-recv.js b/lib/Socket/messages-recv.js
+index 36481d035c3e1cbede352aea1a1464f47ecf2d57..55f9c6f55dc9d370f03086e4bd4b92da2643e88f 100644
+--- a/lib/Socket/messages-recv.js
++++ b/lib/Socket/messages-recv.js
+@@ -1396,10 +1396,11 @@ export const makeMessagesRecvSocket = (config) => {
+         if (deniedBundle && !msgs.some(Boolean)) {
+             return;
+         }
+-        // if it's the primary jid sending the request
+-        // just re-send the message to everyone
+-        // prevents the first message decryption failure
+-        const sendToAll = !jidDecode(participant)?.device;
++        // ASR patch (retry-to-requesting-device): answer a retry to the device that asked, the phone (device 0)
++        // included, with the retry count and device_fanout="false", as WhatsApp Web and whatsmeow do. Upstream re-sent
++        // a device-0 retry as a new fan-out to every device (no count), which the phone never takes as the answer to its
++        // retry, so it kept showing "Waiting for this message". apps/worker/src/retry-log.ts checks this patch is applied.
++        const sendToAll = false;
+         const sessionId = signalRepository.jidToSignalProtocolAddress(participant);
+         let injectedFromBundle = false;
+         const bundle = extractE2ESessionFromRetryReceipt(receiptNode);

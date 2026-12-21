@@ -37,7 +37,7 @@ export class SentMessages {
   private memory = new Map<string, proto.IMessage>();
   constructor(
     private store: WorkerStore,
-    /** Info: retries answered. */
+    /** Info: copies found for retries. */
     private log: (msg: string, extra?: unknown) => void = () => {},
     /** Warnings: a retry that couldn't be answered, a copy that couldn't be saved. */
     private warn: (msg: string, extra?: unknown) => void = log,
@@ -70,27 +70,32 @@ export class SentMessages {
 
   /** Baileys' getMessage for one channel: the copy by message id, whatever chat id the retry names. */
   async get(channelId: string, key: { id?: string | null; remoteJid?: string | null }): Promise<proto.IMessage | undefined> {
+    return (await this.lookup(channelId, key)).message;
+  }
+
+  /** The copy and where it came from ("memory", "database"; "none" when there's no copy, "error" if unreadable). */
+  async lookup(channelId: string, key: { id?: string | null; remoteJid?: string | null }): Promise<{ message?: proto.IMessage; source: "memory" | "database" | "none" | "error" }> {
     const id = key.id;
     const kind = jidKind(key.remoteJid);
-    if (!id) return undefined;
+    if (!id) return { source: "none" };
     const inMemory = this.memory.get(this.slot(channelId, id));
     if (inMemory) {
-      this.log(`retry ${id} (${kind}): resent from memory`);
-      return inMemory;
+      this.log(`retry ${id} (${kind}): copy found in memory`);
+      return { message: inMemory, source: "memory" };
     }
     try {
       const found = (await this.store.read(channelId, [`${SENT_PREFIX}${id}`]))[`${SENT_PREFIX}${id}`];
       if (found) {
         const message = decodeMessage(found);
-        this.log(`retry ${id} (${kind}): resent from the database`);
-        return message;
+        this.log(`retry ${id} (${kind}): copy found in the database`);
+        return { message, source: "database" };
       }
     } catch (e) {
       this.warn(`retry ${id} (${kind}): couldn't read the copy`, (e as Error).message);
-      return undefined;
+      return { source: "error" };
     }
     this.warn(`retry ${id} (${kind}): no copy kept, can't resend`);
-    return undefined;
+    return { source: "none" };
   }
 
   /** Removes copies older than SENT_KEEP_DAYS on every channel; returns how many went. */

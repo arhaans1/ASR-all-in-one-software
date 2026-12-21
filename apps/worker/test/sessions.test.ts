@@ -332,8 +332,8 @@ describe("WhatsApp (QR) retries: copies of sent messages", () => {
 
     // The retry receipt names the person's private id, not the number we sent to.
     expect(await getMessage({ id, remoteJid: "205783412345678@lid", fromMe: true })).toBe(sent.message);
-    expect(log).toHaveBeenCalledWith(`sent ${id} (pn)`);
-    expect(log).toHaveBeenCalledWith(`retry ${id} (lid): resent from memory`);
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^sent ${id} \\(pn\\) in \\d+ ms$`)));
+    expect(log).toHaveBeenCalledWith(`retry ${id} (lid): copy found in memory`);
     // Logs carry ids and kinds only: no text, no numbers.
     for (const [msg] of [...log.mock.calls, ...warn.mock.calls]) expect(String(msg)).not.toMatch(/appointment|9811122233|205783412345678/);
 
@@ -342,7 +342,7 @@ describe("WhatsApp (QR) retries: copies of sent messages", () => {
     const fromStore = await again.getMessage({ id, remoteJid: "205783412345678@lid", fromMe: true });
     expect(proto.Message.encode(fromStore!).finish()).toEqual(proto.Message.encode(sent.message).finish());
     expect(fromStore?.extendedTextMessage?.text).toBe("Your appointment is at 5 pm");
-    expect(again.log).toHaveBeenCalledWith(`retry ${id} (lid): resent from the database`);
+    expect(again.log).toHaveBeenCalledWith(`retry ${id} (lid): copy found in the database`);
   });
 
   it("sendFiles keeps a copy of each message it sends (caption text and every file)", async () => {

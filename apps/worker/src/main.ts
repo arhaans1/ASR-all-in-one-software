@@ -3,6 +3,7 @@
  * database login), APP_ENCRYPTION_KEY (same as the app), WHATSAPP_WORKER_SECRET (24+ characters; same value in the
  * app), PORT (8080). Optional: SOCIAL_META_APP_SECRET (adds appsecret_proof to Graph calls), SOCIAL_PUBLISHER=off.
  */
+import { baileysRetryPatched } from "./retry-log";
 import { SessionManager } from "./sessions";
 import { workerServer } from "./server";
 import { startSocialPublisher } from "./social";
@@ -12,6 +13,8 @@ const secret = process.env.WHATSAPP_WORKER_SECRET ?? "";
 for (const name of ["DATABASE_URL", "APP_ENCRYPTION_KEY"]) if (!process.env[name]) throw new Error(`${name} is not set`);
 if (secret.length < 24) throw new Error("WHATSAPP_WORKER_SECRET must be at least 24 characters");
 
+// Without the patch, a retry from the recipient's phone goes out as a new fan-out and they keep "Waiting for this message".
+if (!baileysRetryPatched()) console.error("[wa] Baileys isn't patched (patches/@whiskeysockets__baileys@7.2.1.patch): retries from recipients' phones won't be answered properly");
 const store = dbStore();
 const manager = new SessionManager(store);
 const port = Number(process.env.PORT ?? 8080);
