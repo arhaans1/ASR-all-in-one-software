@@ -1,5 +1,5 @@
 import "server-only";
-import { accountMergeDetails, ensurePortalCommunity, portalShell, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, studentApps, ensurePortalCommunity, portalShell, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
@@ -135,6 +135,13 @@ export const shellFor = cache(async function shellFor(sub: string): Promise<{ sh
  * Whether the portal's Recordings page is on (Engagement → Events & replays), for its link in the portal's navigation.
  * Once per request; off when signed out or if the read fails.
  */
+/** Whether the community has mini apps for the member (the sidebar's Apps link; docs/COMMUNITY.md "Mini apps"). */
+export const appsOnFor = cache(async function appsOnFor(sub: string): Promise<boolean> {
+  const viewer = await portalViewer(sub);
+  if (!viewer) return false;
+  return portalTx(async (tx) => (await studentApps(tx, sub, viewer.contactId, "community")).length > 0).catch(() => false);
+});
+
 export const recordingsOnFor = cache(async function recordingsOnFor(sub: string): Promise<boolean> {
   const viewer = await portalViewer(sub);
   if (!viewer) return false;

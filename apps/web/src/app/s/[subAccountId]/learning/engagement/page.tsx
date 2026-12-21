@@ -4,12 +4,17 @@ import {
   CHALLENGE_STATUSES,
   engagementPickers,
   getChallenge,
+  getCommunityApp,
   getEngagementSettings,
   getLevels,
   getPointsRules,
   listBadges,
   listChallengeProgress,
   listChallenges,
+  listCommunityAppEvents,
+  listCommunityApps,
+  listCommunityAppState,
+  liveTiers,
   listCommunityTeamMembers,
   listCommunityTeams,
   moderationQueue,
@@ -21,6 +26,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, LinkTabs, Select, SelectField, Textarea, table } from "@/components/ui";
 import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../access";
+import { AppsTab } from "./apps-tab";
 import {
   adjustPointsAction,
   awardBadgeAction,
@@ -49,6 +55,7 @@ const TABS = [
   { key: "levels", label: "Levels & badges" },
   { key: "teams", label: "Teams" },
   { key: "challenges", label: "Challenges" },
+  { key: "apps", label: "Mini apps" },
   { key: "events", label: "Events & replays" },
   { key: "widgets", label: "Feed widgets" },
   { key: "moderation", label: "Moderation" },
@@ -59,10 +66,10 @@ const dt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", ye
 
 /**
  * The Engagement tab (docs/COMMUNITY.md "Engagement"): points rules, levels and badges, teams, challenges, the events'
- * live room and replays, the feed widgets and the moderation queue, for the community being worked on. People with
+ * live room and replays, mini apps, the feed widgets and the moderation queue, for the community being worked on. People with
  * Community; changes need "Moderate the community" (or an account admin), which RLS checks.
  */
-export default async function EngagementPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ tab?: string; c?: string }> }) {
+export default async function EngagementPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ tab?: string; c?: string; app?: string }> }) {
   const { subAccountId: sub } = await params;
   const sp = await searchParams;
   const ctx = await requireLearning(sub);
@@ -90,6 +97,12 @@ export default async function EngagementPage({ params, searchParams }: { params:
         const open = sp.c && /^[0-9a-f-]{36}$/i.test(sp.c) ? await getChallenge(tx, sub, sp.c) : null;
         const progress = open ? await listChallengeProgress(tx, sub, open.id) : null;
         return <ChallengesTab sub={sub} base={base} list={list} open={open} progress={progress} />;
+      }
+      case "apps": {
+        const [list, tiers] = await Promise.all([listCommunityApps(tx, sub, portalId), liveTiers(tx, sub, portalId)]);
+        const open = sp.app && /^[0-9a-f-]{36}$/i.test(sp.app) ? await getCommunityApp(tx, sub, sp.app) : null;
+        const [state, events] = open ? await Promise.all([listCommunityAppState(tx, sub, open.id), listCommunityAppEvents(tx, sub, open.id)]) : [null, null];
+        return <AppsTab sub={sub} base={base} list={list} open={open && open.portalId === portalId ? open : null} tiers={tiers} state={state} events={events} />;
       }
       case "events": {
         const [pickers, settings] = await Promise.all([engagementPickers(tx, sub, portalId), getEngagementSettings(tx, sub, portalId)]);
