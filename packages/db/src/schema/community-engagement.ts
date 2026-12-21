@@ -366,12 +366,19 @@ export const communityEngagementSettings = pgTable(
     recordingsPage: boolean("recordings_page").notNull().default(false),
     checkinsEnabled: boolean("checkins_enabled").notNull().default(true),
     badgesSeeded: boolean("badges_seeded").notNull().default(false),
+    /** Effort-only privacy mode: members share effort (wins, check-ins), not personal results. Off by default. */
+    effortOnlyMode: boolean("effort_only_mode").notNull().default(false),
+    /** The channel wins are posted to in effort-only mode; a channel of this portal's own communities. */
+    winsChannelId: uuid("wins_channel_id").references(() => communityChannels.id, { onDelete: "set null" }),
+    /** The notice shown to members while effort-only mode is on; null shows the default wording. */
+    effortOnlyNotice: text("effort_only_notice"),
     ...timestamps,
   },
   (t) => [
     subFk("community_engagement_settings_sub_account_fk", t),
     portalFk("community_engagement_settings_portal_fk", t),
     check("community_engagement_settings_widgets_check", sql`jsonb_typeof(${t.widgets}) = 'object' and length(${t.widgets}::text) <= 20000`),
+    check("community_engagement_settings_effort_notice_check", sql`${t.effortOnlyNotice} is null or length(${t.effortOnlyNotice}) <= 2000`),
   ],
 );
 

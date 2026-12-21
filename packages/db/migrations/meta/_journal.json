@@ -5195,6 +5195,13 @@
       "when": 1797860407374,
       "tag": "1487_docs_platform_access",
       "breakpoints": true
+    },
+    {
+      "idx": 744,
+      "version": "7",
+      "when": 1797866716360,
+      "tag": "1490_community_effort_only",
+      "breakpoints": true
     }
   ]
 }

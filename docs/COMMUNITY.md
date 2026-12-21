@@ -1018,6 +1018,13 @@ When the team first adds a replay link, it is posted once to the event's replay 
 `EngagementFeedWidgets` sits above the main feed's first page (not in a channel, not on later pages); the events row
 uses the account's time zone.
 
+## Effort-only privacy mode (1490)
+
+Per portal, on `community_engagement_settings`: `effort_only_mode` (off by default), `wins_channel_id` (where wins are
+posted; a channel of one of that portal's own communities, checked by `app.engagement_row_check`, and cleared when the
+channel is deleted) and `effort_only_notice` (up to 2,000 characters; null shows the default wording). Schema only so
+far: the portal and the team's settings don't read these yet.
+
 ## Portal menu
 
 The sidebar (and the phone's menu drawer) links to **Challenges** always and to **Recordings** only while
