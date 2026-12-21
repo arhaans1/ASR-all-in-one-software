@@ -40,7 +40,8 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await expect(neha.getByText("0 points", { exact: true })).toBeVisible();
   await expect(neha.getByText("5 points to level 2")).toBeVisible();
 
-  // Neha posts (2) and likes her own post (nothing). Arjun likes it (Neha +1) and comments (Arjun +1).
+  // Neha posts (2, and 5 for her first post) and likes her own post (nothing). Arjun likes it (Neha +1) and comments (Arjun
+  // +1, and his first comment earns no intro: that's only for posts).
   await neha.goto(`/learn/${subAccountId}/community/${communityId}`);
   await openComposer(neha);
   await neha.getByRole("textbox", { name: "Write a post" }).fill("My first week: three clients signed!");
@@ -58,22 +59,22 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await arjun.getByRole("button", { name: "Comment" }).click();
   await expect(arjun.getByRole("heading", { name: "1 comment" })).toBeVisible();
 
-  // Neha: 3 points, first; Arjun: 1 point, second.
+  // Neha: 8 points (level 2), first; Arjun: 1 point, second.
   await neha.goto(`/learn/${subAccountId}/leaderboard?p=7d`);
-  await expect(neha.getByText("3 points · #1 this week")).toBeVisible();
-  await expect(neha.getByText("2 points to level 2")).toBeVisible();
+  await expect(neha.getByText("8 points · #1 this week")).toBeVisible();
+  await expect(neha.getByText("12 points to level 3")).toBeVisible();
   const rows = board(neha).getByRole("listitem");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("Neha K");
   await expect(rows.nth(0)).toContainText("(you)");
-  await expect(rows.nth(0)).toContainText("+3");
+  await expect(rows.nth(0)).toContainText("+8");
   await expect(rows.nth(1)).toContainText("Arjun M");
   await expect(rows.nth(1)).toContainText("+1");
   await arjun.goto(`/learn/${subAccountId}/leaderboard?p=all`);
   await expect(arjun.getByText("1 point · #2 of all time")).toBeVisible();
   await expect(arjun.getByRole("link", { name: "All time" })).toHaveAttribute("aria-current", "page");
 
-  // Neha deletes her post: its points (and the like's) go; Arjun's comment went with it too.
+  // Neha deletes her post: its points (and the like's) go; Arjun's comment went with it too. The 5 for her first post stay.
   await neha.goto(`/learn/${subAccountId}/community/${communityId}`);
   await post(neha).getByRole("link", { name: "1 comment" }).click();
   neha.once("dialog", (d) => {
@@ -88,6 +89,6 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await neha.waitForURL(new RegExp(`/community/${communityId}$`));
   await expect(post(neha)).toHaveCount(0);
   await neha.goto(`/learn/${subAccountId}/leaderboard`);
-  await expect(neha.getByText("No points yet in this period")).toBeVisible();
-  await expect(neha.getByText("0 points", { exact: true })).toBeVisible();
+  await expect(neha.getByText("5 points · #1 this month")).toBeVisible();
+  await expect(board(neha).getByRole("listitem")).toHaveCount(1);
 });
