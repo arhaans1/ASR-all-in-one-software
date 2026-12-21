@@ -147,17 +147,19 @@ export function ProjectBoard({
         {expanded ? (
           <ul className="divide-y divide-line border-t border-line">
             {tasks.filter(matches).map((t, ti, list) => (
-              <li key={t.id} className="flex items-center gap-3 px-4 py-2.5">
+              // Narrow lists (a phone, or beside the side column) put the task on its own line and its controls on a second
+              // one; from @xl (576 px of list) it's one row. The list's own width decides, not the screen's.
+              <li key={t.id} data-task-row className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-2.5 @xl:flex-nowrap @xl:items-center">
                 <input
                   type="checkbox"
-                  className="size-4 shrink-0 accent-[var(--brand)]"
+                  className="mt-0.5 size-4 shrink-0 accent-[var(--brand)] @xl:mt-0"
                   checked={t.done}
                   disabled={!canEdit || pending || (!t.done && !!waitingFor(t, allTasks))}
                   aria-label={`Done: ${t.name}`}
                   onChange={(e) => run({ op: "setDone", id: t.id, done: e.target.checked })}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className={cn("text-sm", t.done ? "text-muted line-through" : "text-ink")}>{t.name}</p>
+                  <p className={cn("text-sm break-words", t.done ? "text-muted line-through" : "text-ink")}>{t.name}</p>
                   <div className="mt-0.5 flex flex-wrap gap-1.5">
                     {t.isOnboarding ? <Badge>Onboarding</Badge> : null}
                     {t.isApproval ? <Badge tone="warning">Client approval</Badge> : null}
@@ -170,42 +172,44 @@ export function ProjectBoard({
                     {t.done && t.completedAt ? <span className="text-xs text-muted">{formatProjectDate(t.completedAt)}</span> : null}
                   </div>
                 </div>
-                {team && t.owner !== "client" ? (
-                  canEdit ? (
-                    <Select
-                      aria-label={`Assign: ${t.name}`}
-                      value={t.assigneeId ?? ""}
-                      disabled={pending}
-                      onChange={(e) => run({ op: "assignTask", id: t.id, assigneeId: e.target.value || null })}
-                      className={cn("h-8 w-36 shrink-0 py-1 text-xs", !t.assigneeId && "text-muted")}
-                    >
-                      <option value="">Unassigned</option>
-                      {team.map((m) => <option key={m.userId} value={m.userId}>{m.name || m.email || "Team member"}</option>)}
-                    </Select>
-                  ) : t.assigneeId ? (
-                    <span className="shrink-0 text-xs text-muted">{memberName(team, t.assigneeId)}</span>
-                  ) : null
-                ) : null}
-                <button
-                  type="button"
-                  disabled={!canEdit || pending}
-                  title={canEdit ? "Switch who does this" : undefined}
-                  onClick={() => run({ op: "updateTask", id: t.id, name: t.name, owner: t.owner === "client" ? "team" : "client", isOnboarding: t.isOnboarding, isApproval: t.isApproval })}
-                  className={cn(
-                    "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset [&_svg]:size-3",
-                    t.owner === "client" ? "bg-warning/10 text-warning ring-warning/25" : "bg-brand-soft text-brand ring-brand/20",
-                  )}
-                >
-                  {t.owner === "client" ? <UserRound /> : <Users />}
-                  {t.owner === "client" ? "Client" : teamLabel}
-                </button>
-                {canEdit && filter === "all" ? (
-                  <div className="flex">
-                    <Icon label="Edit task" onClick={() => setEditTask(t)}><Pencil /></Icon>
-                    <Icon label="Move task up" disabled={ti === 0 || pending} onClick={() => run({ op: "moveTask", id: t.id, direction: -1 })}><ArrowUp /></Icon>
-                    <Icon label="Move task down" disabled={ti === list.length - 1 || pending} onClick={() => run({ op: "moveTask", id: t.id, direction: 1 })}><ArrowDown /></Icon>
-                  </div>
-                ) : null}
+                <div data-task-controls className="flex w-full min-w-0 flex-wrap items-center gap-2 pl-7 @max-[22rem]:pl-0 @xl:w-auto @xl:shrink-0 @xl:flex-nowrap @xl:pl-0">
+                  {team && t.owner !== "client" ? (
+                    canEdit ? (
+                      <Select
+                        aria-label={`Assign: ${t.name}`}
+                        value={t.assigneeId ?? ""}
+                        disabled={pending}
+                        onChange={(e) => run({ op: "assignTask", id: t.id, assigneeId: e.target.value || null })}
+                        className={cn("h-8 min-w-[7.5rem] max-w-56 flex-1 py-1 text-xs @xl:w-36 @xl:flex-none", !t.assigneeId && "text-muted")}
+                      >
+                        <option value="">Unassigned</option>
+                        {team.map((m) => <option key={m.userId} value={m.userId}>{m.name || m.email || "Team member"}</option>)}
+                      </Select>
+                    ) : t.assigneeId ? (
+                      <span className="shrink-0 text-xs text-muted">{memberName(team, t.assigneeId)}</span>
+                    ) : null
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={!canEdit || pending}
+                    title={canEdit ? "Switch who does this" : undefined}
+                    onClick={() => run({ op: "updateTask", id: t.id, name: t.name, owner: t.owner === "client" ? "team" : "client", isOnboarding: t.isOnboarding, isApproval: t.isApproval })}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset [&_svg]:size-3",
+                      t.owner === "client" ? "bg-warning/10 text-warning ring-warning/25" : "bg-brand-soft text-brand ring-brand/20",
+                    )}
+                  >
+                    {t.owner === "client" ? <UserRound /> : <Users />}
+                    {t.owner === "client" ? "Client" : teamLabel}
+                  </button>
+                  {canEdit && filter === "all" ? (
+                    <div className="ml-auto flex shrink-0 @xl:ml-0">
+                      <Icon label="Edit task" onClick={() => setEditTask(t)}><Pencil /></Icon>
+                      <Icon label="Move task up" disabled={ti === 0 || pending} onClick={() => run({ op: "moveTask", id: t.id, direction: -1 })}><ArrowUp /></Icon>
+                      <Icon label="Move task down" disabled={ti === list.length - 1 || pending} onClick={() => run({ op: "moveTask", id: t.id, direction: 1 })}><ArrowDown /></Icon>
+                    </div>
+                  ) : null}
+                </div>
               </li>
             ))}
             {canEdit ? <AddTask disabled={pending} onAdd={(name, owner) => run({ op: "addTask", phaseId: phase.id, name, owner })} /> : null}
@@ -216,7 +220,7 @@ export function ProjectBoard({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="@container min-w-0 space-y-3" data-project-board>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label="Whose tasks" className="inline-flex rounded-lg border border-line bg-surface p-0.5 text-sm">
           {(
@@ -315,7 +319,7 @@ function AddTask({ onAdd, disabled }: { onAdd: (name: string, owner: "team" | "c
           setName("");
         }}
       >
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a task…" aria-label="New task" className="h-8 min-w-0 flex-1" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a task…" aria-label="New task" className="h-8 min-w-0 flex-1 @max-md:basis-full" />
         <Select value={owner} onChange={(e) => setOwner(e.target.value as "team" | "client")} aria-label="Who does it" className="h-8 w-28 py-1">
           <option value="team">Team</option>
           <option value="client">Client</option>
