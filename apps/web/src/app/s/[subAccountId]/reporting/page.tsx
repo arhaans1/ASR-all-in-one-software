@@ -8,6 +8,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";
+import { ReportingTabs } from "@/components/reporting-tabs";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { GoalsCard } from "./goals-card";
@@ -45,7 +46,8 @@ export default async function ReportingPage({ params, searchParams }: { params: 
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
   return (
     <>
-      <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<div className="flex flex-wrap items-center gap-2"><Link href={`/s/${subAccountId}/reporting/google-analytics`} className="text-sm font-medium text-brand hover:underline" data-ga-report-link="">Google Analytics</Link><RangeTabs base={`/s/${subAccountId}/reporting`} days={days} /><PrintReportButton /></div>} />
+      <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={`/s/${subAccountId}/reporting`} days={days} /><PrintReportButton /></div>} />
+      <ReportingTabs subAccountId={subAccountId} current="overview" />
       <GoalsCard subAccountId={subAccountId} goals={goals} canEdit={canEdit} options={options} />
       <section aria-label="Ads to revenue" className="mb-6" data-reporting-ads="">
         <AdsRangeNav presets={PRESETS} selection={adsRange} className="mb-3" label="Ads date range" />

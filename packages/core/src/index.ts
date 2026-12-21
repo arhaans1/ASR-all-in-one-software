@@ -264,6 +264,7 @@ export * from "./meta-ads-summary";
 export * from "./meta-insights";
 export * from "./google-analytics";
 export * from "./google-analytics-sync";
+export * from "./clarity";
 export * from "./ads-funnel";
 export * from "./google-ads";
 export * from "./google-ads-auth";

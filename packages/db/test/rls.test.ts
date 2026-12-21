@@ -3014,6 +3014,54 @@ describe("google analytics", () => {
   });
 });
 
+describe("microsoft clarity", () => {
+  it("settings: the account's admins write; Reporting reads without the token; the sync's columns are the server's", async () => {
+    const { claritySettings, claritySnapshots, subAccountMembers } = await import("../src/schema");
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, projectId: "abcd1234ef", encryptedToken: "v1.sealed", tokenHint: "WXYZ", tokenKey: "a".repeat(64) };
+    // Plain users and other agencies can't; a bad project id or a token without its hash is refused.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(claritySettings).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(claritySettings).values(row)))).toBeDefined();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(claritySettings).values({ ...row, projectId: 'x"><script>' })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(claritySettings).values({ ...row, tokenKey: null })))).toBe("23514");
+    // An insert can't fake the sync's state.
+    await as(ids.clientAdmin, (tx) => tx.insert(claritySettings).values({ ...row, syncedAt: new Date(), lastManualAt: new Date(), error: "x" }));
+    expect((await t.admin.select().from(claritySettings).where(eq(claritySettings.subAccountId, ids.subA1)))[0]).toMatchObject({ syncedAt: null, lastManualAt: null, error: null });
+    // Nobody signed in reads the token or its hash, nor updates the sync's columns.
+    for (const col of [sql`encrypted_token`, sql`token_key`]) expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${col} from clarity_settings`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`update clarity_settings set last_manual_at = null`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`update clarity_settings set synced_at = now()`)))).toBe("42501");
+    // Reporting reads the project; others don't.
+    const read = (who: string) => as(who, (tx) => tx.select({ p: claritySettings.projectId, h: claritySettings.tokenHint }).from(claritySettings));
+    expect(await read(ids.clientUser)).toEqual([]);
+    expect(await read(ids.ownerB)).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "reporting"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await read(ids.clientUser)).toEqual([{ p: "abcd1234ef", h: "WXYZ" }]);
+    expect(await as(ids.clientUser, (tx) => tx.update(claritySettings).set({ enabled: false }).returning({ id: claritySettings.subAccountId }))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(claritySettings).returning({ id: claritySettings.subAccountId }))).toEqual([]);
+
+    // Snapshots: only the service role's functions write them; Reporting reads them; the call counts are nobody's.
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(claritySnapshots).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, projectId: "abcd1234ef", day: "2026-12-01", metrics: {} })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.clarity_sync_claim(${ids.subA1}::uuid, true)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from clarity_api_usage`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.clarity_sync_due(5)`)))).toBe("42501");
+    const [claim] = await service((tx) => tx.execute<{ status: string; encrypted_token: string }>(sql`select * from app.clarity_sync_claim(${ids.subA1}::uuid, true)`));
+    expect(claim).toMatchObject({ status: "ok", encrypted_token: "v1.sealed" });
+    await service((tx) => tx.execute(sql`select app.clarity_sync_save(${ids.subA1}::uuid, 'abcd1234ef', '{"sessions":10}'::jsonb)`));
+    const snaps = (who: string) => as(who, (tx) => tx.select({ p: claritySnapshots.projectId }).from(claritySnapshots));
+    expect(await snaps(ids.clientUser)).toEqual([{ p: "abcd1234ef" }]);
+    expect(await snaps(ids.ownerB)).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await snaps(ids.clientUser)).toEqual([]);
+
+    // Disconnecting (the agency can too) removes the numbers, and it's audited.
+    await as(ids.ownerA, (tx) => tx.delete(claritySettings).where(eq(claritySettings.subAccountId, ids.subA1)));
+    expect(await t.admin.select().from(claritySnapshots).where(eq(claritySnapshots.subAccountId, ids.subA1))).toEqual([]);
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'clarity_settings'`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("oauth (MCP connector)", () => {
   it("people see and revoke only their own app approvals; codes and tokens only via the functions", async () => {
     const { oauthClients, oauthCodes, oauthTokens } = await import("../src/schema");
@@ -3846,7 +3894,7 @@ describe("meta datasets and site tracking (T2)", () => {
     const tracking = (id: string) => withAnon(t.admin, (tx) => tx.execute<{ t: Record<string, unknown> | null }>(sql`select app.published_page_tracking(${id}::uuid) as t`)).then((r) => r[0]!.t);
     expect(await tracking(page!.id)).toBeNull(); // draft
     await as(ids.clientAdmin, (tx) => tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.id, page!.id)));
-    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true, names: null, ga4_id: null });
+    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true, names: null, ga4_id: null, clarity_id: null });
     // Renamed automatic events: only known events and valid names reach visitors.
     await t.admin.execute(sql`update public.site_tracking_settings set auto_events = '{"names":{"Schedule":"Booked_Call","Purchase":"bad name","Lead":"X"}}' where sub_account_id = ${ids.subA1}`);
     expect((await tracking(page!.id))!.names).toEqual({ Schedule: "Booked_Call" });
