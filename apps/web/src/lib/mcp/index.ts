@@ -47,6 +47,7 @@ import { editTools } from "./tools-edits";
 import { embedTools } from "./tools-embeds";
 import { mediaTools } from "./tools-media";
 import { metaAdsTools } from "./tools-meta-ads";
+import { googleAnalyticsTools } from "./tools-google-analytics";
 import { metaViewTools } from "./tools-meta-views";
 import { moreTools } from "./tools-more";
 import { webinarManageTools } from "./tools-webinars-manage";
@@ -167,6 +168,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   importTools(tool, ctx);
   channelTools(tool, ctx);
   metaAdsTools(tool, ctx);
+  googleAnalyticsTools(tool, ctx);
   metaViewTools(tool, ctx);
   pushTools(tool, ctx);
   accountExtraTools(tool, ctx);

@@ -12,6 +12,7 @@ type Dataset = { id: string; name: string; pixelId: string; tokenHint: string | 
 let datasets: Dataset[] = [];
 let site = { metaDatasetId: "", headCode: "", bodyCode: "", autoEvents: {} as Record<string, unknown> };
 let funnel = { metaDatasetId: D1, headCode: "<script>clarity()</script>", bodyCode: "", autoEvents: { purchase: false } as Record<string, unknown> };
+let ga4: string | null = null;
 let testResult: unknown = { ok: true, eventsReceived: 1, testEventCode: "TEST1", fbtraceId: "abc" };
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -27,6 +28,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     setMetaDatasetEnabled: async (_tx: unknown, _s: string, id: string, enabled: boolean) => void calls.push(["enabled", id, enabled]),
     sendMetaTestEvent: async () => testResult,
     getSiteTracking: async () => site,
+    getSiteGa4MeasurementId: async () => ga4,
+    setSiteGa4MeasurementId: async (_tx: unknown, _scope: unknown, value: string) => (calls.push(["ga4", value]), (ga4 = value.trim().toUpperCase() || null)),
     getFunnel: async (_tx: unknown, _s: string, id: string) => (id === FUNNEL ? { id, settings: funnel } : null),
     saveSiteTracking: async (_tx: unknown, _scope: unknown, input: typeof site) => (calls.push(["site", input]), (site = input)),
     saveFunnelTracking: async (_tx: unknown, _s: string, id: string, input: typeof funnel) => (calls.push(["funnel", id, input]), (funnel = input)),
@@ -60,6 +63,7 @@ describe("MCP tracking tools", () => {
     datasets = [];
     site = { metaDatasetId: "", headCode: "", bodyCode: "", autoEvents: {} };
     funnel = { metaDatasetId: D1, headCode: "<script>clarity()</script>", bodyCode: "", autoEvents: { purchase: false } };
+    ga4 = null;
   });
 
   it("adds a dataset with its token, which is never in the reply", async () => {
@@ -90,6 +94,17 @@ describe("MCP tracking tools", () => {
     const out = await setup("admin")("set_tracking")({ meta_dataset_id: D1, auto_events: { view_content: true, names: { Schedule: "CallBooked" } } });
     expect(calls).toEqual([["site", { metaDatasetId: D1, headCode: "<!-- ga -->", bodyCode: "", autoEvents: { lead: false, viewContent: true, names: { Purchase: "Bought", Schedule: "CallBooked" } } }]]);
     expect(out).toMatchObject({ site: { meta_dataset: { id: D1, pixel_id: "123456789012345" }, head_code: "<!-- ga -->" } });
+  });
+
+  it("set_tracking sets the site's own GA4 Measurement ID (site-wide only); get_tracking shows it", async () => {
+    const out = await setup("admin")("set_tracking")({ ga4_measurement_id: "g-site1234" });
+    expect(calls[0]).toEqual(["ga4", "g-site1234"]);
+    expect(out).toMatchObject({ site: { ga4_measurement_id: "G-SITE1234" } });
+    expect(await setup("user")("get_tracking")({})).toMatchObject({ site: { ga4_measurement_id: "G-SITE1234" } });
+    await setup("admin")("set_tracking")({ ga4_measurement_id: null });
+    expect(calls).toContainEqual(["ga4", ""]);
+    await expect(setup("admin")("set_tracking")({ funnel_id: FUNNEL, ga4_measurement_id: "G-SITE1234" })).rejects.toThrow("site-wide");
+    await expect(setup("user")("set_tracking")({ ga4_measurement_id: "G-SITE1234" })).rejects.toThrow();
   });
 
   it("a funnel's dataset set to null uses the site's; its code stays", async () => {

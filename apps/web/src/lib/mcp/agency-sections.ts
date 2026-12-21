@@ -99,6 +99,9 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   unlink_client_meta_ad_account: "meta_ads",
   disconnect_agency_meta: "meta_ads",
   disconnect_client_meta: "meta_ads",
+  // Google Analytics (docs/GOOGLE_ANALYTICS.md)
+  list_ga_clients: "google_analytics",
+  disconnect_agency_ga: "google_analytics",
   // Reports, Activity
   get_agency_report: "reports",
   get_activity_log: "activity",

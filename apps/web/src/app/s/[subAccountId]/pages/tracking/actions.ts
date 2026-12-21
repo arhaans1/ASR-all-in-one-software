@@ -11,6 +11,7 @@ import {
   sendMetaTestEvent,
   setDefaultMetaDataset,
   setMetaDatasetEnabled,
+  setSiteGa4MeasurementId,
   UserFacingError,
 } from "@asr/core";
 import { AUTO_META_EVENT_KEYS, RENAMABLE_AUTO_EVENT_NAMES } from "@asr/core/meta-event-schema";
@@ -143,5 +144,18 @@ export async function savePageCodeAction(subAccountId: string, pageId: string, _
     await asUser((tx) => savePageTrackingCode(tx, subAccountId, pageId, { headCode: formText(form, "headCode"), bodyCode: formText(form, "bodyCode") }));
     revalidatePath(`/s/${subAccountId}/pages/${pageId}`);
     return { message: "Page code saved. Publish the page to put it live." };
+  });
+}
+
+/**
+ * The site's GA4 Measurement ID (docs/GOOGLE_ANALYTICS.md "Tag on funnel pages"): blank uses the linked GA4 property's.
+ * Google's fixed gtag.js tag, so no custom-code permission is needed; admins only (RLS).
+ */
+export async function saveGa4MeasurementIdAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await admin(subAccountId);
+    const id = await asUser((tx) => setSiteGa4MeasurementId(tx, { agencyId: ctx.agency.id, subAccountId }, formText(form, "ga4MeasurementId")));
+    refresh(subAccountId);
+    return { message: id ? `Saved. ${id} loads on your own domain's pages.` : "Saved. Pages use your linked GA4 property's Measurement ID." };
   });
 }

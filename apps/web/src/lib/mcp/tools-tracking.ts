@@ -2,7 +2,9 @@ import "server-only";
 import {
   checkMetaDatasetToken,
   getFunnel,
+  getSiteGa4MeasurementId,
   getSiteTracking,
+  setSiteGa4MeasurementId,
   listMetaDatasets,
   metaTrackingHealth,
   saveFunnelTracking,
@@ -56,7 +58,7 @@ export function trackingTools(tool: ToolFn, ctx: McpCtx) {
       const d = datasets.find((x) => x.id === t.metaDatasetId);
       return { meta_dataset: d ? { id: d.id, name: d.name, pixel_id: d.pixelId } : null, head_code: t.headCode, body_code: t.bodyCode, auto_events: t.autoEvents };
     };
-    const site = view(await getSiteTracking(tx, sub));
+    const site = { ...view(await getSiteTracking(tx, sub)), ga4_measurement_id: await getSiteGa4MeasurementId(tx, sub) };
     if (!funnelId) return { site, url: `${ctx.origin}/s/${sub}/pages/tracking` };
     const f = await getFunnel(tx, sub, funnelId);
     if (!f) throw new UserFacingError("No funnel with that id in this client account.");
@@ -170,7 +172,7 @@ export function trackingTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_tracking",
-    "What a client account's published pages load: the site-wide Meta dataset (pixel), head / body code and automatic Meta events, and, with funnel_id, that funnel's own (a funnel without a dataset uses the site's).",
+    "What a client account's published pages load: the site-wide Meta dataset (pixel), head / body code, automatic Meta events and its own GA4 Measurement ID (null: the linked GA4 property's), and, with funnel_id, that funnel's own (a funnel without a dataset uses the site's).",
     { ...subArg, funnel_id: z.uuid().optional() },
     async ({ sub_account_id, funnel_id }) => {
       const a = await access(sub_account_id, false);
@@ -211,7 +213,7 @@ export function trackingTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_tracking",
-    "Set the Meta dataset (pixel), head / body code (e.g. Microsoft Clarity, Google tag) and automatic Meta events for the whole site, or for one funnel with funnel_id. Only what's passed changes. meta_dataset_id null: none on the site, or the site's dataset for a funnel. Code runs only on the client's own verified domain, and changing it needs the custom-code permission.",
+    "Set the Meta dataset (pixel), head / body code (e.g. Microsoft Clarity, Google tag), automatic Meta events and (site-wide only) the GA4 Measurement ID for the whole site, or for one funnel with funnel_id. Only what's passed changes. meta_dataset_id null: none on the site, or the site's dataset for a funnel. Code runs only on the client's own verified domain, and changing it needs the custom-code permission.",
     {
       ...subArg,
       funnel_id: z.uuid().optional().describe("Leave out for site-wide"),
@@ -219,11 +221,14 @@ export function trackingTools(tool: ToolFn, ctx: McpCtx) {
       head_code: z.string().max(20000).optional(),
       body_code: z.string().max(20000).optional(),
       auto_events: autoEventsShape.optional(),
+      ga4_measurement_id: z.string().max(30).nullable().optional().describe("Site-wide only: the GA4 Measurement ID (G-…) whose gtag.js loads on the account's own domains, overriding the linked GA4 property's (link_ga_property); null or \"\" to use the linked property's"),
     },
-    async ({ sub_account_id, funnel_id, meta_dataset_id, head_code, body_code, auto_events }) => {
+    async ({ sub_account_id, funnel_id, meta_dataset_id, head_code, body_code, auto_events, ga4_measurement_id }) => {
       const a = await access(sub_account_id, true);
       const sub = a.scope.subAccountId;
+      if (funnel_id && ga4_measurement_id !== undefined) throw new UserFacingError("The GA4 Measurement ID is site-wide: leave out funnel_id.");
       return ctx.as(async (tx) => {
+        if (ga4_measurement_id !== undefined) await setSiteGa4MeasurementId(tx, a.scope, ga4_measurement_id ?? "");
         let current: TrackingSettings;
         if (funnel_id) {
           const f = await getFunnel(tx, sub, funnel_id);

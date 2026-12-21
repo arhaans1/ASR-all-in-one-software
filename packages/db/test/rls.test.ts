@@ -2897,6 +2897,123 @@ describe("meta ads", () => {
   });
 });
 
+describe("google analytics", () => {
+  it("agency owners connect Google; tokens are never readable; managed accounts: the agency links, self-managed: their admins", async () => {
+    const { gaConnections, gaLinks, subAccountMembers } = await import("../src/schema");
+    // Only the agency's GA people save the agency's Google connection; members see who connected, never the token.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(gaConnections).values({ agencyId: ids.agencyA, encryptedRefreshToken: "v1.x" })))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.insert(gaConnections).values({ agencyId: ids.agencyA, encryptedRefreshToken: "v1.agency", googleEmail: "ga@example.com" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select encrypted_refresh_token from ga_connections`)))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ e: gaConnections.googleEmail }).from(gaConnections))).toEqual([{ e: "ga@example.com" }]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ a: gaConnections.agencyId }).from(gaConnections))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(gaConnections).values({ agencyId: ids.agencyA, encryptedRefreshToken: "v1.y" })))).toBe("42501");
+    const agencyCreds = (who: string) => as(who, (tx) => tx.execute<{ encrypted_refresh_token: string }>(sql`select * from app.get_agency_ga_credentials(${ids.agencyA})`));
+    expect((await agencyCreds(ids.ownerA))[0]!.encrypted_refresh_token).toBe("v1.agency");
+    expect(await pgError(agencyCreds(ids.clientAdmin))).toBe("42501");
+    expect(await pgError(agencyCreds(ids.ownerB))).toBe("42501");
+
+    // A managed client account: its admins can't link a property; the agency can.
+    const link = { agencyId: ids.agencyA, subAccountId: ids.subA1, source: "agency", propertyId: "123456789", propertyName: "Clinic site", measurementId: "G-ABC1234XYZ" };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(gaLinks).values(link)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.insert(gaLinks).values(link));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(gaLinks).values({ ...link, subAccountId: ids.subA2, propertyId: "abc" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(gaLinks).values({ ...link, subAccountId: ids.subA2, measurementId: "UA-1234-1" })))).toBe("23514");
+    // Only a client's own link keeps a token.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(gaLinks).values({ ...link, subAccountId: ids.subA2, encryptedRefreshToken: "v1.z" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(gaLinks).values({ ...link, agencyId: ids.agencyB })))).toBeDefined();
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: gaLinks.id }).from(gaLinks))).toEqual([]);
+
+    // Reading: Reporting (or the agency's GA people), never the token column.
+    const read = (who: string) => as(who, (tx) => tx.select({ p: gaLinks.propertyId }).from(gaLinks).where(eq(gaLinks.subAccountId, ids.subA1)));
+    expect(await read(ids.clientUser)).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "reporting"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await read(ids.clientUser)).toEqual([{ p: "123456789" }]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select encrypted_refresh_token from ga_links`)))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.delete(gaLinks).returning({ id: gaLinks.id }))).toEqual([]);
+
+    // A self-managed account: its own admins connect their Google account; plain users still can't.
+    await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);
+    try {
+      await as(ids.clientAdmin, (tx) => tx.update(gaLinks).set({ source: "client", encryptedRefreshToken: "v1.client", googleEmail: "me@example.com" }).where(eq(gaLinks.subAccountId, ids.subA1)));
+      const clientCreds = (who: string) => as(who, (tx) => tx.execute<{ encrypted_refresh_token: string }>(sql`select * from app.get_client_ga_credentials(${ids.subA1})`));
+      expect((await clientCreds(ids.clientAdmin))[0]!.encrypted_refresh_token).toBe("v1.client");
+      expect(await pgError(clientCreds(ids.clientUser))).toBe("42501");
+      expect(await pgError(clientCreds(ids.ownerB))).toBe("42501");
+      expect(await pgError(as(ids.clientUser, (tx) => tx.update(gaLinks).set({ propertyName: "x" }).where(eq(gaLinks.subAccountId, ids.subA1)).returning({ id: gaLinks.id })))).toBeUndefined();
+      expect((await t.admin.select({ n: gaLinks.propertyName }).from(gaLinks).where(eq(gaLinks.subAccountId, ids.subA1)))[0]!.n).toBe("Clinic site");
+    } finally {
+      await t.admin.execute(sql`update sub_accounts set management = 'managed' where id = ${ids.subA1}::uuid`);
+    }
+  });
+
+  it("snapshots: only the sync writes them (service role); Reporting reads them; another property forgets the old numbers", async () => {
+    const { gaLinks, gaDailyMetrics, gaSync, subAccountMembers } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    // Due, with the client's own token (it's linked as 'client' above); people can't ask for it.
+    const due = await service((tx) => tx.execute<{ property_id: string; source: string; encrypted_refresh_token: string; backfill_done: boolean }>(sql`select * from app.ga_sync_due(10, array[${ids.subA1}::uuid], 55)`));
+    expect(due).toEqual([expect.objectContaining({ property_id: "123456789", source: "client", encrypted_refresh_token: "v1.client", backfill_done: false })]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.ga_sync_due(10, null, 55)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ga_sync_fail(${ids.subA1}::uuid, '123456789', 'x', 5)`)))).toBe("42501");
+
+    const rows = [
+      { date: "2026-12-01", kind: "total", sessions: 100, total_users: 80, new_users: 50, active_users: 75, engaged_sessions: 60, engagement_seconds: 4500.5, key_events: 4 },
+      { date: "2026-12-01", kind: "total", sessions: 999 }, // a duplicate is kept once
+      { date: "2026-12-02", kind: "location", dim1: "India", dim2: "Maharashtra", dim3: "Mumbai", sessions: "abc", key_events: -3 }, // junk numbers count as 0
+      { date: "2025-01-01", kind: "total", sessions: 5 }, // outside the range: ignored
+      { date: "2026-12-02", kind: "bogus", sessions: 5 }, // unknown breakdown: ignored
+    ];
+    const save = (property = "123456789") =>
+      service((tx) => tx.execute<{ n: number }>(sql`select app.ga_sync_save(${ids.subA1}::uuid, ${property}, '2026-12-01', '2026-12-02', ${JSON.stringify(rows)}::jsonb, true, '2026-12-01', false) as n`));
+    expect(Number((await save())[0]!.n)).toBe(2);
+    expect(Number((await save("999"))[0]!.n)).toBe(0); // not the linked property
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.ga_sync_save(${ids.subA1}::uuid, '123456789', '2026-12-01', '2026-12-02', '[]'::jsonb, true, null, false)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(gaDailyMetrics).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, propertyId: "123456789", date: "2026-12-03", kind: "total" })))).toBe("42501");
+
+    // Reporting reads them; other agencies and people without the module see none.
+    const metrics = (who: string) => as(who, (tx) => tx.select({ kind: gaDailyMetrics.kind, s: gaDailyMetrics.sessions, k: gaDailyMetrics.keyEvents }).from(gaDailyMetrics).orderBy(gaDailyMetrics.kind));
+    expect(await metrics(ids.clientUser)).toEqual([
+      { kind: "location", s: 0, k: "0.00" },
+      { kind: "total", s: 100, k: "4.00" },
+    ]);
+    expect(await metrics(ids.ownerB)).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select({ p: gaSync.propertyId }).from(gaSync))).toEqual([{ p: "123456789" }]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await metrics(ids.clientUser)).toEqual([]);
+
+    // A failure keeps the numbers and waits before trying again.
+    await service((tx) => tx.execute(sql`select app.ga_sync_fail(${ids.subA1}::uuid, '123456789', 'quota', 15)`));
+    expect(await service((tx) => tx.execute(sql`select * from app.ga_sync_due(10, array[${ids.subA1}::uuid], 55)`))).toHaveLength(0);
+    expect((await t.admin.select({ e: gaSync.error }).from(gaSync).where(eq(gaSync.subAccountId, ids.subA1)))[0]!.e).toBe("quota");
+
+    // Linking another property forgets the old one's numbers and sync state; unlinking (deleting) too.
+    await as(ids.ownerA, (tx) => tx.update(gaLinks).set({ propertyId: "555", source: "agency", encryptedRefreshToken: null }).where(eq(gaLinks.subAccountId, ids.subA1)));
+    expect(await t.admin.select().from(gaDailyMetrics).where(eq(gaDailyMetrics.subAccountId, ids.subA1))).toEqual([]);
+    expect(await t.admin.select().from(gaSync).where(eq(gaSync.subAccountId, ids.subA1))).toEqual([]);
+    const agencyDue = await service((tx) => tx.execute<{ property_id: string; encrypted_refresh_token: string }>(sql`select * from app.ga_sync_due(10, array[${ids.subA1}::uuid], 55)`));
+    expect(agencyDue[0]).toMatchObject({ property_id: "555", encrypted_refresh_token: "v1.agency" });
+    await as(ids.ownerA, (tx) => tx.delete(gaLinks).where(eq(gaLinks.subAccountId, ids.subA1)));
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type in ('ga_links', 'ga_connections')`);
+    expect(audited[0]!.n).toBeGreaterThan(2);
+  });
+
+  it("published pages get the GA4 Measurement ID: the site's own, else the linked property's; only a G- id", async () => {
+    const { gaLinks, siteTrackingSettings } = await import("../src/schema");
+    const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
+    const [page] = await as(ids.ownerA, (tx) => tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, title: "GA", slug: "ga-page", content, publishedContent: content, publishedAt: new Date() }).returning());
+    const ga4 = () => withAnon(t.admin, (tx) => tx.execute<{ t: { ga4_id: string | null } }>(sql`select app.published_page_tracking(${page!.id}::uuid) as t`)).then((r) => r[0]!.t.ga4_id);
+    expect(await ga4()).toBeNull();
+    await as(ids.ownerA, (tx) => tx.insert(gaLinks).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, source: "agency", propertyId: "777", measurementId: "G-LINKED123" }));
+    expect(await ga4()).toBe("G-LINKED123");
+    // The site's own ID wins; it needs no custom-code permission (the account's admins set it).
+    await as(ids.ownerA, (tx) => tx.insert(siteTrackingSettings).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, ga4MeasurementId: "G-SITE4567" }));
+    expect(await ga4()).toBe("G-SITE4567");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(siteTrackingSettings).set({ ga4MeasurementId: "G-x<script>" }).where(eq(siteTrackingSettings.subAccountId, ids.subA2))))).toBe("23514");
+    await as(ids.ownerA, (tx) => tx.delete(siteTrackingSettings).where(eq(siteTrackingSettings.subAccountId, ids.subA2)));
+    await as(ids.ownerA, (tx) => tx.delete(gaLinks).where(eq(gaLinks.subAccountId, ids.subA2)));
+    await as(ids.ownerA, (tx) => tx.delete(pages).where(eq(pages.id, page!.id)));
+  });
+});
+
 describe("oauth (MCP connector)", () => {
   it("people see and revoke only their own app approvals; codes and tokens only via the functions", async () => {
     const { oauthClients, oauthCodes, oauthTokens } = await import("../src/schema");
@@ -3729,7 +3846,7 @@ describe("meta datasets and site tracking (T2)", () => {
     const tracking = (id: string) => withAnon(t.admin, (tx) => tx.execute<{ t: Record<string, unknown> | null }>(sql`select app.published_page_tracking(${id}::uuid) as t`)).then((r) => r[0]!.t);
     expect(await tracking(page!.id)).toBeNull(); // draft
     await as(ids.clientAdmin, (tx) => tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.id, page!.id)));
-    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true, names: null });
+    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true, names: null, ga4_id: null });
     // Renamed automatic events: only known events and valid names reach visitors.
     await t.admin.execute(sql`update public.site_tracking_settings set auto_events = '{"names":{"Schedule":"Booked_Call","Purchase":"bad name","Lead":"X"}}' where sub_account_id = ${ids.subA1}`);
     expect((await tracking(page!.id))!.names).toEqual({ Schedule: "Booked_Call" });

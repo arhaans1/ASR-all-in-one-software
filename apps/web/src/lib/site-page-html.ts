@@ -29,7 +29,7 @@ export async function siteHtmlDocument(input: {
   const html = page.content.html ?? "";
   // A page with pop-up forms keeps every basic Latin letter in its fonts: the pop-up's header (forms.js) uses them.
   const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
-  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, r2: R2, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, r2: R2, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : [], { ga4: input.clientDomain }));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.

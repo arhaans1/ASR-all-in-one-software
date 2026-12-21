@@ -79,6 +79,9 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     // People's own Google calendars (token swaps, free/busy and events go to the mock; the consent screen is stubbed by the tests).
     GOOGLE_OAUTH_CLIENT_ID: "e2e-google-client",
     GOOGLE_OAUTH_CLIENT_SECRET: "e2e-google-secret",
+    // Google Analytics (docs/GOOGLE_ANALYTICS.md): its own OAuth app; the e2e tests only follow Connect to Google's screen.
+    GOOGLE_MARKETING_OAUTH_CLIENT_ID: "e2e-ga-client",
+    GOOGLE_MARKETING_OAUTH_CLIENT_SECRET: "e2e-ga-secret",
     // As in production: with ASR's own Google app set, Connect Google Calendar goes to it; Google Calendar connected
     // earlier through Composio (still used until a reconnect) is covered by packages/core/test/google-composio.test.ts.
     // Agencies paying ASR for their plan (subscriptions and payments go to the Razorpay mock; Checkout is stubbed by the tests).
