@@ -221,7 +221,7 @@ button:disabled{opacity:.6}`,
     try {
       var r = await app.checkin(note ? { note: note } : {});
       if (note) await app.setState("last_note", note);
-      document.getElementById("status").textContent = r && r.new ? "Checked in! +" + r.points + " points · streak " + r.streak : "You're already checked in today.";
+      document.getElementById("status").textContent = r && r.new ? "Checked in! +" + r.points + (r.points === 1 ? " point" : " points") + " · streak " + r.streak : "You're already checked in today.";
     } catch (e) {
       document.getElementById("status").textContent = e.message;
     }

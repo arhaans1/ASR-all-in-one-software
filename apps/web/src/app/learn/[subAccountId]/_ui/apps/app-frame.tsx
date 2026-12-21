@@ -99,8 +99,8 @@ export function AppFrame({
           : "relative overflow-hidden rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)]"
       }
     >
-      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-[var(--border)] px-3">
-        <p className="min-w-0 truncate text-sm font-semibold text-[var(--text)]">{title}</p>
+      <div className={`flex min-h-11 items-center gap-2 border-b border-[var(--border)] px-3 ${full ? "justify-between" : "justify-end"}`}>
+        {full ? <p className="min-w-0 truncate text-sm font-semibold text-[var(--text)]">{title}</p> : null}
         <button
           type="button"
           onClick={() => setFull((f) => !f)}

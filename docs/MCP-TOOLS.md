@@ -1606,6 +1606,11 @@ managing the account, and are recorded in the activity log.
 | `list_event_rsvps` / `list_event_attendance` | Who RSVP'd (per date) and who watched the live room (2 minutes counts as attended). |
 | `list_community_challenges` / `create_community_challenge` / `update_community_challenge` / `delete_community_challenge` | Challenges (draft, published, archived); publishing needs at least one task. |
 | `set_challenge_tasks` / `list_challenge_progress` | A challenge's daily tasks (ids keep members' ticks) and each member's progress. |
+| `list_community_apps` / `get_community_app` | A portal's mini apps (status, placements, tiers, members and events), and one app with its code and tiers. |
+| `create_community_app` / `update_community_app` / `delete_community_app` | Write a mini app (a draft; `use_starter` fills the daily check-in example): name, address, icon, HTML, CSS, JS, allowed events, placements. Changing the code bumps its version. |
+| `publish_community_app` / `set_community_app_status` | Publish (needs HTML or JS), archive or back to draft. |
+| `set_community_app_tiers` | Which tiers open the app (a tier or higher; none: everyone with access). |
+| `list_community_app_state` / `list_community_app_events` | Members' saved state, and events with totals (filter by member, event, dates). Read-only. |
 | `get_community_feed_widgets` / `set_community_feed_widgets` | Hero banner, live countdown, events carousel, the replay channel, the Recordings page and daily check-ins. |
 | `get_community_engagement_analytics` / `get_upgrade_funnel_analytics` | Engagement over the last days, and the upgrade funnel (locked content → Upgrade page → checkout → bought) by tier. |
 | `list_community_moderation_queue` | Posts waiting for approval and open reports, oldest first. |
