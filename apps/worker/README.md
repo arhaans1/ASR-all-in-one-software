@@ -17,8 +17,11 @@ kind `whatsapp_qr`; a client account can have several, docs/CONVERSATIONS.md "Wh
   older than 7 days are removed every hour (`app.wa_sent_prune`); `src/sent-messages.ts`
 - answers a retry to the device that asked only, with the retry count, as WhatsApp Web does. Baileys 7.2.1 (up to
   7.2.4) answered a retry from the recipient's phone (device 0) with a new fan-out to every device, which the phone
-  never took as the answer: "Waiting for this message" stayed. `patches/@whiskeysockets__baileys@7.2.1.patch` fixes
-  it; carry the patch over (or check it's no longer needed) when upgrading Baileys. The worker logs an error at start
+  never took as the answer: "Waiting for this message" stayed. Its resend also left out the `t` of the receipt's
+  `<retry>` and always added `<device-identity>`, and WhatsApp refused every resend with `smax-invalid (479)`; the
+  resend is now built as whatsmeow does (`to`, `type`, `id`, `t`, `device_fanout="false"`, one `<enc>` with the count,
+  `<device-identity>` only with a `pkmsg`). `patches/@whiskeysockets__baileys@7.2.1.patch` fixes
+  both; carry the patch over (or check it's no longer needed) when upgrading Baileys. The worker logs an error at start
   if the installed Baileys isn't patched.
 - keeps what happened to each retry receipt (receipt, copy lookup, resend, session changes, errors; the newest 200 per
   number, in memory, ids and kinds of id only), printed to the log as `retry <id> <step>: …` and served at

@@ -94,12 +94,11 @@ function memoryStore(): WorkerStore {
 }
 
 /** The keys a phone puts in a retry receipt (<keys>: identity, signed pre-key, one-time pre-key) and its registration id. */
-function retryReceipt(from: string, id: string, count: number): BinaryNode {
+function retryReceipt(from: string, id: string, count: number, t = String(Math.floor(Date.now() / 1000))): BinaryNode {
   const identity = Curve.generateKeyPair();
   const signed = Curve.generateKeyPair();
   const preKey = Curve.generateKeyPair();
   const signature = Curve.sign(identity.private, generateSignalPubKey(signed.public));
-  const t = String(Math.floor(Date.now() / 1000));
   return {
     tag: "receipt",
     attrs: { from, id, type: "retry", t },
@@ -183,14 +182,20 @@ describe("Baileys patch: a retry from the recipient's phone (device 0)", () => {
     await m.sent.remember(CH, { key: { id: "3EB0RETRYTEST" }, message });
 
     // The phone of "200000000000002@lid" couldn't decrypt it and asks again (count 1), bringing its keys.
-    sock.ws.emit("CB:receipt", retryReceipt("200000000000002@lid", "3EB0RETRYTEST", 1));
-    const resent = await until(() => wa.nodes.find((n) => n.tag === "message" && n.attrs.id === "3EB0RETRYTEST"));
+    // Its <retry t> is the time of the message it asks about, not now.
+    sock.ws.emit("CB:receipt", retryReceipt("200000000000002@lid", "3EB0RETRYTEST", 1, "1766300000"));
+    const resends = () => wa.nodes.filter((n) => n.tag === "message" && n.attrs.id === "3EB0RETRYTEST");
+    const resent = await until(() => resends()[0]);
 
-    expect(resent.attrs).toMatchObject({ to: "200000000000002@lid", device_fanout: "false" });
+    // The resend as whatsmeow builds it: to, type, id, t (the retry's) and device_fanout, one <enc> with the count.
+    // Without t WhatsApp refused every resend with smax-invalid (479).
+    expect(resent.attrs).toEqual({ id: "3EB0RETRYTEST", to: "200000000000002@lid", type: "text", t: "1766300000", device_fanout: "false" });
     expect(getBinaryNodeChild(resent, "participants")).toBeUndefined();
     const encs = getBinaryNodeChildren(resent, "enc");
     expect(encs).toHaveLength(1);
     expect(encs[0]!.attrs).toMatchObject({ count: "1", type: "pkmsg" });
+    // A new session (pkmsg) brings our device identity.
+    expect(getBinaryNodeChild(resent, "device-identity")).toBeDefined();
     // No device-list query: a fan-out would ask the server for the recipient's devices first.
     expect(wa.nodes.some((n) => n.tag === "iq" && n.attrs.xmlns === "usync")).toBe(false);
 
@@ -211,5 +216,15 @@ describe("Baileys patch: a retry from the recipient's phone (device 0)", () => {
     // Ids and kinds only: no numbers in the diagnostics or the log.
     expect(JSON.stringify(body) + lines.join("\n")).not.toMatch(/200000000000002|100000000000001|919000000001/);
     expect(lines).toContain("retry 3EB0RETRYTEST resend: to lid device 0 only, session from the receipt's keys");
+
+    // On an existing session the resend is a plain msg: then no <device-identity>, as in whatsmeow and WhatsApp Web.
+    const signal = sock.signalRepository;
+    const encrypt = signal.encryptMessage.bind(signal);
+    signal.encryptMessage = async (args) => ({ ...(await encrypt(args)), type: "msg" });
+    sock.ws.emit("CB:receipt", retryReceipt("200000000000002@lid", "3EB0RETRYTEST", 2, "1766300000"));
+    const again = await until(() => resends()[1]);
+    expect(again.attrs).toMatchObject({ to: "200000000000002@lid", t: "1766300000", device_fanout: "false" });
+    expect(getBinaryNodeChildren(again, "enc").map((e) => e.attrs)).toEqual([{ v: "2", type: "msg", count: "2" }]);
+    expect(getBinaryNodeChild(again, "device-identity")).toBeUndefined();
   });
 });

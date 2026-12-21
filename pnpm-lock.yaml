@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   '@whiskeysockets/baileys@7.2.1':
-    hash: 6989fdc994dc6f70c0f6f24240e7ff2642d2f2c7fba3ade26adb990dfaadd6d4
+    hash: 282455e5e845e9eca457600cc8deed733569f4fc36986634851788058d5f61c6
     path: patches/@whiskeysockets__baileys@7.2.1.patch
   postgres@3.4.9:
     hash: 31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2
@@ -235,7 +235,7 @@ importers:
         version: link:../../packages/db
       '@whiskeysockets/baileys':
         specifier: 7.2.1
-        version: 7.2.1(patch_hash=6989fdc994dc6f70c0f6f24240e7ff2642d2f2c7fba3ade26adb990dfaadd6d4)(sharp@0.35.5(@types/node@22.20.5))
+        version: 7.2.1(patch_hash=282455e5e845e9eca457600cc8deed733569f4fc36986634851788058d5f61c6)(sharp@0.35.5(@types/node@22.20.5))
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2))
@@ -7363,7 +7363,7 @@ snapshots:
     optionalDependencies:
       react: 19.3.1
 
-  '@whiskeysockets/baileys@7.2.1(patch_hash=6989fdc994dc6f70c0f6f24240e7ff2642d2f2c7fba3ade26adb990dfaadd6d4)(sharp@0.35.5(@types/node@22.20.5))':
+  '@whiskeysockets/baileys@7.2.1(patch_hash=282455e5e845e9eca457600cc8deed733569f4fc36986634851788058d5f61c6)(sharp@0.35.5(@types/node@22.20.5))':
     dependencies:
       '@cacheable/node-cache': 1.7.6
       '@hapi/boom': 9.1.4

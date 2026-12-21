@@ -1,5 +1,5 @@
 diff --git a/lib/Socket/messages-recv.js b/lib/Socket/messages-recv.js
-index 36481d035c3e1cbede352aea1a1464f47ecf2d57..55f9c6f55dc9d370f03086e4bd4b92da2643e88f 100644
+index 36481d035c3e1cbede352aea1a1464f47ecf2d57..5155f38eae14551aa0537974522cd43aa23420a2 100644
 --- a/lib/Socket/messages-recv.js
 +++ b/lib/Socket/messages-recv.js
 @@ -1396,10 +1396,11 @@ export const makeMessagesRecvSocket = (config) => {
@@ -18,3 +18,29 @@ index 36481d035c3e1cbede352aea1a1464f47ecf2d57..55f9c6f55dc9d370f03086e4bd4b92da
          const sessionId = signalRepository.jidToSignalProtocolAddress(participant);
          let injectedFromBundle = false;
          const bundle = extractE2ESessionFromRetryReceipt(receiptNode);
+@@ -1489,6 +1490,11 @@ export const makeMessagesRecvSocket = (config) => {
+                         count: +retryNode.attrs.count
+                     };
+                 }
++                // ASR patch (retry-stanza-t): a resend answers the retry with the <retry t> it asked about, as whatsmeow
++                // does (to, type, id, t, device_fanout). Without t WhatsApp refused every resend with smax-invalid (479).
++                if (msgRelayOpts.participant && retryNode.attrs.t) {
++                    msgRelayOpts.additionalAttributes = { ...(msgRelayOpts.additionalAttributes || {}), t: retryNode.attrs.t };
++                }
+                 // the resend carries the same <biz> node as the first send, receivers drop lists without it
+                 const bizNode = getBizNodeForMessage(msg);
+                 if (bizNode)
+diff --git a/lib/Socket/messages-send.js b/lib/Socket/messages-send.js
+index bef1e7640e41a2177cf43767420d6cc7051c6607..20f6248adf27ba302cf562e755c4cbbda583a167 100644
+--- a/lib/Socket/messages-send.js
++++ b/lib/Socket/messages-send.js
+@@ -1161,6 +1161,9 @@ export const makeMessagesSocket = (config, pendingMessageAcks = new Map(), newsl
+                     data: encodedMessageToSend,
+                     jid: participant.jid
+                 });
++                // ASR patch (retry-stanza-t): <device-identity> goes with a pkmsg only (new session), as in whatsmeow's
++                // getMessageContent and WhatsApp Web's retry stanza; a msg resend carries just the <enc>.
++                shouldIncludeDeviceIdentity = type === 'pkmsg';
+                 binaryNodeContent.push({
+                     tag: 'enc',
+                     attrs: {
