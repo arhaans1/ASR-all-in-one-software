@@ -14,7 +14,7 @@ const noSideScroll = async (p: Page) => expect(await p.evaluate(() => document.d
 
 test.use({ timezoneId: "UTC" });
 
-test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks links back; Schedule Meeting posts a card with .ics; 390 px", async ({ page, browser }) => {
+test("Client Hub: Turn into Ticket, the client follows it, the Tickets tab links back; Schedule Meeting posts a card with .ics; 390 px", async ({ page, browser }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const { agencyId, subAccountId } = await newWorkspace(page, "Desk");
@@ -95,14 +95,15 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
   await expect(tinaCard.getByRole("combobox")).toHaveCount(0);
   await shot(tina, "02-client-sees-ticket-1440");
 
-  // ── Projects & Tasks: the ticket list, and "View chat message" jumps to the message ──
-  await page.getByRole("link", { name: "Projects & Tasks" }).click();
+  // ── Tickets tab: the ticket list, and "View chat message" jumps to the message ──
+  await page.getByRole("navigation", { name: "Client" }).getByRole("link", { name: "Tickets" }).click();
+  await page.waitForURL(/tab=tickets/);
   const tickets = page.getByTestId("comm-client-tickets");
   await expect(tickets).toContainText("#TK-1001");
   await expect(tickets).toContainText("Website rebuild");
   await expect(tickets).toContainText("High");
   await expect(tickets.getByLabel("Status of #TK-1001")).toHaveValue("in_progress");
-  await shot(page, "03-projects-tab-tickets-1440");
+  await shot(page, "03-tickets-tab-1440");
   await tickets.getByRole("link", { name: "View chat message" }).click();
   await expect(page).toHaveURL(/tab=|chat\?c=/);
   await expect(list.locator("article", { hasText: "The checkout button is broken" })).toBeInViewport();
@@ -155,6 +156,14 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
   await expect(page.getByRole("button", { name: "More", exact: true })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Schedule Meeting" })).toBeInViewport();
   await shot(page, "06-agency-chat-390");
+  // All five client tabs fit (Tickets on screen), and the ticket list wraps without side-scrolling.
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=tickets`);
+  const clientTabs = page.getByRole("navigation", { name: "Client" });
+  await expect(clientTabs.getByRole("link", { name: "Tickets" })).toHaveAttribute("aria-current", "page");
+  await expect(clientTabs.getByRole("link", { name: "Tickets" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("comm-client-tickets").getByRole("link", { name: "View chat message" })).toBeInViewport();
+  await noSideScroll(page);
+  await shot(page, "06b-agency-tickets-390");
 
   // A phone (touch, no hover): the message ⋯ is there without hovering.
   const phone = await browser.newContext({ storageState: await ctx.storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Kolkata" });

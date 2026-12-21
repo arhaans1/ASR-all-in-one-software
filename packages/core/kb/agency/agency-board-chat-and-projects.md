@@ -117,7 +117,10 @@ Open a client. Next to its name:
 **Projects & Tasks** shows the project: its stage, the **Project status** menu, progress, manager, next due date, the
 next team steps, what's waiting on the client, and the task board, where you can tick tasks, add and rename phases and
 tasks, and assign people. When the client has several projects, pick one at the top. **Open full project** opens it
-inside the client account. The client's tickets are underneath.
+inside the client account.
+
+**Tickets** (the tab after **Calls**) lists the client's tickets made from chat messages: number, title, assignee,
+board, priority and status. Change the status there, or click **View chat message** to jump to the message.
 
 ### Quick notes about a client
 
