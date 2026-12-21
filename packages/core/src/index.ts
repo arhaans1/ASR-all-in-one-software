@@ -187,6 +187,7 @@ export * from "./community-events";
 export * from "./community-points";
 export * from "./community-badges";
 export * from "./community-challenges";
+export * from "./community-apps";
 export * from "./community-analytics";
 export * from "./portal-words";
 export * from "./portals";
