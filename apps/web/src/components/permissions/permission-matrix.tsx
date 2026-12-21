@@ -18,6 +18,7 @@ const AGENCY_GROUPS: Record<string, string> = {
   tenant: "Agency data",
   onboarding: "Client onboarding",
   agency_meta: "Meta Ads",
+  agency_google_ads: "Google Ads",
 };
 
 export type MatrixMode =

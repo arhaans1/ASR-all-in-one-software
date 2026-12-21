@@ -18,6 +18,7 @@ export const MODULES = [
   { key: "reputation", label: "Reputation", available: true },
   { key: "social", label: "Social planner", available: true },
   { key: "meta_ads", label: "Meta Ads", available: true },
+  { key: "google_ads", label: "Google Ads", available: true },
   { key: "onboarding", label: "Client onboarding", available: true },
   { key: "projects", label: "Projects", available: true },
   { key: "project_studio", label: "Project Studio", available: true },
@@ -47,5 +48,5 @@ export function visibleModules(level: SubAccountRoleLevel, granted: readonly str
 
 /** URL segment for a module inside /s/[subAccountId]/ (module keys are stable DB names). */
 export function modulePath(key: ModuleKey): string {
-  return key === "funnels" ? "pages" : key === "meta_ads" ? "meta-ads" : key === "project_studio" ? "project-studio" : key;
+  return key === "funnels" ? "pages" : key === "meta_ads" ? "meta-ads" : key === "google_ads" ? "google-ads" : key === "project_studio" ? "project-studio" : key;
 }

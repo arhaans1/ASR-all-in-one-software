@@ -29,6 +29,7 @@ const AREA_LABELS: Record<string, string> = {
   agency: "Getting started",
   admin: "Super admin",
   meta_ads: "Meta Ads",
+  google_ads: "Google Ads",
   project_studio: "Project Studio",
   client_accounts: "Client accounts",
   client_delivery: "Client delivery",

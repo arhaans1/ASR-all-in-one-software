@@ -53,12 +53,12 @@ const page = (section: Parameters<typeof requireAgencySection>[1]) =>
 const action = (section: Parameters<typeof assertAgencySection>[1]) =>
   assertAgencySection(AGENCY, section).then(() => "OK", (e: Error) => e.message);
 
-const HIDDEN = ["plans", "templates", "client_delivery", "prospecting", "reports", "revenue", "activity", "team", "roles", "client_tickets", "support_access", "help", "ai_settings", "ai_skills", "ai_spend", "usage", "settings", "email"] as const;
+const HIDDEN = ["plans", "templates", "client_delivery", "prospecting", "reports", "revenue", "activity", "team", "roles", "client_tickets", "support_access", "help", "ai_settings", "ai_skills", "ai_spend", "usage", "settings", "email", "google_ads"] as const;
 const SHOWN = ["clients", "board", "projects", "chat", "meta_ads"] as const;
 
 describe("seeded section keys", () => {
   it("owner and admin get every section; the built-in staff and manager get My board, Projects and Team chat", () => {
-    expect(sectionKeys).toHaveLength(19);
+    expect(sectionKeys).toHaveLength(20);
     expect(roleKeys("agency_owner").sort()).toEqual([...sectionKeys].sort());
     expect(roleKeys("agency_admin").sort()).toEqual([...sectionKeys].sort());
     for (const r of ["agency_manager", "agency_staff"]) expect(roleKeys(r).sort()).toEqual(["agency_sections.board", "agency_sections.chat", "agency_sections.projects"]);

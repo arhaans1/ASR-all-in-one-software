@@ -62,6 +62,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         ...item("prospecting", { href: `${base}/prospecting`, label: "Prospecting", icon: "link" }),
         ...item("meta_ads", { href: `${base}/meta-ads`, label: "Meta Ads", icon: "meta_ads" }),
         ...item("google_analytics", { href: `${base}/google-analytics`, label: "Google Analytics", icon: "google_analytics" }),
+        ...item("google_ads", { href: `${base}/google-ads`, label: "Google Ads", icon: "google_ads" }),
       ],
     },
     {

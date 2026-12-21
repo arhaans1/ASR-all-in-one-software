@@ -58,7 +58,7 @@ const NAV_GROUPS = [
   { label: "", icons: ["dashboard"] },
   { label: "Customers", icons: ["contacts", "opportunities", "conversations", "calendars"] },
   { label: "Sites", icons: ["pages", "funnels", "websites", "forms"] },
-  { label: "Campaigns", icons: ["broadcasts", "automations", "social", "meta_ads", "webinars", "reputation"] },
+  { label: "Campaigns", icons: ["broadcasts", "automations", "social", "meta_ads", "google_ads", "webinars", "reputation"] },
   { label: "Sell & teach", icons: ["payments", "courses", "community"] },
   { label: "Workspace", icons: ["team_chat", "project_studio", "media", "docs", "reporting"] },
 ] as const satisfies readonly { label: string; icons: readonly NavIcon[] }[];
@@ -142,6 +142,7 @@ export default async function SubAccountLayout({
                   projects: "projects",
                   onboarding: "onboarding",
                   meta_ads: "meta_ads",
+                  google_ads: "google_ads",
                   project_studio: "project_studio",
                   docs: "docs",
                 } as Record<string, NavIcon>

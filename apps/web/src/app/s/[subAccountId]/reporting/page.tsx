@@ -1,6 +1,8 @@
 import { attributionModel, canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, listMetaAdAccounts, PRESETS, reportDays, selectionFrom } from "@asr/core";
 import { AdsRangeNav } from "@/components/ads-funnel/controls";
 import { AdsFunnelStrip } from "@/components/ads-funnel/strip";
+import { GoogleAdsStrip } from "@/components/google-ads/strip";
+import { loadGoogleAdsFunnel, refreshGoogleAdsInsights } from "@/lib/google-ads";
 import { loadAdsFunnel, refreshMetaInsights } from "@/lib/ads-funnel";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
@@ -21,15 +23,22 @@ export default async function ReportingPage({ params, searchParams }: { params: 
   // Meta Ads date presets (its own range, next to the report's days) and first or last touch.
   const adsRange = selectionFrom(sp);
   const touch = attributionModel(sp.touch);
-  const ads = startLoading(Promise.all([loadAdsFunnel(subAccountId, adsRange, touch), asUser((tx) => listMetaAdAccounts(tx, subAccountId)).catch(() => [])]));
+  // Google Ads and YouTube (docs/GOOGLE_ADS.md "Ads to revenue") follow in the orders' currency Meta's strip found.
+  const ads = startLoading(
+    Promise.all([
+      loadAdsFunnel(subAccountId, adsRange, touch).then(async (meta) => [meta, await loadGoogleAdsFunnel(subAccountId, adsRange, touch, meta.funnel.crm.currency).catch(() => null)] as const),
+      asUser((tx) => listMetaAdAccounts(tx, subAccountId)).catch(() => []),
+    ]),
+  );
   // The report's two halves load side by side, and alongside the access check (which still decides first).
   const report = startLoading(clientReportParallel(asUser, subAccountId, days));
   const goalsList = startLoading(asUser((tx) => listGoals(tx, subAccountId, { archived: true })));
   const ctx = await requireModule(subAccountId, "reporting");
   const canEdit = canManage(ctx.level);
-  const [r, goals, options, [adsFunnel, adAccounts]] = await Promise.all([report(), goalsList(), canEdit ? asUser((tx) => goalFilterOptions(tx, subAccountId)) : null, ads()]);
+  const [r, goals, options, [[adsFunnel, googleFunnel], adAccounts]] = await Promise.all([report(), goalsList(), canEdit ? asUser((tx) => goalFilterOptions(tx, subAccountId)) : null, ads()]);
   // Stale-while-revalidate: the linked accounts the viewer can see (their own read) are refreshed after the page is sent.
   refreshMetaInsights(adAccounts.map((a) => a.id));
+  refreshGoogleAdsInsights(googleFunnel?.accountIds ?? []);
   const currency = r.kpis.revenue?.currency ?? "INR";
   const money = (v: number) => formatMoney(v, currency);
   const k = r.kpis;
@@ -41,6 +50,11 @@ export default async function ReportingPage({ params, searchParams }: { params: 
       <section aria-label="Ads to revenue" className="mb-6" data-reporting-ads="">
         <AdsRangeNav presets={PRESETS} selection={adsRange} className="mb-3" label="Ads date range" />
         <AdsFunnelStrip funnel={adsFunnel.funnel} touch={touch} range={adsRange} syncedAt={adsFunnel.syncedAt} syncErrors={adsFunnel.syncErrors} noAccounts={!adAccounts.length} />
+        {googleFunnel && (googleFunnel.linked || googleFunnel.funnel.spend) ? (
+          <div className="mt-4">
+            <GoogleAdsStrip google={googleFunnel.funnel} meta={adsFunnel.funnel} syncedAt={googleFunnel.syncedAt} syncErrors={googleFunnel.syncErrors} />
+          </div>
+        ) : null}
       </section>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-reporting-kpis="">
         <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />
