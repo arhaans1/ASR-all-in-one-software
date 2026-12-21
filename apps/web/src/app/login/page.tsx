@@ -33,11 +33,21 @@ export async function generateMetadata() {
   return { ...app, title: { absolute: `Sign in · ${brand.name}` } };
 }
 
+/** Everyone signs in here (agencies, their clients, every business on the platform), so the copy speaks to any business. */
 const POINTS = [
-  "Every client business in its own secure workspace",
-  "Contacts, pipelines and your team in one place",
-  "Your agency's brand on every screen",
+  "Automate everything — workflows, follow-ups, WhatsApp, email & SMS",
+  "All your funnels, websites, and booking calendars in one place",
+  "Your courses, memberships, and community in one place",
+  "Automate and track your Meta ads from click to revenue",
+  "CRM, contacts, pipelines, and unified inbox under one roof",
 ];
+
+/**
+ * ASR Media Pro's own badge (the "ASR" monogram in a circle, no wordmark, so the name sits beside it), bundled in
+ * public/brand so the sign-in page needs no other host: white badge for dark backgrounds, black one for light.
+ */
+const ASR_LOGO_ON_DARK = "/brand/asr-media-pro-on-dark.png";
+const ASR_LOGO_ON_LIGHT = "/brand/asr-media-pro-on-light.png";
 
 export default async function LoginPage({
   searchParams,
@@ -49,11 +59,13 @@ export default async function LoginPage({
   // Supabase's own error params (when it redirects straight here) count too.
   const error = sp.error_description || sp.error_code ? (authErrorKind(new URLSearchParams(sp as Record<string, string>)) ?? sp.error) : sp.error;
   const brand = await agencyBrand();
-  const name = brand?.name ?? "ASR All-in-One";
+  const name = brand?.name ?? "ASR Media Pro";
   const mark = brand?.logoUrl ? (
     <img src={brand.logoUrl} alt="" className="max-h-9 max-w-[120px] object-contain" />
-  ) : (
+  ) : brand ? (
     <span className="flex size-9 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">{name.slice(0, 1).toUpperCase()}</span>
+  ) : (
+    <img src={ASR_LOGO_ON_DARK} alt="" width={40} height={40} fetchPriority="high" className="size-10 rounded-full" />
   );
   const signup = mode === "signup";
   const forgot = mode === "forgot";
@@ -81,11 +93,11 @@ export default async function LoginPage({
           {name}
         </div>
         <div>
-          <h1 className="max-w-md text-4xl leading-tight font-semibold tracking-tight">Run every client's growth from one place.</h1>
-          <ul className="mt-8 space-y-3">
+          <h1 className="max-w-md text-4xl leading-tight font-semibold tracking-tight">Run and grow your entire business from one place.</h1>
+          <ul className="mt-8 max-w-lg space-y-3.5">
             {POINTS.map((p) => (
-              <li key={p} className="flex items-center gap-3 text-white/85">
-                <CheckCircle2 className="size-5 shrink-0 text-white/70" /> {p}
+              <li key={p} className="flex items-start gap-3 leading-snug text-pretty text-white/85">
+                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-white/70" /> {p}
               </li>
             ))}
           </ul>
@@ -99,6 +111,12 @@ export default async function LoginPage({
           <div className="mb-8 lg:hidden">
             {brand?.logoUrl ? (
               <img src={brand.logoUrl} alt={name} className="max-h-10 max-w-[160px] object-contain" />
+            ) : !brand ? (
+              <span className="flex items-center gap-2.5 text-lg font-semibold text-ink">
+                <img src={ASR_LOGO_ON_LIGHT} alt="" width={40} height={40} data-logo="light" className="size-10 rounded-full" />
+                <img src={ASR_LOGO_ON_DARK} alt="" width={40} height={40} data-logo="dark" className="size-10 rounded-full" />
+                {name}
+              </span>
             ) : (
               <span className="flex size-10 items-center justify-center rounded-xl bg-brand text-lg font-semibold text-white" style={brand?.primaryColor ? { background: brand.primaryColor } : undefined}>
                 {name.slice(0, 1).toUpperCase()}
