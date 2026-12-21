@@ -1595,15 +1595,20 @@ managing the account, and are recorded in the activity log.
 
 | Tool | What it does |
 |---|---|
-| `get_community_points_rules` / `set_community_points_rules` | What each activity earns, its daily cap and whether it's on; changes apply from now on (nothing is recounted). |
+| `get_community_points_rules` / `set_community_points_rules` | What each activity earns, its daily cap and whether it's on (also `intro_post`, `module_completed`, `course_completed`, `replay_watched`); changes apply from now on (nothing is recounted). |
+| `get_community_effort_only` / `set_community_effort_only` | Effort-only privacy mode, the wins channel and the notice members see. Turning it on is refused while a level step counts health numbers or money results. |
+| `list_community_channel_points` / `set_community_channel_points` / `delete_community_channel_points` | Points for a post in one channel (in place of the usual post points), its daily cap, and whether that post counts as the day's check-in. |
+| `list_community_point_actions` / `create_community_point_action` / `update_community_point_action` / `delete_community_point_action` / `award_community_point_action` | Custom point actions ("Shared a win", "Filled the weekly sheet") the team gives to a member, with a daily cap; `effort` marks it as effort (not a result). |
+| `list_community_level_steps` / `create_community_level_step` / `update_community_level_step` / `delete_community_level_step` | Steps a member must finish to reach a level whose unlock mode is steps or both (modules, courses, lessons, channel posts, streaks, events attended, challenges, custom actions, app events). |
 | `get_member_points_log` / `adjust_member_points` | A member's total and dated points log; add or take away points with a note the member sees. |
-| `list_community_levels` / `create_community_level` / `update_community_level` / `delete_community_level` | The portal's levels (the default nine until changed; `levels` replaces them all at once). |
+| `list_community_levels` / `create_community_level` / `update_community_level` / `delete_community_level` | The portal's levels, up to 20 (the default nine until changed; `levels` replaces them all at once), each with `unlock_mode` (points, steps or both) and an optional `required_tier_id`. Deleting a level moves later levels down one, with their steps. |
 | `list_community_badges` / `create_community_badge` / `update_community_badge` / `delete_community_badge` | Badges with their criteria and threshold, and how many members hold each. |
 | `award_community_badge` / `revoke_community_badge` / `list_member_badges` | Give or take a badge; a member's badges. |
 | `list_community_teams` / `create_community_team` / `update_community_team` / `delete_community_team` / `set_team_members` | Teams (houses, cohorts) and who is on them (one team per member). |
 | `get_community_leaderboard` | The ranking members see: `period` week / month / all on the account's clock, `filter` group / tier / badge / team. |
 | `update_community_event_live` | An event's cover, join type (link, YouTube live, place), RSVPs and limit, replay link and channel (posted once), series name. |
-| `list_event_rsvps` / `list_event_attendance` | Who RSVP'd (per date) and who watched the live room (2 minutes counts as attended). |
+| `list_event_rsvps` / `list_event_attendance` | Who RSVP'd (per date) and who attended: watched the live room (2 minutes), clicked Join on a Zoom or Meet event, or was marked by the team (`source`, `marked_by`, `note`). |
+| `list_event_dates` / `mark_event_attendance` / `unmark_event_attendance` | An event's past dates; mark several members as attended on one date after a call (with a note), or take a mark the team made away. |
 | `list_community_challenges` / `create_community_challenge` / `update_community_challenge` / `delete_community_challenge` | Challenges (draft, published, archived); publishing needs at least one task. |
 | `set_challenge_tasks` / `list_challenge_progress` | A challenge's daily tasks (ids keep members' ticks) and each member's progress. |
 | `list_community_apps` / `get_community_app` | A portal's mini apps (status, placements, tiers, members and events), and one app with its code and tiers. |

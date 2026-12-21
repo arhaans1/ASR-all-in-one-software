@@ -49,7 +49,8 @@ test("members table: counts, sort, CSV export and lesson progress export", async
   await expect(meera.locator('[data-col="lessons"]')).toHaveText("1");
   await expect(meera.locator('[data-col="watch"]')).toHaveText("12m");
   await expect(meera.locator('[data-col="active-days"]')).toHaveText("2");
-  await expect(meera.locator('[data-col="level"]')).toHaveText("1");
+  // The lesson (1), its module (3) and the course (10) make 14 points: level 2.
+  await expect(meera.locator('[data-col="level"]')).toHaveText("2");
   await expect(table.locator("tr[data-member]", { hasText: "Arjun Rao" }).locator('[data-col="watch"]')).toHaveText("—");
   await page.reload();
   await expect(meera.locator('[data-col="watch"]')).toHaveText("12m");

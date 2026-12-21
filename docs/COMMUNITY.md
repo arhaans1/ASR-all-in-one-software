@@ -954,6 +954,10 @@ rule's **daily cap** is the most its net can reach in one day on the account's c
 | `event_attended` (2 minutes in the live room) | 5 |
 | `challenge_task_done` | 2 |
 | `challenge_completed` | 10 |
+| `intro_post` (the member's very first post in the portal; kept if the post is deleted) | 5 |
+| `module_completed` (every lesson of a module finished) | 3 |
+| `course_completed` (every lesson of a course finished) | 10 |
+| `replay_watched` (opened an event's replay, once per event) | 2 |
 
 - **Start fresh.** The ledger starts empty in every portal. What members had under the old live count is kept in
   `community_points_grandfather` and used only so courses unlocked by level stay unlocked (`app.member_unlock_level`).
@@ -1009,7 +1013,9 @@ Engagement page. With it on, the event page shows **Going** and reminders go onl
 ## Replays
 
 When the team first adds a replay link, it is posted once to the event's replay channel (or the community's). With the
-**Recordings** page on, `/learn/<portal>/recordings` lists every replay the member's groups have.
+**Recordings** page on, `/learn/<portal>/recordings` lists every replay the member's groups have. Replay links in the
+portal go through `/learn/<portal>/calendar/<eventId>/replay`, which records the watch and gives `replay_watched` once
+(`app.student_replay_open`, 1493) before sending the member to the replay.
 
 ## Feed widgets
 
@@ -1022,13 +1028,18 @@ uses the account's time zone.
 
 Per portal, on `community_engagement_settings`: `effort_only_mode` (off by default), `wins_channel_id` (where wins are
 posted; a channel of one of that portal's own communities, checked by `app.engagement_row_check`, and cleared when the
-channel is deleted) and `effort_only_notice` (up to 2,000 characters; null shows the default wording). Schema only so
-far: the portal and the team's settings don't read these yet.
+channel is deleted) and `effort_only_notice` (up to 2,000 characters; null shows the default wording). Set in
+**Engagement → Points → Effort-only mode** (or `set_community_effort_only`). While it's on, members see the notice on
+the Leaderboard tab (`app.student_engagement` returns `effort_only` and `effort_only_notice`), and level steps can count
+only effort: a step marked as counting a result (health numbers, money) or a custom action not marked as effort is
+refused, and turning the mode on is refused while such a step exists (the message lists them, e.g. "level 2: Hit income
+goal").
 
 ## Growth groundwork (1491/1492)
 
-Schema, row-level security and checks for the next phases; nothing in the app reads them yet, and with no rows in the
-new tables every member's points and level are what they were. Everything new points only at its own portal (foreign
+Schema, row-level security and checks for the next phases. With no rows in the new tables every member's points and
+level are what they were. Track A (below) puts levels, points, check-ins and attendance to use; rewards, locks and the
+journey (Track B) and mini apps (Track C) are still schema only. Everything new points only at its own portal (foreign
 keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a reference elsewhere, 22023 for a bad config).
 
 - **Hybrid levels**: `community_levels.unlock_mode` ('points' default, 'steps', 'both') and `required_tier_id` (a
@@ -1040,7 +1051,7 @@ keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a referen
   `app.member_gated_level` and (unlocks) the grandfathered level, so they only ever raise a level. Level 1 can't be
   gated. Course and access unlock levels now go up to 20.
 - **Points**: built-in rules `intro_post`, `module_completed`, `course_completed`, `replay_watched` (defaults 5, 3, 10,
-  2; nothing awards them yet, and `POINTS_RULES` in core doesn't list them until their phase).
+  2; awarded since 1493, see Track A).
   `community_channel_points_rules` (per channel, `counts_as_checkin`), `community_custom_point_actions`.
 - **One check-in a day**: `app.record_checkin(portal, contact, source)` ('button', 'channel_post', 'app_event') is the
   only way in: the first of the day is recorded with its source and gives `daily_check_in` once; later ones from any
@@ -1059,6 +1070,34 @@ keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a referen
   `community` / `courses`), `community_app_tiers`, `community_app_state` (16 KB a key) and `community_app_events`. The
   team writes apps; members' state and events come only from the portal's functions. In use since 1495: see
   "Mini apps" below.
+
+## Track A: levels, points and attendance (1493)
+
+- **Payouts** (`1493_community_track_a.sql`): `points_on_post` gives a channel's own rule in place of `post` and
+  `intro_post` on a member's first post in the portal; `points_on_lesson` gives `module_completed` and
+  `course_completed` and takes them back when a lesson is un-ticked. Fixed-amount awards (channel rules, custom actions)
+  go through `app.points_award_fixed` with the same once-per-source and daily-cap rules; the ledger's `rule_key` is
+  `channel:<id>` or `custom:<key>`, and the member's log reads "Post in #name" or the action's name.
+- **Channel points** (`community_channel_points_rules`): **Engagement → Points → Channel points**. A channel's points
+  and daily cap replace the usual post points there; "Counts as check-in" makes the member's post there their check-in
+  for the day through `app.record_checkin`, so the button and the post together still give `daily_check_in` once.
+- **Custom point actions** (`community_custom_point_actions`): the team names an action, its points, a daily cap and
+  whether it's effort, and gives it to a member (`app.award_custom_action`, as themselves; 42501 without moderation
+  rights, 22023 when the action is off).
+- **Levels up to 20**: each level has an unlock mode (points, steps or both) and an optional tier (a paid-programme
+  level). Level 1 is always points. Steps (`community_level_requirements`) are set per level in **Engagement → Levels
+  & badges → Level steps**; config is checked by `app.step_config_problem` (22023, e.g. "module not in this portal").
+  Saving the levels list keeps steps with their level number; deleting a level moves later levels (and their steps) down
+  one. Course, access and automation unlock levels go up to 20 (core, the course page, group courses, the workflow
+  builder and MCP). A member's level is `app.member_level`; the panel's next level is the next level points alone reach.
+- **Attendance**: on a Zoom or Meet (`link`) event, a member's Join click from 15 minutes before the start until an hour
+  after the end counts as attended (`source = 'join_click'`, `app.student_event_join`) and gives `event_attended` once.
+  After a call the team opens **Engagement → Events & replays → Attendance**, picks a past date and ticks members
+  (`source = 'manual'`, `marked_by`, `note`); `app.attendance_manual_check` refuses a date that isn't the event's, hasn't
+  started, or a member outside the event's group, and the mark gives (and on removal takes back) `event_attended`. The
+  team can remove only manual marks (not Join clicks or live-room time).
+- **MCP**: `tools-community-growth.ts` (effort-only, channel points, custom actions, level steps, event dates and
+  marking attendance); level tools take `unlock_mode` and `required_tier_id`. See docs/MCP-TOOLS.md.
 
 ## Portal menu
 

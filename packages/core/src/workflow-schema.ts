@@ -134,8 +134,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("member_inactive"), courseId: z.string().nullable(), days: z.coerce.number().int().min(1, "At least 1 day").max(365, "At most 365 days").default(7) }),
   /** A member's watched share of a lesson's video reaches `percent` (once per lesson). */
   z.object({ type: z.literal("lesson_watched"), courseId: z.string().nullable(), percent: z.coerce.number().int().min(1, "At least 1%").max(100, "At most 100%").default(50) }),
-  /** A member's community points reach level `level` (2-9; levels as in the portal's leaderboard), once per level. */
-  z.object({ type: z.literal("level_reached"), level: z.coerce.number().int().min(2, "Level 1 is where everyone starts").max(9, "Level 9 is the top").default(2) }),
+  /** A member's community points reach level `level` (2-20; levels as in the portal's leaderboard, gated levels included), once per level. */
+  z.object({ type: z.literal("level_reached"), level: z.coerce.number().int().min(2, "Level 1 is where everyone starts").max(20, "Level 20 is the top").default(2) }),
   /** The contact picked minRating..maxRating stars on a review request's private rating page (once per request). */
   z.object({
     type: z.literal("review_rated"),

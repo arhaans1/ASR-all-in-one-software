@@ -5,6 +5,7 @@ import {
   communityEvents,
   communityPosts,
   contacts,
+  profiles,
   subAccounts,
   type UserTx,
 } from "@asr/db";
@@ -625,12 +626,17 @@ export async function listEventAttendance(tx: UserTx, subAccountId: string, even
       firstSeen: communityEventAttendance.firstSeen,
       lastSeen: communityEventAttendance.lastSeen,
       seconds: communityEventAttendance.seconds,
+      /** 'youtube_live' (the live room), 'join_click' (a Zoom / Meet Join click) or 'manual' (marked by the team). */
+      source: communityEventAttendance.source,
+      note: communityEventAttendance.note,
+      markedBy: profiles.fullName,
       firstName: contacts.firstName,
       lastName: contacts.lastName,
       email: contacts.email,
     })
     .from(communityEventAttendance)
     .innerJoin(contacts, eq(contacts.id, communityEventAttendance.contactId))
+    .leftJoin(profiles, eq(profiles.id, communityEventAttendance.markedBy))
     .where(
       and(
         eq(communityEventAttendance.subAccountId, subAccountId),

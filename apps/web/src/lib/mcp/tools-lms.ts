@@ -115,7 +115,7 @@ const courseShape = {
   lessons_in_order: z.boolean().optional().describe("Each lesson opens once the ones before it are complete"),
   unlock_emails: z.boolean().optional().describe("Email members when a module opens for them by drip (on by default); they also see it under the portal's bell"),
   video_completion: z.enum(["manual", "auto", "required"]).optional().describe("Lessons with a YouTube video or video file: manual (students mark them), auto (complete when the video ends) or required (Mark as complete shows once it ends)"),
-  unlock_level: z.number().int().min(2).max(9).nullable().optional().describe("Members open the course themselves, free, once they reach this community level (2-9); null turns it off"),
+  unlock_level: z.number().int().min(2).max(20).nullable().optional().describe("Members open the course themselves, free, once they reach this community level (2-20); null turns it off"),
   complete_at_percent: z.number().int().min(50).max(100).nullable().optional().describe("A video lesson counts as complete once members have watched this share of it (50-100; 90 suggested); skipping ahead doesn't count. null turns it off"),
   modules: z.array(moduleShape).max(50).optional().describe("Modules and lessons in order. Matched by title: missing ones are added, existing ones updated; nothing is deleted."),
   group: z.boolean().optional().describe("true: give the course its own discussion group (its students join it)"),

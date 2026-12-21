@@ -505,9 +505,9 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, pr
               {trigger.type === "level_reached" ? (
                 <>
                   <div>
-                    <Label htmlFor="trig-level" hint="2 to 9">Level</Label>
+                    <Label htmlFor="trig-level" hint="2 to 20">Level</Label>
                     <Select id="trig-level" value={String(trigger.level)} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, level: Number(e.target.value) }); touch(); }}>
-                      {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]} points)</option>)}
+                      {Array.from({ length: 19 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>Level {n}{LEVEL_POINTS[n - 1] !== undefined ? ` (${LEVEL_POINTS[n - 1]} points by default)` : ""}</option>)}
                     </Select>
                   </div>
                   <p className="w-full text-xs text-muted">Runs when a member&apos;s community points reach this level: a post is 2 points, a comment 1, a like on their post 1 and a finished lesson 1. Once per member. Only levels reached while the automation is on count. Checked every few minutes.</p>

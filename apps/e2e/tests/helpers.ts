@@ -139,8 +139,20 @@ export async function nextDay(page: Page) {
   return (await days.first().getAttribute("aria-label"))!;
 }
 
+/** Closes the portal's level-up / badge celebration whenever it covers what a test clicks (a first post earns intro_post). */
+const celebrationPages = new WeakSet<Page>();
+export async function closeCelebrations(page: Page) {
+  if (celebrationPages.has(page)) return;
+  celebrationPages.add(page);
+  const dialog = page.locator("[data-celebration]");
+  await page.addLocatorHandler(dialog, async () => {
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+  });
+}
+
 /** The student asks for a sign-in link on the portal and opens it from the (mock) email. */
 export async function studentSignIn(page: Page, subAccountId: string, email: string) {
+  await closeCelebrations(page);
   await page.goto(`/learn/${subAccountId}`);
   const before = (await sentTo("ses")).length;
   await page.getByLabel("Email").fill(email);

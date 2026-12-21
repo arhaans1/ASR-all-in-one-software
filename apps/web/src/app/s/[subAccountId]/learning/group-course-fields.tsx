@@ -18,7 +18,7 @@ export function GroupCourseFields({ name, rule, level, afterDays, opensOn, empty
           <option key={r} value={r}>{GROUP_COURSE_RULE_LABEL[r]}</option>
         ))}
       </Select>
-      {mode === "level" ? <Input name="level" type="number" min={2} max={9} defaultValue={level ?? ""} placeholder="Level" aria-label={`Level for ${name}`} className="h-8 w-20 text-sm" /> : null}
+      {mode === "level" ? <Input name="level" type="number" min={2} max={20} defaultValue={level ?? ""} placeholder="Level" aria-label={`Level for ${name}`} className="h-8 w-20 text-sm" /> : null}
       {mode === "after_days" ? <Input name="afterDays" type="number" min={1} max={365} defaultValue={afterDays ?? 7} aria-label={`Days after joining for ${name}`} className="h-8 w-20 text-sm" /> : null}
       {mode === "on_date" ? <Input name="opensOn" type="date" defaultValue={opensOn ?? ""} aria-label={`Date ${name} opens`} className="h-8 w-auto text-sm" /> : null}
     </>

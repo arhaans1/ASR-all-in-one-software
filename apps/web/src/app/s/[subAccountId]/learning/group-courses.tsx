@@ -44,7 +44,7 @@ export function GroupCourseRow({
 }
 
 export const GROUP_COURSES_HELP =
-  "“Everyone in the group”: members have the course while they're in the group, straight away, a number of days after they join, or from a date (leaving takes away only what the group gave; a course they bought stays). “Unlocks at a level”: members open it themselves once they reach the level (enter 2 to 9). “Buy now”: the group shows it with its price.";
+  "“Everyone in the group”: members have the course while they're in the group, straight away, a number of days after they join, or from a date (leaving takes away only what the group gave; a course they bought stays). “Unlocks at a level”: members open it themselves once they reach the level (enter 2 to 20). “Buy now”: the group shows it with its price.";
 
 /**
  * "Add a course" on a group (courseId unset) or "Add to a group" on a course (communityId unset): pick the other one and
