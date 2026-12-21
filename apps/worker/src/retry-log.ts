@@ -24,19 +24,20 @@ import { jidDecode, type BinaryNode } from "@whiskeysockets/baileys";
 import { jidKind } from "./sent-messages";
 
 export const RETRY_LOG_MAX = 200;
-/** The marker the patch leaves in Baileys' messages-recv.js. */
-export const RETRY_PATCH_MARKER = "ASR patch (retry-to-requesting-device)";
+/** The markers the patch leaves in Baileys' messages-recv.js: resend to the asking device, and the resend's <retry t>. */
+export const RETRY_PATCH_MARKERS = ["ASR patch (retry-to-requesting-device)", "ASR patch (retry-stanza-t)"];
 
 export type RetryStep = "receipt" | "lookup" | "accepted" | "resend" | "session" | "skipped" | "error";
 export type RetryEvent = { at: string; step: RetryStep; id: string | null; detail: string };
 
 let patched: boolean | undefined;
-/** Whether the installed Baileys answers a retry to the asking device only (the patch is applied). */
+/** Whether the installed Baileys answers a retry to the asking device only, with its <retry t> (the patch is applied). */
 export function baileysRetryPatched(): boolean {
   if (patched === undefined) {
     try {
       const main = createRequire(import.meta.url).resolve("@whiskeysockets/baileys");
-      patched = readFileSync(join(dirname(main), "Socket", "messages-recv.js"), "utf8").includes(RETRY_PATCH_MARKER);
+      const source = readFileSync(join(dirname(main), "Socket", "messages-recv.js"), "utf8");
+      patched = RETRY_PATCH_MARKERS.every((marker) => source.includes(marker));
     } catch {
       patched = false;
     }
