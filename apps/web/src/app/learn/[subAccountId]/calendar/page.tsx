@@ -201,7 +201,7 @@ function Completed({ cards, base, color, timezone, eventHref }: { cards: EventCa
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {c.replay_url ? (
-                <a href={c.replay_url} target="_blank" rel="noopener noreferrer" data-replay className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control,12px)] bg-[var(--primary)] px-3.5 text-sm font-semibold text-[var(--primary-fg)] hover:opacity-90">
+                <a href={`${base}/calendar/${c.id}/replay`} target="_blank" rel="noopener noreferrer" data-replay className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control,12px)] bg-[var(--primary)] px-3.5 text-sm font-semibold text-[var(--primary-fg)] hover:opacity-90">
                   <PlayCircle className="size-4" aria-hidden="true" /> Watch the replay
                 </a>
               ) : (

@@ -84,6 +84,11 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
   return (
     <section aria-labelledby="my-points" data-my-points className={`${eCard} p-5`}>
       <h2 id="my-points" className="text-[15px] font-semibold">My points</h2>
+      {e.effort_only && e.effort_only_notice ? (
+        <p data-effort-only className={`mt-1.5 text-sm whitespace-pre-line ${eMuted}`}>
+          {e.effort_only_notice}
+        </p>
+      ) : null}
       <div className="mt-2 flex items-end justify-between gap-3">
         <p>
           <span data-my-total className="text-3xl font-bold tabular-nums">{points}</span>{" "}

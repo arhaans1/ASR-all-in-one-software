@@ -2,12 +2,23 @@ import {
   BADGE_CRITERIA,
   BADGE_CRITERIA_LABELS,
   CHALLENGE_STATUSES,
+  describeLevelStep,
   engagementPickers,
+  eventAttendanceFor,
   getChallenge,
   getEngagementSettings,
   getLevels,
   getPointsRules,
+  LEVEL_STEP_KINDS,
+  LEVEL_STEP_LABELS,
+  LEVEL_UNLOCK_MODE_LABELS,
+  LEVEL_UNLOCK_MODES,
+  levelStepPickers,
   listBadges,
+  listChannelPointsRules,
+  listCustomPointActions,
+  listLevelSteps,
+  pastEventDates,
   listChallengeProgress,
   listChallenges,
   listCommunityTeamMembers,
@@ -23,7 +34,17 @@ import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../access";
 import {
   adjustPointsAction,
+  attendanceAction,
+  awardActionAction,
   awardBadgeAction,
+  channelRuleAction,
+  customActionAction,
+  deleteChannelRuleAction,
+  deleteCustomActionAction,
+  deleteLevelStepAction,
+  effortOnlyAction,
+  levelStepAction,
+  unmarkAttendanceAction,
   badgeAction,
   challengeAction,
   challengeStatusAction,
@@ -41,6 +62,7 @@ import {
   teamMembersAction,
   widgetsAction,
 } from "./actions";
+import { LevelStepForm } from "./level-step-form";
 
 export const metadata = { title: "Engagement · Courses & Community" };
 
@@ -62,7 +84,7 @@ const dt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", ye
  * live room and replays, the feed widgets and the moderation queue, for the community being worked on. People with
  * Community; changes need "Moderate the community" (or an account admin), which RLS checks.
  */
-export default async function EngagementPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ tab?: string; c?: string }> }) {
+export default async function EngagementPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ tab?: string; c?: string; attend?: string; at?: string }> }) {
   const { subAccountId: sub } = await params;
   const sp = await searchParams;
   const ctx = await requireLearning(sub);
@@ -73,12 +95,25 @@ export default async function EngagementPage({ params, searchParams }: { params:
   const body = await asPortalUser(portalId, async (tx) => {
     switch (tab) {
       case "points": {
-        const [rules, pickers, settings] = await Promise.all([getPointsRules(tx, sub, portalId), engagementPickers(tx, sub, portalId), getEngagementSettings(tx, sub, portalId)]);
-        return <PointsTab sub={sub} rules={rules} members={pickers.members} checkins={settings.checkinsEnabled} />;
+        const [rules, pickers, settings, channelRules, actions] = await Promise.all([
+          getPointsRules(tx, sub, portalId),
+          engagementPickers(tx, sub, portalId),
+          getEngagementSettings(tx, sub, portalId),
+          listChannelPointsRules(tx, sub, portalId),
+          listCustomPointActions(tx, sub, portalId),
+        ]);
+        return <PointsTab sub={sub} rules={rules} pickers={pickers} settings={settings} channelRules={channelRules} actions={actions} />;
       }
       case "levels": {
-        const [levels, badges, pickers] = await Promise.all([getLevels(tx, sub, portalId), listBadges(tx, sub, portalId), engagementPickers(tx, sub, portalId)]);
-        return <LevelsTab sub={sub} levels={levels} badges={badges} members={pickers.members} />;
+        const [levels, badges, pickers, steps, stepPickers, settings] = await Promise.all([
+          getLevels(tx, sub, portalId),
+          listBadges(tx, sub, portalId),
+          engagementPickers(tx, sub, portalId),
+          listLevelSteps(tx, sub, portalId),
+          levelStepPickers(tx, sub, portalId),
+          getEngagementSettings(tx, sub, portalId),
+        ]);
+        return <LevelsTab sub={sub} levels={levels} badges={badges} members={pickers.members} steps={steps} stepPickers={stepPickers} effortOnly={settings.effortOnlyMode} />;
       }
       case "teams": {
         const [teams, pickers] = await Promise.all([listCommunityTeams(tx, sub, portalId), engagementPickers(tx, sub, portalId)]);
@@ -93,7 +128,14 @@ export default async function EngagementPage({ params, searchParams }: { params:
       }
       case "events": {
         const [pickers, settings] = await Promise.all([engagementPickers(tx, sub, portalId), getEngagementSettings(tx, sub, portalId)]);
-        return <EventsTab sub={sub} pickers={pickers} settings={settings} />;
+        const event = sp.attend && /^[0-9a-f-]{36}$/i.test(sp.attend) ? pickers.events.find((e) => e.id === sp.attend) : undefined;
+        if (event) {
+          const dates = await pastEventDates(tx, event.id);
+          const at = dates.find((d) => d.toISOString() === sp.at) ?? dates[0] ?? null;
+          const list = at ? await eventAttendanceFor(tx, sub, event.id, at) : [];
+          return <AttendancePanel sub={sub} base={base} event={event} dates={dates} at={at} list={list} members={pickers.members} />;
+        }
+        return <EventsTab sub={sub} base={base} pickers={pickers} settings={settings} />;
       }
       case "widgets": {
         const settings = await getEngagementSettings(tx, sub, portalId);
@@ -131,9 +173,65 @@ function MemberSelect({ members, name = "contactId", label = "Member" }: { membe
 
 // ── Points ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function PointsTab({ sub, rules, members, checkins }: { sub: string; rules: Awaited<ReturnType<typeof getPointsRules>>; members: Member[]; checkins: boolean }) {
+function PointsTab({
+  sub,
+  rules,
+  pickers,
+  settings,
+  channelRules,
+  actions,
+}: {
+  sub: string;
+  rules: Awaited<ReturnType<typeof getPointsRules>>;
+  pickers: Awaited<ReturnType<typeof engagementPickers>>;
+  settings: Awaited<ReturnType<typeof getEngagementSettings>>;
+  channelRules: Awaited<ReturnType<typeof listChannelPointsRules>>;
+  actions: Awaited<ReturnType<typeof listCustomPointActions>>;
+}) {
+  const members = pickers.members;
+  const checkins = settings.checkinsEnabled;
+  const ruled = new Set(channelRules.map((r) => r.channelId));
   return (
     <div className="grid gap-6">
+      <Card data-testid="effort-only">
+        <CardHeader
+          title={
+            <span className="flex items-center gap-2">
+              Effort-only mode {settings.effortOnlyMode ? <Badge tone="success">On</Badge> : null}
+            </span>
+          }
+          description="For health, fertility, weight-loss or money programmes: points, levels and badges reward showing up and doing the work, never personal results like weight lost or money made. While it's on, level steps can only count effort. Members see your note on their points panel."
+        />
+        <CardBody>
+          <ActionForm action={effortOnlyAction.bind(null, sub)} className="grid gap-3">
+            <Checkbox name="effortOnlyMode" defaultChecked={settings.effortOnlyMode} label="Reward effort only" />
+            <SelectField label="Where members share their wins (optional)" name="winsChannelId" defaultValue={settings.winsChannelId ?? ""} id="effort-wins">
+              <option value="">None</option>
+              {pickers.channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.community} · #{c.name}
+                </option>
+              ))}
+            </SelectField>
+            <div>
+              <label htmlFor="effort-notice" className="mb-1.5 block text-sm font-medium text-ink">
+                Note to members
+              </label>
+              <Textarea
+                id="effort-notice"
+                name="effortOnlyNotice"
+                rows={3}
+                maxLength={2000}
+                defaultValue={settings.effortOnlyNotice ?? ""}
+                placeholder="Here we celebrate effort: every check-in, lesson and live call counts. Everyone's journey is different, so results are never ranked."
+              />
+            </div>
+            <div>
+              <SubmitButton variant="secondary">Save</SubmitButton>
+            </div>
+          </ActionForm>
+        </CardBody>
+      </Card>
       <Card>
         <CardHeader
           title="How members earn points"
@@ -176,6 +274,113 @@ function PointsTab({ sub, rules, members, checkins }: { sub: string; rules: Awai
           </div>
         </ActionForm>
       </Card>
+      <Card data-testid="channel-points">
+        <CardHeader
+          title="Channel points"
+          description="Posting in one of these channels earns its own points instead of “Write a post” (0 is fine for a channel that's only for check-ins). Tick “Check-in” to make a member's post there their daily check-in: it counts once a day, together with the check-in button, never double."
+        />
+        {channelRules.length ? (
+          <ul className="divide-y divide-line">
+            {channelRules.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-end gap-3 px-5 py-3">
+                <ActionForm action={channelRuleAction.bind(null, sub)} className="grid flex-1 gap-3 sm:grid-cols-[1fr_6rem_7rem_auto_auto] sm:items-end">
+                  <input type="hidden" name="channelId" value={r.channelId} />
+                  <p className="text-sm font-medium text-ink">
+                    {r.communityName} · #{r.channelName}
+                  </p>
+                  <Field label="Points" name="points" type="number" min={0} max={1000} defaultValue={r.points} id={`cr-points-${r.id}`} />
+                  <Field label="Daily cap" name="dailyCap" type="number" min={0} defaultValue={r.dailyCap ?? ""} placeholder="No cap" id={`cr-cap-${r.id}`} />
+                  <div className="flex flex-col gap-1">
+                    <Checkbox name="enabled" defaultChecked={r.enabled} label="On" />
+                    <Checkbox name="countsAsCheckin" defaultChecked={r.countsAsCheckin} label="Check-in" />
+                  </div>
+                  <SubmitButton variant="secondary" size="sm">
+                    Save
+                  </SubmitButton>
+                </ActionForm>
+                <ActionForm action={deleteChannelRuleAction.bind(null, sub, r.channelId)}>
+                  <SubmitButton variant="ghost" size="sm" confirm={`Remove the points rule for #${r.channelName}?`}>
+                    Remove
+                  </SubmitButton>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <CardBody>
+          <ActionForm action={channelRuleAction.bind(null, sub)} resetOnSuccess className="grid gap-3 sm:grid-cols-[1fr_6rem_7rem_auto_auto] sm:items-end">
+            <SelectField label="Channel" name="channelId" required defaultValue="" id="cr-new-channel">
+              <option value="" disabled>
+                Pick a channel
+              </option>
+              {pickers.channels
+                .filter((c) => !ruled.has(c.id))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.community} · #{c.name}
+                  </option>
+                ))}
+            </SelectField>
+            <Field label="Points" name="points" type="number" min={0} max={1000} defaultValue={3} id="cr-new-points" />
+            <Field label="Daily cap" name="dailyCap" type="number" min={0} placeholder="No cap" id="cr-new-cap" />
+            <Checkbox name="countsAsCheckin" label="Check-in" />
+            <SubmitButton variant="secondary">Add</SubmitButton>
+          </ActionForm>
+        </CardBody>
+      </Card>
+      <Card data-testid="custom-actions">
+        <CardHeader
+          title="Custom point actions"
+          description="Your own reasons to give points, like “Shared a win” or “Booked a 1:1”: set the points once, then give them to members in one click. Level steps can count them. Mark an action as a result (not effort) if it counts something like weight lost or money made: in effort-only mode those can't be level steps."
+        />
+        {actions.length ? (
+          <ul className="divide-y divide-line">
+            {actions.map((a) => (
+              <li key={a.id} className="px-5 py-3">
+                <details>
+                  <summary className="flex cursor-pointer flex-wrap items-center gap-2">
+                    <span className="font-medium text-ink">{a.label}</span>
+                    <Badge>{a.points} pts</Badge>
+                    {a.dailyCap ? <span className="text-xs text-muted">cap {a.dailyCap}/day</span> : null}
+                    {a.isEffortOnly ? null : <Badge tone="warning">Counts a result</Badge>}
+                    {a.enabled ? null : <Badge tone="warning">Off</Badge>}
+                  </summary>
+                  <div className="mt-3 grid gap-3">
+                    <CustomActionForm sub={sub} a={a} />
+                    <ActionForm action={deleteCustomActionAction.bind(null, sub, a.id)}>
+                      <SubmitButton variant="ghost" size="sm" confirm={`Delete "${a.label}"? Points already given stay.`}>
+                        Delete action
+                      </SubmitButton>
+                    </ActionForm>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <CardBody className="grid gap-6">
+          <CustomActionForm sub={sub} />
+          {actions.some((a) => a.enabled) ? (
+            <ActionForm action={awardActionAction.bind(null, sub)} resetOnSuccess className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end" data-testid="give-action">
+              <SelectField label="Give" name="actionKey" required defaultValue="" id="give-action-key">
+                <option value="" disabled>
+                  Pick an action
+                </option>
+                {actions
+                  .filter((a) => a.enabled)
+                  .map((a) => (
+                    <option key={a.id} value={a.actionKey}>
+                      {a.label} ({a.points} pts)
+                    </option>
+                  ))}
+              </SelectField>
+              <MemberSelect members={members} label="To" />
+              <Field label="Note" name="note" maxLength={200} placeholder="Shared their first sale" id="give-action-note" />
+              <SubmitButton variant="secondary">Give</SubmitButton>
+            </ActionForm>
+          ) : null}
+        </CardBody>
+      </Card>
       <Card>
         <CardHeader title="Add or take away points" description="For something done outside the portal. The member sees your note in their points log." />
         <CardBody>
@@ -191,17 +396,55 @@ function PointsTab({ sub, rules, members, checkins }: { sub: string; rules: Awai
   );
 }
 
+function CustomActionForm({ sub, a }: { sub: string; a?: Awaited<ReturnType<typeof listCustomPointActions>>[number] }) {
+  const id = a?.id ?? "new";
+  return (
+    <ActionForm action={customActionAction.bind(null, sub)} resetOnSuccess={!a} className="grid gap-3 sm:grid-cols-[1fr_6rem_7rem]">
+      {a ? <input type="hidden" name="id" value={a.id} /> : null}
+      <Field label="Action" name="label" required maxLength={60} defaultValue={a?.label ?? ""} placeholder="Shared a win" id={`ca-label-${id}`} />
+      <Field label="Points" name="points" type="number" min={1} max={1000} required defaultValue={a?.points ?? 5} id={`ca-points-${id}`} />
+      <Field label="Daily cap" name="dailyCap" type="number" min={0} defaultValue={a?.dailyCap ?? ""} placeholder="No cap" id={`ca-cap-${id}`} />
+      <Field label="Description" name="description" maxLength={300} defaultValue={a?.description ?? ""} className="sm:col-span-3" id={`ca-desc-${id}`} />
+      <Checkbox name="isEffortOnly" defaultChecked={a?.isEffortOnly ?? true} label="Counts effort (not a result like weight lost or money made)" className="sm:col-span-3" />
+      {a ? <Checkbox name="enabled" defaultChecked={a.enabled} label="On" className="sm:col-span-3" /> : null}
+      <div className="sm:col-span-3">
+        <SubmitButton variant={a ? "secondary" : "primary"}>{a ? "Save action" : "Add action"}</SubmitButton>
+      </div>
+    </ActionForm>
+  );
+}
+
 // ── Levels & badges ─────────────────────────────────────────────────────────────────────────────────────────────
 
-function LevelsTab({ sub, levels, badges, members }: { sub: string; levels: Awaited<ReturnType<typeof getLevels>>; badges: Awaited<ReturnType<typeof listBadges>>; members: Member[] }) {
-  const rows = [...levels.levels, ...Array.from({ length: Math.max(0, 12 - levels.levels.length) }, () => null)].slice(0, 20);
+function LevelsTab({
+  sub,
+  levels,
+  badges,
+  members,
+  steps,
+  stepPickers,
+  effortOnly,
+}: {
+  sub: string;
+  levels: Awaited<ReturnType<typeof getLevels>>;
+  badges: Awaited<ReturnType<typeof listBadges>>;
+  members: Member[];
+  steps: Awaited<ReturnType<typeof listLevelSteps>>;
+  stepPickers: Awaited<ReturnType<typeof levelStepPickers>>;
+  effortOnly: boolean;
+}) {
+  const rows = [...levels.levels, ...Array.from({ length: Math.max(0, Math.min(20, levels.levels.length + 3) - levels.levels.length) }, () => null)].slice(0, 20);
   const manual = badges.filter((b) => b.criteria === "manual");
+  const stepLevels = levels.custom ? levels.levels.filter((l) => l.unlockMode !== "points") : [];
+  const names: Record<string, string> = Object.fromEntries(
+    [...stepPickers.modules, ...stepPickers.courses, ...stepPickers.lessons, ...stepPickers.channels.map((c) => ({ ...c, name: c.name.split(" · #").pop() ?? c.name })), ...stepPickers.challenges, ...stepPickers.actions].map((o) => [o.id, o.name]),
+  );
   return (
     <div className="grid gap-6">
       <Card>
         <CardHeader
           title="Levels"
-          description={`${levels.custom ? "Your own levels." : "The default nine levels."} Level 1 starts at 0 points; each next level needs more. Members who were already higher before points started fresh keep their old level for unlocking courses.`}
+          description={`${levels.custom ? "Your own levels." : "The default nine levels."} Up to 20. Level 1 starts at 0 points; each next points level needs more. A level can unlock by points, by steps (finish a module, check in 7 days in a row…) or both, and can be for a paid tier only. Members who were already higher before points started fresh keep their old level for unlocking courses.`}
           actions={
             levels.custom ? (
               <ActionForm action={resetLevelsAction.bind(null, sub)}>
@@ -215,16 +458,80 @@ function LevelsTab({ sub, levels, badges, members }: { sub: string; levels: Awai
         <CardBody>
           <ActionForm action={levelsAction.bind(null, sub)} className="space-y-3">
             <div className="grid gap-2" data-testid="levels">
+              <div className="hidden grid-cols-[3rem_1fr_7rem_9rem_10rem] gap-2 text-xs font-medium text-muted sm:grid">
+                <span />
+                <span>Name</span>
+                <span>Points</span>
+                <span>Unlocks by</span>
+                <span>Only for tier</span>
+              </div>
               {rows.map((l, i) => (
-                <div key={i} className="grid grid-cols-[3rem_1fr_8rem] items-center gap-2">
+                <div key={i} className="grid grid-cols-[3rem_1fr_7rem] items-center gap-2 sm:grid-cols-[3rem_1fr_7rem_9rem_10rem]">
                   <span className="text-sm text-muted">#{i + 1}</span>
                   <Input name={`name_${i + 1}`} defaultValue={l?.name ?? ""} placeholder={i === 0 ? "Newcomer" : "Leave empty to skip"} maxLength={40} aria-label={`Level ${i + 1} name`} />
                   <Input type="number" name={`min_${i + 1}`} defaultValue={l ? l.minPoints : ""} min={0} readOnly={i === 0} placeholder="Points" aria-label={`Level ${i + 1} points`} />
+                  {i === 0 ? (
+                    <span className="hidden text-xs text-muted sm:block">Everyone starts here</span>
+                  ) : (
+                    <Select name={`mode_${i + 1}`} defaultValue={l?.unlockMode ?? "points"} aria-label={`Level ${i + 1} unlocks by`}>
+                      {LEVEL_UNLOCK_MODES.map((m) => (
+                        <option key={m} value={m}>
+                          {LEVEL_UNLOCK_MODE_LABELS[m]}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                  {i === 0 ? null : (
+                    <Select name={`tier_${i + 1}`} defaultValue={l?.requiredTierId ?? ""} aria-label={`Level ${i + 1} only for tier`}>
+                      <option value="">Anyone</option>
+                      {stepPickers.tiers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
                 </div>
               ))}
             </div>
             <SubmitButton>Save levels</SubmitButton>
           </ActionForm>
+        </CardBody>
+      </Card>
+
+      <Card data-testid="level-steps">
+        <CardHeader
+          title="Level steps"
+          description={`For levels that unlock by “Steps” or “Points and steps”: the member reaches the level once every step is done (and, for a tier level, while they hold that tier or a higher one). Levels reached this way only ever raise a member's level.${effortOnly ? " Effort-only mode is on: steps can only count effort." : ""}`}
+        />
+        {steps.length ? (
+          <ul className="divide-y divide-line">
+            {steps.map((st) => (
+              <li key={st.id} className="flex flex-wrap items-center gap-2 px-5 py-3">
+                <Badge>Level {st.level}</Badge>
+                <span className="min-w-0 flex-1 text-sm text-ink">{describeLevelStep(st, names)}</span>
+                {st.effortOnlySafe ? null : <Badge tone="warning">Counts a result</Badge>}
+                <ActionForm action={deleteLevelStepAction.bind(null, sub, st.id)}>
+                  <SubmitButton variant="ghost" size="sm">
+                    Remove
+                  </SubmitButton>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <CardBody>
+          {stepLevels.length ? (
+            <LevelStepForm
+              action={levelStepAction.bind(null, sub)}
+              levels={stepLevels.map((l) => ({ level: l.level, name: l.name }))}
+              kinds={LEVEL_STEP_KINDS.map((k) => ({ key: k, label: LEVEL_STEP_LABELS[k] }))}
+              options={stepPickers}
+              effortOnly={effortOnly}
+            />
+          ) : (
+            <p className="text-sm text-muted">Set a level above to unlock by “Steps” or “Points and steps” and save, then add its steps here.</p>
+          )}
         </CardBody>
       </Card>
 
@@ -541,7 +848,17 @@ function ChallengeForm({ sub, c }: { sub: string; c?: NonNullable<Awaited<Return
 
 // ── Events & replays ────────────────────────────────────────────────────────────────────────────────────────────
 
-function EventsTab({ sub, pickers, settings }: { sub: string; pickers: Awaited<ReturnType<typeof engagementPickers>>; settings: Awaited<ReturnType<typeof getEngagementSettings>> }) {
+function EventsTab({
+  sub,
+  base,
+  pickers,
+  settings,
+}: {
+  sub: string;
+  base: string;
+  pickers: Awaited<ReturnType<typeof engagementPickers>>;
+  settings: Awaited<ReturnType<typeof getEngagementSettings>>;
+}) {
   const channelOptions = (
     <>
       <option value="">None</option>
@@ -571,7 +888,10 @@ function EventsTab({ sub, pickers, settings }: { sub: string; pickers: Awaited<R
       </Card>
       {pickers.events.length ? (
         <Card>
-          <CardHeader title="Events" description="Add a cover, RSVPs, a YouTube live room or a replay to an event. Create events in a community's Events tab." />
+          <CardHeader
+            title="Events"
+            description="Add a cover, RSVPs, a YouTube live room or a replay to an event. Create events in a community's Events tab. Attendance counts by itself in a YouTube live room (2 minutes watched) and when a member clicks Join on a Zoom or Meet link from 15 minutes before it starts; after a call, use “Attendance” to add the rest."
+          />
           <ul className="divide-y divide-line" data-testid="engagement-events">
             {pickers.events.map((e) => (
               <li key={e.id} className="px-5 py-4" data-event-admin={e.id}>
@@ -585,6 +905,9 @@ function EventsTab({ sub, pickers, settings }: { sub: string; pickers: Awaited<R
                     {e.joinType === "youtube_live" ? <Badge tone="brand">YouTube Live</Badge> : null}
                     {e.rsvpEnabled ? <Badge>RSVPs</Badge> : null}
                     {e.replayUrl ? <Badge tone="success">Replay</Badge> : null}
+                    <Link href={`${base}?tab=events&attend=${e.id}`} className="ml-auto text-sm text-brand hover:underline" data-attendance-link={e.id}>
+                      Attendance
+                    </Link>
                   </summary>
                   <ActionForm action={eventLiveAction.bind(null, sub, e.id)} className="mt-3 grid gap-3 sm:grid-cols-2">
                     <SelectField label="Members join by" name="joinType" defaultValue={e.joinType} id={`ev-join-${e.id}`}>
@@ -620,6 +943,109 @@ function EventsTab({ sub, pickers, settings }: { sub: string; pickers: Awaited<R
           Create events in a community&apos;s Events tab, then add RSVPs, a live room or a replay here.
         </EmptyState>
       )}
+    </div>
+  );
+}
+
+const SOURCE_LABELS: Record<string, string> = { youtube_live: "Live room", join_click: "Clicked Join", manual: "Marked by the team" };
+
+function AttendancePanel({
+  sub,
+  base,
+  event,
+  dates,
+  at,
+  list,
+  members,
+}: {
+  sub: string;
+  base: string;
+  event: Awaited<ReturnType<typeof engagementPickers>>["events"][number];
+  dates: Date[];
+  at: Date | null;
+  list: Awaited<ReturnType<typeof eventAttendanceFor>>;
+  members: Member[];
+}) {
+  const here = new Set(list.map((a) => a.contactId));
+  const iso = at?.toISOString() ?? "";
+  return (
+    <div className="grid gap-6" data-attendance={event.id}>
+      <Link href={`${base}?tab=events`} className="text-sm text-brand hover:underline">
+        ← All events
+      </Link>
+      <Card>
+        <CardHeader
+          title={`Attendance: ${event.title}`}
+          description="Each member counted once per date earns “Join a live event” points (and counts for level steps and badges). Taking someone off the list takes those points back; attendance the live room or a Join click recorded stays."
+        />
+        {dates.length ? (
+          <CardBody className="flex flex-wrap gap-2">
+            {dates.map((d) => (
+              <Link
+                key={d.toISOString()}
+                href={`${base}?tab=events&attend=${event.id}&at=${encodeURIComponent(d.toISOString())}`}
+                className={`rounded-full border px-3 py-1 text-sm ${d.toISOString() === iso ? "border-brand bg-brand/10 text-brand" : "border-line text-muted hover:text-ink"}`}
+              >
+                {dt.format(d)}
+              </Link>
+            ))}
+          </CardBody>
+        ) : (
+          <CardBody>
+            <p className="text-sm text-muted">This event hasn&apos;t started yet. Mark attendance once a date has begun.</p>
+          </CardBody>
+        )}
+      </Card>
+      {at ? (
+        <>
+          <Card>
+            <CardHeader title={`Counted for ${dt.format(at)}`} description={`${list.length} ${list.length === 1 ? "member" : "members"}`} />
+            {list.length ? (
+              <ul className="divide-y divide-line" data-testid="attendance-list">
+                {list.map((a) => (
+                  <li key={a.contactId} className="flex flex-wrap items-center gap-2 px-5 py-2.5">
+                    <span className="min-w-0 flex-1 text-sm text-ink">{[a.firstName, a.lastName].filter(Boolean).join(" ") || a.email || "Member"}</span>
+                    <Badge>{SOURCE_LABELS[a.source] ?? a.source}</Badge>
+                    {a.markedBy ? <span className="text-xs text-muted">by {a.markedBy}</span> : null}
+                    {a.note ? <span className="text-xs text-muted">“{a.note}”</span> : null}
+                    {a.source === "manual" ? (
+                      <ActionForm action={unmarkAttendanceAction.bind(null, sub, event.id, iso, a.contactId)}>
+                        <SubmitButton variant="ghost" size="sm">
+                          Remove
+                        </SubmitButton>
+                      </ActionForm>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <CardBody>
+                <p className="text-sm text-muted">No one counted yet.</p>
+              </CardBody>
+            )}
+          </Card>
+          <Card>
+            <CardHeader title="Mark who was there" description="Tick everyone who attended this date, then save. Members of the event's group only." />
+            <CardBody>
+              <ActionForm action={attendanceAction.bind(null, sub, event.id, iso)} className="space-y-3">
+                {members.filter((m) => !here.has(m.id)).length ? (
+                  <div className="grid max-h-80 gap-1 overflow-y-auto rounded-lg border border-line p-2 sm:grid-cols-2">
+                    {members
+                      .filter((m) => !here.has(m.id))
+                      .map((m) => (
+                        <Checkbox key={m.id} name="contactId" value={m.id} label={m.name} className="min-h-9" />
+                      ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">Everyone is already counted.</p>
+                )}
+                <Field label="Note (optional)" name="note" maxLength={200} placeholder="On the Zoom call" id="attend-note" />
+                <SubmitButton>Save attendance</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        </>
+      ) : null}
     </div>
   );
 }

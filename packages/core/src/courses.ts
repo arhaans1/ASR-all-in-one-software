@@ -106,8 +106,8 @@ export const courseDetailsInput = z.object({
   videoCompletion: z.enum(VIDEO_COMPLETION).optional(),
   /** A video lesson is complete once this share of it has been watched (50-100); null turns it off (docs/COURSES.md "Watch time"). */
   completeAtPercent: z.coerce.number().int().min(50, "Pick 50% to 100%").max(100, "Pick 50% to 100%").nullable().optional(),
-  /** Members open the course themselves at this community level (2-9); null turns it off (docs/COURSES.md "Unlock at a level"). */
-  unlockLevel: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
+  /** Members open the course themselves at this community level (2-20); null turns it off (docs/COURSES.md "Unlock at a level"). */
+  unlockLevel: z.coerce.number().int().min(2, "Pick a level from 2 to 20").max(20, "Pick a level from 2 to 20").nullable().optional(),
 });
 
 export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
@@ -132,7 +132,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
     .catch(denied);
 }
 
-/** Members open the course themselves at this community level (2-9), or not (null); docs/COURSES.md "Who gets a course". */
+/** Members open the course themselves at this community level (2-20), or not (null); docs/COURSES.md "Who gets a course". */
 export async function setCourseUnlockLevel(tx: UserTx, subAccountId: string, courseId: string, level: number | null) {
   const v = courseDetailsInput.shape.unlockLevel.parse(level);
   await tx.update(courses).set({ unlockLevel: v ?? null }).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);

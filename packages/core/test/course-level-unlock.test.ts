@@ -51,9 +51,9 @@ afterAll(async () => {
 });
 
 describe("Unlock at a level", () => {
-  it("is a level from 2 to 9 on the course", async () => {
-    await expect(publish(vipId, "VIP masterclass", 1)).rejects.toThrow("Pick a level from 2 to 9");
-    await expect(publish(vipId, "VIP masterclass", 10)).rejects.toThrow("Pick a level from 2 to 9");
+  it("is a level from 2 to 20 on the course", async () => {
+    await expect(publish(vipId, "VIP masterclass", 1)).rejects.toThrow("Pick a level from 2 to 20");
+    await expect(publish(vipId, "VIP masterclass", 21)).rejects.toThrow("Pick a level from 2 to 20");
     await publish(vipId, "VIP masterclass", 2);
     expect((await as(owner, (tx) => getCourse(tx, subAccountId, vipId)))!.unlockLevel).toBe(2);
   });
@@ -61,9 +61,9 @@ describe("Unlock at a level", () => {
   it("opens once the member reaches the level, and only then", async () => {
     expect(await server((tx) => studentLevelUnlocks(tx, subAccountId, contactId))).toEqual({ points: 0, level: 1, courses: { [vipId]: 2 } });
     expect(await server((tx) => studentUnlockCourse(tx, subAccountId, contactId, vipId))).toBe("level");
-    // Five finished lessons are five points: level 2.
+    // Five finished lessons are five points, and finishing their module and course 3 and 10 more: level 2.
     for (const l of lessons) await server((tx) => setLessonDone(tx, subAccountId, contactId, l, true));
-    expect(await server((tx) => studentLevelUnlocks(tx, subAccountId, contactId))).toEqual({ points: 5, level: 2, courses: { [vipId]: 2 } });
+    expect(await server((tx) => studentLevelUnlocks(tx, subAccountId, contactId))).toEqual({ points: 18, level: 2, courses: { [vipId]: 2 } });
     expect(await server((tx) => studentUnlockCourse(tx, subAccountId, contactId, vipId))).toBe("unlocked");
     expect((await server((tx) => studentCourse(tx, subAccountId, contactId, vipId)))?.title).toBe("VIP masterclass");
     const [e] = await t.admin.select().from(courseEnrollments).where(and(eq(courseEnrollments.courseId, vipId), eq(courseEnrollments.contactId, contactId)));

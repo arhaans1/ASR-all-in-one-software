@@ -21,6 +21,7 @@ import {
   sendReplyNotice,
   setEnrollmentStatus,
   setLessonDone,
+  setPointsRules,
   studentLeaderboard,
   studentMembers,
   studentProfile,
@@ -87,6 +88,8 @@ describe("points, levels and the leaderboard", () => {
   });
 
   it("counts posts, comments, likes received and finished lessons", async () => {
+    // Only these four here: the introduction, module and course rules are off (they have their own tests).
+    await as((tx) => setPointsRules(tx, scope(), ["intro_post", "module_completed", "course_completed"].map((key) => ({ key: key as "intro_post", enabled: false }))));
     // Priya: 2 posts (4) + 2 lessons (2) + 2 likes from others (2) = 8. Asha: 1 comment (1). Ravi: nothing.
     const p1 = await server((tx) => createMemberPost(tx, subAccountId, priya, { channelId: generalChannel, title: "Hi", body: "Hello all" }));
     await server((tx) => createMemberPost(tx, subAccountId, priya, { channelId: generalChannel, title: "", body: "Week 1 done" }));
