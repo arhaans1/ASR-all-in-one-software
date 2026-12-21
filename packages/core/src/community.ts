@@ -499,6 +499,15 @@ export type FeedChannel = {
   read_only_note?: string | null;
   /** This member may post here (team, read-only and tier rules applied). */
   can_post?: boolean;
+  /** What opens the channel when the member can't read it yet (docs/COMMUNITY.md "Channel read locks"); null when open. */
+  lock?: MemberChannelLock | null;
+};
+/** A channel the member can't read yet: the tiers that open it, or the points reward that does, and their points. */
+export type MemberChannelLock = {
+  mode: "tier" | "points_reward";
+  tiers: { id: string; name: string }[] | null;
+  reward: { id: string; name: string; min_points: number } | null;
+  my_points: number;
 };
 export type PinnedChannelPost = { id: string; channel_id: string; title: string | null; body: string; image_url: string | null; created_at: string; author: Author };
 export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: FeedChannel[]; /** The selected channel's pinned post. */ pinned_post?: PinnedChannelPost | null; posts: FeedPost[]; /** The page shown (1156). */ sort?: FeedSort; offset?: number; has_more?: boolean };

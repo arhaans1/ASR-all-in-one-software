@@ -923,6 +923,8 @@ export type ChannelInfo = {
   members: number;
   muted: boolean;
   people: { contact_id: string; name: string; team: boolean }[];
+  /** What opens the channel when the member can't read it yet; null when open. */
+  lock?: import("./community").MemberChannelLock | null;
 };
 export async function channelInfo(tx: UserTx, sub: string, contactId: string, channelId: string) {
   return UUID.test(channelId) ? one<ChannelInfo>(tx, sql`app.student_channel_info(${sub}::uuid, ${contactId}::uuid, ${channelId}::uuid)`) : null;

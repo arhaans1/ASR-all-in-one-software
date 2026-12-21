@@ -1038,9 +1038,9 @@ goal").
 ## Growth groundwork (1491/1492)
 
 Schema, row-level security and checks for the next phases. With no rows in the new tables every member's points and
-level are what they were. Track A (below) puts levels, points, check-ins and attendance to use; rewards, locks and the
-journey (Track B) and mini apps (Track C) are still schema only. Everything new points only at its own portal (foreign
-keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a reference elsewhere, 22023 for a bad config).
+level are what they were. Track A (below) puts levels, points, check-ins and attendance to use, Track B (1494, below)
+rewards, locks and the journey, and Track C (1495, "Mini apps" below) mini apps. Everything new points only at its own
+portal (foreign keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a reference elsewhere, 22023 for a bad config).
 
 - **Hybrid levels**: `community_levels.unlock_mode` ('points' default, 'steps', 'both') and `required_tier_id` (a
   paid-programme level: that tier or a higher one). Steps are `community_level_requirements` (`kind`: module, course or
@@ -1060,12 +1060,7 @@ keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a referen
 - **Replays and attendance**: `community_event_replay_watches`; `community_event_attendance.source` ('youtube_live',
   'join_click', 'manual'), `marked_by`, `note`. The team may add, change and remove only 'manual' rows, as themselves
   (audited); 'manual' and Join-click rows count for `events_attended` whatever their seconds.
-- **Points rewards**: `community_point_rewards` (badge, `unlock_channel`, `unlock_lesson`, `notify_team`, from
-  `active_from`) and `community_member_rewards` ('auto' / 'retroactive' from the portal's functions; the team grants
-  'manual' as themselves and may take any away). `community_channels.read_lock_mode` ('none', 'points_reward', 'tier')
-  with `read_tier_ids` (a deleted tier drops out); `course_lessons.reward_locked`; team alert kind `community_reward`.
-- **Member journey**: `community_journey_steps` (phases, 'auto' with a step rule or 'manual', optional tier) and
-  `community_member_journey_progress` (the team ticks 'manual' as themselves).
+- **Points rewards**, **channel and lesson locks** and the **member journey**: built in 1494, below.
 - **Mini apps**: `community_apps` (per portal; HTML up to 200 KB, CSS 100 KB, JS 200 KB; `allowed_events`; placements
   `community` / `courses`), `community_app_tiers`, `community_app_state` (16 KB a key) and `community_app_events`. The
   team writes apps; members' state and events come only from the portal's functions. In use since 1495: see
@@ -1099,11 +1094,67 @@ keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a referen
 - **MCP**: `tools-community-growth.ts` (effort-only, channel points, custom actions, level steps, event dates and
   marking attendance); level tools take `unlock_mode` and `required_tier_id`. See docs/MCP-TOOLS.md.
 
+## Points rewards (1494)
+
+**Courses & Community → Rewards & locks** (`/s/<account>/learning/rewards`). A reward (`community_point_rewards`) gives a
+member something when their points total reaches `min_points`: a badge, an opened channel (`unlock_channel`), an opened
+lesson (`unlock_lesson`) or `notify_team` (a reward the team hands out: when a member reaches it, the community's
+moderators get a team alert of kind `community_reward`, "<member> reached <reward>", with the reward's team note).
+
+- **From now on**: `points_rewards_grant` (AFTER INSERT on `community_points_ledger`, positive rows) grants 'auto' rows
+  for enabled rewards whose `active_from` has passed when the new total crosses the mark. A new reward's `active_from`
+  is its creation, so members already past the mark don't get it.
+- **Members already past the mark**: a one-time choice, when creating the reward or later (`app.point_reward_retroactive`,
+  as the person; once per reward, while it's on; sets `retroactive_granted_at`). Rows are 'retroactive' and give the
+  same effects, but no team alerts.
+- **By hand**: the team grants 'manual' rows as themselves and may take any away (Earned tab). A badge reward also gives
+  its badge (`app.member_reward_effects`); taking the reward back leaves the badge.
+- The team's own profiles never get rewards (`app.member_reward_check`).
+- Members: `/learn/<portal>/rewards` (`app.student_rewards`): their points, the next reward and how far it is, and each
+  reward with what it gives and when they earned it. The sidebar links to it while the portal has an enabled reward
+  (`app.student_growth_nav`).
+
+## Channel read locks (1494)
+
+`community_channels.read_lock_mode`: 'none', 'tier' (members holding one of `read_tier_ids`, or a higher tier) or
+'points_reward' (members holding an `unlock_channel` reward for it). The team's own profiles and the community's
+moderators always read. `app.channel_readable` is the one check: the feed (`app.community_feed_page_v2`) leaves out
+locked channels' posts and pinned post, `app.community_post_visible` (search, saved, a member's posts, reactions,
+reports, files) and `app.community_post` refuse them, `app.channel_can_post` refuses posting, `app.channel_read_guard`
+(BEFORE INSERT on comments, likes, comment likes, reactions and poll votes) raises 42501, and unread counts leave them
+out. The feed's channels and the channel header carry `lock` (`app.channel_lock_info`: the tiers, or the reward, its
+mark and the member's points), shown as a 🔒 and a "This channel is locked" note. Creating an `unlock_channel` reward
+locks its channel to rewards when the channel is open.
+
+## Lesson reward locks (1494)
+
+`course_lessons.reward_locked`: the lesson opens only for a member holding an `unlock_lesson` reward for it
+(`app.lesson_reward_open`, inside `app.student_lesson_open`, so lesson pages, files, videos and progress follow).
+`app.student_course` gives each lesson `reward_lock` (the reward, its mark and the member's points) for the outline;
+free previews leave reward-locked lessons out. Creating an `unlock_lesson` reward locks its lesson (with Courses edit).
+
+## Member journey (1494)
+
+**Courses & Community → Journey** (`/s/<account>/learning/journey`): the portal's steps (`community_journey_steps`) in
+phases, each 'auto' (a step rule, the same kinds and checks as level steps: `app.level_requirement_met`) or 'manual'
+(ticked by the member or the team), optionally only for a tier (or higher). Progress is
+`community_member_journey_progress`: 'auto' rows are recorded by `app.journey_record_auto` when the member opens their
+journey (`app.student_journey`) or the team presses **Check automatic steps** (`app.journey_sync`, up to 5,000 members);
+the team ticks 'manual' rows as themselves with a note; members tick and untick their own manual steps
+(`app.student_journey_tick`; a step the team ticked stays). Members: `/learn/<portal>/journey`, linked in the sidebar
+while the portal has an enabled step.
+
+**Effort-only mode**: while the portal's `effort_only_mode` is on, steps can only track effort. `journey_effort_check`
+refuses a step with `is_effort_only` false (22023), core refuses step text about weight, health numbers or money
+(`journeyResultWord`), and existing result steps are hidden from members and not recorded.
+
 ## Portal menu
 
-The sidebar (and the phone's menu drawer) links to **Challenges** always and to **Recordings** only while
+The sidebar (and the phone's menu drawer) links to **Challenges** always, to **Recordings** only while
 **Engagement → Events & replays → Recordings page** is on (`recordingsOnFor`, `app.student_recordings` returns null when
-off). On those pages the top tab bar highlights Leaderboard (Challenges) and Events (Recordings).
+off), and to **My journey** and **Rewards** while the portal has an enabled journey step or points reward
+(`growthNavFor`, `app.student_growth_nav`). On those pages the top tab bar highlights Leaderboard (Challenges, Journey,
+Rewards) and Events (Recordings).
 
 ## Challenges
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { accountMergeDetails, studentApps, ensurePortalCommunity, portalShell, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, studentApps, ensurePortalCommunity, portalShell, studentGrowthNav, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
@@ -146,4 +146,12 @@ export const recordingsOnFor = cache(async function recordingsOnFor(sub: string)
   const viewer = await portalViewer(sub);
   if (!viewer) return false;
   return portalTx(async (tx) => (await studentRecordings(tx, sub, viewer.contactId)) !== null).catch(() => false);
+});
+
+/** Whether the portal has a journey or points rewards for the member, for their links in the navigation. Once per request. */
+export const growthNavFor = cache(async function growthNavFor(sub: string): Promise<{ journey: boolean; rewards: boolean }> {
+  const off = { journey: false, rewards: false };
+  const viewer = await portalViewer(sub);
+  if (!viewer) return off;
+  return portalTx((tx) => studentGrowthNav(tx, sub, viewer.contactId)).catch(() => off);
 });

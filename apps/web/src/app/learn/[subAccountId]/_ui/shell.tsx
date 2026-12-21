@@ -1,6 +1,6 @@
 import { studentEvents, studentLeaderboard, studentTierBadges, type StudentHome, type StudentSpace } from "@asr/core";
 import { portalWords } from "@asr/core/portal-words";
-import { AppWindow, Bell, BookOpen, Bookmark, CalendarDays, ChevronDown, Clapperboard, Ellipsis, ExternalLink, Hash, Lock, MessageCircle, MessagesSquare, Plus, Rss, Search, Target, Trophy, Users } from "lucide-react";
+import { AppWindow, Bell, BookOpen, Bookmark, CalendarDays, ChevronDown, Clapperboard, Ellipsis, ExternalLink, Gift, Hash, Lock, MessageCircle, MessagesSquare, Plus, Route, Rss, Search, Target, Trophy, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Suspense, type ReactNode } from "react";
 import { signOutAction } from "../actions";
@@ -8,15 +8,16 @@ import { portalBase, portalHome } from "@/lib/portal-base";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { OnboardingDialog } from "./onboarding";
 import { AccountMenu } from "./account-menu";
-import { appsOnFor, portalFor, recordingsOnFor, shellFor } from "./load";
+import { appsOnFor, growthNavFor, portalFor, recordingsOnFor, shellFor } from "./load";
 import { NamedIcon } from "./icon";
 import { Drawer, DrawerButton, MoreTab, ShellProvider, SidebarFrame } from "./shell-client";
 import { LeaderboardWidget } from "./leaderboard-widget";
 import { brandColor } from "./brand-color";
 
-export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search" | "saved" | "challenges" | "recordings" | "apps";
-/** The main tab a page sits under (Challenges under Leaderboard, Recordings under Events, Apps under Feed). */
-const mainTabOf = (tab: PortalTab): PortalTab => (tab === "challenges" ? "leaderboard" : tab === "recordings" ? "calendar" : tab === "apps" ? "community" : tab);
+export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search" | "saved" | "challenges" | "recordings" | "apps" | "journey" | "rewards";
+/** The main tab a page sits under (Challenges, Journey and Rewards under Leaderboard, Recordings under Events, Apps under Feed). */
+const mainTabOf = (tab: PortalTab): PortalTab =>
+  tab === "challenges" || tab === "journey" || tab === "rewards" ? "leaderboard" : tab === "recordings" ? "calendar" : tab === "apps" ? "community" : tab;
 
 export { brandColor };
 
@@ -63,7 +64,13 @@ export async function PortalShell({
   const color = brandColor(home);
   const words = portalWords(home.branding);
   const viewer = await portalViewer(sub);
-  const [{ shell, unread }, portal, recordings, apps] = await Promise.all([shellFor(sub), viewer ? portalFor(sub, viewer.contactId, viewer.preview) : Promise.resolve(null), recordingsOnFor(sub), appsOnFor(sub)]);
+  const [{ shell, unread }, portal, recordings, apps, growth] = await Promise.all([
+    shellFor(sub),
+    viewer ? portalFor(sub, viewer.contactId, viewer.preview) : Promise.resolve(null),
+    recordingsOnFor(sub),
+    appsOnFor(sub),
+    growthNavFor(sub),
+  ]);
   const space: StudentSpace = portal?.space ?? { general: null, groups: [], courses: [] };
   const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";
 
@@ -81,7 +88,7 @@ export async function PortalShell({
     `flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm whitespace-nowrap transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/60 hover:bg-black/[0.04] hover:text-black"}`;
   const iconButton = "relative flex size-11 items-center justify-center rounded-full text-black/60 transition duration-200 hover:bg-black/[0.05] hover:text-black";
 
-  const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} recordings={recordings} apps={apps} />;
+  const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} recordings={recordings} apps={apps} growth={growth} />;
   const showRail = rail !== undefined && rail !== false;
 
   return (
@@ -150,7 +157,7 @@ export async function PortalShell({
         </header>
         <Drawer label="Menu">{sidebar}</Drawer>
         <div className="mx-auto flex w-full max-w-[1440px] flex-1">
-          <SidebarFrame collapsedChildren={<CollapsedNav base={base} homeHref={homeHref} tab={tab} space={space} home={home} recordings={recordings} apps={apps} />}>{sidebar}</SidebarFrame>
+          <SidebarFrame collapsedChildren={<CollapsedNav base={base} homeHref={homeHref} tab={tab} space={space} home={home} recordings={recordings} apps={apps} growth={growth} />}>{sidebar}</SidebarFrame>
           <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
             <div className={showRail ? "lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-2 xl:grid-cols-[minmax(0,1fr)_300px] lg:pr-5" : ""}>
               <main id="portal-main" className={`min-w-0 ${wide || showRail ? "" : ""}`}>
@@ -210,6 +217,7 @@ function SidebarNav({
   words,
   recordings,
   apps,
+  growth,
 }: {
   sub: string;
   base: string;
@@ -225,6 +233,7 @@ function SidebarNav({
   recordings: boolean;
   /** The community has mini apps (docs/COMMUNITY.md "Mini apps"). */
   apps: boolean;
+  growth: { journey: boolean; rewards: boolean };
 }) {
   const row = (on: boolean) =>
     `flex min-h-11 items-center gap-2.5 rounded-[var(--radius-control,12px)] px-3 text-sm transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/70 hover:bg-black/[0.04] hover:text-black"}`;
@@ -280,6 +289,16 @@ function SidebarNav({
       <Link href={`${base}/challenges`} data-nav-challenges aria-current={tab === "challenges" ? "page" : undefined} className={row(tab === "challenges")}>
         <Target className="size-[18px] shrink-0" aria-hidden="true" /> Challenges
       </Link>
+      {growth.journey ? (
+        <Link href={`${base}/journey`} data-nav-journey aria-current={tab === "journey" ? "page" : undefined} className={row(tab === "journey")}>
+          <Route className="size-[18px] shrink-0" aria-hidden="true" /> My journey
+        </Link>
+      ) : null}
+      {growth.rewards ? (
+        <Link href={`${base}/rewards`} data-nav-rewards aria-current={tab === "rewards" ? "page" : undefined} className={row(tab === "rewards")}>
+          <Gift className="size-[18px] shrink-0" aria-hidden="true" /> Rewards
+        </Link>
+      ) : null}
       {recordings ? (
         <Link href={`${base}/recordings`} data-nav-recordings aria-current={tab === "recordings" ? "page" : undefined} className={row(tab === "recordings")}>
           <Clapperboard className="size-[18px] shrink-0" aria-hidden="true" /> Recordings
@@ -381,7 +400,25 @@ function SidebarNav({
 }
 
 /** The collapsed sidebar: icons only, each with its name for screen readers and on hover. */
-function CollapsedNav({ base, homeHref, tab, space, home, recordings, apps }: { base: string; homeHref: string; tab: PortalTab; space: StudentSpace; home: StudentHome; recordings: boolean; apps: boolean }) {
+function CollapsedNav({
+  base,
+  homeHref,
+  tab,
+  space,
+  home,
+  recordings,
+  apps,
+  growth,
+}: {
+  base: string;
+  homeHref: string;
+  tab: PortalTab;
+  space: StudentSpace;
+  home: StudentHome;
+  recordings: boolean;
+  apps: boolean;
+  growth: { journey: boolean; rewards: boolean };
+}) {
   const item = (on: boolean) => `flex size-11 items-center justify-center rounded-[var(--radius-control,12px)] transition duration-200 ${on ? "bg-[var(--primary-soft)] text-[var(--primary)]" : "text-black/60 hover:bg-black/[0.05] hover:text-black"}`;
   return (
     <nav aria-label="Community" className="flex flex-col items-center gap-1 px-2 pb-4">
@@ -402,6 +439,16 @@ function CollapsedNav({ base, homeHref, tab, space, home, recordings, apps }: { 
       <Link href={`${base}/challenges`} data-nav-challenges title="Challenges" aria-label="Challenges" className={item(tab === "challenges")}>
         <Target className="size-5" aria-hidden="true" />
       </Link>
+      {growth.journey ? (
+        <Link href={`${base}/journey`} data-nav-journey title="My journey" aria-label="My journey" className={item(tab === "journey")}>
+          <Route className="size-5" aria-hidden="true" />
+        </Link>
+      ) : null}
+      {growth.rewards ? (
+        <Link href={`${base}/rewards`} data-nav-rewards title="Rewards" aria-label="Rewards" className={item(tab === "rewards")}>
+          <Gift className="size-5" aria-hidden="true" />
+        </Link>
+      ) : null}
       {recordings ? (
         <Link href={`${base}/recordings`} data-nav-recordings title="Recordings" aria-label="Recordings" className={item(tab === "recordings")}>
           <Clapperboard className="size-5" aria-hidden="true" />

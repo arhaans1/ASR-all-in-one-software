@@ -1619,3 +1619,17 @@ managing the account, and are recorded in the activity log.
 | `get_community_feed_widgets` / `set_community_feed_widgets` | Hero banner, live countdown, events carousel, the replay channel, the Recordings page and daily check-ins. |
 | `get_community_engagement_analytics` / `get_upgrade_funnel_analytics` | Engagement over the last days, and the upgrade funnel (locked content → Upgrade page → checkout → bought) by tier. |
 | `list_community_moderation_queue` | Posts waiting for approval and open reports, oldest first. |
+
+## Points rewards, locks and the member journey (docs/COMMUNITY.md "Points rewards", "Channel read locks", "Lesson reward locks", "Member journey")
+
+`apps/web/src/lib/mcp/tools-community-rewards.ts`. Same arguments and rights as the engagement tools (lesson locks need
+Courses edit).
+
+| Tool | What it does |
+|---|---|
+| `list_point_rewards` / `create_point_reward` / `update_point_reward` / `delete_point_reward` | What a member gets at a points mark (badge, `unlock_channel`, `unlock_lesson`, `notify_team`). New rewards are given from now on; `give_to_earlier_members` also gives them, once, to members already past the mark. |
+| `grant_point_reward_retroactively` | The one-time grant to every member already past a reward's mark. |
+| `grant_point_reward` / `revoke_point_reward` / `list_point_reward_grants` | Give or take a reward by hand; who earned what, and how. |
+| `list_content_locks` / `set_channel_read_lock` / `set_lesson_reward_lock` | Channels readable by everyone, by tiers or by a reward; lessons closed until their reward is earned. |
+| `list_journey_steps` / `create_journey_step` / `update_journey_step` / `delete_journey_step` / `reorder_journey_steps` | The journey's phases and steps (automatic by a step rule, or ticked). With effort-only mode on, steps can only track effort. |
+| `get_journey_progress` / `sync_journey_progress` / `mark_journey_step` / `unmark_journey_step` | Members' progress, recording newly met automatic steps, and ticking or unticking steps for a member. |

@@ -5244,6 +5244,13 @@
       "when": 1797883895629,
       "tag": "1495_community_apps_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 751,
+      "version": "7",
+      "when": 1797884049594,
+      "tag": "1494_community_rewards_locks_journey",
+      "breakpoints": true
     }
   ]
 }
