@@ -76,6 +76,9 @@ export function startFakeAuth(port: number, databaseUrl: string) {
     await sql`update auth.users set email_change = ${email}, email_change_sent_at = now() where id = ${userId}`;
     lastLink.set(email, `${to}${to.includes("?") ? "&" : "?"}token_hash=${tokenHash}&type=email_change`);
   };
+  // Sign-in codes (the app's own, docs/ARCHITECTURE.md "Sign-in codes"): after a right code the server asks for a magic
+  // link token with the server key (admin generate_link, nothing sent) and verifies it (verifyOtp type magiclink).
+  const magicLinks = new Map<string, string>(); // token hash → user id
   const files = new Map<string, { type: string; body: Buffer }>(); // "bucket/path" → file
   const tokens = new Map<string, string>(); // signed read / upload token → "bucket/path"
 
@@ -311,9 +314,27 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         }
         return send(res, 200, await userJson(u));
       }
+      if (req.method === "POST" && path === "/admin/generate_link") {
+        // The server key (E2E_FORM_FILES_KEY in the e2e run, servers/env.ts), as Supabase checks its secret key.
+        if (req.headers.apikey !== "e2e-form-files") return fail(res, 401, "no_authorization", "This endpoint requires a valid service key");
+        const b = await readBody(req);
+        if (b.type !== "magiclink") return fail(res, 400, "validation_failed", `fake auth: generate_link ${String(b.type)} isn't implemented`);
+        const u = await byEmail(String(b.email ?? ""));
+        if (!u) return fail(res, 404, "user_not_found", "User not found");
+        const tokenHash = randomBytes(20).toString("hex");
+        magicLinks.set(tokenHash, u.id);
+        return send(res, 200, { id: u.id, email: u.email, properties: { hashed_token: tokenHash, verification_type: "magiclink" } });
+      }
       // Confirming an email change (verifyOtp with the link's token_hash): the address changes, and a session comes back.
       if (req.method === "POST" && path === "/verify") {
         const b = await readBody(req);
+        if (b.type === "magiclink") {
+          const userId = magicLinks.get(String(b.token_hash ?? ""));
+          magicLinks.delete(String(b.token_hash ?? ""));
+          const u = userId ? await byId(userId) : null;
+          if (!u) return fail(res, 403, "otp_expired", "Email link is invalid or has expired");
+          return send(res, 200, await session(u));
+        }
         const found = b.type === "email_change" ? emailChanges.get(String(b.token_hash ?? "")) : undefined;
         const change = found && (await pendingEmail(found.userId)) === found.email ? found : undefined;
         if (!change) return fail(res, 403, "otp_expired", "Email link is invalid or has expired");

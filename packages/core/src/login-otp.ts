@@ -1,0 +1,257 @@
+/**
+ * Sign-in codes by email or WhatsApp (docs/ARCHITECTURE.md "Sign-in codes"): a 6-digit code, kept only as an HMAC
+ * (random salt per code + a server-side secret), 10 minutes, once, 5 wrong tries; one a minute and 5 per 15 minutes per
+ * address or number, 20 per 15 minutes per IP (app.login_otp_issue / app.login_otp_verify, run withService). A right
+ * code opens a normal Supabase Auth session: the server asks Supabase (admin generate_link, server key) for a one-time
+ * magic-link token for that account and verifies it in the person's browser session, so everything after sign-in
+ * (two-step sign-in, session refresh, sign-out) is Supabase's own.
+ */
+import { createHmac, randomBytes, randomInt } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { loginPhones, type UserTx } from "@asr/db";
+import { decryptSecret } from "./ai";
+import { UserFacingError } from "./errors";
+import { ChannelError, WHATSAPP_GRAPH } from "./messaging-providers";
+
+export type OtpChannel = "email" | "whatsapp";
+export type OtpPurpose = "login" | "verify_phone";
+
+export const OTP_LENGTH = 6;
+export const OTP_TTL_MINUTES = 10;
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_RESEND_SECONDS = 60;
+
+type Env = Record<string, string | undefined>;
+
+// ── Codes and hashes ────────────────────────────────────────────────────────────────
+
+/** A uniformly random 6-digit code (crypto.randomInt, leading zeros kept). */
+export function generateOtp(rand: (max: number) => number = (max) => randomInt(0, max)): string {
+  return String(rand(10 ** OTP_LENGTH)).padStart(OTP_LENGTH, "0");
+}
+
+/** A fresh random salt per code (16 bytes, hex). */
+export function newOtpSalt(): string {
+  return randomBytes(16).toString("hex");
+}
+
+/**
+ * The server-side secret mixed into every code's hash, so the database alone can't be used to find codes (a 6-digit
+ * code is easy to brute-force from a plain salted hash). OTP_HASH_SECRET when set; otherwise derived from
+ * APP_ENCRYPTION_KEY, which every deployment already has.
+ */
+export function otpSecret(env: Env = process.env): Buffer {
+  const own = (env.OTP_HASH_SECRET ?? "").trim();
+  if (own.length >= 16) return Buffer.from(own, "utf8");
+  const key = (env.APP_ENCRYPTION_KEY ?? "").trim();
+  if (!key) throw new Error("Set OTP_HASH_SECRET or APP_ENCRYPTION_KEY for sign-in codes.");
+  return createHmac("sha256", key).update("asr-login-otp-v1").digest();
+}
+
+/** HMAC-SHA256 of "<salt>:<code>" with the server secret, hex (what app.login_otp_* store and compare). */
+export function hashOtp(code: string, salt: string, secret: Buffer): string {
+  return createHmac("sha256", secret).update(`${salt}:${code}`).digest("hex");
+}
+
+/** The requester's IP as an HMAC (only the per-IP limit needs it; the address itself isn't stored). */
+export function hashIp(ip: string | null | undefined, secret: Buffer): string | null {
+  const v = (ip ?? "").trim();
+  if (!v || v === "unknown") return null;
+  return createHmac("sha256", secret).update(`ip:${v}`).digest("hex");
+}
+
+/** The first address in X-Forwarded-For (Vercel puts the client first), else X-Real-IP. */
+export function clientIp(h: { get(name: string): string | null }): string | null {
+  const fwd = (h.get("x-forwarded-for") ?? "").split(",")[0]?.trim();
+  return fwd || h.get("x-real-ip")?.trim() || null;
+}
+
+/** What was typed as the code: digits only (spaces and dashes from copy-paste dropped); null unless exactly 6. */
+export function cleanOtpCode(raw: string | null | undefined): string | null {
+  const d = String(raw ?? "").replace(/[\s-]/g, "");
+  return /^\d{6}$/.test(d) ? d : null;
+}
+
+// ── Email addresses (phone numbers: normalizePhone in ./phone, E.164) ─────────────
+
+/** Lower-case, trimmed email, or null when it isn't one. */
+export function normalizeEmail(raw: string | null | undefined): string | null {
+  const v = String(raw ?? "").trim().toLowerCase();
+  return v.length <= 320 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? v : null;
+}
+
+// ── WhatsApp (Cloud API, an Authentication template) ──────────────────────────────
+
+/** The launch sender: ASR Media Pro's connected Cloud API number. */
+export const OTP_WHATSAPP_DEFAULTS = { channelId: "e2d41e89-a355-4d9e-9a84-6966d4b0d08a", templateName: "asr_login_otp", templateLang: "en" } as const;
+
+export type OtpWhatsAppConfig = { channelId: string; templateName: string; templateLang: string; copyButton: boolean };
+
+/**
+ * Which WhatsApp channel and template send sign-in codes. Moving to another number or template is an env change only:
+ * OTP_WHATSAPP_CHANNEL_ID (a messaging_channels id of kind whatsapp), OTP_WHATSAPP_TEMPLATE_NAME,
+ * OTP_WHATSAPP_TEMPLATE_LANG, and OTP_WHATSAPP_COPY_BUTTON=false for a template without a "Copy code" button.
+ */
+export function otpWhatsAppConfig(env: Env = process.env): OtpWhatsAppConfig {
+  const id = (env.OTP_WHATSAPP_CHANNEL_ID ?? "").trim().toLowerCase();
+  const name = (env.OTP_WHATSAPP_TEMPLATE_NAME ?? "").trim();
+  const lang = (env.OTP_WHATSAPP_TEMPLATE_LANG ?? "").trim();
+  return {
+    channelId: /^[0-9a-f-]{36}$/.test(id) ? id : OTP_WHATSAPP_DEFAULTS.channelId,
+    templateName: /^[a-z0-9_]{1,512}$/.test(name) ? name : OTP_WHATSAPP_DEFAULTS.templateName,
+    templateLang: /^[a-z]{2,3}(_[A-Za-z]{2,4})?$/.test(lang) ? lang : OTP_WHATSAPP_DEFAULTS.templateLang,
+    copyButton: !/^(false|0|no|off)$/i.test((env.OTP_WHATSAPP_COPY_BUTTON ?? "").trim()),
+  };
+}
+
+/**
+ * The Cloud API message for a code: the Authentication template with the code as the body's {{1}} and, for its
+ * "Copy code" button (a URL-type button at index 0 in Meta's API), the code again.
+ */
+export function whatsAppOtpMessage(to: string, code: string, cfg: Pick<OtpWhatsAppConfig, "templateName" | "templateLang" | "copyButton">) {
+  const components: Record<string, unknown>[] = [{ type: "body", parameters: [{ type: "text", text: code }] }];
+  if (cfg.copyButton) components.push({ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] });
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: to.replace(/\D/g, ""),
+    type: "template",
+    template: { name: cfg.templateName, language: { code: cfg.templateLang }, components },
+  };
+}
+
+type ChannelRow = { id: string; kind: string; settings: Record<string, unknown>; encrypted_secret: string };
+
+/** Sends a code on WhatsApp from the configured channel (run withService). Returns WhatsApp's message id. */
+export async function sendWhatsAppOtp(tx: UserTx, to: string, code: string, deps: { env?: Env; fetch?: typeof fetch } = {}): Promise<string> {
+  const cfg = otpWhatsAppConfig(deps.env);
+  const [ch] = await tx.execute<ChannelRow>(sql`select id, kind, settings, encrypted_secret from app.get_messaging_channel(${cfg.channelId}::uuid, null, null)`);
+  if (!ch || ch.kind !== "whatsapp") throw new ChannelError("The WhatsApp channel for sign-in codes isn't connected");
+  const phoneId = String(ch.settings.phoneNumberId ?? "");
+  if (!phoneId) throw new ChannelError("The WhatsApp channel for sign-in codes has no phone number id");
+  const { accessToken } = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
+  const res = await (deps.fetch ?? fetch)(`${WHATSAPP_GRAPH}/${encodeURIComponent(phoneId)}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(whatsAppOtpMessage(to, code, cfg)),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message?: string; code?: number } };
+  if (!res.ok || !json.messages?.[0]?.id) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
+  return json.messages[0].id;
+}
+
+// ── Issuing and checking ───────────────────────────────────────────────────────────
+
+export type IssueStatus = "sent" | "cooldown" | "rate_limited" | "taken";
+/** `deliver` is set only when an account matched: the server sends `code` to `to` (and answers the same either way). */
+export type IssueResult = { status: IssueStatus; waitSeconds: number; deliver: { userId: string; to: string; code: string } | null };
+
+/** Makes and records a new code (app.login_otp_issue, withService). The code is returned only for sending. */
+export async function issueLoginCode(
+  tx: UserTx,
+  input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; ip?: string | null; userId?: string | null },
+  deps: { env?: Env; generate?: () => string } = {},
+): Promise<IssueResult> {
+  const secret = otpSecret(deps.env);
+  const code = (deps.generate ?? generateOtp)();
+  const salt = newOtpSalt();
+  const [r] = await tx.execute<{ status: IssueStatus; otp_id: string | null; user_id: string | null; wait_seconds: number }>(
+    sql`select * from app.login_otp_issue(${input.channel}, ${input.purpose}, ${input.identifier}, ${hashIp(input.ip, secret)}, ${hashOtp(code, salt, secret)}, ${salt}, ${input.userId ?? null}::uuid)`,
+  );
+  if (!r) throw new Error("login_otp_issue returned nothing");
+  return {
+    status: r.status,
+    waitSeconds: Number(r.wait_seconds) || 0,
+    deliver: r.status === "sent" && r.user_id ? { userId: r.user_id, to: input.identifier, code } : null,
+  };
+}
+
+export type VerifyStatus = "ok" | "wrong" | "locked" | "expired" | "invalid" | "taken";
+export type VerifyResult = { status: VerifyStatus; userId: string | null; email: string | null; attemptsLeft: number };
+
+/** Checks a typed code against the newest code for that address or number (withService). */
+export async function checkLoginCode(
+  tx: UserTx,
+  input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; code: string; userId?: string | null },
+  deps: { env?: Env } = {},
+): Promise<VerifyResult> {
+  const [p] = await tx.execute<{ otp_id: string; salt: string }>(sql`select * from app.login_otp_pending(${input.channel}, ${input.purpose}, ${input.identifier})`);
+  if (!p) return { status: "invalid", userId: null, email: null, attemptsLeft: 0 };
+  const [r] = await tx.execute<{ status: VerifyStatus; user_id: string | null; email: string | null; attempts_left: number }>(
+    sql`select * from app.login_otp_verify(${p.otp_id}::uuid, ${hashOtp(input.code, p.salt, otpSecret(deps.env))}, ${input.userId ?? null}::uuid)`,
+  );
+  if (!r) return { status: "invalid", userId: null, email: null, attemptsLeft: 0 };
+  return { status: r.status, userId: r.user_id, email: r.email, attemptsLeft: Number(r.attempts_left) || 0 };
+}
+
+/** What to tell the person after asking for a code (never whether an account exists). */
+export function issueMessage(r: Pick<IssueResult, "status" | "waitSeconds">): string | null {
+  if (r.status === "cooldown") return `Please wait ${r.waitSeconds} second${r.waitSeconds === 1 ? "" : "s"} before asking for another code.`;
+  if (r.status === "rate_limited") {
+    const min = Math.max(1, Math.ceil(r.waitSeconds / 60));
+    return `Too many codes asked for. Try again in ${min} minute${min === 1 ? "" : "s"}, or sign in another way.`;
+  }
+  if (r.status === "taken") return "That number is already used to sign in by another account.";
+  return null;
+}
+
+/** What to tell the person when a typed code didn't work. */
+export function verifyMessage(r: Pick<VerifyResult, "status" | "attemptsLeft">): string {
+  switch (r.status) {
+    case "ok":
+      return "";
+    case "wrong":
+      return `That code isn't right. ${r.attemptsLeft} ${r.attemptsLeft === 1 ? "try" : "tries"} left.`;
+    case "locked":
+      return "Too many wrong tries. Ask for a new code.";
+    case "expired":
+      return "That code has expired. Ask for a new one.";
+    case "taken":
+      return "That number is already used to sign in by another account.";
+    default:
+      return "That code isn't valid any more. Ask for a new one.";
+  }
+}
+
+// ── The Supabase session ───────────────────────────────────────────────────────────
+
+/**
+ * A one-time magic-link token (hashed_token) for an existing account, from Supabase Auth's admin generate_link with the
+ * server key. Nothing is sent: the server verifies it straight away (verifyOtp type magiclink) in the person's own
+ * browser session, which then holds a normal Supabase session. Asked only after a right code, for the account the code
+ * belonged to.
+ */
+export async function magicLinkTokenHash(email: string, env: Env = process.env, f: typeof fetch = fetch): Promise<string> {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  // E2E_FORM_FILES_KEY: the end-to-end tests' fake Supabase only (apps/e2e/servers/env.ts), as in form-files.ts.
+  const key = env.SUPABASE_SECRET_KEY || env.E2E_FORM_FILES_KEY || "";
+  if (!base || !key) throw new UserFacingError("Signing in with a code isn't set up yet. Sign in with your password.");
+  const res = await f(`${base}/auth/v1/admin/generate_link`, {
+    method: "POST",
+    headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ type: "magiclink", email }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { hashed_token?: string; properties?: { hashed_token?: string }; msg?: string; message?: string; error_code?: string };
+  const hash = body.properties?.hashed_token ?? body.hashed_token;
+  if (!res.ok || !hash) {
+    console.warn("login code: generate_link failed", res.status, body.error_code ?? "", (body.msg ?? body.message ?? "").slice(0, 200));
+    throw new UserFacingError("Couldn't sign you in just now. Try again, or sign in with your password.");
+  }
+  return hash;
+}
+
+// ── The person's own sign-in WhatsApp number ──────────────────────────────────────
+
+/** The signed-in person's sign-in WhatsApp number (RLS: their own row only), or null. */
+export async function myLoginPhone(tx: UserTx): Promise<{ phone: string; verifiedAt: Date } | null> {
+  const [row] = await tx.select({ phone: loginPhones.phone, verifiedAt: loginPhones.verifiedAt }).from(loginPhones).where(eq(loginPhones.userId, sql`(select auth.uid())`));
+  return row ?? null;
+}
+
+/** Removes it (app.remove_my_login_phone: their own, never while someone views as them). */
+export async function removeMyLoginPhone(tx: UserTx): Promise<boolean> {
+  const [r] = await tx.execute<{ v: boolean }>(sql`select app.remove_my_login_phone() as v`);
+  return !!r?.v;
+}

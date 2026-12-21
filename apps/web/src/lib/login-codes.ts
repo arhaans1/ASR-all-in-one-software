@@ -1,0 +1,64 @@
+import "server-only";
+import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, magicLinkTokenHash, normalizeEmail, sendWhatsAppOtp, UserFacingError, verifyMessage, type OtpChannel, type OtpPurpose } from "@asr/core";
+import { isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
+import { getDatabase, withService } from "@asr/db";
+import { headers } from "next/headers";
+import { deliverAuthEmails } from "./auth-email-delivery";
+
+/**
+ * Sign-in codes on the server (docs/ARCHITECTURE.md "Sign-in codes"): reading what was typed, recording a code
+ * (withService: app.login_otp_issue) and sending it, and checking a typed code (app.login_otp_verify).
+ */
+
+/** The email address or WhatsApp number typed, normalized (E.164 for numbers; India unless another country was picked). */
+export function loginIdentifier(channel: OtpChannel, raw: string, country?: string | null): string {
+  if (channel === "email") {
+    const email = normalizeEmail(raw);
+    if (!email) throw new UserFacingError("Enter a valid email address.");
+    return email;
+  }
+  const c: CountryCode = isCountryCode(country) ? (country.toUpperCase() as CountryCode) : "IN";
+  const r = normalizePhone(raw, c);
+  if (!r.ok) throw new UserFacingError(r.error);
+  return r.e164;
+}
+
+/**
+ * Records a new code and returns what to send (only when an account matched). Limits and refusals become the person's
+ * message; the answer is otherwise the same whether or not an account exists.
+ */
+export async function issueCode(channel: OtpChannel, purpose: OtpPurpose, identifier: string, userId: string | null = null) {
+  const ip = clientIp(await headers());
+  const r = await withService(getDatabase(), (tx) => issueLoginCode(tx, { channel, purpose, identifier, ip, userId }));
+  const msg = issueMessage(r);
+  if (msg) throw new UserFacingError(msg);
+  return r.deliver;
+}
+
+/**
+ * Sends a code: by email as a branded sign-in email (the agency's look on its own app domain, like every sign-in email),
+ * on WhatsApp with the configured Authentication template. Throws when it couldn't be sent.
+ */
+export async function sendCode(channel: OtpChannel, to: string, code: string, origin: string, userId: string): Promise<void> {
+  if (channel === "whatsapp") {
+    await withService(getDatabase(), (tx) => sendWhatsAppOtp(tx, to, code));
+    return;
+  }
+  const sent = await deliverAuthEmails({ user: { id: userId, email: to }, email_data: { email_action_type: "login_code", token: code, redirect_to: `${origin}/login` } }, origin);
+  if (!sent.ok) throw new Error(`sign-in code email: ${sent.message}`);
+}
+
+/** Checks a typed code; anything but a right one becomes the person's message. */
+export async function checkCode(channel: OtpChannel, purpose: OtpPurpose, identifier: string, rawCode: string, userId: string | null = null) {
+  const code = cleanOtpCode(rawCode);
+  if (!code) throw new UserFacingError("Enter the 6-digit code.");
+  const r = await withService(getDatabase(), (tx) => checkLoginCode(tx, { channel, purpose, identifier, code, userId }));
+  if (r.status !== "ok") throw new UserFacingError(verifyMessage(r));
+  return r;
+}
+
+/** The Supabase token that opens a session for the account a right code belonged to. */
+export async function sessionTokenFor(email: string | null): Promise<string> {
+  if (!email) throw new UserFacingError("Couldn't sign you in just now. Try again, or sign in with your password.");
+  return magicLinkTokenHash(email);
+}

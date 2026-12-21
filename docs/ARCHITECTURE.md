@@ -211,6 +211,38 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   means no sign-in email, and Supabase shows the error to the person. Turning the hook off goes back to
   Supabase's own emails.
 
+### Sign-in codes (email and WhatsApp)
+- `/login` has three ways in under "Sign in": **Password** (the default; `?method=` absent, so existing sign-ins and
+  links never change), **Email code** (`?method=email`) and **WhatsApp** (`?method=whatsapp`, India `+91` picked by
+  default, any country can be chosen). Google, "Forgot password?" and "Email me a sign-in link" stay as they were.
+- A code is 6 random digits (`crypto.randomInt`). Only an HMAC-SHA256 of `<salt>:<code>` is stored, with a random salt
+  per code and a server-side secret (`OTP_HASH_SECRET`, else derived from `APP_ENCRYPTION_KEY`) that never reaches the
+  database, in `login_otps` (migrations 1478 / 1479; RLS on, no rights for anon or authenticated, only `app_service`
+  functions `app.login_otp_issue`, `app.login_otp_pending`, `app.login_otp_verify`). A code lasts 10 minutes, works once,
+  is replaced by the next one and locks after 5 wrong tries. Limits: one code a minute and 5 per 15 minutes per address
+  or number, 20 per 15 minutes per IP (an HMAC of the first `X-Forwarded-For` address; the IP itself isn't kept).
+- The answer never says whether an account exists: a row is written for every send (no account: no user, a hash that
+  nothing matches), so limits, messages and wrong-try counts are the same, and the code is sent after the reply
+  (`after()`), only when an account matched. Rows older than a day are deleted on the next send.
+- Email codes go out as a branded sign-in email (`email_action_type` `login_code` through `deliverAuthEmails`): the
+  agency's look and sending domain on its own app domain, exactly like the other sign-in emails.
+- WhatsApp codes go out with the Cloud API Authentication template from one connected channel:
+  `OTP_WHATSAPP_CHANNEL_ID` (default `e2d41e89-a355-4d9e-9a84-6966d4b0d08a`, ASR Media Pro's number),
+  `OTP_WHATSAPP_TEMPLATE_NAME` (default `asr_login_otp`), `OTP_WHATSAPP_TEMPLATE_LANG` (default `en`) and
+  `OTP_WHATSAPP_COPY_BUTTON=false` for a template without a "Copy code" button. The code fills the body's `{{1}}` and
+  the button (Meta's URL-type button at index 0). Moving to a dedicated +91 number is an env change only. Until the
+  template is approved on the WABA, WhatsApp sends fail (logged as "sign-in code not sent"); email and password work.
+- A WhatsApp number signs in only after its owner saved it: My profile → Sign-in & security → **Sign in with WhatsApp**
+  sends a code to the number (`purpose` `verify_phone`), and the number is stored in `login_phones` (one person per
+  number, E.164 via `normalizePhone`) only once that code is typed back. People read their own row and can remove it
+  (`app.remove_my_login_phone`); nobody writes it directly, and not during "Log in as".
+- A right code opens a normal Supabase session: the server asks Supabase Auth for a one-time magic-link token for that
+  account (admin `generate_link` type `magiclink` with `SUPABASE_SECRET_KEY`; nothing is sent) and verifies it at once
+  with the person's own server client (`verifyOtp`), which sets the session cookies. People with two-step sign-in then
+  go to `/auth/mfa`, as after a password. Without `SUPABASE_SECRET_KEY` the code tabs say to sign in with a password.
+- Code: `packages/core/src/login-otp.ts`, `apps/web/src/lib/login-codes.ts`, `apps/web/src/app/login/code-actions.ts`
+  and `code-sign-in.tsx`, `apps/web/src/app/account/security/login-phone.tsx`.
+
 ### Changing your sign-in email
 - People change only their own sign-in email: My profile (and Sign-in & security) → "Change email" → the new address →
   "Send confirmation link". It calls Supabase's `auth.updateUser({ email })` with the person's own session, so Supabase

@@ -1,11 +1,12 @@
 "use server";
 
-import { assertEmailFree, cancelEmailChange, cleanNewEmail, cleanTotpCode, emailChangeErrorMessage, emailChangeWait, isSessionEnded, myPendingEmailChange, UserFacingError } from "@asr/core";
+import { assertEmailFree, cancelEmailChange, removeMyLoginPhone, cleanNewEmail, cleanTotpCode, emailChangeErrorMessage, emailChangeWait, isSessionEnded, myPendingEmailChange, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
-import { asUser, requireRealUser, requireUser } from "@/lib/session";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { checkCode, issueCode, loginIdentifier, sendCode } from "@/lib/login-codes";
+import { asRealUser, asUser, requireRealUser, requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/app-url";
 
@@ -201,4 +202,47 @@ export async function signOutOtherDevicesAction(_: ActionState): Promise<ActionS
     if (error) throw new UserFacingError("Couldn't sign out your other devices. Try again in a minute.");
     return { message: "Signed out everywhere else. This browser stays signed in." };
   });
+}
+
+/**
+ * Sign in with WhatsApp (docs/ARCHITECTURE.md "Sign-in codes"): sends a code to the number the person wants to sign in
+ * with. The number is saved only once that code is typed back, so nobody can claim a number that isn't theirs.
+ */
+export async function sendLoginPhoneCodeAction(input: { phone: string; country?: string }): Promise<DataResult<{ phone: string }>> {
+  return runDataAction(async () => {
+    await notViewingAs();
+    const user = await requireRealUser();
+    const phone = loginIdentifier("whatsapp", String(input?.phone ?? ""), input?.country);
+    const deliver = await issueCode("whatsapp", "verify_phone", phone, user.sub);
+    if (!deliver) throw new UserFacingError("Couldn't send a code just now. Try again in a minute.");
+    try {
+      await sendCode("whatsapp", deliver.to, deliver.code, await requestOrigin(), user.sub);
+    } catch (error) {
+      console.error("sign-in WhatsApp code not sent", error instanceof Error ? error.message.slice(0, 300) : error);
+      throw new UserFacingError("WhatsApp couldn't deliver the code just now. Check the number, or try again later.");
+    }
+    return { phone };
+  }, "sendLoginPhoneCode");
+}
+
+/** Saves the number once the code sent to it is right. */
+export async function confirmLoginPhoneAction(input: { phone: string; code: string }): Promise<DataResult<true>> {
+  return runDataAction(async () => {
+    await notViewingAs();
+    const user = await requireRealUser();
+    const phone = loginIdentifier("whatsapp", String(input?.phone ?? ""));
+    await checkCode("whatsapp", "verify_phone", phone, String(input?.code ?? ""), user.sub);
+    revalidatePath("/account/security");
+    return true as const;
+  }, "confirmLoginPhone");
+}
+
+/** Stops signing in with WhatsApp (their own number only). */
+export async function removeLoginPhoneAction(): Promise<DataResult<true>> {
+  return runDataAction(async () => {
+    await notViewingAs();
+    await asRealUser((tx) => removeMyLoginPhone(tx));
+    revalidatePath("/account/security");
+    return true as const;
+  }, "removeLoginPhone");
 }

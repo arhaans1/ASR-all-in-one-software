@@ -1,6 +1,6 @@
 import { agencyAppBrand, parseAppManifestQuery, resolveAppDomain, type AppDomainBrand } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
-import { CheckCircle2, Mail } from "lucide-react";
+import { CheckCircle2, KeyRound, Mail, MessageCircle } from "lucide-react";
 import { cookies, headers } from "next/headers";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -11,6 +11,7 @@ import { GoogleButton } from "@/components/google-button";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
+import { CodeSignIn } from "./code-sign-in";
 
 export const viewport = appViewport;
 
@@ -52,7 +53,7 @@ const ASR_LOGO_ON_LIGHT = "/brand/asr-media-pro-on-light.png";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string; mode?: string; error_code?: string; error_description?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; mode?: string; method?: string; error_code?: string; error_description?: string }>;
 }) {
   const sp = await searchParams;
   const { next = "/", mode } = sp;
@@ -70,6 +71,16 @@ export default async function LoginPage({
   const signup = mode === "signup";
   const forgot = mode === "forgot";
   const emailLink = mode === "link";
+  // How to sign in (docs/ARCHITECTURE.md "Sign-in codes"): password (the default, so existing sign-ins never change),
+  // or a 6-digit code by email or on WhatsApp.
+  const method = sp.method === "email" || sp.method === "whatsapp" ? sp.method : "password";
+  const methodHref = (m: "password" | "email" | "whatsapp") => {
+    const q = new URLSearchParams();
+    if (m !== "password") q.set("method", m);
+    if (next !== "/") q.set("next", next);
+    const s = q.toString();
+    return s ? `/login?${s}` : "/login";
+  };
   const tab = (m: "signin" | "signup") => {
     const q = new URLSearchParams();
     if (m === "signup") q.set("mode", "signup");
@@ -213,6 +224,32 @@ export default async function LoginPage({
               <SubmitButton className="w-full">Create account</SubmitButton>
             </ActionForm>
           ) : (
+            <>
+            <nav aria-label="How to sign in" className="mt-5 flex gap-1.5 text-xs font-medium">
+              {(
+                [
+                  ["password", "Password", KeyRound],
+                  ["email", "Email code", Mail],
+                  ["whatsapp", "WhatsApp", MessageCircle],
+                ] as const
+              ).map(([m, label, Icon]) => (
+                <Link
+                  key={m}
+                  href={methodHref(m)}
+                  replace
+                  aria-current={method === m ? "page" : undefined}
+                  className={cn(
+                    "inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border px-2 py-1.5 transition",
+                    method === m ? "border-brand/40 bg-brand-soft text-ink" : "border-line text-muted hover:border-line-strong hover:text-ink",
+                  )}
+                >
+                  <Icon aria-hidden className="size-3.5 shrink-0" /> {label}
+                </Link>
+              ))}
+            </nav>
+            {method !== "password" ? (
+              <CodeSignIn key={method} channel={method} next={next} />
+            ) : (
             <ActionForm action={signIn} className="mt-6 space-y-4">
               <input type="hidden" name="next" value={next} />
               <Field label="Email" name="email" type="email" autoComplete="email" required />
@@ -227,6 +264,8 @@ export default async function LoginPage({
                 </Link>
               </p>
             </ActionForm>
+            )}
+            </>
           )}
           </>
           )}
