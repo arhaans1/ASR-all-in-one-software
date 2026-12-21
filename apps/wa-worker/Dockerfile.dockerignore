@@ -1,0 +1,5 @@
+# Only the Go worker goes into the build context.
+**
+!apps/wa-worker/**
+apps/wa-worker/wa-worker
+apps/wa-worker/testdata

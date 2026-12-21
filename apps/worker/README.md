@@ -1,80 +1,19 @@
-# WhatsApp (QR) worker
+# Social publisher
 
-A small always-on server that keeps one WhatsApp Web session per linked number (a channel of
-kind `whatsapp_qr`; a client account can have several, docs/CONVERSATIONS.md "WhatsApp (QR) numbers"). It:
+The social planner's publisher (docs/SOCIAL.md "Publishing"), always on in the `social` container on the Mumbai
+server, next to the WhatsApp (QR) worker (`apps/wa-worker`, which replaced this app's Baileys worker in Dec 2026).
 
-- shows the QR the client scans (Conversations → Channels → WhatsApp (QR))
-- keeps the login in Supabase (table `whatsapp_qr_auth`, encrypted with `APP_ENCRYPTION_KEY`), so
-  restarts and redeploys don't need a new scan
-- puts incoming messages into the unified inbox and updates sent / delivered / read ticks; incoming photos,
-  videos, voice notes and documents get a sealed reference the app hands back to `POST /sessions/:id/media`
-  to fetch the file (docs/CONVERSATIONS.md "Incoming WhatsApp files")
-- sends messages for the inbox and automations, and files from the inbox (photos, videos, voice notes,
-  documents; `POST /sessions/:id/send-files` downloads each signed link first, see docs/CONVERSATIONS.md)
-- keeps a copy of each message it sends (encrypted, in `whatsapp_qr_auth` under `sent-msg-<id>`, and the newest
-  5,000 in memory) so it can send one again when the recipient's phone asks (a retry receipt, often by the person's
-  `@lid` rather than their number). Without it they see "Waiting for this message" and it stays at "sent". Copies
-  older than 7 days are removed every hour (`app.wa_sent_prune`); `src/sent-messages.ts`
-- answers a retry to the device that asked only, with the retry count, as WhatsApp Web does. Baileys 7.2.1 (up to
-  7.2.4) answered a retry from the recipient's phone (device 0) with a new fan-out to every device, which the phone
-  never took as the answer: "Waiting for this message" stayed. Its resend also left out the `t` of the receipt's
-  `<retry>` and always added `<device-identity>`, and WhatsApp refused every resend with `smax-invalid (479)`; the
-  resend is now built as whatsmeow does (`to`, `type`, `id`, `t`, `device_fanout="false"`, one `<enc>` with the count,
-  `<device-identity>` only with a `pkmsg`). `patches/@whiskeysockets__baileys@7.2.1.patch` fixes
-  both; carry the patch over (or check it's no longer needed) when upgrading Baileys. The worker logs an error at start
-  if the installed Baileys isn't patched.
-- keeps what happened to each retry receipt (receipt, copy lookup, resend, session changes, errors; the newest 200 per
-  number, in memory, ids and kinds of id only), printed to the log as `retry <id> <step>: …` and served at
-  `GET /sessions/:channelId/retries` with the worker secret, so it can be checked without SSH:
+Every 30 seconds it publishes the Facebook and Instagram posts that are due, through `app.social_publish_claim` /
+`app.social_target_result` as `app_service` (which the server's `wa_worker` login can assume). Each pass also retries
+Facebook / Instagram replies and DMs that Meta was too busy for, and every 5 minutes refreshes post insights and
+follower counts (the app's every-minute tick does the same, so nothing waits for it).
 
-```bash
-curl -s -H "Authorization: Bearer $WHATSAPP_WORKER_SECRET" https://wa.asrmediapro.com/sessions/<channel id>/retries
-```
-
-It also runs the social planner's publisher (docs/SOCIAL.md "Publishing"): every 30 seconds it publishes the
-Facebook and Instagram posts that are due, through `app.social_publish_claim` / `app.social_target_result` as
-`app_service` (which the worker's `wa_worker` login can assume). It needs no new settings; optionally
-`SOCIAL_META_APP_SECRET` (adds `appsecret_proof` if the Meta app requires it) and `SOCIAL_PUBLISHER=off` to turn it off. Each pass also retries Facebook / Instagram replies and DMs
-that Meta was too busy for, and every 5 minutes refreshes post insights and follower counts (stage 2; the app's
-every-minute tick does the same, so nothing waits for the worker).
-It goes live when the server is updated (`deploy/wa-worker/update.sh`).
-
-The app on Vercel calls it over HTTPS with a shared secret. It needs no inbound access from
-anyone else.
-
-> Unofficial: this uses WhatsApp Web (Baileys), not Meta's API. WhatsApp can ban numbers that send
-> bulk or unsolicited messages. Use it for replies and expected messages, not cold broadcasts.
-
-## Production server
-
-Vultr Mumbai (Ubuntu 24.04, 1 vCPU / 1 GB), `https://wa.asrmediapro.com`. Setup, settings and
-updates: [`deploy/wa-worker/README.md`](../../deploy/wa-worker/README.md). In short:
-
-| Where | Name | Value |
-|---|---|---|
-| Server `/opt/asr/deploy/wa-worker/.env` | `WORKER_DOMAIN` | `wa.asrmediapro.com` |
-| Server | `DATABASE_URL` | the worker's own `wa_worker` login on the Supabase pooler (set up by `setup.sh`) |
-| Server | `APP_ENCRYPTION_KEY` | same as Vercel |
-| Server | `WHATSAPP_WORKER_SECRET` | generated by `setup.sh` |
-| Vercel | `WHATSAPP_WORKER_URL` | `https://wa.asrmediapro.com` |
-| Vercel | `WHATSAPP_WORKER_SECRET` | the same secret |
-
-## Sizing
-
-The server is 1 vCPU / 1 GB with a 2 GB swapfile. The worker container is capped at `mem_limit: 640m`, with a
-384 MB Node heap (`--max-old-space-size=384`, deploy/wa-worker/docker-compose.yml). Each linked number is one
-WhatsApp Web session held in memory.
-
-- The app allows up to **5 numbers per client account** (`QR_NUMBER_LIMIT` in packages/core/src/whatsapp-qr.ts and
-  `app.whatsapp_qr_limit()` in the database). That's a per-account cap, not a server total.
-- Several accounts with several numbers each can outgrow 1 GB. Watch the container's memory
-  (`docker stats`) and restarts. If it nears the limit or the server swaps a lot, move to a bigger server (2 GB or
-  more) and raise `mem_limit` and the heap to match. The app needs no change for that.
-- Multiple numbers needed no worker change: sessions were already kept per channel id, and every linked
-  number is resumed after a restart.
+Settings (the server's `deploy/wa-worker/.env`, shared with the WhatsApp worker): `DATABASE_URL`, `APP_ENCRYPTION_KEY`;
+optionally `SOCIAL_META_APP_SECRET` (adds `appsecret_proof` if the Meta app requires it) and `SOCIAL_PUBLISHER=off`.
+It goes live when the server is updated (`deploy/wa-worker/update.sh`, or the automatic updates).
 
 ## Run locally
 
 ```bash
-DATABASE_URL=… APP_ENCRYPTION_KEY=… WHATSAPP_WORKER_SECRET=… pnpm --filter @asr/worker start
+DATABASE_URL=… APP_ENCRYPTION_KEY=… pnpm --filter @asr/worker start
 ```

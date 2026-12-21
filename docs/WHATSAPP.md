@@ -15,7 +15,7 @@ There are two ways to connect, and both end up as the same channel (`messaging_c
 
 The manual route stays available as a fallback ("Set up manually") even when Embedded Signup is on.
 
-The third channel, **WhatsApp (QR)**, is the unofficial linked-device route through `apps/worker`.
+The third channel, **WhatsApp (QR)**, is the unofficial linked-device route through `apps/wa-worker` (Go, whatsmeow).
 It's unrelated to this page.
 
 ## Manual setup: the in-app guide
@@ -104,9 +104,9 @@ reloads the page after 5 s.
 
 ## WhatsApp (QR): reconnect limits
 
-After a drop, the worker reconnects with growing pauses (up to 1 minute), but not forever (`apps/worker/src/sessions.ts`):
-- **A number that was never linked** (no saved login): it stops after 5 drops, each one an expired QR batch. The
-  saved keys are cleared and the line shows "The QR code wasn't scanned in time. Click Scan QR to try again."
+After a drop, the worker reconnects with growing pauses (whatsmeow's own), but not forever (`apps/wa-worker/sessions.go`):
+- **A number that was never linked** (no saved login): it stops when the QR codes run out (about 2 minutes, whatsmeow's
+  QR channel times out). The line shows "The QR code wasn't scanned in time. Click Scan QR to try again."
 - **A linked number**: it stops after 30 drops in a row, about half an hour. The login is kept, so Reconnect works
   without a new QR.
 
