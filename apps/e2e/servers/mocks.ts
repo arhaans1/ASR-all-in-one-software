@@ -25,7 +25,9 @@
  * - Anthropic's Messages API (Build with AI on a Claude key): the same script, streamed as Claude does, each answer
  *   starting with a thinking block (empty text and a signature) that must come back unchanged in later requests.
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai.
+ * - Microsoft Clarity's Data Export API (www.clarity.ms): one day of UX numbers for the e2e token, 401 for any other.
+ *
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai|clarity.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -478,6 +480,29 @@ export function startMocks(port: number) {
   }
 
   /** Google: OAuth for the calendar connection, the account's email, Calendar free/busy and events. */
+  /** Microsoft Clarity's Data Export API: one day of numbers for the token "e2e-clarity-token-0123456789", 401 for any other. */
+  function clarity(req: IncomingMessage, res: ServerResponse, path: string) {
+    if (path !== "/export-data/api/v1/project-live-insights") return json(res, 404, { error: "not found" });
+    if (req.headers.authorization !== "Bearer e2e-clarity-token-0123456789") return json(res, 401, { error: "Unauthorized" });
+    const share = (percent: number, subTotal: number) => [{ sessionsCount: "2400", sessionsWithMetricPercentage: percent, subTotal: String(subTotal) }];
+    return json(res, 200, [
+      { metricName: "Traffic", information: [{ totalSessionCount: "2400", totalBotSessionCount: "12", distantUserCount: "1875", PagesPerSessionPercentage: 2.4 }] },
+      { metricName: "ScrollDepth", information: [{ averageScrollDepth: 58.6 }] },
+      { metricName: "EngagementTime", information: [{ totalTime: "210", activeTime: "95" }] },
+      { metricName: "DeadClickCount", information: share(14.2, 512) },
+      { metricName: "RageClickCount", information: share(3.4, 96) },
+      { metricName: "QuickbackClick", information: share(8.1, 230) },
+      { metricName: "ExcessiveScroll", information: share(1.5, 40) },
+      { metricName: "ScriptErrorCount", information: share(0.8, 22) },
+      { metricName: "ErrorClickCount", information: share(0.3, 9) },
+      { metricName: "PopularPages", information: [{ url: "https://clinic.example/free-masterclass", visitsCount: "1600" }, { url: "https://clinic.example/", visitsCount: "800" }] },
+      { metricName: "Device", information: [{ name: "Mobile", sessionsCount: "1900" }, { name: "PC", sessionsCount: "500" }] },
+      { metricName: "Browser", information: [{ name: "Chrome", sessionsCount: "2000" }] },
+      { metricName: "OS", information: [{ name: "Android", sessionsCount: "1700" }] },
+      { metricName: "Country", information: [{ name: "India", sessionsCount: "2300" }] },
+    ]);
+  }
+
   function googleApi(req: IncomingMessage, res: ServerResponse, host: string, path: string, raw: string) {
     if (host === "oauth2.googleapis.com" && path === "/token") {
       const p = new URLSearchParams(raw);
@@ -559,7 +584,9 @@ export function startMocks(port: number) {
       if (svc) {
         const host = svc[1]!;
         const path = svc[2] ?? "/";
-        const service = host === "fcm.googleapis.com"
+        const service = host === "www.clarity.ms"
+          ? "clarity"
+          : host === "fcm.googleapis.com"
           ? "fcm"
           : /\.googleapis\.com$/.test(host)
           ? "google"
@@ -604,6 +631,7 @@ export function startMocks(port: number) {
         // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
         if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
+        if (service === "clarity") return clarity(req, res, path);
         // Grok (xAI) speaks OpenAI's chat API.
         if (service === "openai" || service === "xai") return openAiChat(req, res, path, raw);
         if (service === "anthropic") return anthropicChat(req, res, path, raw);
