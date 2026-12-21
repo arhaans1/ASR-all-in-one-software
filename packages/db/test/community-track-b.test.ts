@@ -156,6 +156,12 @@ describe("points rewards", () => {
     expect(view.rewards.find((r) => r.name === "Hundred club")!.earned_at).not.toBeNull();
     expect(view.rewards.find((r) => r.name === "Gold")!.earned_at).toBeNull();
   });
+
+  it("the portal's navigation knows it has rewards", async () => {
+    const m = await member("nav@example.com");
+    const nav = await call<{ journey: boolean; rewards: boolean }>(sql`app.student_growth_nav(${subId}, ${m})`);
+    expect(nav.rewards).toBe(true);
+  });
 });
 
 describe("channel read locks", () => {

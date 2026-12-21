@@ -231,10 +231,23 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                                 <span className="truncate">{l.title}</span>
                               </Link>
                             ) : (
-                              <span className="flex items-center gap-2.5 py-2 pr-4 pl-4 text-sm text-black/40" title={m.unlocked ? "Complete the lessons before this one to open it" : undefined}>
+                              <span
+                                className="flex items-center gap-2.5 py-2 pr-4 pl-4 text-sm text-black/40"
+                                data-reward-locked={l.reward_lock ? "true" : undefined}
+                                title={
+                                  l.reward_lock
+                                    ? l.reward_lock.reward
+                                      ? `Opens at ${l.reward_lock.reward.min_points.toLocaleString("en-IN")} points (you have ${l.reward_lock.my_points.toLocaleString("en-IN")})`
+                                      : "Opens with a points reward"
+                                    : m.unlocked
+                                      ? "Complete the lessons before this one to open it"
+                                      : undefined
+                                }
+                              >
                                 <Lock className="size-3.5 shrink-0" />
                                 <LessonThumb url={l.thumbnail_url} dim />
                                 <span className="truncate">{l.title}</span>
+                                {l.reward_lock?.reward ? <span className="ml-auto shrink-0 text-xs">{l.reward_lock.reward.min_points.toLocaleString("en-IN")} pts</span> : null}
                               </span>
                             )}
                           </li>

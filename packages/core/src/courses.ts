@@ -644,7 +644,7 @@ export type StudentCourse = {
   /** Lessons with a video: marked by the student, completed when the video ends, or Mark as complete only after it ends. */
   video_completion: VideoCompletion;
   /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
-  modules: { id: string; title: string; thumbnail_url?: string | null; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean }[] }[];
+  modules: { id: string; title: string; thumbnail_url?: string | null; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean; /** Closed until the member earns its points reward (docs/COMMUNITY.md "Lesson reward locks"). */ reward_lock?: { reward: { id: string; name: string; min_points: number } | null; my_points: number } | null }[] }[];
 };
 export type StudentLesson = {
   id: string;

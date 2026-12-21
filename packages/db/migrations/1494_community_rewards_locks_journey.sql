@@ -584,3 +584,16 @@ END; $$;
 REVOKE ALL ON FUNCTION app.student_journey_tick(uuid, uuid, uuid, boolean) FROM public, anon, authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.student_journey_tick(uuid, uuid, uuid, boolean) TO app_service;
+--> statement-breakpoint
+-- Whether the portal in view has a journey or points rewards to show the member, for its navigation links.
+CREATE FUNCTION app.student_growth_nav(p_sub_account_id uuid, p_contact_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT CASE WHEN NOT app.student_has_access(p_sub_account_id, p_contact_id) THEN NULL ELSE jsonb_build_object(
+    'journey', EXISTS (SELECT 1 FROM public.community_journey_steps st WHERE st.portal_id = x.portal AND st.sub_account_id = p_sub_account_id AND st.enabled),
+    'rewards', EXISTS (SELECT 1 FROM public.community_point_rewards r WHERE r.portal_id = x.portal AND r.sub_account_id = p_sub_account_id AND r.enabled)) END
+  FROM (SELECT app.portal_or_first(p_sub_account_id) AS portal) x;
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.student_growth_nav(uuid, uuid) FROM public, anon, authenticated;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.student_growth_nav(uuid, uuid) TO app_service;

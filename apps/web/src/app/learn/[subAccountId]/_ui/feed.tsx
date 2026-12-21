@@ -74,7 +74,8 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
   // Where this member may post: each channel's rules (team only, read-only, some tiers) decided in the database.
   const postable = feed.channels.filter((c) => (c.can_post ?? !c.team_only) && (!selected || c.id === selected.id));
   // A channel's emoji stands in for the # (docs/COMMUNITY.md "Channels").
-  const chLabel = (c: { name: string; emoji?: string | null }) => `${c.emoji || "#"} ${c.name}`;
+  const chLabel = (c: { name: string; emoji?: string | null; lock?: unknown }) => `${c.emoji || "#"} ${c.name}${c.lock ? " 🔒" : ""}`;
+  const lock = info?.lock ?? selected?.lock ?? null;
   const chName = Object.fromEntries(feed.channels.map((c) => [c.id, chLabel(c)]));
   const root = await portalBase(sub);
   const postUrl = (id: string) => `${root}/community/${communityId}/p/${id}`;
@@ -217,6 +218,20 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
             ) : null}
           </div>
         </details>
+      ) : null}
+      {lock ? (
+        <div data-channel-locked className="mt-3 rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] px-3 py-3 text-sm">
+          <p className="flex items-center gap-2 font-semibold">
+            <Lock className="size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> This channel is locked
+          </p>
+          <p className="mt-1 text-black/65">
+            {lock.mode === "tier"
+              ? `It opens for ${lock.tiers?.length ? lock.tiers.map((t) => t.name).join(" or ") : "some"} members.`
+              : lock.reward
+                ? `It opens at ${lock.reward.min_points.toLocaleString("en-IN")} points (the “${lock.reward.name}” reward). You have ${lock.my_points.toLocaleString("en-IN")}${lock.reward.min_points > lock.my_points ? `: ${(lock.reward.min_points - lock.my_points).toLocaleString("en-IN")} to go` : ""}.`
+                : "It opens with a points reward the team gives."}
+          </p>
+        </div>
       ) : null}
       {selected.read_only ? (
         <p data-read-only className="mt-2 flex items-center gap-2 rounded-[var(--radius-control,12px)] bg-black/[0.04] px-3 py-2 text-[13px] text-black/65">

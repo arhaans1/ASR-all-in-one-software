@@ -322,3 +322,36 @@ export function journeyPhases<T extends { phaseName?: string; phase?: string }>(
   }
   return out;
 }
+
+export type JourneyPickers = {
+  courses: { id: string; name: string }[];
+  modules: { id: string; name: string }[];
+  lessons: { id: string; name: string }[];
+  channels: { id: string; name: string }[];
+  challenges: { id: string; name: string }[];
+  tiers: { id: string; name: string }[];
+};
+
+/** What a step rule can point at in the portal: its courses, modules, lessons, channels, challenges and tiers. */
+export async function journeyPickers(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<JourneyPickers> {
+  const list = async (query: ReturnType<typeof sql>) => [...(await tx.execute<{ id: string; name: string }>(query))];
+  const [courses, modules, lessons, channels, challenges, tiers] = await Promise.all([
+    list(sql`select id, title as name from public.courses where sub_account_id = ${subAccountId} and portal_id = ${portalId} order by title limit 200`),
+    list(sql`select m.id, m.title || ' · ' || co.title as name from public.course_modules m join public.courses co on co.id = m.course_id
+      where co.sub_account_id = ${subAccountId} and co.portal_id = ${portalId} order by co.title, m.position limit 500`),
+    list(sql`select l.id, l.title || ' · ' || co.title as name from public.course_lessons l join public.courses co on co.id = l.course_id
+      join public.course_modules m on m.id = l.module_id
+      where co.sub_account_id = ${subAccountId} and co.portal_id = ${portalId} order by co.title, m.position, l.position limit 1000`),
+    list(sql`select ch.id, '#' || ch.name || ' · ' || x.name as name from public.community_channels ch join public.communities x on x.id = ch.community_id
+      where ch.sub_account_id = ${subAccountId} and x.portal_id = ${portalId} order by x.kind = 'general' desc, x.name, ch.position limit 300`),
+    list(sql`select id, title as name from public.community_challenges where sub_account_id = ${subAccountId} and portal_id = ${portalId} order by created_at desc limit 200`),
+    list(sql`select id, name from public.community_tiers where sub_account_id = ${subAccountId} and portal_id = ${portalId} order by rank`),
+  ]);
+  return { courses, modules, lessons, channels, challenges, tiers };
+}
+
+/** Whether the portal in view has a journey or points rewards for the member (the portal's navigation links). */
+export async function studentGrowthNav(tx: UserTx, subAccountId: string, contactId: string): Promise<{ journey: boolean; rewards: boolean }> {
+  const [row] = await tx.execute<{ r: { journey: boolean; rewards: boolean } | null }>(sql`select app.student_growth_nav(${subAccountId}, ${contactId}) as r`);
+  return row?.r ?? { journey: false, rewards: false };
+}

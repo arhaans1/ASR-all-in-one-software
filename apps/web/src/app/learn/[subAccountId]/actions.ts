@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  studentTickJourneyStep,
   muteChannel,
   studentLeaderboard,
   studentTierBadges,
@@ -764,5 +765,12 @@ export async function leaderboardWidgetAction(subAccountId: string, period: "7d"
 export async function channelMuteAction(subAccountId: string, channelId: string, muted: boolean): Promise<void> {
   const contactId = await member(subAccountId);
   await portalService((tx) => muteChannel(tx, subAccountId, contactId, channelId, muted));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
+/** A member ticks (or unticks) one of their own journey steps (docs/COMMUNITY.md "Member journey"). */
+export async function journeyTickAction(subAccountId: string, stepId: string, done: boolean): Promise<void> {
+  const contactId = await member(subAccountId);
+  await portalService((tx) => studentTickJourneyStep(tx, subAccountId, contactId, stepId, done));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
