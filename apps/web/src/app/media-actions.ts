@@ -167,7 +167,7 @@ export async function listMediaAction(subAccountId: string, folder: string | nul
   });
 }
 
-const PICK_KINDS: readonly LibraryPickKind[] = ["image", "video", "media"];
+const PICK_KINDS: readonly LibraryPickKind[] = ["image", "video", "media", "download"];
 
 /**
  * "Add from Library" on media fields (components/library-picker.tsx): one page of the account's images and/or videos

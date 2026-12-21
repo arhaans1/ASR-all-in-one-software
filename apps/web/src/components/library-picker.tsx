@@ -1,7 +1,8 @@
 "use client";
 
 import { childFolders, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "@asr/core/library-client";
-import { Film, Images, Search } from "lucide-react";
+import { lessonFileLabel } from "@asr/core/lesson-images";
+import { FileText, Film, Images, Paperclip, Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
@@ -23,12 +24,14 @@ import { Dialog } from "@/components/ui/overlay";
  * - Plain form fields (`name` + `defaultValue`): `<MediaUrlInput kind="image" name="coverImageUrl" … />`, the link box
  *   with the button; picking fills the box as if typed, so "unsaved changes" and onChange still see it.
  */
+/** `url`: the file's public address ("" for a private document, which only kind "download" offers, by its id). */
 export type PickedFile = Pick<LibraryFile, "id" | "name" | "mime" | "width" | "height"> & { url: string };
 
 const KIND_TEXT: Record<LibraryPickKind, { what: string; none: string }> = {
   image: { what: "an image", none: "No images here yet." },
   video: { what: "a video", none: "No videos here yet." },
   media: { what: "an image or video", none: "No images or videos here yet." },
+  download: { what: "a PDF, Word, Excel or PowerPoint file, or an image", none: "No documents or images here yet." },
 };
 
 /** Folder options, depth-first, indented by level. */
@@ -114,10 +117,10 @@ export function LibraryPicker({
       onOpenChange={setOpen}
       wide
       title="Add from Library"
-      description={`Pick ${text.what} from this account's Library.${kind !== "image" ? " Videos play in your own player on pages and in the member portal." : ""}`}
+      description={`Pick ${text.what} from this account's Library.${kind === "download" ? " Members download it from the lesson; renaming or moving it in the Library keeps it working." : kind !== "image" ? " Videos play in your own player on pages and in the member portal." : ""}`}
       trigger={
         <Button type="button" size="sm" variant="secondary" disabled={disabled} className={cn("shrink-0", className)} data-library-picker={kind} aria-label={ariaLabel}>
-          {kind === "video" ? <Film /> : <Images />} {label}
+          {kind === "video" ? <Film /> : kind === "download" ? <Paperclip /> : <Images />} {label}
         </Button>
       }
     >
@@ -141,6 +144,7 @@ export function LibraryPicker({
       <ul className={cn("grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 md:grid-cols-4", busy && files ? "opacity-60" : null)} data-library-picker-files>
         {files?.map((f) => {
           const video = f.mime.startsWith("video/");
+          const doc = !f.url;
           return (
             <li key={f.id}>
               <button
@@ -148,13 +152,18 @@ export function LibraryPicker({
                 aria-label={`Pick ${f.name}`}
                 className="group block w-full overflow-hidden rounded-lg border border-line text-left hover:border-brand focus-visible:border-brand focus-visible:outline-none"
                 onClick={() => {
-                  if (!f.url) return;
-                  onPick({ id: f.id, url: f.url, name: f.name, mime: f.mime, width: f.width, height: f.height });
+                  if (!f.url && kind !== "download") return;
+                  onPick({ id: f.id, url: f.url ?? "", name: f.name, mime: f.mime, width: f.width, height: f.height });
                   setOpen(false);
                 }}
               >
                 <span className="relative block aspect-square w-full bg-surface-muted">
-                  {video ? (
+                  {doc ? (
+                    <span className="flex size-full flex-col items-center justify-center gap-1 text-muted" data-library-doc>
+                      <FileText className="size-8" aria-hidden />
+                      <span className="text-xs font-medium">{lessonFileLabel(f.mime)}</span>
+                    </span>
+                  ) : video ? (
                     <>
                       <video src={`${f.url}#t=0.5`} preload="metadata" muted playsInline className="size-full object-cover" />
                       <Film className="absolute right-1.5 bottom-1.5 size-5 rounded bg-black/60 p-0.5 text-white" aria-hidden />

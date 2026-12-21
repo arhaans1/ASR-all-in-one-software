@@ -5,6 +5,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle
 import { z } from "zod";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import { UserFacingError } from "./errors";
+import { LESSON_FILE_MIMES } from "./lesson-images";
 import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "./library-client";
 
 export * from "./library-client";
@@ -142,10 +143,13 @@ export async function pickLibraryMedia(
   opts: { kind: LibraryPickKind; folderId?: string | null; query?: string; before?: string | null; limit?: number },
 ): Promise<LibraryFilesPage> {
   const limit = Math.min(Math.max(opts.limit ?? 60, 1), 200);
-  const where = [eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt), eq(mediaAssets.bucket, "media")];
+  const where = [eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt)];
+  // A lesson's downloads: images (public) and documents (private), picked by id; every other kind: public media only.
+  if (opts.kind === "download") where.push(inArray(mediaAssets.mime, LESSON_FILE_MIMES));
+  else where.push(eq(mediaAssets.bucket, "media"));
   if (opts.kind === "image") where.push(sql`${mediaAssets.mime} like 'image/%'`);
   else if (opts.kind === "video") where.push(sql`${mediaAssets.mime} like 'video/%'`);
-  else where.push(sql`(${mediaAssets.mime} like 'image/%' or ${mediaAssets.mime} like 'video/%')`);
+  else if (opts.kind === "media") where.push(sql`(${mediaAssets.mime} like 'image/%' or ${mediaAssets.mime} like 'video/%')`);
   const q = (opts.query ?? "").trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`);
   if (q) where.push(sql`${mediaAssets.name} ilike ${`%${q}%`}`);
   else if (opts.folderId !== undefined) where.push(opts.folderId ? eq(mediaAssets.folderId, opts.folderId) : isNull(mediaAssets.folderId));

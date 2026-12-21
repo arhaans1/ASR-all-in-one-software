@@ -1,5 +1,5 @@
-import { formatCertificateCode, lessonVideoLink, portalWords, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
-import { isImageUrl } from "@asr/core/lesson-images";
+import { formatCertificateCode, lessonFilesForPage, lessonVideoLink, portalWords, studentLessonFiles, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
+import { isLibraryAttachment, shownAttachments, type LessonAttachment, type StudentLessonFile } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -43,6 +43,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     const previewLesson = preview?.lesson ?? null;
     // A Library video plays from a signed link to its private copy (docs/COURSES.md "Private lesson videos").
     const shown = previewLesson ? { ...previewLesson, video_url: await lessonVideoLink(subAccountId, previewLesson.video_url) } : null;
+    // Library files on the lesson: only the ones still in the Library, through the download route (docs/COURSES.md "Library files as downloads").
+    const previewFiles = shown ? await lessonFiles(subAccountId, contactId, shown.id, shown.attachments) : null;
     const shownEmbed = videoEmbed(shown?.video_url);
     return (
       <PortalShell sub={subAccountId} tab="learning" home={home}>
@@ -56,17 +58,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 <h1 className="text-xl font-bold">{shown.title}</h1>
                 {shownEmbed?.kind === "link" ? <a href={shownEmbed.href} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color }}>Watch the video</a> : null}
                 {shown.body ? <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-black/80">{shown.body}</div> : null}
-                {shown.attachments.filter((a) => isImageUrl(a.url)).map((a) => (
-                  // eslint-disable-next-line @next/next/no-img-element -- client images from any https host
-                  <img key={a.url} src={a.url} alt={a.name} loading="lazy" className="w-full rounded-xl" />
-                ))}
-                {shown.attachments.some((a) => !isImageUrl(a.url)) ? (
-                  <div className="flex flex-wrap gap-2">
-                    {shown.attachments.filter((a) => !isImageUrl(a.url)).map((a) => (
-                      <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-3 py-1.5 text-sm hover:bg-black/5"><Download className="size-4" /> {a.name}</a>
-                    ))}
-                  </div>
-                ) : null}
+                <LessonAttachments items={shownAttachments(shown.attachments, previewFiles, (file) => `${base}/lesson-file?lesson=${shown.id}&file=${file}`)} />
               </div>
             </article>
           ) : null}
@@ -116,9 +108,10 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   // Only after the member's own read of the lesson: a Library video becomes a signed link to its private copy, one per
   // lesson open (docs/COURSES.md "Private lesson videos"); other videos stay as they are. Made alongside the lesson's
   // comments, so the link costs no extra wait.
-  const [comments, videoUrl] = await Promise.all([
+  const [comments, videoUrl, files] = await Promise.all([
     lesson ? portalTx((tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null,
     lesson ? lessonVideoLink(subAccountId, lesson.video_url) : null,
+    lesson ? lessonFiles(subAccountId, contactId, lesson.id, lesson.attachments) : null,
   ]);
 
   const all = course.modules.flatMap((m) => m.lessons);
@@ -287,20 +280,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 </div>
                 {embed?.kind === "link" ? <a href={embed.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: color }}><PlayCircle className="size-4" /> Watch the video</a> : null}
                 {lesson.body ? <div className="text-[15px] leading-relaxed whitespace-pre-wrap text-black/80">{lesson.body}</div> : null}
-                {lesson.attachments.filter((a) => isImageUrl(a.url)).map((a) => (
-                  // eslint-disable-next-line @next/next/no-img-element -- client images from any https host
-                  <img key={a.url} src={a.url} alt={a.name} loading="lazy" className="w-full rounded-xl" />
-                ))}
-                {lesson.attachments.some((a) => !isImageUrl(a.url)) ? (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold tracking-wide text-black/45 uppercase">Resources</p>
-                    <div className="flex flex-wrap gap-2">
-                      {lesson.attachments.filter((a) => !isImageUrl(a.url)).map((a) => (
-                        <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]"><Download className="size-4 text-black/50" /> {a.name}</a>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
+                <LessonAttachments heading items={shownAttachments(lesson.attachments, files, (file) => `${base}/lesson-file?lesson=${lesson.id}&file=${file}`)} />
                 {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
                 {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} team={portalWords(home.branding).team} base={base} preview={portal.preview} /> : null}
                 <div className="flex flex-col gap-3 border-t border-black/[0.06] pt-5 sm:flex-row sm:flex-wrap sm:items-center">
@@ -342,6 +322,47 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
       </div>
       )}
     </PortalShell>
+  );
+}
+
+/**
+ * A lesson's Library files that are still in the Library (names and types only), after the member's own read of the
+ * lesson. Lessons without Library files skip the extra read.
+ */
+async function lessonFiles(subAccountId: string, contactId: string, lessonId: string, attachments: LessonAttachment[]): Promise<Record<string, StudentLessonFile>> {
+  if (!attachments.some(isLibraryAttachment)) return {};
+  return lessonFilesForPage(await portalTx((tx) => studentLessonFiles(tx, subAccountId, contactId, lessonId)));
+}
+
+/** A lesson's pictures (shown in the lesson) and downloads. Library files go through the portal's download route. */
+function LessonAttachments({ items, heading }: { items: ReturnType<typeof shownAttachments>; heading?: boolean }) {
+  const images = items.filter((a) => a.image);
+  const downloads = items.filter((a) => !a.image);
+  return (
+    <>
+      {images.map((a) => (
+        // eslint-disable-next-line @next/next/no-img-element -- client images from any https host, or the lesson-file route
+        <img key={a.key} src={a.href} alt={a.name} loading="lazy" className="w-full rounded-xl" />
+      ))}
+      {downloads.length ? (
+        <div data-lesson-downloads>
+          {heading ? <p className="mb-2 text-xs font-semibold tracking-wide text-black/45 uppercase">Resources</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {downloads.map((a) => (
+              <a
+                key={a.key}
+                href={a.href}
+                {...(a.library ? { "data-library-download": "" } : { target: "_blank", rel: "noopener noreferrer" })}
+                className="inline-flex max-w-full items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]"
+              >
+                <Download className="size-4 shrink-0 text-black/50" aria-hidden="true" /> <span className="truncate">{a.name}</span>
+                {a.type ? <span className="shrink-0 text-xs font-normal text-black/45">{a.type}</span> : null}
+              </a>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

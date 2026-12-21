@@ -6,20 +6,27 @@ import { CSS } from "@dnd-kit/utilities";
 import { assignmentSchema, type Assignment } from "@asr/core/course-assignment";
 import { quizSchema, type Quiz } from "@asr/core/course-quiz";
 import { isVimeoLink, videoEmbed, youtubeThumbnail } from "@asr/core/course-video";
-import { ChevronDown, ChevronRight, ClipboardPen, Clock, Copy, Eye, FileText, GripVertical, ImageIcon, Import, ListChecks, Loader2, Paperclip, Plus, Trash2, Video } from "lucide-react";
+import { isLibraryAttachment, lessonFileLabel, type LessonAttachment } from "@asr/core/lesson-images";
+import { AlertTriangle, ChevronDown, ChevronRight, ClipboardPen, Clock, Copy, Eye, FileText, GripVertical, ImageIcon, Import, Link2, ListChecks, Loader2, Paperclip, Plus, Trash2, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { LibraryPicker } from "@/components/library-picker";
 import { ImageUploadButton } from "@/components/image-upload-button";
-import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction, videoThumbnailAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
 
-type Lesson = { id: string; title: string; videoUrl: string; thumbnailUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
+type Lesson = { id: string; title: string; videoUrl: string; thumbnailUrl: string; body: string; attachments: LessonAttachment[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
+/** A lesson's Library download as it is in the Library now (lessonFileInfo): its current name, or deleted. */
+export type LibraryFileState = { name: string | null; mime: string | null; type: string | null; deleted: boolean };
+/** The lessons' Library downloads by file id (docs/COURSES.md "Library files as downloads"). */
+const LibraryFiles = createContext<Record<string, LibraryFileState>>({});
+/** Library files on the lesson that were deleted from the Library (archived or gone). */
+const deletedFiles = (l: Lesson, files: Record<string, LibraryFileState>) => l.attachments.filter((a) => isLibraryAttachment(a) && (files[a.file_id.toLowerCase()]?.deleted ?? false)).length;
 /** A week from today (YYYY-MM-DD), the first date offered when a module switches to opening on a date. */
 const nextWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 type Mod = { id: string; title: string; dripDays: number; dripOn: string | null; thumbnailUrl: string; lessons: Lesson[] };
@@ -44,7 +51,7 @@ function lessonKind(l: Lesson): { label: string; Icon: typeof Video } {
  * keyboard: Space, arrows, Space), lessons can move to another module; collapse modules; duplicate a lesson; import a
  * lesson from another course. The whole order is saved at once after each drop.
  */
-export function ContentEditor({ subAccountId, courseId, modules, canEdit, importable = [] }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean; importable?: Importable[] }) {
+export function ContentEditor({ subAccountId, courseId, modules, canEdit, importable = [], libraryFiles = {} }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean; importable?: Importable[]; libraryFiles?: Record<string, LibraryFileState> }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState<Lesson | null>(null);
@@ -148,6 +155,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
   const draggedLesson = dragging && !isModule(dragging) ? raw(dragging) : null;
 
   return (
+    <LibraryFiles.Provider value={libraryFiles}>
     <div className="max-w-3xl space-y-4" data-testid="course-builder">
       {layout.length > 1 ? (
         <div className="flex justify-end gap-3 text-sm">
@@ -252,6 +260,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
         {importTo ? <ImportLesson importable={importable} pending={pending} onImport={(lessonId) => run({ op: "importLesson", moduleId: importTo.id, lessonId }, () => { toast.success(`Lesson imported into “${importTo.title}”.`); setImportTo(null); })} /> : null}
       </Dialog>
     </div>
+    </LibraryFiles.Provider>
   );
 }
 
@@ -272,6 +281,7 @@ function ModuleCard({ m, canEdit, children }: { m: Mod; canEdit: boolean; open: 
 function LessonRow({ l, canEdit, ghost, onOpen, onDuplicate }: { l: Lesson; canEdit: boolean; ghost: boolean; onOpen: () => void; onDuplicate: () => void }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: L(l.id), disabled: !canEdit });
   const kind = lessonKind(l);
+  const missing = deletedFiles(l, useContext(LibraryFiles));
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={`flex items-center gap-2 bg-surface px-3 py-2.5 ${isDragging || ghost ? "relative z-10 opacity-70 shadow-sm" : ""}`} data-lesson={l.title}>
       {canEdit ? (
@@ -284,6 +294,7 @@ function LessonRow({ l, canEdit, ghost, onOpen, onDuplicate }: { l: Lesson; canE
       {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><ListChecks className="size-3.5" /> Quiz</span> : null}
       {l.freePreview ? <span title="Anyone signed in to your portal can watch this lesson" className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><Eye className="size-3.5" /> Free preview</span> : null}
       {l.assignment ? <span title="This lesson has an assignment" className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><ClipboardPen className="size-3.5" /> Assignment</span> : null}
+      {missing ? <span title="A download's file was deleted from the Library: members don't see it. Open the lesson to replace or remove it." className="inline-flex items-center gap-1 text-xs text-danger" data-deleted-download><AlertTriangle className="size-3.5" /> File deleted from Library</span> : null}
       {canEdit ? <Icon label={`Duplicate ${l.title}`} onClick={onDuplicate}><Copy /></Icon> : null}
     </li>
   );
@@ -372,6 +383,15 @@ function VideoThumbButton({ subAccountId, videoUrl, onFound }: { subAccountId: s
 
 function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }: { subAccountId: string; lesson: Lesson; canEdit: boolean; pending: boolean; onSave: (l: Lesson) => void; onDelete: () => void }) {
   const [l, setL] = useState(lesson);
+  // Files picked in this form, so their names show before the lesson is saved.
+  const known = useContext(LibraryFiles);
+  const [picked, setPicked] = useState<Record<string, LibraryFileState>>({});
+  const fileState = (id: string) => picked[id.toLowerCase()] ?? known[id.toLowerCase()];
+  const setAttachment = (i: number, a: LessonAttachment) => setL({ ...l, attachments: l.attachments.map((x, j) => (j === i ? a : x)) });
+  const pick = (f: { id: string; name: string; mime: string }) => {
+    setPicked((p) => ({ ...p, [f.id.toLowerCase()]: { name: f.name, mime: f.mime, type: lessonFileLabel(f.mime), deleted: false } }));
+    return f.id;
+  };
   const embed = videoEmbed(l.videoUrl);
   return (
     <div className="space-y-4">
@@ -403,16 +423,35 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
       </div>
       <div><Label htmlFor="lb">Lesson notes</Label><Textarea id="lb" rows={6} value={l.body} disabled={!canEdit} onChange={(e) => setL({ ...l, body: e.target.value })} /></div>
       <div>
-        <Label hint="workbooks, PDFs (links)">Downloads</Label>
-        <div className="space-y-2">
-          {l.attachments.map((a, i) => (
-            <div key={i} className="flex gap-2">
-              <Input value={a.name} disabled={!canEdit} aria-label="Download name" placeholder="Workbook" onChange={(e) => setL({ ...l, attachments: l.attachments.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
-              <Input value={a.url} disabled={!canEdit} aria-label="Download link" placeholder="https://…" onChange={(e) => setL({ ...l, attachments: l.attachments.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} />
-              {canEdit ? <Icon label="Remove download" onClick={() => setL({ ...l, attachments: l.attachments.filter((_, j) => j !== i) })}><Trash2 /></Icon> : null}
+        <Label hint="workbooks, worksheets, PDFs: a file from the Library or a web link">Downloads</Label>
+        <div className="space-y-2" data-lesson-downloads>
+          {l.attachments.map((a, i) =>
+            isLibraryAttachment(a) ? (
+              <LibraryDownload
+                key={`${i}:${a.file_id}`}
+                subAccountId={subAccountId}
+                attachment={a}
+                file={fileState(a.file_id)}
+                canEdit={canEdit}
+                onLabel={(name) => setAttachment(i, { ...a, name })}
+                onReplace={(f) => setAttachment(i, { name: a.name, file_id: pick(f) })}
+                onRemove={() => setL({ ...l, attachments: l.attachments.filter((_, j) => j !== i) })}
+              />
+            ) : (
+              <div key={i} className="flex gap-2">
+                <Input value={a.name} disabled={!canEdit} aria-label="Download name" placeholder="Workbook" onChange={(e) => setAttachment(i, { ...a, name: e.target.value })} />
+                <Input value={a.url} disabled={!canEdit} aria-label="Download link" placeholder="https://…" onChange={(e) => setAttachment(i, { ...a, url: e.target.value })} />
+                {canEdit ? <Icon label="Remove download" onClick={() => setL({ ...l, attachments: l.attachments.filter((_, j) => j !== i) })}><Trash2 /></Icon> : null}
+              </div>
+            ),
+          )}
+          {canEdit ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <LibraryPicker kind="download" ariaLabel="Add a download from Library" subAccountId={subAccountId} onPick={(f) => setL({ ...l, attachments: [...l.attachments, { name: "", file_id: pick(f) }] })} />
+              <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, attachments: [...l.attachments, { name: "", url: "" }] })}><Plus className="inline size-3.5" /> Add link</button>
             </div>
-          ))}
-          {canEdit ? <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, attachments: [...l.attachments, { name: "", url: "" }] })}><Plus className="inline size-3.5" /> Add download</button> : null}
+          ) : null}
+          {l.attachments.some(isLibraryAttachment) ? <p className="text-xs text-muted">Library files download only for members who can open this lesson, and keep working if you rename or move them in the Library.</p> : null}
         </div>
       </div>
       <label className="flex items-start gap-2 text-sm text-ink">
@@ -460,6 +499,40 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
               onSave(l);
             }}
           >{pending ? <Loader2 className="animate-spin" /> : null} Save lesson</Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A lesson download that's a Library file (docs/COURSES.md "Library files as downloads"): its current name and type, an
+ * optional label members see instead, and a clear warning once the file is deleted from the Library.
+ */
+function LibraryDownload({ subAccountId, attachment, file, canEdit, onLabel, onReplace, onRemove }: {
+  subAccountId: string;
+  attachment: { name: string; file_id: string };
+  file: LibraryFileState | undefined;
+  canEdit: boolean;
+  onLabel: (name: string) => void;
+  onReplace: (f: { id: string; name: string; mime: string }) => void;
+  onRemove: () => void;
+}) {
+  const deleted = file?.deleted ?? false;
+  return (
+    <div className={`space-y-2 rounded-lg border p-2.5 ${deleted ? "border-danger/40 bg-danger/5" : "border-line"}`} data-library-download={attachment.file_id} data-deleted={deleted ? "true" : undefined}>
+      <div className="flex items-center gap-2">
+        {deleted ? <AlertTriangle className="size-4 shrink-0 text-danger" aria-hidden /> : <FileText className="size-4 shrink-0 text-muted" aria-hidden />}
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" title={file?.name ?? undefined}>{file?.name ?? "Library file"}</span>
+        {file?.type && !deleted ? <Badge>{file.type}</Badge> : null}
+        {deleted ? <Badge tone="danger">File deleted from Library</Badge> : <Badge tone="brand"><Link2 className="size-3" aria-hidden /> Library</Badge>}
+        {canEdit ? <Icon label="Remove download" onClick={onRemove}><Trash2 /></Icon> : null}
+      </div>
+      <Input value={attachment.name} disabled={!canEdit} aria-label="Download label" placeholder={file?.name ? `Label (optional, shows “${file.name}”)` : "Label (optional)"} onChange={(e) => onLabel(e.target.value)} />
+      {deleted ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-xs text-danger">Members don&apos;t see this download any more. Replace it with a file from the Library, or remove it.</p>
+          {canEdit ? <LibraryPicker kind="download" label="Replace" ariaLabel="Replace the deleted file from Library" subAccountId={subAccountId} onPick={onReplace} /> : null}
         </div>
       ) : null}
     </div>

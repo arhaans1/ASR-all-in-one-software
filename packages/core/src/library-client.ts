@@ -15,8 +15,12 @@ export type LibraryTemplateFolder = {
 };
 
 /** A folder of an account's Library. */
-/** What a media field takes from the Library ("Add from Library"): images, videos, or either. */
-export type LibraryPickKind = "image" | "video" | "media";
+/**
+ * What a field takes from the Library ("Add from Library"): images, videos, or either; or "download", a lesson's
+ * downloads (docs/COURSES.md "Library files as downloads"): images and documents (PDF, Word, Excel, PowerPoint), picked
+ * by id rather than by address.
+ */
+export type LibraryPickKind = "image" | "video" | "media" | "download";
 
 export type LibraryFolder = {
   id: string;

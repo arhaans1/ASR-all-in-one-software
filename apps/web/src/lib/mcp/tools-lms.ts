@@ -43,8 +43,11 @@ import {
   libraryMediaUrl,
   portalUrl,
   UserFacingError,
+  attachmentFileIds,
+  describeLessonDownloads,
+  lessonFileInfo,
 } from "@asr/core";
-import { isImageUrl } from "@asr/core/lesson-images";
+import { isImageLink, isLibraryAttachment, type LessonAttachment } from "@asr/core/lesson-images";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { portalArg, usePortal } from "./tools-portals";
@@ -58,7 +61,17 @@ const lessonShape = z.object({
   video_url: z.string().max(1000).optional().describe("https link: YouTube, Vimeo, Loom, Wistia, Bunny, Google Drive or a video file"),
   thumbnail_url: z.string().max(1000).optional().describe("Optional lesson thumbnail shown in the portal's lesson list (1280×720): an https image link (upload_media, or pick_library_media's url); for a YouTube lesson its own thumbnail is https://img.youtube.com/vi/<video id>/hqdefault.jpg; \"\" removes it"),
   body: z.string().max(20_000).optional().describe("The lesson text (plain text; line breaks are kept)"),
-  attachments: z.array(z.object({ name: z.string().min(1).max(120), url: z.string().max(1000) })).max(20).optional().describe("Downloads (https links); replaces the lesson's attachments"),
+  attachments: z
+    .array(
+      z.object({
+        name: z.string().max(120).optional().describe("The label members see. Required for a url; for a Library file leave it out to show the file's own name (kept up to date if it's renamed)"),
+        url: z.string().max(1000).optional().describe("An https link (pass url or library_file_id, not both)"),
+        library_file_id: z.uuid().optional().describe("A PDF, Word, Excel, PowerPoint or image file in this client account's Library: its id from list_library (search: \"pdf\", or by name) or upload_library_file"),
+      }),
+    )
+    .max(20)
+    .optional()
+    .describe("Downloads, replacing the lesson's: web links (url) and/or Library files (library_file_id). A Library file is kept by its id (never an expiring link): members download it from the lesson only while they can open the lesson, with a fresh link each time, and it keeps working when the file is renamed or moved in the Library. Only this client account's own Library files are accepted. get_course shows each lesson's downloads, with status \"deleted\" for a file since deleted from the Library."),
   images: z.array(z.string().max(1000)).max(10).optional().describe("Image links (https, e.g. from upload_media) shown in the lesson under the text"),
   quiz: z
     .object({
@@ -110,7 +123,17 @@ const courseShape = {
 type CourseArgs = { title?: string } & { [K in keyof typeof courseShape]?: z.infer<(typeof courseShape)[K]> };
 type Lesson = z.infer<typeof lessonShape>;
 
-const isImage = (a: { url: string }) => isImageUrl(a.url);
+/** A tool's downloads as the lesson keeps them: a web link, or a Library file by id. */
+function toAttachments(list: NonNullable<z.infer<typeof lessonShape>["attachments"]>): LessonAttachment[] {
+  return list.map((a, i) => {
+    if (a.url !== undefined && a.library_file_id) throw new UserFacingError(`Download ${i + 1}: pass url or library_file_id, not both.`);
+    if (a.library_file_id) return { name: (a.name ?? "").trim(), file_id: a.library_file_id };
+    if (!a.url) throw new UserFacingError(`Download ${i + 1}: pass a url (https link) or a library_file_id.`);
+    if (!a.name?.trim()) throw new UserFacingError(`Download ${i + 1}: name the link (name).`);
+    return { name: a.name, url: a.url };
+  });
+}
+const attachmentKey = (a: LessonAttachment) => (isLibraryAttachment(a) ? `f:${a.file_id.toLowerCase()}` : `u:${a.url}`);
 
 /**
  * Courses and communities as tools: one call builds a course with its modules, lessons, drip and
@@ -143,13 +166,13 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     };
   }
 
-  async function saveLesson(tx: UserTx, sub: string, stored: { id: string; title: string; videoUrl: string | null; body: string | null; attachments: { name: string; url: string }[] }, l: Lesson) {
+  async function saveLesson(tx: UserTx, sub: string, stored: { id: string; title: string; videoUrl: string | null; body: string | null; attachments: LessonAttachment[] }, l: Lesson) {
     const changed = l.video_url !== undefined || l.thumbnail_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.assignment !== undefined || l.free_preview !== undefined || l.title !== stored.title;
     if (!changed) return;
-    // Images are kept as attachments (the portal shows image links as pictures); passing images replaces only those.
-    const files = l.attachments ?? stored.attachments.filter((a) => !isImage(a));
-    const images = l.images ? l.images.map((url, i) => ({ name: `Image ${i + 1}`, url })) : stored.attachments.filter(isImage);
-    const attachments = [...files, ...images].filter((f, i, all) => all.findIndex((x) => x.url === f.url) === i);
+    // Image links are kept as attachments (the portal shows them as pictures); passing images replaces only those.
+    const files = l.attachments ? toAttachments(l.attachments) : stored.attachments.filter((a) => !isImageLink(a));
+    const images: LessonAttachment[] = l.images ? l.images.map((url, i) => ({ name: `Image ${i + 1}`, url })) : stored.attachments.filter(isImageLink);
+    const attachments = [...files, ...images].filter((f, i, all) => all.findIndex((x) => attachmentKey(x) === attachmentKey(f)) === i);
     await updateLesson(tx, sub, stored.id, {
       title: l.title,
       videoUrl: l.video_url ?? stored.videoUrl ?? "",
@@ -785,7 +808,11 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const c = await ctx.as((tx) => getCourse(tx, sub, courseId));
     for (const m of c?.modules ?? []) {
       const l = m.lessons.find((x) => x.id === lessonId);
-      if (l) return { moduleId: m.id, id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview, adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${courseId}` };
+      if (l) {
+        const info = await ctx.as((tx) => lessonFileInfo(tx, sub, attachmentFileIds(l.attachments)));
+        const downloads = describeLessonDownloads(l.attachments, info);
+        return { moduleId: m.id, id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, downloads, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview, adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${courseId}` };
+      }
     }
     throw new UserFacingError("The lesson wasn't saved.");
   };
