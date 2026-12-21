@@ -243,6 +243,36 @@ MCP: `get_agency_funnel_type` returns `start_days`, `duration_days` and `depends
   **Show me the process**: a dialog with the worksheet's steps, each with an illustration of the screen.
 - Files step: the Library upload widgets for Logo, Coach images, Testimonials and Case studies.
 
+### Files from the Library
+
+The team often has the client's logo, photos and testimonials already and puts them straight into the Library instead
+of the onboarding form. Those count the same as the form's uploads (`listIntakeUploads`, `source: "library"`):
+
+- **Logo** (`upload_logo`): a file of category `brand`, or in the Logos folder: a folder the agency's template maps to
+  `brand` (`app.library_folder_category`), or with the template key `logos` or the name "Logos".
+- **Photos** (`upload_images`): category `coach_images`, or the Coach Images folder (`coach_images`, "Coach Images").
+- **Testimonials** (`upload_testimonials`): category `testimonials` or `case_studies`, or the Testimonials or Case
+  Studies folders.
+- Folders inside those count too ("Logos/Old versions"); the nearest asset folder above a file decides. A form upload
+  keeps its tagged kind; AI-generated images and the form's own file questions never count. Documents (PDF, Office)
+  count and show as a file tile.
+
+The rules live in `client-intake-form.ts` (`intakeAssetFolders`, `intakeUploadKindOf`), so no migration was needed.
+Where they're used:
+
+- **Your files** on the Onboarding tab shows them ("In your Library", no remove button: they're removed in the
+  Library), and its x/3 badge and ticks count them. The team's Responses view lists them too.
+- **Steps and the Project overview**: `getClientWorkspace` (every Dashboard tab read) ticks a file step (logo, photos,
+  testimonials) the Library covers whose task isn't done yet (`pendingIntakeSteps`, `tickClientSteps`), so accounts whose files were in the
+  Library before (or before the project) open on the next visit without a re-upload. `loadClientWorkspace` then runs
+  `completeOnboarding` when that finished onboarding, which opens a locked account. Nothing is written when everything
+  already matches.
+- **Right away**: the Library's uploads (images, videos, documents), moves, category changes and folder moves, and the
+  MCP tools `upload_media`, `upload_library_file` and `move_library_files` call `syncOnboardingFiles` (one small read
+  while no file step is waiting; it never fails the Library change). The MCP tools return `onboardingStepsTicked`.
+- An archived file leaves "Your files" at once. Like every intake step, a ticked step stays ticked when its last file
+  goes. While a matching file is in the Library, a file step the team unticks is ticked again on the next read.
+
 ## 4. Library (one drive per client account)
 
 "Library" is the only name in the UI: the sidebar item, the page title, the client's view, MCP

@@ -22,6 +22,7 @@ import {
   UserFacingError,
   type MediaImportStore,
   type PageImageShape,
+  syncOnboardingFiles,
 } from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -102,7 +103,17 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
           results.push({ ok: false, source, error: error instanceof UserFacingError ? error.message : "Couldn't add this file. Try again." });
         }
       }
-      return { added: results.filter((r) => r.ok && !r.existing).length, existing: results.filter((r) => r.ok && r.existing).length, failed: results.filter((r) => !r.ok).length, files: results, libraryUrl: `${ctx.origin}/s/${sub}/media` };
+      const added = results.filter((r) => r.ok && !r.existing).length;
+      // A logo, photo or testimonial ticks its onboarding step (docs/ONBOARDING-REVAMP.md "Files from the Library").
+      const onboarding = added ? await ctx.as((tx) => syncOnboardingFiles(tx, sub)) : null;
+      return {
+        added,
+        existing: results.filter((r) => r.ok && r.existing).length,
+        failed: results.filter((r) => !r.ok).length,
+        files: results,
+        libraryUrl: `${ctx.origin}/s/${sub}/media`,
+        ...(onboarding?.ticked.length ? { onboardingStepsTicked: onboarding.ticked } : {}),
+      };
     },
     // An argument it doesn't know (e.g. funnel_id inside files: it goes next to files) is refused, not dropped.
     { strict: true },

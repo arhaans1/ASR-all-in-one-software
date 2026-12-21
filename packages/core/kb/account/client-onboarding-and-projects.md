@@ -76,6 +76,9 @@ Google Drive.
 - Images: PNG, JPEG, WebP or GIF up to 15 MB. Testimonial videos: MP4 or MOV up to 50 MB.
 - Files land in the account's [Library](/help/library) (Logos, Coach Images and Testimonials folders). You can remove
   files you added yourself.
+- Already sent your files to the team? Files they put in the Library's Logos, Coach Images, Testimonials or Case
+  Studies folders (or a folder inside them) show here too, marked **In your Library**, and count for the step. You
+  don't need to upload them again. The team removes those in the Library.
 
 ### Steps tick themselves
 
@@ -113,6 +116,16 @@ access), payment gateway (Razorpay connected, the Key Secret sent, or the gatewa
    onboarding) and send a one-time sign-in link that opens the form ("Sign-in link sent. It opens the form and works
    once."). It never creates an account: invite the person from the Team page first. Available while the form isn't
    submitted.
+
+### Files you put straight into the Library
+
+If you have the client's logo, photos or testimonials already, put them in the Library's **Logos**, **Coach Images**,
+**Testimonials** or **Case Studies** folder (or a folder inside one), from the app or with `upload_media`,
+`upload_library_file` or `move_library_files`. They count for the client's **Upload your logo**, **Upload your
+photos** and **Upload testimonials & case studies** steps straight away, show under **Your files** on the client's
+form, and the Project overview unlocks once the other steps are done too. Files that were there before the project
+count the next time anyone opens the Dashboard. Archiving a file takes it off **Your files**; a step that's already
+ticked stays ticked.
 
 ## For the team: launch and run the project
 

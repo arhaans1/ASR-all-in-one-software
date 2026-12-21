@@ -402,8 +402,84 @@ export const INTAKE_UPLOADS = {
 } as const;
 export type IntakeUploadKind = keyof typeof INTAKE_UPLOADS;
 export const INTAKE_UPLOAD_KINDS = Object.keys(INTAKE_UPLOADS) as IntakeUploadKind[];
-/** A file the client added from the onboarding form (logo, photo or testimonial). */
-export type IntakeUpload = { id: string; kind: IntakeUploadKind; name: string; url: string; mime: string; sizeBytes: number; createdAt: string };
+/**
+ * A logo, photo or testimonial for onboarding: added from the onboarding form ("form"), or put straight into the
+ * Library by the team ("library": a file of the kind's category, or in its Logos / Coach Images / Testimonials / Case
+ * Studies folder or a folder inside it). Both count for the step. `url` is null for private documents (PDF, Office).
+ */
+export type IntakeUpload = { id: string; kind: IntakeUploadKind; name: string; url: string | null; mime: string; sizeBytes: number; createdAt: string; source?: "form" | "library" };
+
+/**
+ * The Library side of each onboarding file kind: the media categories (media_assets.folder) that are that kind, and
+ * the Library folders, by template key or by name, that hold it. The agency's own template maps a folder to its
+ * categories (`files`), which counts too.
+ */
+export const INTAKE_UPLOAD_LIBRARY: Record<IntakeUploadKind, { categories: readonly string[]; folderKeys: readonly string[] }> = {
+  logo: { categories: ["brand"], folderKeys: ["logos", "logo"] },
+  photo: { categories: ["coach_images"], folderKeys: ["coach_images", "coach_image", "coach_photos"] },
+  testimonial: { categories: ["testimonials", "case_studies"], folderKeys: ["testimonials", "testimonial", "case_studies", "case_study"] },
+};
+/** Every media category that is one of the onboarding file kinds. */
+export const INTAKE_UPLOAD_CATEGORIES = [...new Set(Object.values(INTAKE_UPLOAD_LIBRARY).flatMap((l) => l.categories))];
+
+/** "02 Logos" → "logos", "Coach Images" → "coach_images" (a folder's name as a template key, like templateKey). */
+const folderNameKey = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/^[0-9]+\s+/, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+/** The onboarding file kind a Library folder itself stands for (not its parents), or null. */
+export function intakeFolderKind(folder: { name: string; systemKey: string | null; category?: string | null }): IntakeUploadKind | null {
+  const key = folder.systemKey?.split("/").pop() ?? null;
+  const byName = folderNameKey(folder.name);
+  for (const kind of INTAKE_UPLOAD_KINDS) {
+    const lib = INTAKE_UPLOAD_LIBRARY[kind];
+    if (folder.category && lib.categories.includes(folder.category)) return kind;
+    if ((key && lib.folderKeys.includes(key)) || lib.folderKeys.includes(byName)) return kind;
+  }
+  return null;
+}
+
+/**
+ * Every Library folder that holds onboarding files, with its kind: the asset folders themselves and every folder
+ * inside them (the nearest asset folder above wins), so a file in "Logos/Old" still counts as a logo.
+ */
+export function intakeAssetFolders(folders: readonly { id: string; parentId: string | null; name: string; systemKey: string | null; category?: string | null }[]): Map<string, IntakeUploadKind> {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const out = new Map<string, IntakeUploadKind>();
+  for (const f of folders) {
+    let cur: (typeof folders)[number] | undefined = f;
+    for (let depth = 0; cur && depth < 50; depth++) {
+      const kind = intakeFolderKind(cur);
+      if (kind) {
+        out.set(f.id, kind);
+        break;
+      }
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+  }
+  return out;
+}
+
+/**
+ * Which onboarding file a Library file is, if any: one added from the onboarding form by its tag, else by the folder
+ * it sits in (an asset folder or one inside it), else by its category. Generated images and the form's own file
+ * questions never count.
+ */
+export function intakeUploadKindOf(file: { tags: readonly string[]; category: string; folderId: string | null; generated?: boolean }, assetFolders: ReadonlyMap<string, IntakeUploadKind>): { kind: IntakeUploadKind; source: "form" | "library" } | null {
+  if (file.tags.includes("onboarding")) {
+    const tagged = INTAKE_UPLOAD_KINDS.find((k) => file.tags.includes(k));
+    if (tagged) return { kind: tagged, source: "form" };
+    if (file.tags.includes("question")) return null;
+  }
+  if (file.generated) return null;
+  const inFolder = file.folderId ? assetFolders.get(file.folderId) : undefined;
+  if (inFolder) return { kind: inFolder, source: "library" };
+  const byCategory = INTAKE_UPLOAD_KINDS.find((k) => INTAKE_UPLOAD_LIBRARY[k].categories.includes(file.category));
+  return byCategory ? { kind: byCategory, source: "library" } : null;
+}
 /** A file the client added to one of the agency's own file questions (Library tags "onboarding", "question", "q:<section>.<question>"). */
 export type IntakeQuestionFile = { id: string; section: string; field: string; name: string; url: string | null; mime: string; sizeBytes: number; createdAt: string };
 /** The Library tag of a file question's files. */
@@ -435,7 +511,8 @@ const isAccessSection = (key: string) => (ACCESS_SECTIONS as readonly string[]).
  * - domain_access: the domain section is complete and, when they chose to share a login, both parts are saved.
  * - payment_gateway: Razorpay connected or the Key Secret sent with the Key ID, or the gateway login and password saved.
  * - meta_access: they confirmed partner access.
- * - upload_logo / upload_images / upload_testimonials: at least one file of that kind added from the form.
+ * - upload_logo / upload_images / upload_testimonials: at least one file of that kind, added from the form or put
+ *   straight into the Library's matching folder (listIntakeUploads finds both).
  */
 export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean, uploaded: readonly IntakeUploadKind[] = [], form: readonly IntakeSection[] = INTAKE_SECTIONS): IntakeStepKey[] {
   const progress = intakeProgress(answers, saved, form);
@@ -519,7 +596,7 @@ export function intakeCamValues(answers: IntakeAnswers, uploads: readonly Pick<I
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n\n")
     .slice(0, 5000);
-  const images = (kind: IntakeUploadKind) => uploads.filter((u) => u.kind === kind && u.mime.startsWith("image/")).map((u) => u.url);
+  const images = (kind: IntakeUploadKind) => uploads.flatMap((u) => (u.kind === kind && u.mime.startsWith("image/") && u.url ? [u.url] : []));
   const out: IntakeCamPatch = {
     coachName: `${a("contact", "firstName")} ${a("contact", "lastName")}`.trim().slice(0, 120),
     originStory: a("offer", "story").slice(0, 5000),

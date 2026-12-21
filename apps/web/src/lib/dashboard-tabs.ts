@@ -1,5 +1,5 @@
 import "server-only";
-import { getClientWorkspace, seesClientSide, visibleModules } from "@asr/core";
+import { loadClientWorkspace, seesClientSide, visibleModules } from "@asr/core";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import type { DashboardTabKey } from "@/components/dashboard/tabs";
@@ -30,5 +30,8 @@ export async function requireWorkspace(subAccountId: string) {
   return ctx;
 }
 
-/** The account's workspace (funnel type, project, onboarding), read once per request as the signed-in person. */
-export const loadWorkspace = cache((subAccountId: string, projectId: string | null = null) => asUser((tx) => getClientWorkspace(tx, subAccountId, projectId)));
+/**
+ * The account's workspace (funnel type, project, onboarding), read once per request as the signed-in person. Steps the
+ * Library already covers (files the team put straight into Logos, Coach Images, ...) are ticked on the way.
+ */
+export const loadWorkspace = cache((subAccountId: string, projectId: string | null = null) => asUser((tx) => loadClientWorkspace(tx, subAccountId, projectId)));
