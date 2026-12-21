@@ -75,6 +75,14 @@ describe("authEmails", () => {
     expect(emails).toHaveLength(1);
     expect(emails[0]!.to).toBe("new@example.com");
   });
+  it("our own sign-in code (login_code): the code, how long it lasts, no link", () => {
+    const [e] = authEmails(payload("login_code", { token: "042424", token_hash: "" }), target, brand);
+    expect(e!.subject).toBe("Your Acme Growth sign-in code: 042424");
+    expect(e!.text).toContain("042424");
+    expect(e!.text).toContain("expires in 10 minutes");
+    expect(e!.text).not.toContain("/auth/confirm");
+    expect(authEmails(payload("login_code", { token: "" }), target, brand)).toEqual([]);
+  });
   it("codes and security notices", () => {
     const [code] = authEmails(payload("reauthentication", { token_hash: "" }), target, brand);
     expect(code!.subject).toBe("Your Acme Growth code: 123456");

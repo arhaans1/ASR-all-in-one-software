@@ -8,7 +8,7 @@ const PASSWORD = "e2e-password-1";
 async function passwordSignIn(browser: Browser, email: string, next = "/") {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`);
+  await page.goto(`/login?method=password${next !== "/" ? `&next=${encodeURIComponent(next)}` : ""}`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();

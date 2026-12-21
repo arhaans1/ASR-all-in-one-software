@@ -5125,6 +5125,20 @@
       "when": 1797832064254,
       "tag": "1477_comm_push_now",
       "breakpoints": true
+    },
+    {
+      "idx": 734,
+      "version": "7",
+      "when": 1797838849178,
+      "tag": "1478_login_otp",
+      "breakpoints": true
+    },
+    {
+      "idx": 735,
+      "version": "7",
+      "when": 1797838877659,
+      "tag": "1479_login_otp_fns",
+      "breakpoints": true
     }
   ]
 }

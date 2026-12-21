@@ -161,6 +161,11 @@ export function authEmails(payload: AuthHookPayload, target: { origin: string; n
       if (newEmail && newUrl) emails.push(out({ to: newEmail, subject: `Confirm your new email for ${name}`, intro: `Confirm ${newEmail} as the new sign-in email for your ${name} account.`, button: { label: "Confirm new email", url: newUrl }, footer: IGNORE }));
       return emails;
     }
+    case "login_code": {
+      // Our own sign-in code (docs/ARCHITECTURE.md "Sign-in codes"), not Supabase's: same look, says how long it lasts.
+      const code = d.token;
+      return to && code ? [out({ to, subject: `Your ${name} sign-in code: ${code}`, intro: `Enter this code to sign in to ${name}. It works once and expires in 10 minutes.`, code, footer: "If you didn't ask for this, you can ignore this email: nobody can sign in without the code." })] : [];
+    }
     case "email":
     case "reauthentication": {
       const code = d.token;

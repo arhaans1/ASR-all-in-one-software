@@ -1,6 +1,6 @@
-import { agencyAppBrand, parseAppManifestQuery, resolveAppDomain, type AppDomainBrand } from "@asr/core";
+import { agencyAppBrand, parseAppManifestQuery, resolveAppDomain, whatsAppSignInEnabled, type AppDomainBrand } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
-import { CheckCircle2, Mail } from "lucide-react";
+import { CheckCircle2, Mail, MessageCircle } from "lucide-react";
 import { cookies, headers } from "next/headers";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -11,6 +11,7 @@ import { GoogleButton } from "@/components/google-button";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
+import { CodeSignIn } from "./code-sign-in";
 
 export const viewport = appViewport;
 
@@ -52,7 +53,7 @@ const ASR_LOGO_ON_LIGHT = "/brand/asr-media-pro-on-light.png";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string; mode?: string; error_code?: string; error_description?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; mode?: string; method?: string; error_code?: string; error_description?: string }>;
 }) {
   const sp = await searchParams;
   const { next = "/", mode } = sp;
@@ -70,13 +71,29 @@ export default async function LoginPage({
   const signup = mode === "signup";
   const forgot = mode === "forgot";
   const emailLink = mode === "link";
-  const tab = (m: "signin" | "signup") => {
-    const q = new URLSearchParams();
-    if (m === "signup") q.set("mode", "signup");
+  // How to sign in (docs/ARCHITECTURE.md "Sign-in codes"): a 6-digit code by email (the default), on WhatsApp once
+  // OTP_WHATSAPP_CHANNEL_ID is set, or the email + password form ("Use your password instead").
+  const whatsappOn = whatsAppSignInEnabled();
+  const method = sp.method === "password" ? "password" : sp.method === "whatsapp" && whatsappOn ? "whatsapp" : "email";
+  /** A /login address with these params, keeping where to go after signing in. */
+  const loginHref = (params: Record<string, string> = {}) => {
+    const q = new URLSearchParams(params);
     if (next !== "/") q.set("next", next);
     const s = q.toString();
     return s ? `/login?${s}` : "/login";
   };
+  const otherWays = (links: [string, string][]) => (
+    <p className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted">
+      {links.map(([label, href], i) => (
+        <span key={href} className="inline-flex items-center gap-2">
+          {i > 0 ? <span aria-hidden>·</span> : null}
+          <Link href={href} className="hover:text-ink hover:underline">
+            {label}
+          </Link>
+        </span>
+      ))}
+    </p>
+  );
 
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
@@ -133,7 +150,7 @@ export default async function LoginPage({
                 <SubmitButton className="w-full">Email me a link</SubmitButton>
               </ActionForm>
               <p className="mt-6 text-center text-sm">
-                <Link href={tab("signin")} className="font-medium text-brand hover:underline">
+                <Link href={loginHref({ method: "password" })} className="font-medium text-brand hover:underline">
                   Back to sign in
                 </Link>
               </p>
@@ -148,7 +165,7 @@ export default async function LoginPage({
                 <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
               </ActionForm>
               <p className="mt-6 text-center text-sm">
-                <Link href={tab("signin")} className="font-medium text-brand hover:underline">
+                <Link href={loginHref()} className="font-medium text-brand hover:underline">
                   Back to sign in
                 </Link>
               </p>
@@ -185,49 +202,83 @@ export default async function LoginPage({
             <GoogleButton />
           </form>
           <div className="mt-6 flex items-center gap-3 text-xs text-muted">
-            <span className="h-px flex-1 bg-line" /> or with email <span className="h-px flex-1 bg-line" />
-          </div>
-
-          <div className="mt-6 grid grid-cols-2 rounded-lg bg-surface-muted p-1 text-sm font-medium">
-            {(["signin", "signup"] as const).map((m) => (
-              <Link
-                key={m}
-                href={tab(m)}
-                replace
-                className={cn(
-                  "rounded-md py-1.5 text-center transition",
-                  (m === "signup") === signup ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink",
-                )}
-              >
-                {m === "signin" ? "Sign in" : "Create account"}
-              </Link>
-            ))}
+            <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
           </div>
 
           {signup ? (
-            <ActionForm action={signUp} className="mt-6 space-y-4" successMessage="Check your email for a confirmation link.">
-              <input type="hidden" name="next" value={next} />
-              <Field label="Your name" name="fullName" autoComplete="name" required />
-              <Field label="Email" name="email" type="email" autoComplete="email" required />
-              <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={8} required hint="8+ characters" />
-              <SubmitButton className="w-full">Create account</SubmitButton>
-            </ActionForm>
-          ) : (
-            <ActionForm action={signIn} className="mt-6 space-y-4">
-              <input type="hidden" name="next" value={next} />
-              <Field label="Email" name="email" type="email" autoComplete="email" required />
-              <Field label="Password" name="password" type="password" autoComplete="current-password" required />
-              <SubmitButton className="w-full">Sign in</SubmitButton>
-              <p className="flex justify-center gap-4 text-center text-sm">
-                <Link href="/login?mode=forgot" className="text-muted hover:text-ink hover:underline">
-                  Forgot password?
-                </Link>
-                <Link href={`/login?mode=link${next !== "/" ? `&next=${encodeURIComponent(next)}` : ""}`} className="text-muted hover:text-ink hover:underline">
-                  Email me a sign-in link
+            <>
+              <ActionForm action={signUp} className="mt-6 space-y-4" successMessage="Check your email for a confirmation link.">
+                <input type="hidden" name="next" value={next} />
+                <Field label="Your name" name="fullName" autoComplete="name" required />
+                <Field label="Email" name="email" type="email" autoComplete="email" required />
+                <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={8} required hint="8+ characters" />
+                <SubmitButton className="w-full">Create account</SubmitButton>
+              </ActionForm>
+              <p className="mt-6 text-center text-sm text-muted">
+                Already have an account?{" "}
+                <Link href={loginHref()} replace className="font-medium text-brand hover:underline">
+                  Sign in
                 </Link>
               </p>
-            </ActionForm>
+            </>
+          ) : method === "password" ? (
+            <>
+              <ActionForm action={signIn} className="mt-6 space-y-4">
+                <input type="hidden" name="next" value={next} />
+                <Field label="Email" name="email" type="email" autoComplete="email" required />
+                <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+                <SubmitButton className="w-full">Sign in</SubmitButton>
+                <p className="text-center text-sm">
+                  <Link href="/login?mode=forgot" className="text-muted hover:text-ink hover:underline">
+                    Forgot password?
+                  </Link>
+                </p>
+              </ActionForm>
+              {otherWays([
+                ["Sign in with an email code instead", loginHref()],
+                ["Send a sign-in link", loginHref({ mode: "link" })],
+              ])}
+            </>
+          ) : (
+            <>
+              {whatsappOn ? (
+                <nav aria-label="Get your code by" className="mt-6 grid grid-cols-2 gap-1.5 text-sm font-medium">
+                  {(
+                    [
+                      ["email", "Email", Mail],
+                      ["whatsapp", "WhatsApp", MessageCircle],
+                    ] as const
+                  ).map(([m, label, Icon]) => (
+                    <Link
+                      key={m}
+                      href={loginHref(m === "email" ? {} : { method: m })}
+                      replace
+                      aria-current={method === m ? "page" : undefined}
+                      className={cn(
+                        "inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 transition",
+                        method === m ? "border-brand/40 bg-brand-soft text-ink" : "border-line text-muted hover:border-line-strong hover:text-ink",
+                      )}
+                    >
+                      <Icon aria-hidden className="size-4 shrink-0" /> {label}
+                    </Link>
+                  ))}
+                </nav>
+              ) : null}
+              <CodeSignIn key={method} channel={method} next={next} />
+              {otherWays([
+                ["Send a sign-in link", loginHref({ mode: "link" })],
+                ["Use your password instead", loginHref({ method: "password" })],
+              ])}
+            </>
           )}
+          {!signup ? (
+            <p className="mt-8 text-center text-sm text-muted">
+              New here?{" "}
+              <Link href={loginHref({ mode: "signup" })} className="font-medium text-brand hover:underline">
+                Create an account
+              </Link>
+            </p>
+          ) : null}
           </>
           )}
           <p className="mt-10 text-center text-xs text-muted">

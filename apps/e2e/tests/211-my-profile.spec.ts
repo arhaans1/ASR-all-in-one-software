@@ -57,7 +57,7 @@ test("My profile: short menu, profile details, email with mailboxes, password an
   await expect(page.getByText("Password saved.")).toBeVisible();
 
   const fresh = await (await browser.newContext()).newPage();
-  await fresh.goto("/login");
+  await fresh.goto("/login?method=password");
   await fresh.getByLabel("Email").fill(email);
   await fresh.getByLabel("Password").fill("my-new-pass-42");
   await fresh.getByRole("button", { name: "Sign in" }).click();

@@ -41,6 +41,8 @@ test("Connect an AI app: signed out → sign in → consent (deny, then allow), 
   const fresh = await ctx.newPage();
   await fresh.goto(authorize);
   await expect(fresh).toHaveURL(/\/login\?next=/);
+  await fresh.getByRole("link", { name: "Use your password instead" }).click();
+  await fresh.getByLabel("Password").waitFor();
   await fresh.getByLabel("Email").fill(email);
   await fresh.getByLabel("Password").fill("e2e-password-1");
   await fresh.getByRole("button", { name: "Sign in" }).click();
