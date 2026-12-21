@@ -133,7 +133,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <section className={`${eCard} space-y-3 p-5`} aria-label="Join">
               {event.ended ? (
                 event.replay_url ? (
-                  <a href={event.replay_url} target="_blank" rel="noopener noreferrer" data-replay className={`${ePrimary} w-full`}>
+                  <a href={`${base}/calendar/${event.id}/replay`} target="_blank" rel="noopener noreferrer" data-replay className={`${ePrimary} w-full`}>
                     <PlayCircle className="size-4" aria-hidden="true" /> Watch the replay
                   </a>
                 ) : (

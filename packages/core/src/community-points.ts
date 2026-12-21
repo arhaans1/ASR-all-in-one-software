@@ -29,6 +29,10 @@ export const POINTS_RULES = [
   { key: "event_attended", label: "Join a live event", points: 5 },
   { key: "challenge_task_done", label: "Finish a challenge task", points: 2 },
   { key: "challenge_completed", label: "Complete a challenge", points: 10 },
+  { key: "intro_post", label: "Write your introduction post", points: 5 },
+  { key: "module_completed", label: "Finish a module", points: 3 },
+  { key: "course_completed", label: "Finish a course", points: 10 },
+  { key: "replay_watched", label: "Watch an event replay", points: 2 },
 ] as const;
 export type PointsRuleKey = (typeof POINTS_RULES)[number]["key"];
 export const POINTS_RULE_KEYS = POINTS_RULES.map((r) => r.key) as [PointsRuleKey, ...PointsRuleKey[]];
@@ -101,6 +105,13 @@ export type PointsLogEntry = {
 export async function memberPointsLog(tx: UserTx, subAccountId: string, contactId: string, opts: { portalId?: string; before?: number; limit?: number } = {}) {
   const portalId = opts.portalId ?? subAccountId;
   const rules = await getPointsRules(tx, subAccountId, portalId);
+  const extra = await tx.execute<{ key: string; label: string }>(sql`
+    select 'channel:' || r.channel_id::text as key, '#' || ch.name as label
+    from public.community_channel_points_rules r join public.community_channels ch on ch.id = r.channel_id
+    where r.sub_account_id = ${subAccountId} and r.portal_id = ${portalId}
+    union all
+    select 'custom:' || a.action_key, a.label from public.community_custom_point_actions a
+    where a.sub_account_id = ${subAccountId} and a.portal_id = ${portalId}`);
   const rows = await tx
     .select({
       id: communityPointsLedger.id,
@@ -131,9 +142,20 @@ export async function memberPointsLog(tx: UserTx, subAccountId: string, contactI
     .where(and(eq(communityPointsTotals.portalId, portalId), eq(communityPointsTotals.contactId, contactId)));
   const entries: PointsLogEntry[] = rows.map((r) => ({
     ...r,
-    label: r.rule === "manual" ? "From the team" : (rules.find((x) => x.key === r.rule)?.label ?? r.rule),
+    label: logLabel(r.rule, rules, [...extra]),
   }));
   return { total: total?.points ?? 0, entries, nextBefore: rows.length ? rows[rows.length - 1]!.id : null };
+}
+
+/** What a ledger row's rule reads as: a rule's label, "Post in #wins" for a channel rule, a custom action's label. */
+function logLabel(rule: string, rules: PointsRule[], extra: { key: string; label: string }[]) {
+  if (rule === "manual") return "From the team";
+  const found = rules.find((x) => x.key === rule)?.label;
+  if (found) return found;
+  const named = extra.find((x) => x.key === rule)?.label;
+  if (rule.startsWith("channel:")) return named ? `Post in ${named}` : "Post in a channel";
+  if (rule.startsWith("custom:")) return named ?? rule.slice("custom:".length).replace(/_/g, " ");
+  return rule;
 }
 
 const adjustInput = z.object({
@@ -180,8 +202,28 @@ export async function adjustMemberPoints(tx: UserTx, scope: EngagementScope, inp
   return { total: t?.points ?? 0 };
 }
 
-/** A portal's levels as the team sees them: its own, or the default nine. */
-export type LevelRow = { id: string | null; level: number; name: string; icon: string | null; minPoints: number };
+export const LEVEL_UNLOCK_MODES = ["points", "steps", "both"] as const;
+export type LevelUnlockMode = (typeof LEVEL_UNLOCK_MODES)[number];
+export const LEVEL_UNLOCK_MODE_LABELS: Record<LevelUnlockMode, string> = {
+  points: "Points",
+  steps: "Steps",
+  both: "Points and steps",
+};
+
+/**
+ * A portal's levels as the team sees them: its own, or the default nine. `unlockMode` other than 'points', or a
+ * `requiredTierId` (a paid-programme level), makes a level "gated": points alone never reach it.
+ */
+export type LevelRow = {
+  id: string | null;
+  level: number;
+  name: string;
+  icon: string | null;
+  minPoints: number;
+  unlockMode: LevelUnlockMode;
+  requiredTierId: string | null;
+};
+export const isGatedLevel = (l: Pick<LevelRow, "unlockMode" | "requiredTierId">) => l.unlockMode !== "points" || !!l.requiredTierId;
 export const DEFAULT_LEVEL_NAMES = ["Newcomer", "Explorer", "Contributor", "Regular", "Insider", "Expert", "Mentor", "Champion", "Legend"] as const;
 
 export async function getLevels(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<{ custom: boolean; levels: LevelRow[] }> {
@@ -190,14 +232,44 @@ export async function getLevels(tx: UserTx, subAccountId: string, portalId: stri
     .from(communityLevels)
     .where(and(eq(communityLevels.subAccountId, subAccountId), eq(communityLevels.portalId, portalId)))
     .orderBy(asc(communityLevels.level));
-  if (rows.length) return { custom: true, levels: rows.map((r) => ({ id: r.id, level: r.level, name: r.name, icon: r.icon, minPoints: r.minPoints })) };
-  return { custom: false, levels: LEVEL_POINTS.map((p, i) => ({ id: null, level: i + 1, name: DEFAULT_LEVEL_NAMES[i] ?? `Level ${i + 1}`, icon: null, minPoints: p })) };
+  if (rows.length) {
+    return {
+      custom: true,
+      levels: rows.map((r) => ({
+        id: r.id,
+        level: r.level,
+        name: r.name,
+        icon: r.icon,
+        minPoints: r.minPoints,
+        unlockMode: r.unlockMode as LevelUnlockMode,
+        requiredTierId: r.requiredTierId,
+      })),
+    };
+  }
+  return {
+    custom: false,
+    levels: LEVEL_POINTS.map((p, i) => ({
+      id: null,
+      level: i + 1,
+      name: DEFAULT_LEVEL_NAMES[i] ?? `Level ${i + 1}`,
+      icon: null,
+      minPoints: p,
+      unlockMode: "points" as const,
+      requiredTierId: null,
+    })),
+  };
 }
 
-/** The level for a points total under a portal's levels (the database's app.portal_level matches). */
-export function levelOf(levels: Pick<LevelRow, "level" | "minPoints">[], points: number) {
+/**
+ * The level points alone reach under a portal's levels, gated levels left out (the database's app.portal_level
+ * matches; a member's own level can be higher through gated levels: app.member_level).
+ */
+export function levelOf(levels: (Pick<LevelRow, "level" | "minPoints"> & Partial<Pick<LevelRow, "unlockMode" | "requiredTierId">>)[], points: number) {
   let best = 1;
-  for (const l of levels) if (points >= l.minPoints && l.level > best) best = l.level;
+  for (const l of levels) {
+    if (isGatedLevel({ unlockMode: l.unlockMode ?? "points", requiredTierId: l.requiredTierId ?? null })) continue;
+    if (points >= l.minPoints && l.level > best) best = l.level;
+  }
   return best;
 }
 
@@ -217,6 +289,9 @@ export type StudentEngagement = {
   level_from: number | null;
   next_level: { level: number; name: string; at: number } | null;
   this_week: number;
+  /** The portal celebrates effort only (since 1493; missing before: false), with the team's note to members. */
+  effort_only?: boolean;
+  effort_only_notice?: string | null;
   rules: { key: string; label: string; points: number; daily_cap: number | null }[];
   streaks: Partial<Record<"activity" | "checkin", { current: number; longest: number; last_day: string | null }>>;
   checkins_enabled: boolean;
@@ -242,6 +317,16 @@ export async function studentPointsLog(tx: UserTx, subAccountId: string, contact
 }
 
 export type CheckinResult = { ok: boolean; reason?: "off"; new?: boolean; points?: number; streak?: number };
+/**
+ * A member opens an event's replay: recorded as watched (replay_watched points, once per event) and its address
+ * returned; null when they can't see the event or it has no replay.
+ */
+export async function studentReplayOpen(tx: UserTx, subAccountId: string, contactId: string, eventId: string): Promise<string | null> {
+  if (!z.uuid().safeParse(eventId).success) return null;
+  const [r] = await tx.execute<{ r: string | null }>(sql`select app.student_replay_open(${subAccountId}, ${contactId}, ${eventId}) as r`);
+  return r?.r ?? null;
+}
+
 export async function studentCheckin(tx: UserTx, subAccountId: string, contactId: string): Promise<CheckinResult | null> {
   const [r] = await tx.execute<{ r: CheckinResult | null }>(sql`select app.student_checkin(${subAccountId}, ${contactId}) as r`);
   return r?.r ?? null;
@@ -375,11 +460,28 @@ export type EngagementSettings = {
   replayChannelId: string | null;
   recordingsPage: boolean;
   checkinsEnabled: boolean;
+  /**
+   * Effort-only mode (docs/COMMUNITY.md "Effort-only mode"): points, levels and badges reward effort only, never
+   * health numbers or money results; level steps must be effort steps. Members see `effortOnlyNotice`.
+   */
+  effortOnlyMode: boolean;
+  /** Where members share results (wins) instead, if the team picked one. */
+  winsChannelId: string | null;
+  effortOnlyNotice: string | null;
 };
 
 export async function getEngagementSettings(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<EngagementSettings> {
-  const [row] = await tx.execute<{ widgets: unknown; replay_channel_id: string | null; recordings_page: boolean; checkins_enabled: boolean }>(sql`
-    select widgets, replay_channel_id, recordings_page, checkins_enabled from public.community_engagement_settings
+  const [row] = await tx.execute<{
+    widgets: unknown;
+    replay_channel_id: string | null;
+    recordings_page: boolean;
+    checkins_enabled: boolean;
+    effort_only_mode: boolean;
+    wins_channel_id: string | null;
+    effort_only_notice: string | null;
+  }>(sql`
+    select widgets, replay_channel_id, recordings_page, checkins_enabled, effort_only_mode, wins_channel_id, effort_only_notice
+    from public.community_engagement_settings
     where sub_account_id = ${subAccountId} and portal_id = ${portalId}`);
   const widgets = feedWidgetsInput.safeParse(row?.widgets ?? {});
   return {
@@ -387,6 +489,9 @@ export async function getEngagementSettings(tx: UserTx, subAccountId: string, po
     replayChannelId: row?.replay_channel_id ?? null,
     recordingsPage: row?.recordings_page ?? false,
     checkinsEnabled: row?.checkins_enabled ?? true,
+    effortOnlyMode: row?.effort_only_mode ?? false,
+    winsChannelId: row?.wins_channel_id ?? null,
+    effortOnlyNotice: row?.effort_only_notice ?? null,
   };
 }
 
@@ -395,10 +500,14 @@ const settingsInput = z.object({
   replayChannelId: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
   recordingsPage: z.boolean().optional(),
   checkinsEnabled: z.boolean().optional(),
+  effortOnlyMode: z.boolean().optional(),
+  winsChannelId: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
+  effortOnlyNotice: z.union([z.string().trim().max(2000, "Keep the note under 2,000 characters"), z.null()]).optional(),
 });
+export type EngagementSettingsInput = z.input<typeof settingsInput>;
 
 /** Changes some engagement settings of a portal (widgets merge with what's there). */
-export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, input: z.input<typeof settingsInput>) {
+export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, input: EngagementSettingsInput) {
   const v = settingsInput.parse(input);
   const portalId = portalIdOf(scope);
   const now = await getEngagementSettings(tx, scope.subAccountId, portalId);
@@ -414,18 +523,48 @@ export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, 
     replayChannelId: v.replayChannelId === undefined ? now.replayChannelId : v.replayChannelId || null,
     recordingsPage: v.recordingsPage ?? now.recordingsPage,
     checkinsEnabled: v.checkinsEnabled ?? now.checkinsEnabled,
+    effortOnlyMode: v.effortOnlyMode ?? now.effortOnlyMode,
+    winsChannelId: v.winsChannelId === undefined ? now.winsChannelId : v.winsChannelId || null,
+    effortOnlyNotice: v.effortOnlyNotice === undefined ? now.effortOnlyNotice : v.effortOnlyNotice || null,
   };
+  if (next.effortOnlyMode && !now.effortOnlyMode) {
+    const blocking = await effortOnlyConflicts(tx, scope.subAccountId, portalId);
+    if (blocking.length) {
+      throw new UserFacingError(
+        `Effort-only mode can't go on while these level steps count results, not effort: ${blocking.slice(0, 5).join("; ")}. Remove them or mark them as effort first.`,
+      );
+    }
+  }
   try {
     await tx.execute(sql`
-      insert into public.community_engagement_settings (agency_id, sub_account_id, portal_id, widgets, replay_channel_id, recordings_page, checkins_enabled)
-      values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, ${JSON.stringify(next.widgets)}::jsonb, ${next.replayChannelId}::uuid, ${next.recordingsPage}, ${next.checkinsEnabled})
+      insert into public.community_engagement_settings (agency_id, sub_account_id, portal_id, widgets, replay_channel_id, recordings_page, checkins_enabled,
+        effort_only_mode, wins_channel_id, effort_only_notice)
+      values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, ${JSON.stringify(next.widgets)}::jsonb, ${next.replayChannelId}::uuid, ${next.recordingsPage}, ${next.checkinsEnabled},
+        ${next.effortOnlyMode}, ${next.winsChannelId}::uuid, ${next.effortOnlyNotice})
       on conflict (portal_id) do update set widgets = excluded.widgets, replay_channel_id = excluded.replay_channel_id,
-        recordings_page = excluded.recordings_page, checkins_enabled = excluded.checkins_enabled`);
+        recordings_page = excluded.recordings_page, checkins_enabled = excluded.checkins_enabled,
+        effort_only_mode = excluded.effort_only_mode, wins_channel_id = excluded.wins_channel_id, effort_only_notice = excluded.effort_only_notice`);
   } catch (error) {
-    if (error instanceof Error && /replay channel/i.test(`${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}`)) {
-      throw new UserFacingError("Pick a channel in this account for replays.");
-    }
+    const text = error instanceof Error ? `${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}` : "";
+    if (/replay channel/i.test(text)) throw new UserFacingError("Pick a channel in this account for replays.");
+    if (/wins channel/i.test(text)) throw new UserFacingError("Pick a channel of this portal for wins.");
     engagementDenied(error);
   }
   return getEngagementSettings(tx, scope.subAccountId, portalId);
+}
+
+/**
+ * Level steps of a portal that would count results, not effort (each as "Level 3: <step>"): custom actions not marked
+ * as effort, and steps the team marked as not effort-safe (an app event that records a number, say).
+ */
+export async function effortOnlyConflicts(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<string[]> {
+  const rows = await tx.execute<{ level: number; label: string }>(sql`
+    select l.level, coalesce(r.label, a.label, r.kind) as label
+    from public.community_level_requirements r
+    join public.community_levels l on l.id = r.level_id
+    left join public.community_custom_point_actions a on r.kind = 'custom_action' and a.portal_id = r.portal_id and a.action_key = r.config ->> 'action_key'
+    where r.sub_account_id = ${subAccountId} and r.portal_id = ${portalId}
+      and (not r.effort_only_safe or (r.kind = 'custom_action' and a.is_effort_only is false))
+    order by l.level, r.position`);
+  return rows.map((r) => `level ${r.level}: ${r.label}`);
 }

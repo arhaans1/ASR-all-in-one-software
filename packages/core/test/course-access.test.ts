@@ -69,7 +69,7 @@ describe("who gets a course", () => {
   it("the level is set on its own, and Make private clears groups and level", async () => {
     await as((tx) => setCourseUnlockLevel(tx, subAccountId, courseId, 4));
     expect((await as((tx) => getCourse(tx, subAccountId, courseId)))!.unlockLevel).toBe(4);
-    await expect(as((tx) => setCourseUnlockLevel(tx, subAccountId, courseId, 12))).rejects.toThrow();
+    await expect(as((tx) => setCourseUnlockLevel(tx, subAccountId, courseId, 21))).rejects.toThrow();
 
     await as((tx) => makeCoursePrivate(tx, subAccountId, courseId));
     expect(await as((tx) => listCourseGroups(tx, courseId))).toEqual([]);

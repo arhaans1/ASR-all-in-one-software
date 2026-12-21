@@ -415,7 +415,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <ActionForm action={setUnlockLevelAction.bind(null, subAccountId, courseId)} className="flex flex-wrap items-center gap-2">
                   <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""} aria-label="Unlock at a community level" className="h-9 w-auto">
                     <option value="">Off</option>
-                    {(levels?.levels.filter((l) => l.level >= 2 && l.level <= 9) ?? [2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ level: n, name: `Level ${n}`, minPoints: LEVEL_POINTS[n - 1]! }))).map((l) => (
+                    {(levels?.levels.filter((l) => l.level >= 2 && l.level <= 20) ?? [2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ level: n, name: `Level ${n}`, minPoints: LEVEL_POINTS[n - 1]! }))).map((l) => (
                       <option key={l.level} value={l.level}>Level {l.level}{l.name && l.name !== `Level ${l.level}` ? `: ${l.name}` : ""} ({l.minPoints.toLocaleString("en-IN")} points)</option>
                     ))}
                   </Select>

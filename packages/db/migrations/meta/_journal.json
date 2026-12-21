@@ -5234,7 +5234,14 @@
     {
       "idx": 749,
       "version": "7",
-      "when": 1797876394001,
+      "when": 1797876530796,
+      "tag": "1493_community_track_a",
+      "breakpoints": true
+    },
+    {
+      "idx": 750,
+      "version": "7",
+      "when": 1797884049594,
       "tag": "1494_community_rewards_locks_journey",
       "breakpoints": true
     }

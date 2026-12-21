@@ -611,7 +611,7 @@ export const groupCourseInput = z.object({
   courseId: z.uuid(),
   /** null: the group no longer gives it. `after_days` and `on_date` give it to everyone in the group, later. */
   mode: z.enum(GROUP_COURSE_RULES).nullable(),
-  level: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
+  level: z.coerce.number().int().min(2, "Pick a level from 2 to 20").max(20, "Pick a level from 2 to 20").nullable().optional(),
   afterDays: z.coerce.number().int().min(1, "Pick 1 to 365 days").max(365, "Pick 1 to 365 days").nullable().optional(),
   opensOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date").nullable().optional(),
 });
@@ -623,7 +623,7 @@ export const groupCourseInput = z.object({
 export async function setGroupCourse(tx: UserTx, scope: Omit<Scope, "userId">, input: z.input<typeof groupCourseInput>): Promise<void> {
   const v = groupCourseInput.parse(input);
   const level = v.mode === "level" ? (v.level ?? null) : null;
-  if (v.mode === "level" && level == null) throw new UserFacingError("Pick the level the course unlocks at (2 to 9).");
+  if (v.mode === "level" && level == null) throw new UserFacingError("Pick the level the course unlocks at (2 to 20).");
   const afterDays = v.mode === "after_days" ? (v.afterDays ?? null) : null;
   if (v.mode === "after_days" && afterDays == null) throw new UserFacingError("Enter how many days after joining the group (1 to 365).");
   const opensOn = v.mode === "on_date" ? (v.opensOn ?? null) : null;

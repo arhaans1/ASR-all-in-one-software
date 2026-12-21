@@ -7,9 +7,18 @@ import {
   contacts,
   type UserTx,
 } from "@asr/db";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DEFAULT_LEVEL_NAMES, engagementDenied, getLevels, portalIdOf, type EngagementScope } from "./community-points";
+import {
+  DEFAULT_LEVEL_NAMES,
+  engagementDenied,
+  getLevels,
+  isGatedLevel,
+  LEVEL_UNLOCK_MODES,
+  portalIdOf,
+  type EngagementScope,
+  type LevelRow,
+} from "./community-points";
 import { LEVEL_POINTS } from "./community-levels";
 import { UserFacingError } from "./errors";
 
@@ -34,61 +43,141 @@ const levelInput = z.object({
   name: z.string().trim().min(1, "Name the level").max(40, "Keep names under 40 characters"),
   icon,
   minPoints: z.coerce.number().int().min(0, "Points can't be negative").max(100_000_000),
+  /** How the level is reached (left out: kept, or 'points' for a new level). Level 1 is always 'points'. */
+  unlockMode: z.enum(LEVEL_UNLOCK_MODES).optional(),
+  /** A paid-programme level: only members holding this tier (or a higher one) reach it. null: none; left out: kept. */
+  requiredTierId: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
 });
 export type LevelInput = z.input<typeof levelInput>;
 
-/** Replaces a portal's levels (1 to 20, level 1 at 0 points, more points for each next level). Empty: back to the default nine. */
+function levelProblem(error: unknown) {
+  const text = error instanceof Error ? `${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}` : "";
+  if (/tier not in this portal/.test(text)) throw new UserFacingError("Pick a tier of this portal.");
+  if (/community_levels_first_check/.test(text)) throw new UserFacingError("Level 1 is where everyone starts: it can't need steps or a tier.");
+  engagementDenied(error);
+}
+
+/**
+ * Sets a portal's levels (1 to 20, level 1 at 0 points; among levels reached by points alone, more points for each
+ * next one). Levels are kept by number, so a level's steps stay with it; levels past the list are removed (with
+ * their steps). Empty: back to the default nine.
+ */
 export async function setLevels(tx: UserTx, scope: EngagementScope, input: LevelInput[]) {
   const list = z.array(levelInput).max(20).parse(input).sort((a, b) => a.level - b.level);
   const portalId = portalIdOf(scope);
-  if (list.length) {
-    if (list[0]!.level !== 1 || list[0]!.minPoints !== 0) throw new UserFacingError("Level 1 starts at 0 points.");
-    list.forEach((l, i) => {
+  const { levels: current, custom } = await getLevels(tx, scope.subAccountId, portalId);
+  const rows = list.map((l) => {
+    const was = custom ? current.find((c) => c.level === l.level) : undefined;
+    return {
+      level: l.level,
+      name: l.name,
+      icon: l.icon || null,
+      minPoints: l.minPoints,
+      unlockMode: l.level === 1 ? ("points" as const) : (l.unlockMode ?? was?.unlockMode ?? "points"),
+      requiredTierId: l.level === 1 ? null : l.requiredTierId === undefined ? (was?.requiredTierId ?? null) : l.requiredTierId || null,
+    };
+  });
+  if (rows.length) {
+    if (rows[0]!.level !== 1 || rows[0]!.minPoints !== 0) throw new UserFacingError("Level 1 starts at 0 points.");
+    let prev = rows[0]!;
+    rows.forEach((l, i) => {
       if (l.level !== i + 1) throw new UserFacingError("Number the levels 1, 2, 3… without gaps.");
-      if (i > 0 && l.minPoints <= list[i - 1]!.minPoints) throw new UserFacingError(`Level ${l.level} needs more points than level ${l.level - 1}.`);
+      if (i === 0 || isGatedLevel(l)) return;
+      if (l.minPoints <= prev.minPoints) throw new UserFacingError(`Level ${l.level} needs more points than level ${prev.level}.`);
+      prev = l;
     });
   }
   try {
-    await tx.delete(communityLevels).where(and(eq(communityLevels.subAccountId, scope.subAccountId), eq(communityLevels.portalId, portalId)));
-    if (list.length) {
-      await tx.insert(communityLevels).values(
-        list.map((l) => ({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId, level: l.level, name: l.name, icon: l.icon || null, minPoints: l.minPoints })),
-      );
+    if (!rows.length) {
+      await tx.delete(communityLevels).where(and(eq(communityLevels.subAccountId, scope.subAccountId), eq(communityLevels.portalId, portalId)));
+    } else {
+      await tx
+        .delete(communityLevels)
+        .where(and(eq(communityLevels.subAccountId, scope.subAccountId), eq(communityLevels.portalId, portalId), gt(communityLevels.level, rows.length)));
+      for (const l of rows) {
+        await tx
+          .insert(communityLevels)
+          .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId, ...l })
+          .onConflictDoUpdate({
+            target: [communityLevels.portalId, communityLevels.level],
+            set: { name: l.name, icon: l.icon, minPoints: l.minPoints, unlockMode: l.unlockMode, requiredTierId: l.requiredTierId },
+          });
+      }
     }
   } catch (error) {
-    engagementDenied(error);
+    levelProblem(error);
   }
   return getLevels(tx, scope.subAccountId, portalId);
 }
 
+const toInput = (l: LevelRow): LevelInput => ({
+  level: l.level,
+  name: l.name,
+  icon: l.icon,
+  minPoints: l.minPoints,
+  unlockMode: l.unlockMode,
+  requiredTierId: l.requiredTierId,
+});
+
 /** One level added (at the end) or changed. */
 export async function saveLevel(tx: UserTx, scope: EngagementScope, input: Partial<LevelInput> & { level?: number }) {
-  const { levels, custom } = await getLevels(tx, scope.subAccountId, portalIdOf(scope));
-  const base = custom ? levels : levels.map((l) => ({ ...l, id: null }));
-  const next = base.map((l) => ({ level: l.level, name: l.name, icon: l.icon, minPoints: l.minPoints }));
+  const { levels } = await getLevels(tx, scope.subAccountId, portalIdOf(scope));
+  const next = levels.map(toInput);
   const at = input.level ? next.findIndex((l) => l.level === input.level) : -1;
   if (at >= 0) {
     const was = next[at]!;
-    next[at] = { level: was.level, name: input.name ?? was.name, icon: input.icon === undefined ? was.icon : input.icon, minPoints: input.minPoints === undefined ? was.minPoints : Number(input.minPoints) };
+    next[at] = {
+      level: was.level,
+      name: input.name ?? was.name,
+      icon: input.icon === undefined ? was.icon : input.icon,
+      minPoints: input.minPoints === undefined ? was.minPoints : Number(input.minPoints),
+      unlockMode: input.unlockMode ?? was.unlockMode,
+      requiredTierId: input.requiredTierId === undefined ? was.requiredTierId : input.requiredTierId,
+    };
   } else {
     if (next.length >= 20) throw new UserFacingError("At most 20 levels.");
-    const last = next[next.length - 1]!;
-    next.push({ level: last.level + 1, name: input.name ?? `Level ${last.level + 1}`, icon: input.icon ?? null, minPoints: input.minPoints === undefined ? last.minPoints * 2 + 10 : Number(input.minPoints) });
+    const last = levels[levels.length - 1]!;
+    const lastPoints = Math.max(0, ...levels.filter((l) => !isGatedLevel(l)).map((l) => l.minPoints));
+    next.push({
+      level: last.level + 1,
+      name: input.name ?? `Level ${last.level + 1}`,
+      icon: input.icon ?? null,
+      minPoints: input.minPoints === undefined ? lastPoints * 2 + 10 : Number(input.minPoints),
+      unlockMode: input.unlockMode ?? "points",
+      requiredTierId: input.requiredTierId ?? null,
+    });
   }
   return setLevels(tx, scope, next);
 }
 
-/** Removes a level; the ones above move down a number. Level 1 stays. */
+/** Removes a level (and its steps); the ones above move down a number, keeping their own steps. Level 1 stays. */
 export async function deleteLevel(tx: UserTx, scope: EngagementScope, level: number) {
   if (level === 1) throw new UserFacingError("Level 1 can't be removed.");
-  const { levels } = await getLevels(tx, scope.subAccountId, portalIdOf(scope));
+  const portalId = portalIdOf(scope);
+  const { levels, custom } = await getLevels(tx, scope.subAccountId, portalId);
   if (!levels.some((l) => l.level === level)) throw new UserFacingError("There's no such level.");
-  const rest = levels.filter((l) => l.level !== level).map((l, i) => ({ level: i + 1, name: l.name, icon: l.icon, minPoints: l.minPoints }));
-  return setLevels(tx, scope, rest);
+  if (!custom) {
+    const rest = levels.filter((l) => l.level !== level).map((l, i) => ({ ...toInput(l), level: i + 1 }));
+    return setLevels(tx, scope, rest);
+  }
+  const rest = levels.filter((l) => l.level !== level);
+  const prev = rest.filter((l) => l.level < level && !isGatedLevel(l)).at(-1);
+  const after = rest.find((l) => l.level > level && !isGatedLevel(l));
+  if (prev && after && after.minPoints <= prev.minPoints) throw new UserFacingError(`Level ${after.level} would need more points than level ${prev.level}.`);
+  try {
+    await tx.delete(communityLevels).where(and(eq(communityLevels.portalId, portalId), eq(communityLevels.subAccountId, scope.subAccountId), eq(communityLevels.level, level)));
+    // One at a time, lowest first: each number below is free by then.
+    for (const l of rest.filter((x) => x.level > level)) {
+      await tx.update(communityLevels).set({ level: l.level - 1 }).where(eq(communityLevels.id, l.id!));
+    }
+  } catch (error) {
+    levelProblem(error);
+  }
+  return getLevels(tx, scope.subAccountId, portalId);
 }
 
 /** The default nine, for "Reset to defaults". */
-export const DEFAULT_LEVELS = LEVEL_POINTS.map((p, i) => ({ level: i + 1, name: DEFAULT_LEVEL_NAMES[i]!, icon: null, minPoints: p }));
+export const DEFAULT_LEVELS = LEVEL_POINTS.map((p, i) => ({ level: i + 1, name: DEFAULT_LEVEL_NAMES[i]!, icon: null, minPoints: p, unlockMode: "points" as const, requiredTierId: null }));
 
 // ── Badges ──────────────────────────────────────────────────────────────────────────────────────────────────────
 

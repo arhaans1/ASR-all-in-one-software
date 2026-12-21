@@ -801,13 +801,13 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_group_course",
-    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-9; paid: shows in the group with its price (Buy now); after_days: everyone in the group, after_days (1-365) days after they joined it; on_date: everyone in the group from opens_on (YYYY-MM-DD, midnight in the account's time zone); null: the group stops giving it. Not the group's own course.",
+    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-20; paid: shows in the group with its price (Buy now); after_days: everyone in the group, after_days (1-365) days after they joined it; on_date: everyone in the group from opens_on (YYYY-MM-DD, midnight in the account's time zone); null: the group stops giving it. Not the group's own course.",
     {
       ...subArg,
       community_id: z.uuid(),
       course_id: z.uuid(),
       mode: z.enum(["included", "after_days", "on_date", "level", "paid"]).nullable(),
-      level: z.number().int().min(2).max(9).optional(),
+      level: z.number().int().min(2).max(20).optional(),
       after_days: z.number().int().min(1).max(365).optional(),
       opens_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     },

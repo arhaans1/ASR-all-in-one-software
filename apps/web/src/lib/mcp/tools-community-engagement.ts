@@ -18,6 +18,7 @@ import {
   getEngagementSettings,
   getLevels,
   getPointsRules,
+  LEVEL_UNLOCK_MODES,
   listBadges,
   listChallengeProgress,
   listChallenges,
@@ -80,7 +81,7 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_community_points_rules",
-    `A community's points rules: what each activity earns (${POINTS_RULE_KEYS.join(", ")}), its daily cap and whether it's on. isDefault: not changed yet. Points start at zero for each community from the day this feature went live; nothing earlier is counted.`,
+    `A community's points rules: what each activity earns (${POINTS_RULE_KEYS.join(", ")}), its daily cap and whether it's on. intro_post: a member's very first post in the portal; module_completed / course_completed: once per module or course finished; replay_watched: once per event replay opened from the portal. A post in a channel with its own rule (list_community_channel_points) earns that instead of post; custom point actions (list_community_point_actions) are given by the team. isDefault: not changed yet. Points start at zero for each community from the day this feature went live; nothing earlier is counted.`,
     { ...subArg, ...portalArg },
     async ({ sub_account_id, portal_id }) =>
       run(sub_account_id, portal_id, async (tx, s) => ({ portalId: s.portalId, rules: await getPointsRules(tx, s.subAccountId, s.portalId), adminUrl: adminUrl(s.subAccountId, "points") })),
@@ -137,30 +138,39 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_community_levels",
-    "A community's levels: number, name, icon and the points they start at. custom false: the default nine.",
+    "A community's levels (up to 20): number, name, icon, the points they start at, unlockMode (points, steps or both: steps are listed by list_community_level_steps) and requiredTierId (a paid-programme level: only members holding that tier or a higher one reach it). custom false: the default nine. Levels other than plain points, or with a tier, are gated: points alone never reach them, and they only raise a member's level.",
     { ...subArg, ...portalArg },
     async ({ sub_account_id, portal_id }) => run(sub_account_id, portal_id, (tx, s) => getLevels(tx, s.subAccountId, s.portalId)),
     { readOnly: true },
   );
 
-  const levelShape = { name: z.string().max(40), icon, min_points: z.number().int().min(0) };
+  const unlockMode = z.enum(LEVEL_UNLOCK_MODES).optional().describe("points (default), steps or both; level 1 is always points");
+  const requiredTier = z.uuid().nullable().optional().describe("A tier of the community's portal: only members holding it (or a higher one) reach the level; null: anyone");
+  const levelShape = { name: z.string().max(40), icon, min_points: z.number().int().min(0), unlock_mode: unlockMode, required_tier_id: requiredTier };
   tool(
     "create_community_level",
-    "Adds a level after the last one (it needs more points than the last). The first custom change copies the default nine first. To replace all levels at once, pass levels instead: level 1 at 0 points, more points for each next level, at most 20; an empty list goes back to the default nine.",
+    "Adds a level after the last one (a points level needs more points than the last points level). The first custom change copies the default nine first. To replace all levels at once, pass levels instead: level 1 at 0 points, more points for each next points level, at most 20; levels keep their steps by number, levels past the list are removed with their steps, and an empty list goes back to the default nine.",
     {
       ...subArg,
       ...portalArg,
       name: z.string().max(40).optional(),
       icon,
       min_points: z.number().int().min(0).optional(),
+      unlock_mode: unlockMode,
+      required_tier_id: requiredTier,
       levels: z.array(z.object({ level: z.number().int().min(1).max(20), ...levelShape })).optional(),
     },
-    async ({ sub_account_id, portal_id, name, icon: ic, min_points, levels }) =>
+    async ({ sub_account_id, portal_id, name, icon: ic, min_points, unlock_mode, required_tier_id, levels }) =>
       run(sub_account_id, portal_id, async (tx, s) => {
-        if (levels) await setLevels(tx, s, levels.map((l) => ({ level: l.level, name: l.name, icon: l.icon, minPoints: l.min_points })));
-        else {
+        if (levels) {
+          await setLevels(
+            tx,
+            s,
+            levels.map((l) => ({ level: l.level, name: l.name, icon: l.icon, minPoints: l.min_points, unlockMode: l.unlock_mode, requiredTierId: l.required_tier_id })),
+          );
+        } else {
           if (!name || min_points === undefined) throw new UserFacingError("Give the new level a name and the points it starts at (or pass levels).");
-          await saveLevel(tx, s, { name, icon: ic, minPoints: min_points });
+          await saveLevel(tx, s, { name, icon: ic, minPoints: min_points, unlockMode: unlock_mode, requiredTierId: required_tier_id });
         }
         return getLevels(tx, s.subAccountId, s.portalId);
       }),
@@ -168,18 +178,27 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_community_level",
-    "Renames a level or changes its icon or starting points (still more than the level before and less than the one after; level 1 stays at 0).",
-    { ...subArg, ...portalArg, level: z.number().int().min(1).max(20), name: z.string().max(40).optional(), icon, min_points: z.number().int().min(0).optional() },
-    async ({ sub_account_id, portal_id, level, name, icon: ic, min_points }) =>
+    "Renames a level or changes its icon, starting points (a points level: still more than the points level before and less than the one after; level 1 stays at 0), how it unlocks (unlock_mode) or the tier it needs (required_tier_id).",
+    {
+      ...subArg,
+      ...portalArg,
+      level: z.number().int().min(1).max(20),
+      name: z.string().max(40).optional(),
+      icon,
+      min_points: z.number().int().min(0).optional(),
+      unlock_mode: unlockMode,
+      required_tier_id: requiredTier,
+    },
+    async ({ sub_account_id, portal_id, level, name, icon: ic, min_points, unlock_mode, required_tier_id }) =>
       run(sub_account_id, portal_id, async (tx, s) => {
-        await saveLevel(tx, s, { level, name, icon: ic, minPoints: min_points });
+        await saveLevel(tx, s, { level, name, icon: ic, minPoints: min_points, unlockMode: unlock_mode, requiredTierId: required_tier_id });
         return getLevels(tx, s.subAccountId, s.portalId);
       }),
   );
 
   tool(
     "delete_community_level",
-    "Removes a level; the levels after it move down one. Level 1 can't be removed. Members' points don't change.",
+    "Removes a level and its steps; the levels after it move down one, keeping their own steps. Level 1 can't be removed. Members' points don't change.",
     { ...subArg, ...portalArg, level: z.number().int().min(2).max(20) },
     async ({ sub_account_id, portal_id, level }) =>
       run(sub_account_id, portal_id, async (tx, s) => {
@@ -378,7 +397,7 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_event_attendance",
-    "Who watched a community event's live room, with when they joined and for how long (members watching 2 minutes or more count as attended and earn the event_attended points).",
+    "Who attended a community event, per date: source youtube_live (watched the live room; 2 minutes or more counts and earns the event_attended points), join_click (clicked Join on a Zoom or Meet link from 15 minutes before the start) or manual (marked by the team, with markedBy and note; mark_event_attendance).",
     { ...subArg, event_id: z.uuid(), occurs_at: z.iso.datetime({ offset: true }).optional() },
     async ({ sub_account_id, event_id, occurs_at }) => {
       const a = await account(sub_account_id);
@@ -515,7 +534,7 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_community_feed_widgets",
-    "Changes a community's feed widgets (merged with what's there): hero {enabled, title, body, imageUrl https://, ctaLabel, ctaUrl https:// or /calendar}, countdown {enabled}, events {enabled}; the channel replays are posted to; whether the Recordings page shows; and daily check-ins.",
+    "Changes a community's feed widgets (merged with what's there): hero {enabled, title, body, imageUrl https://, ctaLabel, ctaUrl https:// or /calendar}, countdown {enabled}, events {enabled}; the channel replays are posted to; whether the Recordings page shows; and daily check-ins (once a day, by the button or a check-in channel: set_community_channel_points). Effort-only mode: set_community_effort_only.",
     {
       ...subArg,
       ...portalArg,

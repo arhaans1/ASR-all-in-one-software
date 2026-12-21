@@ -42,7 +42,7 @@ export default async function Recordings({ params }: { params: Promise<{ subAcco
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {list.map((r) => (
               <li key={r.id}>
-                <a href={r.replay_url} target="_blank" rel="noopener noreferrer" data-recording={r.id} className={`${eCard} group block h-full overflow-hidden transition duration-200 hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none`}>
+                <a href={`${base}/calendar/${r.id}/replay`} target="_blank" rel="noopener noreferrer" data-recording={r.id} className={`${eCard} group block h-full overflow-hidden transition duration-200 hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none`}>
                   <div className="relative aspect-video bg-[var(--surface-alt)]">
                     {r.cover_url ? (
                       // eslint-disable-next-line @next/next/no-img-element -- the team's own image

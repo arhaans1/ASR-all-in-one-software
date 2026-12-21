@@ -3,6 +3,19 @@
 import {
   adjustMemberPoints,
   awardBadge,
+  awardCustomPointAction,
+  deleteChannelPointsRule,
+  deleteCustomPointAction,
+  deleteLevelStep,
+  LEVEL_STEP_KINDS,
+  LEVEL_UNLOCK_MODES,
+  markEventAttendance,
+  saveChannelPointsRule,
+  saveCustomPointAction,
+  saveLevelStep,
+  unmarkEventAttendance,
+  type LevelStepKind,
+  type LevelUnlockMode,
   BADGE_CRITERIA,
   CHALLENGE_STATUSES,
   deleteBadge,
@@ -85,7 +98,15 @@ export async function levelsAction(sub: string, _: ActionState, form: FormData):
     for (let i = 1; i <= 20; i++) {
       const name = formText(form, `name_${i}`);
       if (!name) continue;
-      levels.push({ level: levels.length + 1, name, minPoints: num(form, `min_${i}`) ?? 0, icon: formText(form, `icon_${i}`) || null });
+      const mode = formText(form, `mode_${i}`) as LevelUnlockMode;
+      levels.push({
+        level: levels.length + 1,
+        name,
+        minPoints: num(form, `min_${i}`) ?? 0,
+        icon: formText(form, `icon_${i}`) || null,
+        ...((LEVEL_UNLOCK_MODES as readonly string[]).includes(mode) ? { unlockMode: mode } : {}),
+        ...(form.has(`tier_${i}`) ? { requiredTierId: formText(form, `tier_${i}`) || null } : {}),
+      });
     }
     if (!levels.length) throw new UserFacingError("Keep at least one level, or use Reset to go back to the default nine.");
     await asUser((tx) => setLevels(tx, s, levels));
@@ -283,6 +304,139 @@ export async function engagementSettingsAction(sub: string, _: ActionState, form
     );
     revalidatePath(page(sub));
     return { message: "Saved." };
+  });
+}
+
+/** Effort-only mode (docs/COMMUNITY.md "Effort-only mode"). */
+export async function effortOnlyAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const r = await asUser((tx) =>
+      setEngagementSettings(tx, s, { effortOnlyMode: on(form, "effortOnlyMode"), winsChannelId: formText(form, "winsChannelId"), effortOnlyNotice: formText(form, "effortOnlyNotice") || null }),
+    );
+    revalidatePath(page(sub));
+    return { message: r.effortOnlyMode ? "Effort-only mode is on." : "Saved." };
+  });
+}
+
+export async function channelRuleAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const channelId = formText(form, "channelId");
+    if (!uuid.test(channelId)) throw new UserFacingError("Pick a channel.");
+    await asUser((tx) =>
+      saveChannelPointsRule(tx, s, {
+        channelId,
+        points: num(form, "points") ?? 0,
+        dailyCap: num(form, "dailyCap") || null,
+        enabled: form.has("enabled") ? on(form, "enabled") : true,
+        countsAsCheckin: on(form, "countsAsCheckin"),
+      }),
+    );
+    revalidatePath(page(sub));
+    return { message: "Channel points saved." };
+  });
+}
+
+export async function deleteChannelRuleAction(sub: string, channelId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => deleteChannelPointsRule(tx, s, channelId));
+    revalidatePath(page(sub));
+    return { message: "Removed. Posts there earn the usual post points again." };
+  });
+}
+
+export async function customActionAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const id = formText(form, "id");
+    await asUser((tx) =>
+      saveCustomPointAction(tx, s, {
+        ...(uuid.test(id) ? { id } : {}),
+        label: formText(form, "label"),
+        description: formText(form, "description") || null,
+        points: num(form, "points") ?? undefined,
+        dailyCap: num(form, "dailyCap") || null,
+        ...(id ? { enabled: on(form, "enabled") } : {}),
+        isEffortOnly: on(form, "isEffortOnly"),
+      }),
+    );
+    revalidatePath(page(sub));
+    return { message: id ? "Action saved." : "Action added. Give it to members below." };
+  });
+}
+
+export async function deleteCustomActionAction(sub: string, id: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => deleteCustomPointAction(tx, s, id));
+    revalidatePath(page(sub));
+    return { message: "Action deleted. Points already given stay." };
+  });
+}
+
+export async function awardActionAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const contactId = formText(form, "contactId");
+    if (!uuid.test(contactId)) throw new UserFacingError("Pick a member.");
+    const n = await asUser((tx) => awardCustomPointAction(tx, s, { contactId, actionKey: formText(form, "actionKey"), note: formText(form, "note") || null }));
+    revalidatePath(page(sub));
+    return { message: n > 0 ? `Given: ${n} ${n === 1 ? "point" : "points"}.` : "Recorded, but they've reached today's cap for it, so no points this time." };
+  });
+}
+
+export async function levelStepAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const kind = formText(form, "kind") as LevelStepKind;
+    if (!(LEVEL_STEP_KINDS as readonly string[]).includes(kind)) throw new UserFacingError("Pick what the step counts.");
+    const id = formText(form, "id");
+    await asUser((tx) =>
+      saveLevelStep(tx, s, {
+        ...(uuid.test(id) ? { id } : {}),
+        level: formText(form, "level"),
+        kind,
+        target: formText(form, `target_${kind}`) || null,
+        appId: formText(form, "appId") || null,
+        count: num(form, "count"),
+        days: num(form, "days"),
+        label: formText(form, "label") || null,
+        effortOnlySafe: !on(form, "countsResult"),
+      }),
+    );
+    revalidatePath(page(sub));
+    return { message: "Step saved." };
+  });
+}
+
+export async function deleteLevelStepAction(sub: string, id: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => deleteLevelStep(tx, s, id));
+    revalidatePath(page(sub));
+    return { message: "Step removed." };
+  });
+}
+
+/** The team marks who was at one date of an event (docs/COMMUNITY.md "Attendance"). */
+export async function attendanceAction(sub: string, eventId: string, occursAt: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const ids = form.getAll("contactId").map(String).filter((x) => uuid.test(x));
+    const r = await asUser((tx) => markEventAttendance(tx, s, { eventId, occursAt, contactIds: ids, note: formText(form, "note") || null }));
+    revalidatePath(page(sub));
+    return { message: `${r.added} marked as attending${r.already ? ` (${r.already} already counted)` : ""}.` };
+  });
+}
+
+export async function unmarkAttendanceAction(sub: string, eventId: string, occursAt: string, contactId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => unmarkEventAttendance(tx, s, { eventId, occursAt, contactIds: [contactId] }));
+    revalidatePath(page(sub));
+    return { message: "Taken off the list, with the points." };
   });
 }
 
