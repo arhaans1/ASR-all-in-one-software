@@ -24,7 +24,8 @@ export const teamNotifications = pgTable(
      * "assignment_submitted" (a student handed in a course assignment that waits for review, 1150) and "onboarding_complete"
      * (a managed client finished onboarding: intake submitted and every required step done; docs/ONBOARDING-REVAMP.md
      * "Onboarding lock") and "intake_submitted" (a client submitted their onboarding form; the agency's address and
-     * its alert emails get the email instead, see agencyAlertSettings).
+     * its alert emails get the email instead, see agencyAlertSettings) and "community_reward" (a member earned a points
+     * reward of type 'notify_team', docs/COMMUNITY.md "Points rewards").
      */
     kind: text("kind").notNull(),
     title: text("title").notNull(),
@@ -40,7 +41,7 @@ export const teamNotifications = pgTable(
   },
   (t) => [
     foreignKey({ name: "team_notifications_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted')`),
+    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted', 'community_reward')`),
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),
