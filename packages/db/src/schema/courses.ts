@@ -137,8 +137,11 @@ export const courseLessons = pgTable(
     /** Optional image shown with the lesson in the portal's lesson lists (docs/COURSES.md "Lesson thumbnails"). */
     thumbnailUrl: text("thumbnail_url"),
     body: text("body"),
-    /** [{ name, url }] links to workbooks, PDFs etc. */
-    attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
+    /**
+     * Downloads and pictures: [{ name, url }] web links, or [{ name, file_id }] files in the account's Library, kept by
+     * id (docs/COURSES.md "Library files as downloads"; served only through app.student_lesson_files).
+     */
+    attachments: jsonb("attachments").$type<({ name: string; url: string } | { name: string; file_id: string })[]>().notNull().default([]),
     /** A quiz at the end of the lesson (packages/core/src/course-quiz.ts); null = none. Correct answers never reach students. */
     quiz: jsonb("quiz").$type<Record<string, unknown>>(),
     /** Anyone signed in to the portal can open it from the locked course page, before buying (docs/COURSES.md "Free preview"). */

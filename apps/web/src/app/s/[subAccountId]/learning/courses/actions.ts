@@ -36,6 +36,7 @@ import {
   moveCourseToPortal,
 } from "@asr/core";
 import { vimeoThumbnail, youtubeThumbnail } from "@asr/core/course-video";
+import type { LessonAttachment } from "@asr/core/lesson-images";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -139,7 +140,7 @@ type Op =
   | { op: "deleteModule"; id: string }
   | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
   | { op: "addLesson"; moduleId: string; title: string }
-  | { op: "updateLesson"; id: string; title: string; videoUrl: string; thumbnailUrl?: string; body: string; attachments: { name: string; url: string }[]; quiz?: Quiz | null; assignment?: Assignment | null; freePreview?: boolean }
+  | { op: "updateLesson"; id: string; title: string; videoUrl: string; thumbnailUrl?: string; body: string; attachments: LessonAttachment[]; quiz?: Quiz | null; assignment?: Assignment | null; freePreview?: boolean }
   | { op: "deleteLesson"; id: string }
   | { op: "reorder"; layout: { id: string; lessons: string[] }[] }
   | { op: "duplicateLesson"; id: string }

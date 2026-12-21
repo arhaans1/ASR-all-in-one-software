@@ -341,6 +341,7 @@ The Content tab of a course (`content-editor.tsx`) is a drag and drop builder (d
   `update_course` match modules and lessons by title, so they add or update but can't rename. A Library file id
   (`video_library_file_id`, `thumbnail_library_file_id`) becomes the file's public address (`libraryMediaUrl`: public
   images and videos of the account only, read as the person).
+- A lesson's downloads can be web links or Library files: see "Library files as downloads".
 
 ## Lesson thumbnails
 
@@ -918,6 +919,43 @@ images and videos in public storage so pages can show them):
 - Code: `packages/core/src/lesson-videos.ts` (`lessonVideoLink`), used by the lesson page
   (`apps/web/src/app/learn/[subAccountId]/c/[courseId]/page.tsx`). Migration 1463 lets the `library` bucket take video
   types. Tests: `packages/core/test/lesson-videos.test.ts`.
+
+## Library files as downloads
+
+A lesson's downloads (bonus PDFs, worksheets, workbooks) can be files in the account's Library as well as web links.
+A Library file is kept on the lesson **by its id** (`{ name, file_id }` in `course_lessons.attachments`, next to
+`{ name, url }` links), never by an address, so:
+
+- **It never expires and is always gated.** The portal links it to `/learn/<account>/lesson-file?lesson=<id>&file=<id>`.
+  Each click: the signed session (or a team member's "Preview as member" session) is checked, then
+  `app.student_lesson_files` (app_service only) checks the member's own read of the lesson (an open lesson of a course
+  they have, `app.student_lesson`, or a free preview, `app.student_course_preview`), that the lesson lists the file and
+  that it is a live file of the **same account's** Library. Only then does the server make a fresh **10-minute signed
+  link** with its storage keys (Supabase's secret key or R2's; CLAUDE.md "Files in Storage") and redirect to it (303,
+  `no-store`, `no-referrer`). Documents download under the file's current name with its extension
+  (`Content-Disposition: attachment`); pictures open in place and show in the lesson like picture links. Signed out:
+  401. No access to the lesson: 403. A file no longer in the Library: 404.
+- **Renaming or moving it in the Library keeps it working.** The label members see is the lesson's own label, or, when
+  left empty, the file's current Library name.
+- **Deleting it from the Library** (archived or gone) leaves it out of the lesson in the portal (the lesson still opens)
+  and shows **"File deleted from Library"** in the Course Editor, on the lesson's row and on the download, with
+  **Replace** (pick another file) and remove. Saving a lesson keeps a deleted file it already had, so the team can save
+  other changes first.
+- **Only the lesson's own account.** `updateLesson` (`checkLessonFiles`) accepts a new file id only when the person's own
+  read (RLS) finds a live file of the lesson's account, never another account's, even one the person can also open; and
+  only a picture or a document (PDF, Word, Excel, PowerPoint; `LESSON_FILE_TYPES`). `app.student_lesson_files` checks
+  the account again, so a lesson row written any other way can't reach another account's file.
+- The Library itself takes PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx, .ppt) files and images, so those are
+  what can be attached; older .doc and .xls files would work too once the Library accepts them.
+- Course Editor: **Add from Library** under Downloads (the picker's `download` kind: the account's live documents and
+  images, picked by id) and **Add link**. Duplicating or importing a lesson within the account keeps its Library files.
+- MCP: `create_lesson`, `update_lesson`, `create_course` and `update_course` take `attachments: [{ library_file_id,
+  name? }]` next to `{ name, url }` (ids from `list_library`); `get_course` and the lesson tools return each lesson's
+  `downloads` with the file's current name, type and `status` (`ok`, or `deleted` with a warning).
+- Code: `packages/core/src/lesson-files.ts`, `lesson-images.ts` (`shownAttachments`, `downloadFileName`), the route
+  `apps/web/src/app/learn/[subAccountId]/lesson-file/route.ts`. Migration 1486. Tests:
+  `packages/core/test/lesson-files.test.ts`, `apps/web/test/mcp-lesson-library-files.test.ts`,
+  `apps/e2e/tests/302-lesson-library-downloads.spec.ts`.
 
 ## Google Drive videos
 

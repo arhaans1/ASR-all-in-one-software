@@ -89,6 +89,9 @@ import {
   removeSubAccountMember,
   portalUrl,
   coursePortalId,
+  attachmentFileIds,
+  describeLessonDownloads,
+  lessonFileInfo,
 } from "@asr/core";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
@@ -108,12 +111,14 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     });
   }, { readOnly: true });
 
-  tool("get_course", "A course's modules, lessons and students.", { ...subArg, course_id: z.uuid() }, async ({ sub_account_id, course_id }) => {
+  tool("get_course", "A course's modules, lessons and students. Each lesson's downloads lists its web links and Library files (libraryFileId, the file's current name and type, and status: ok, or deleted when the file was deleted from the Library and members no longer see it: replace or remove it with update_lesson).", { ...subArg, course_id: z.uuid() }, async ({ sub_account_id, course_id }) => {
     const a = await ctx.account(sub_account_id);
     return ctx.as(async (tx) => {
       const c = await getCourse(tx, a.scope.subAccountId, course_id);
       if (!c) throw new UserFacingError("No course with that id.");
-      return { ...c, students: await listStudents(tx, course_id) };
+      const info = await lessonFileInfo(tx, a.scope.subAccountId, c.modules.flatMap((m) => m.lessons.flatMap((l) => attachmentFileIds(l.attachments))));
+      const modules = c.modules.map((m) => ({ ...m, lessons: m.lessons.map((l) => ({ ...l, downloads: describeLessonDownloads(l.attachments, info) })) }));
+      return { ...c, modules, students: await listStudents(tx, course_id) };
     });
   }, { readOnly: true });
 

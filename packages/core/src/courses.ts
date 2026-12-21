@@ -11,6 +11,8 @@ import { memberPortalUrl, safePortalNext, setPortalScope } from "./portal-addres
 import type { MemberOnboarding } from "./portal-onboarding";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
+import type { LessonAttachment } from "./lesson-images";
+import { checkLessonFiles } from "./lesson-files";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 const httpsUrl = z.string().trim().max(1000).refine((v) => v === "" || safeHref(v)?.startsWith("https://"), "Use a full https:// link");
@@ -303,7 +305,15 @@ export const lessonInput = z.object({
   /** An optional image for the portal's lesson lists ("" removes it); left out keeps it. */
   thumbnailUrl: httpsUrl.optional(),
   body: z.string().max(20_000),
-  attachments: z.array(z.object({ name: z.string().trim().min(1).max(120), url: httpsUrl.refine((v) => v !== "", "Add the link") })).max(20),
+  /** Web links, and Library files by id (docs/COURSES.md "Library files as downloads"; checked by checkLessonFiles). */
+  attachments: z
+    .array(
+      z.union([
+        z.object({ name: z.string().trim().max(120).default(""), file_id: z.uuid("Pick a file from the Library") }),
+        z.object({ name: z.string().trim().min(1, "Name the download").max(120), url: httpsUrl.refine((v) => v !== "", "Add the link") }),
+      ]),
+    )
+    .max(20),
   /** null removes the quiz; left out keeps it. */
   quiz: quizSchema.nullable().optional(),
   /** null removes the assignment; left out keeps it. */
@@ -314,6 +324,7 @@ export const lessonInput = z.object({
 
 export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: string, input: z.input<typeof lessonInput>) {
   const d = lessonInput.parse(input);
+  await checkLessonFiles(tx, subAccountId, lessonId, d.attachments);
   await tx
     .update(courseLessons)
     .set({ title: d.title, videoUrl: d.videoUrl || null, ...(d.thumbnailUrl !== undefined ? { thumbnailUrl: d.thumbnailUrl || null } : {}), body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}), ...(d.freePreview !== undefined ? { freePreview: d.freePreview } : {}) })
@@ -641,7 +652,7 @@ export type StudentLesson = {
   title: string;
   video_url: string | null;
   body: string | null;
-  attachments: { name: string; url: string }[];
+  attachments: LessonAttachment[];
   completed: boolean;
   quiz: StudentQuiz | null;
   assignment: StudentAssignment | null;
@@ -675,7 +686,7 @@ export async function studentCourse(tx: UserTx, subAccountId: string, contactId:
 /** A locked course's free preview lessons, and one of them opened (portal, `withService` after the signed session). */
 export type StudentCoursePreview = {
   lessons: { id: string; title: string; module_title: string }[];
-  lesson: { id: string; title: string; video_url: string | null; body: string | null; attachments: { name: string; url: string }[] } | null;
+  lesson: { id: string; title: string; video_url: string | null; body: string | null; attachments: LessonAttachment[] } | null;
 };
 export async function studentCoursePreview(tx: UserTx, subAccountId: string, contactId: string, courseId: string, lessonId?: string | null): Promise<StudentCoursePreview | null> {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

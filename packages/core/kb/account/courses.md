@@ -79,7 +79,7 @@ On the **Content** tab:
    - **Video link**: a video file from your Library (**Add from Library**), or a YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4 link. Links from other sites are shown as a link. Google Drive videos play in your own player, without Drive's buttons or links; share the file as **Anyone with the link** (Viewer).
    - **Thumbnail** (optional): click **Upload** or **Add from Library**, or paste an https:// image link. For a YouTube or Vimeo video, **Use the video's thumbnail** takes the video's own image. Members see it next to the lesson in the course's lesson list in the portal. 1280×720 (16:9) works best. **Remove thumbnail** takes it off.
    - **Lesson notes**: shown under the video.
-   - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).
+   - **Downloads**: **Add from Library** picks a PDF, Word, Excel or PowerPoint file, or an image, from this account's Library; **Add link** adds a web link with a **Download name** and **Download link**. A Library file's label is optional (empty shows the file's own name). Only members who can open the lesson can download it, from a fresh link on every click, so the download never expires and can't be shared with people outside the course. Renaming or moving the file in the Library keeps it working. If the file is deleted from the Library, the lesson shows **File deleted from Library**: members no longer see it, so **Replace** it with another file or remove it.
    - **Free preview**: anyone signed in to your portal can watch it before buying.
    - **Quiz** and **Assignment** (below).
 4. Click **Save lesson**.

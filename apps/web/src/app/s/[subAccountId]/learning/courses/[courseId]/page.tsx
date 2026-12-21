@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, getLevels, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl, setPortalScope } from "@asr/core";
+import { attachmentFileIds, lessonFileInfo, ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, getLevels, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl, setPortalScope } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle, Paperclip } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -36,7 +36,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           if (!course) return null;
           // Bundles and included groups stay within the course's own community (docs/MULTI-PORTAL.md).
           await setPortalScope(tx, course.portalId);
-          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels] = await oneByOne(
+          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels, libraryFiles] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "progress" ? courseProgress(tx, courseId) : null,
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
@@ -52,8 +52,10 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             () => tab === "settings" ? courseProducts(tx, subAccountId, courseId).catch(() => []) : [],
             // The course's community levels, with their names, for "At a community level".
             () => tab === "settings" ? getLevels(tx, subAccountId, course.portalId).catch(() => null) : null,
+            // Lessons' Library downloads as they are now: current names, and any deleted from the Library (docs/COURSES.md "Library files as downloads").
+            () => tab === "content" ? lessonFileInfo(tx, subAccountId, course.modules.flatMap((m) => m.lessons.flatMap((l) => attachmentFileIds(l.attachments)))) : {},
           );
-          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels };
+          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels, libraryFiles };
         })
       : Promise.resolve(null),
   );
@@ -62,7 +64,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   const { portals } = tab === "settings" ? await learningPortals(subAccountId) : { portals: [] };
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels } = data;
+  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels, libraryFiles } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
@@ -99,6 +101,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             courseId={courseId}
             canEdit={manager}
             importable={manager ? importable : []}
+            libraryFiles={libraryFiles}
             modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl ?? "", lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", thumbnailUrl: l.thumbnailUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
           />
           <aside className="space-y-4 xl:sticky xl:top-6">
