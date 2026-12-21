@@ -41,7 +41,7 @@ test("Client Hub: topics, threads, moves the client never sees, chat files saved
   const clientRow = page.getByRole("region", { name: "Client accounts" }).getByRole("link", { name: /Relay Clinic/ });
   await clientRow.click();
   await expect(page.getByRole("heading", { name: "Relay Clinic" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Client" }).getByRole("link")).toHaveText(["Chat", "Projects & Tasks", "Library", "Calls"]);
+  await expect(page.getByRole("navigation", { name: "Client" }).getByRole("link")).toHaveText(["Chat", "Projects & Tasks", "Library", "Calls", "Tickets"]);
   await expect(page.locator('[data-comm-slot="header-actions"]')).toHaveCount(1);
   const general = page.getByRole("textbox", { name: "Message #General" });
   await general.fill("Welcome! Share anything with us here.");
