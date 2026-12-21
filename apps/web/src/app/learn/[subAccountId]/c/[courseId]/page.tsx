@@ -1,4 +1,4 @@
-import { formatCertificateCode, lessonFilesForPage, lessonVideoLink, portalWords, studentLessonFiles, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
+import { formatCertificateCode, lessonFilesForPage, lessonVideoLink, portalWords, studentLessonFiles, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentApps, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
 import { isLibraryAttachment, shownAttachments, type LessonAttachment, type StudentLessonFile } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -17,6 +17,7 @@ import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { DraftBadge } from "../../_ui/draft-badge";
+import { AppCards } from "../../_ui/apps/app-cards";
 import { portalBase, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
@@ -108,10 +109,12 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   // Only after the member's own read of the lesson: a Library video becomes a signed link to its private copy, one per
   // lesson open (docs/COURSES.md "Private lesson videos"); other videos stay as they are. Made alongside the lesson's
   // comments, so the link costs no extra wait.
-  const [comments, videoUrl, files] = await Promise.all([
+  const [comments, videoUrl, files, courseApps] = await Promise.all([
     lesson ? portalTx((tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null,
     lesson ? lessonVideoLink(subAccountId, lesson.video_url) : null,
     lesson ? lessonFiles(subAccountId, contactId, lesson.id, lesson.attachments) : null,
+    // The community's mini apps placed in courses (docs/COMMUNITY.md "Mini apps"); never blocks the lesson.
+    portalTx((tx) => studentApps(tx, subAccountId, contactId, "courses")).catch(() => []),
   ]);
 
   const all = course.modules.flatMap((m) => m.lessons);
@@ -311,6 +314,12 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               </div>
             </article>
             {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments} color={color} teamBadge={portalWords(home.branding).TeamBadge} /> : null}
+            {courseApps.length ? (
+              <section aria-labelledby="course-apps" data-course-apps className="space-y-2.5">
+                <h2 id="course-apps" className="font-semibold">Apps for this course</h2>
+                <AppCards base={base} apps={courseApps} from={courseId} />
+              </section>
+            ) : null}
             </div>
           ) : (
             <div className="rounded-2xl bg-white p-10 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">

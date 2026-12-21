@@ -1068,7 +1068,8 @@ keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a referen
   `community_member_journey_progress` (the team ticks 'manual' as themselves).
 - **Mini apps**: `community_apps` (per portal; HTML up to 200 KB, CSS 100 KB, JS 200 KB; `allowed_events`; placements
   `community` / `courses`), `community_app_tiers`, `community_app_state` (16 KB a key) and `community_app_events`. The
-  team writes apps; members' state and events come only from the portal's functions.
+  team writes apps; members' state and events come only from the portal's functions. In use since 1495: see
+  "Mini apps" below.
 
 ## Track A: levels, points and attendance (1493)
 
@@ -1111,6 +1112,48 @@ details" lines in the builder), members' joins (`community_challenge_members`) a
 A day's tasks open on that day of the challenge, on the account's clock. Each tick earns `challenge_task_done`; all
 ticks earn `challenge_completed` once. Members: `/learn/<portal>/challenges` (Happening now, Coming up, Finished) and
 `/challenges/<id>` with everyone's progress (names and counts; notes stay with the member and the team).
+
+## Mini apps
+
+Small HTML/CSS/JS apps the team writes (habit trackers, quizzes, check-ins) that members open in the portal, in the
+community and inside courses, the same on phones (390 px) and desktops. Tables are from 1491/1492; the portal functions
+are migration 1495 (`packages/db/migrations/1495_community_apps_fns.sql`), the logic `packages/core/src/community-apps.ts`
+and the runtime `packages/core/src/community-app-runtime.ts` (`@asr/core/community-app-runtime`, no database code).
+
+- **Team side**: Engagement → **Mini apps** (`/s/<sub>/learning/engagement?tab=apps`). Create (a draft; "Start from the
+  daily check-in" fills a working example), edit the name, address (slug, kept on rename), icon, description, allowed
+  events, placements (`community`: the portal's **Apps** page and sidebar link; `courses`: "Apps for this course" under
+  every course; none: link-only), tier gating ("Gold (and higher tiers)": a member holding that tier or a higher one
+  opens it; no tiers means everyone with access) and the HTML, CSS and JS. A phone / desktop preview runs the app with
+  in-memory state, without saving. Publishing needs HTML or JS; changing the code bumps `version` (members' iframes
+  reload). Archive hides it from members and keeps its state and events. The tab also shows event totals ("checkin: 3
+  from 2 members"), the latest events and members' saved state. Writing needs `community.edit` (RLS); members' rows
+  are read-only for the team.
+- **Member runtime**: `/learn/<portal>/apps` and `/learn/<portal>/apps/<slug>` (`?course=<id>` from a course: back link
+  and the `courses` placement). A locked app shows who it's for ("For Gold or Platinum members") and never sends its
+  code. The app runs in a sandboxed `srcdoc` iframe (`allow-scripts allow-forms allow-popups
+  allow-popups-to-escape-sandbox allow-modals`, no `allow-same-origin`, so its origin is opaque: no cookies, no
+  storage, and server actions refuse it) with its own CSP. The page answers its `postMessage` requests only from that
+  frame (`e.source`), at most 120 a minute, through `apps/actions.ts` (signed student session, then `portalTx`; a
+  "Preview as member" session's writes roll back). Height follows the app (240–20,000 px); **Full screen** fills the
+  screen (Escape closes).
+- **Bridge** (`window.asrApp`, `APP_BRIDGE_GUIDE`): `getState(key?)` (synchronous, loaded with the page),
+  `setState(key, value)`, `removeState(key)`, `reloadState()`, `track(event, details?)`, `checkin(details?)`,
+  `ready()`, and `member.firstName`, `app`, `placement`, `preview`, `allowedEvents`. Calls return promises and time
+  out after 20 s.
+- **Limits** (`APP_LIMITS`, enforced in SQL): state 16 KB a key, 100 keys a member per app, keys
+  `[A-Za-z0-9_.:-]{1,80}`, a null value removes the key; events only from the app's `allowed_events` (up to 50 keys),
+  details one object up to 4,000 characters, 500 events a member per app per day on the account's clock.
+- **Check-ins**: an allowed `checkin` event is recorded once a day per app and goes through `app.record_checkin(portal,
+  contact, 'app_event')`, so the day's check-in (and its `daily_check_in` points) counts once across mini apps, check-in
+  channel posts and the check-in button; the reply says whether this one counted, the points and the streak. With
+  check-ins off, the event is kept and nothing is awarded.
+- **Portal functions** (`app_service` only): `app.student_apps(sub, contact, placement)`, `app.student_app`,
+  `app.student_app_state`, `app.student_app_state_set`, `app.student_app_event`; refusals are `not_found`, `locked`,
+  `bad_key`, `too_big`, `too_many`, `not_allowed`, `bad_payload`, `limit` (`APP_REASONS` words them for members).
+- **MCP**: `list_community_apps`, `get_community_app`, `create_community_app`, `update_community_app`,
+  `publish_community_app`, `set_community_app_status`, `set_community_app_tiers`, `delete_community_app`,
+  `list_community_app_state`, `list_community_app_events` (docs/MCP-TOOLS.md).
 
 ## Engagement (team side)
 
