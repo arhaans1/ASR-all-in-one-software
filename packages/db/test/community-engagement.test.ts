@@ -77,27 +77,27 @@ describe("points ledger", () => {
     const a = await member("a@example.com");
     const b = await member("b@example.com");
     const p = await post(a);
-    expect(await total(a)).toBe(2);
+    expect(await total(a)).toBe(7); // 2 for the post, 5 for their introduction (their first post)
     await post(null); // the team's post earns nobody anything
     await t.admin.execute(sql`insert into community_likes (agency_id, sub_account_id, post_id, contact_id) values (${agencyId}, ${subId}, ${p}, ${a})`);
-    expect(await total(a)).toBe(2); // own like
+    expect(await total(a)).toBe(7); // own like
     await t.admin.execute(sql`insert into community_likes (agency_id, sub_account_id, post_id, contact_id) values (${agencyId}, ${subId}, ${p}, ${b})`);
-    expect(await total(a)).toBe(3);
+    expect(await total(a)).toBe(8);
     // Idempotent per source: the same like can't award twice.
     expect((await one<{ n: number }>(sql`select app.points_award(${subId}, ${a}, 'like_received', 'post_like', ${p}, ${b}::text) as n`))!.n).toBe(0);
     await t.admin.execute(sql`delete from community_likes where post_id = ${p} and contact_id = ${b}`);
-    expect(await total(a)).toBe(2);
+    expect(await total(a)).toBe(7);
     await t.admin.execute(sql`insert into community_likes (agency_id, sub_account_id, post_id, contact_id) values (${agencyId}, ${subId}, ${p}, ${b})`);
-    expect(await total(a)).toBe(3); // a like again after unliking counts again
+    expect(await total(a)).toBe(8); // a like again after unliking counts again
     const c = await id(sql`insert into community_comments (agency_id, sub_account_id, post_id, author_contact_id, body) values (${agencyId}, ${subId}, ${p}, ${b}, 'Nice') returning id`);
     expect(await total(b)).toBe(1);
     await t.admin.execute(sql`insert into community_comment_likes (agency_id, sub_account_id, comment_id, contact_id) values (${agencyId}, ${subId}, ${c}, ${a})`);
     expect(await total(b)).toBe(2);
-    // Deleting the post takes back its points, its likes' and (with them) its comments'.
+    // Deleting the post takes back its points, its likes' and (with them) its comments'; the introduction stays.
     await t.admin.execute(sql`delete from community_posts where id = ${p}`);
-    expect(await total(a)).toBe(0);
+    expect(await total(a)).toBe(5);
     expect(await total(b)).toBe(0);
-    const net = await one<{ n: number }>(sql`select coalesce(sum(points), 0)::int as n from community_points_ledger where contact_id in (${a}, ${b})`);
+    const net = await one<{ n: number }>(sql`select coalesce(sum(points), 0)::int as n from community_points_ledger where contact_id in (${a}, ${b}) and rule_key <> 'intro_post'`);
     expect(net!.n).toBe(0);
   });
 
@@ -105,7 +105,7 @@ describe("points ledger", () => {
     const s = await member("lesson@example.com");
     const e = await id(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${course}, ${s}) returning id`);
     await t.admin.execute(sql`insert into lesson_progress (agency_id, sub_account_id, enrollment_id, lesson_id) values (${agencyId}, ${subId}, ${e}, ${lesson})`);
-    expect(await total(s)).toBe(1);
+    expect(await total(s)).toBe(14); // the lesson 1, and (the course's only lesson) its module 3 and the course 10
     await t.admin.execute(sql`delete from lesson_progress where enrollment_id = ${e}`);
     expect(await total(s)).toBe(0);
   });
@@ -116,14 +116,14 @@ describe("points ledger", () => {
     await post(s);
     await post(s);
     await post(s);
-    expect(await total(s)).toBe(5); // 3 + 2 (capped) + 0
+    expect(await total(s)).toBe(10); // 3 + 2 (capped) + 0, and 5 for their introduction
     const [d] = await q<{ points: number }>(sql`select points from community_points_daily where contact_id = ${s} and day = ${await today()}::date`);
-    expect(d!.points).toBe(5);
+    expect(d!.points).toBe(10);
     await t.admin.execute(sql`update community_points_rules set enabled = false where portal_id = ${subId} and rule_key = 'comment'`);
     await t.admin.execute(sql`insert into community_points_rules (agency_id, sub_account_id, portal_id, rule_key, label, points, enabled) values (${agencyId}, ${subId}, ${subId}, 'comment', 'Comment', 1, false)`);
     const p = await post(null);
     await t.admin.execute(sql`insert into community_comments (agency_id, sub_account_id, post_id, author_contact_id, body) values (${agencyId}, ${subId}, ${p}, ${s}, 'x')`);
-    expect(await total(s)).toBe(5);
+    expect(await total(s)).toBe(10);
     await t.admin.execute(sql`delete from community_points_rules where portal_id = ${subId}`);
   });
 
