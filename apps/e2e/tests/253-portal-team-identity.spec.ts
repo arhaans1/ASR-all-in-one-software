@@ -47,6 +47,8 @@ test("Portal: the team member's own identity; a new login on the same browser; t
   await page.getByRole("button", { name: /Ident Owner/ }).first().click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
+  await page.getByRole("link", { name: "Use your password instead" }).click();
+  await page.getByLabel("Password").waitFor();
   await page.getByLabel("Email").fill(priya!.email);
   await page.getByLabel("Password").fill("e2e-password-1");
   await page.getByRole("button", { name: "Sign in" }).click();

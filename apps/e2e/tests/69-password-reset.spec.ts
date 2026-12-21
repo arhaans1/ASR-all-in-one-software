@@ -12,6 +12,8 @@ async function lastLink(email: string) {
 async function askForLink(browser: Browser, email: string) {
   const page = await (await browser.newContext()).newPage();
   await page.goto("/login");
+  // The code form is the default; "Forgot password?" is in the password form.
+  await page.getByRole("link", { name: "Use your password instead" }).click();
   await page.getByRole("link", { name: "Forgot password?" }).click();
   await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
   await page.getByLabel("Email").fill(email);
@@ -22,7 +24,7 @@ async function askForLink(browser: Browser, email: string) {
 
 async function signIn(browser: Browser, email: string, password: string) {
   const page = await (await browser.newContext()).newPage();
-  await page.goto("/login");
+  await page.goto("/login?method=password");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();

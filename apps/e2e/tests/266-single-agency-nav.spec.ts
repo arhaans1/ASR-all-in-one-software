@@ -63,7 +63,7 @@ test("one agency: lands on its dashboard, no Workspaces links, /workspaces goes 
 
   // A fresh browser (nothing remembered) signing in lands on the agency too, and My profile still leads back to it.
   const fresh = await (await browser.newContext()).newPage();
-  await fresh.goto("/login");
+  await fresh.goto("/login?method=password");
   await fresh.getByLabel("Email").fill(email);
   await fresh.getByLabel("Password").fill("e2e-password-1");
   await fresh.getByRole("button", { name: "Sign in" }).click();

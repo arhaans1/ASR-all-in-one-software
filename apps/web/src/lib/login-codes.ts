@@ -1,5 +1,5 @@
 import "server-only";
-import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, magicLinkTokenHash, normalizeEmail, sendWhatsAppOtp, UserFacingError, verifyMessage, type OtpChannel, type OtpPurpose } from "@asr/core";
+import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, magicLinkTokenHash, normalizeEmail, sendWhatsAppOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, whatsAppSignInEnabled, type OtpChannel, type OtpPurpose } from "@asr/core";
 import { isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { getDatabase, withService } from "@asr/db";
 import { headers } from "next/headers";
@@ -10,8 +10,12 @@ import { deliverAuthEmails } from "./auth-email-delivery";
  * (withService: app.login_otp_issue) and sending it, and checking a typed code (app.login_otp_verify).
  */
 
-/** The email address or WhatsApp number typed, normalized (E.164 for numbers; India unless another country was picked). */
+/**
+ * The email address or WhatsApp number typed, normalized (E.164 for numbers; India unless another country was picked).
+ * WhatsApp is refused here while it's off (OTP_WHATSAPP_CHANNEL_ID not set), so every WhatsApp step stops first.
+ */
 export function loginIdentifier(channel: OtpChannel, raw: string, country?: string | null): string {
+  if (channel === "whatsapp" && !whatsAppSignInEnabled()) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
   if (channel === "email") {
     const email = normalizeEmail(raw);
     if (!email) throw new UserFacingError("Enter a valid email address.");

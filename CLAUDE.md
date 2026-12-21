@@ -37,7 +37,7 @@ designs where usage (AI, sending) is billed to the client.
   (`auth.updateUser`); the MCP endpoint's `request_email_change` (no Supabase session) uses `SUPABASE_SECRET_KEY` only
   for GoTrue's admin `generate_link` for the signed-in person's own account, after `app.email_change_taken` (as the
   person) passed, and only with "Secure email change" on (docs/ARCHITECTURE.md "Changing your sign-in email").
-- Sign-in codes on `/login` (email or WhatsApp; docs/ARCHITECTURE.md "Sign-in codes") are recorded and checked only by
+- Sign-in codes on `/login` (email; WhatsApp only once `OTP_WHATSAPP_CHANNEL_ID` is set; docs/ARCHITECTURE.md "Sign-in codes") are recorded and checked only by
   `app_service` (`app.login_otp_issue`, `app.login_otp_pending`, `app.login_otp_verify`; `login_otps` has no rights for
   anon or authenticated, codes kept only as an HMAC with a server secret). `SUPABASE_SECRET_KEY` is used there only for
   GoTrue's admin `generate_link` (type `magiclink`, nothing sent) for the account a right code belonged to, verified at

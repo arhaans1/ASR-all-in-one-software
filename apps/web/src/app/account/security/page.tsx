@@ -1,7 +1,7 @@
 import { KeyRound, MonitorSmartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field } from "@/components/ui";
-import { myLoginPhone } from "@asr/core";
+import { myLoginPhone, whatsAppSignInEnabled } from "@asr/core";
 import { asRealUser, requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { SectionHeader } from "../section-header";
@@ -17,19 +17,21 @@ export const metadata = { title: "Sign-in & security" };
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   const user = await requireUser();
   const viewingAs = !!user.imp;
+  // Signing in with WhatsApp is shown only once OTP_WHATSAPP_CHANNEL_ID is set (docs/ARCHITECTURE.md "Sign-in codes").
+  const whatsappOn = whatsAppSignInEnabled();
   const supabase = await createSupabaseServerClient();
   const [{ data }, { data: auth }, { email: emailStep }, loginPhone] = await Promise.all([
     supabase.auth.mfa.listFactors(),
     supabase.auth.getUser(),
     searchParams,
-    asRealUser((tx) => myLoginPhone(tx)),
+    whatsappOn ? asRealUser((tx) => myLoginPhone(tx)) : null,
   ]);
   // An email change started here and not confirmed yet (Supabase keeps it as new_email).
   const pendingEmail = !viewingAs ? (auth.user?.new_email ?? null) : null;
   const factors = (data?.totp ?? []).map((f) => ({ id: f.id, name: f.friendly_name || "Authenticator app", createdAt: f.created_at }));
   return (
     <>
-      <SectionHeader title="Sign-in & security" description="Your password, WhatsApp sign-in, two-step sign-in and the devices you're signed in on." />
+      <SectionHeader title="Sign-in & security" description={`Your password, ${whatsappOn ? "WhatsApp sign-in, " : ""}two-step sign-in and the devices you're signed in on.`} />
       <EmailChangeNote step={emailStep} email={auth.user?.email ?? user.email ?? ""} />
       {viewingAs ? (
         <p className="mb-6 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm text-muted">You&apos;re viewing as someone else. Sign-in settings below are your own; they change theirs themselves.</p>
@@ -60,6 +62,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
               </ActionForm>
             </CardBody>
           </Card>
+          {whatsappOn ? (
           <Card data-testid="whatsapp-card">
             <CardHeader
               title="Sign in with WhatsApp"
@@ -74,8 +77,9 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
               <LoginPhone phone={loginPhone?.phone ?? null} viewingAs={viewingAs} />
             </CardBody>
           </Card>
+          ) : null}
           <Card>
-            <CardHeader title="Two-step sign-in" description="After your password (or Google, or a sign-in link), enter a code from an app on your phone. Someone who learns your password still can't get in." actions={factors.length ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>} />
+            <CardHeader title="Two-step sign-in" description="After you sign in (password, Google, a sign-in link or an email code), enter a code from an app on your phone. Someone who learns your password still can't get in." actions={factors.length ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>} />
             <CardBody>
               <Authenticators factors={factors} />
             </CardBody>
@@ -96,7 +100,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           <CardBody className="space-y-2 text-sm text-muted">
             <p>Add a second device for two-step sign-in (another phone, or a password manager) so losing one phone doesn&apos;t lock you out.</p>
             <p>Lost every device? Support can remove two-step sign-in from your account after checking it&apos;s you.</p>
-            <p>Forgot your password? Use &quot;Forgot password&quot; on the sign-in page, or sign in with a code by email or WhatsApp.</p>
+            <p>Forgot your password? Use &quot;Forgot password&quot; on the sign-in page, or sign in with a code by email{whatsappOn ? " or WhatsApp" : ""}.</p>
             <p>AI apps you connected keep working after you sign out other devices: they use their own access. Disconnect them under Connected AI apps.</p>
           </CardBody>
         </Card>

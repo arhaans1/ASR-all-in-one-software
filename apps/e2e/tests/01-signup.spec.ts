@@ -22,7 +22,7 @@ test("sign up, create an agency, then a client account", async ({ page, browser 
   // Signing in again (a fresh browser) lands on their agency's dashboard. With one agency there's no chooser:
   // /workspaces opens the same dashboard, which lists the account.
   const again = await (await browser.newContext()).newPage();
-  await again.goto("/login");
+  await again.goto("/login?method=password");
   await again.getByLabel("Email").fill(email);
   await again.getByLabel("Password").fill("e2e-password-1");
   await again.getByRole("button", { name: "Sign in" }).click();

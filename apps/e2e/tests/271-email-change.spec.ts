@@ -13,7 +13,7 @@ async function lastLink(email: string) {
 async function signIn(browser: Browser, email: string, opts: { phone?: boolean; scheme?: "light" | "dark" } = {}) {
   const ctx = await browser.newContext(opts.phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: opts.scheme } : { colorScheme: opts.scheme });
   const page = await ctx.newPage();
-  await page.goto("/login");
+  await page.goto("/login?method=password");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("e2e-password-1");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -210,6 +210,8 @@ test("signing out in one window leaves the others signed in; a session ended els
   await expect(page.getByText("You were signed out (in another window or on another device). Sign in again to carry on.")).toBeVisible();
   await expect(page.getByText("Couldn't start the email change")).toHaveCount(0);
 
+  await page.getByRole("link", { name: "Use your password instead" }).click();
+  await page.getByLabel("Password").waitFor();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("e2e-password-1");
   await page.getByRole("button", { name: "Sign in" }).click();

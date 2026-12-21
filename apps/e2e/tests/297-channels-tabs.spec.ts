@@ -86,7 +86,7 @@ test("Channels: one tab per kind of channel, kept in ?tab=, with status on each 
   // On a phone (390px): every tab fits or scrolls inside its own row, and no tab makes the page scroll sideways.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p = await phone.newPage();
-  await p.goto("/login");
+  await p.goto("/login?method=password");
   await p.getByLabel("Email").fill(email);
   await p.getByLabel("Password").fill("e2e-password-1");
   await p.getByRole("button", { name: "Sign in" }).click();

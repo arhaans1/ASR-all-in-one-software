@@ -167,8 +167,8 @@ export function CodeSignIn({ channel, next }: { channel: "email" | "whatsapp"; n
         </div>
       ) : (
         <div>
-          <Label htmlFor="login-email">Email</Label>
-          <input id="login-email" type="email" autoComplete="email" required value={value} onChange={(e) => setValue(e.target.value)} className={cn(inputClass, "h-9")} />
+          <Label htmlFor="login-email">Email ID</Label>
+          <input id="login-email" type="email" autoComplete="email" required placeholder="you@business.com" value={value} onChange={(e) => setValue(e.target.value)} className={cn(inputClass, "h-9")} />
         </div>
       )}
       {error ? (

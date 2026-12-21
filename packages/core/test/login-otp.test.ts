@@ -14,8 +14,11 @@ import {
   otpSecret,
   otpWhatsAppConfig,
   OTP_WHATSAPP_DEFAULTS,
+  sendWhatsAppOtp,
   verifyMessage,
+  WHATSAPP_SIGN_IN_OFF,
   whatsAppOtpMessage,
+  whatsAppSignInEnabled,
 } from "../src/login-otp";
 import { normalizePhone } from "../src/phone";
 
@@ -107,9 +110,19 @@ describe("email addresses and WhatsApp numbers", () => {
 });
 
 describe("WhatsApp", () => {
-  it("defaults to the launch channel and template, and every part can be swapped by env", () => {
-    expect(otpWhatsAppConfig({})).toEqual({ ...OTP_WHATSAPP_DEFAULTS, copyButton: true });
-    expect(OTP_WHATSAPP_DEFAULTS).toEqual({ channelId: "e2d41e89-a355-4d9e-9a84-6966d4b0d08a", templateName: "asr_login_otp", templateLang: "en" });
+  it("is off unless OTP_WHATSAPP_CHANNEL_ID is set to a channel id: there is no default channel", () => {
+    for (const env of [{}, { OTP_WHATSAPP_CHANNEL_ID: "" }, { OTP_WHATSAPP_CHANNEL_ID: "   " }, { OTP_WHATSAPP_CHANNEL_ID: "not-an-id" }, { OTP_WHATSAPP_CHANNEL_ID: "11111111-2222-3333-4444-55555555555" }]) {
+      expect(otpWhatsAppConfig(env)).toBeNull();
+      expect(whatsAppSignInEnabled(env)).toBe(false);
+    }
+    // Only the templates have defaults.
+    expect(OTP_WHATSAPP_DEFAULTS).toEqual({ templateName: "asr_login_otp", templateLang: "en" });
+  });
+
+  it("uses the channel from env, with the template defaults, and every template part can be swapped by env", () => {
+    const id = "e2d41e89-a355-4d9e-9a84-6966d4b0d08a";
+    expect(otpWhatsAppConfig({ OTP_WHATSAPP_CHANNEL_ID: id })).toEqual({ channelId: id, templateName: "asr_login_otp", templateLang: "en", copyButton: true });
+    expect(whatsAppSignInEnabled({ OTP_WHATSAPP_CHANNEL_ID: id.toUpperCase() })).toBe(true);
     expect(
       otpWhatsAppConfig({
         OTP_WHATSAPP_CHANNEL_ID: " 11111111-2222-3333-4444-555555555555 ",
@@ -118,8 +131,21 @@ describe("WhatsApp", () => {
         OTP_WHATSAPP_COPY_BUTTON: "false",
       }),
     ).toEqual({ channelId: "11111111-2222-3333-4444-555555555555", templateName: "login_code_in", templateLang: "en_US", copyButton: false });
-    // Malformed values fall back to the defaults rather than breaking sends.
-    expect(otpWhatsAppConfig({ OTP_WHATSAPP_CHANNEL_ID: "not-an-id", OTP_WHATSAPP_TEMPLATE_NAME: "Bad Name!", OTP_WHATSAPP_TEMPLATE_LANG: "english" })).toEqual({ ...OTP_WHATSAPP_DEFAULTS, copyButton: true });
+    // Malformed template values fall back to the defaults rather than breaking sends.
+    expect(otpWhatsAppConfig({ OTP_WHATSAPP_CHANNEL_ID: id, OTP_WHATSAPP_TEMPLATE_NAME: "Bad Name!", OTP_WHATSAPP_TEMPLATE_LANG: "english" })).toEqual({
+      channelId: id,
+      ...OTP_WHATSAPP_DEFAULTS,
+      copyButton: true,
+    });
+  });
+
+  it("refuses WhatsApp codes on the server while it's off, before touching the database or Meta", async () => {
+    const tx = { execute: async () => { throw new Error("no database call expected"); } } as never;
+    const noFetch = (async () => { throw new Error("no fetch expected"); }) as unknown as typeof fetch;
+    await expect(issueLoginCode(tx, { channel: "whatsapp", purpose: "login", identifier: "+919812345678" }, { env: ENV })).rejects.toThrow(WHATSAPP_SIGN_IN_OFF);
+    await expect(issueLoginCode(tx, { channel: "whatsapp", purpose: "verify_phone", identifier: "+919812345678", userId: "u1" }, { env: ENV })).rejects.toThrow(WHATSAPP_SIGN_IN_OFF);
+    await expect(checkLoginCode(tx, { channel: "whatsapp", purpose: "login", identifier: "+919812345678", code: "123456" }, { env: ENV })).rejects.toThrow(WHATSAPP_SIGN_IN_OFF);
+    await expect(sendWhatsAppOtp(tx, "+919812345678", "123456", { env: ENV, fetch: noFetch })).rejects.toThrow(/OTP_WHATSAPP_CHANNEL_ID/);
   });
 
   it("builds the Authentication template message: the code in the body and on the Copy code button", () => {
@@ -176,7 +202,7 @@ describe("issuing and checking (database calls recorded)", () => {
     const none = fakeTx([[{ status: "sent", otp_id: "o2", user_id: null, wait_seconds: 0 }]]);
     expect(await issueLoginCode(none.tx, { channel: "email", purpose: "login", identifier: "nobody@example.com" }, { env: ENV })).toEqual({ status: "sent", waitSeconds: 0, deliver: null });
     const wait = fakeTx([[{ status: "cooldown", otp_id: null, user_id: null, wait_seconds: 42 }]]);
-    expect(await issueLoginCode(wait.tx, { channel: "whatsapp", purpose: "login", identifier: "+919812345678" }, { env: ENV })).toEqual({ status: "cooldown", waitSeconds: 42, deliver: null });
+    expect(await issueLoginCode(wait.tx, { channel: "whatsapp", purpose: "login", identifier: "+919812345678" }, { env: { ...ENV, OTP_WHATSAPP_CHANNEL_ID: "11111111-2222-3333-4444-555555555555" } })).toEqual({ status: "cooldown", waitSeconds: 42, deliver: null });
   });
 
   it("hashes the typed code with the pending code's salt and passes the result to the check", async () => {

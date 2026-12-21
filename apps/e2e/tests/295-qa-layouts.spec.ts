@@ -8,7 +8,7 @@ import { db, newWorkspace } from "./helpers";
 async function phoneAs(browser: Browser, email: string, width: number) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
-  await page.goto("/login");
+  await page.goto("/login?method=password");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("e2e-password-1");
   await page.getByRole("button", { name: "Sign in" }).click();
