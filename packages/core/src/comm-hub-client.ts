@@ -30,6 +30,8 @@ export type CommRail = {
   client_dms: (CommSummary & { sub_account_id: string; client_name: string; user_id: string; name: string; online: boolean })[];
   /** Each client account's current project (getClientHubRail), by client account id: its stage on the client list. */
   projects?: Record<string, CommClientProject>;
+  /** When the server read it (getClientHubRail): the list keeps the newest copy, never an older cached page's. */
+  now?: string;
 };
 
 /** The stage chips on the Client Hub's client list, the same groups as the old Projects page. */
@@ -118,6 +120,33 @@ export function commTeamRows(rail: CommRail) {
   rows.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.name.localeCompare(b.name));
   if (!rail.team) return rows;
   return [{ kind: "internal" as const, key: "internal", name: "Internal Team", unread: rail.team.unread, at: rail.team.last_message_at, last: rail.team.last } as Row, ...rows];
+}
+
+/**
+ * The rail to show when another copy arrives (a refetch, or the page's own after a navigation): the newer one by its
+ * server time, so going Back to a cached page never brings old unread counts back. The same copy again keeps what's
+ * on screen (it may already show a chat as read).
+ */
+export function newerCommRail(cur: CommRail, next: CommRail): CommRail {
+  return cur.now && next.now && next.now <= cur.now ? cur : next;
+}
+
+/**
+ * The rail right after opening a topic of a conversation (docs/COMM-HUB.md "Rail, unread and search"): its unread
+ * count drops to what's left in its other topics (`left`) at once, before the server's next copy says the same.
+ */
+export function commRailRead(rail: CommRail, conversationId: string, left: number): CommRail {
+  const cut = <T extends CommSummary>(row: T): T => (row.conversation_id === conversationId && row.unread > left ? { ...row, unread: Math.max(0, left) } : row);
+  const touched = [rail.team, ...rail.groups, ...rail.teammates, ...rail.clients, ...(rail.client_dms ?? [])].some((r) => r?.conversation_id === conversationId && r.unread > left);
+  if (!touched) return rail;
+  return {
+    ...rail,
+    team: rail.team ? cut(rail.team) : rail.team,
+    groups: rail.groups.map(cut),
+    teammates: rail.teammates.map(cut),
+    clients: rail.clients.map(cut),
+    client_dms: (rail.client_dms ?? []).map(cut),
+  };
 }
 
 export type CommTopic = { id: string; name: string; isDefault: boolean; archived: boolean; position: number; unread: number; lastAt: string | null };

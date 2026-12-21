@@ -5,13 +5,19 @@
  * Clients' published pages, forms, checkouts and portals are left completely alone.
  * It also shows push notifications (docs/PUSH.md) and opens the app at the notification's link when tapped.
  */
-const VERSION = "asr-v1";
+// Bump to drop the old cache on every installed phone (asr-v2: ASR Media Pro's icon instead of the placeholder).
+const VERSION = "asr-v2";
 const STATIC = `${VERSION}-static`;
 const OFFLINE = "/offline.html";
+// ASR Media Pro's icon beside each notification, and its mark alone for the status bar (Android uses only the
+// badge's shape, so it's the white mark on transparent). A push about a white-label agency's screens brings that
+// agency's own icon (`icon`, an /api/app-icon path) and leaves the badge to the browser.
+const ICON = "/icon-192.png";
+const BADGE = "/brand/push-badge.png";
 const APP_PATHS = /^\/(?:$|s\/|agency\/|account(?:\/|$)|admin(?:\/|$)|workspaces(?:\/|$)|login(?:\/|$))/;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(STATIC).then((c) => c.addAll([OFFLINE, "/icon-192.png", "/icon.svg"])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(STATIC).then((c) => c.addAll([OFFLINE, ICON, BADGE, "/icon.svg"])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -47,7 +53,7 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-// Push notifications (docs/PUSH.md): { title, body, link, tag, kind, topic }. A tag replaces the earlier notification for
+// Push notifications (docs/PUSH.md): { title, body, link, tag, kind, topic, icon }. A tag replaces the earlier notification for
 // the same conversation instead of stacking them. Calls (docs/COMM-HUB.md "Calls"): "call" rings (Answer / Decline,
 // vibration, stays on screen; sent again every 2 s while it rings, each one alerting again), "missed-call" replaces it
 // with a normal notification, "call-ended" replaces it quietly and closes it. Chat and DM messages carry their topic:
@@ -115,10 +121,12 @@ self.addEventListener("push", (event) => {
   const kind = data.kind === "call" || data.kind === "missed-call" || data.kind === "call-ended" ? data.kind : null;
   const ringing = kind === "call" || (!kind && typeof tag === "string" && tag.startsWith("call-"));
   const callId = tag && tag.startsWith("call-") ? tag.slice(5) : null;
+  // The agency's own icon: only a path in this app, like the link.
+  const ownIcon = typeof data.icon === "string" && data.icon.length <= 600 && /^\/(?![\/\\])\S*$/.test(data.icon) ? data.icon : null;
   const options = {
     body: String(data.body || ""),
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    icon: ownIcon || ICON,
+    badge: ownIcon ? undefined : BADGE,
     tag,
     renotify: Boolean(tag) && kind !== "call-ended",
     silent: kind === "call-ended",

@@ -138,7 +138,12 @@ with its unread count:
 
 Search (`app.comm_search`) covers client names, teammates and message text the person can read.
 
-Unread is per topic (`comm_reads`); opening a topic marks it read.
+Unread is per topic (`comm_reads`); opening a topic marks it read, also on coming back to the tab. The rail clears
+that chat's badge at once (down to what's unread in its other topics: `markCommRailRead` → `commRailRead`) and reads
+itself again once the read is saved; until then every copy of the rail shows it read. It also reads itself again on
+every navigation (Back included), when the tab or installed app comes back (`visibilitychange`, `pageshow`) and after
+your own send, edit or delete. Each copy carries its server time (`now`) and the rail keeps the newest
+(`newerCommRail`), so going Back to a cached page never brings old counts back.
 
 ## Direct messages with clients
 

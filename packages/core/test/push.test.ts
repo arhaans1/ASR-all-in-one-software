@@ -1,9 +1,10 @@
-import { conversations, messages, subAccountMembers, teamNotifications, withService, withUser, type UserTx } from "@asr/db";
+import { agencies, conversations, messages, subAccountMembers, teamNotifications, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { createDecipheriv, createECDH, createHmac, createPublicKey, verify } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  appIconPath,
   createAgency,
   createContact,
   createSubAccount,
@@ -11,6 +12,7 @@ import {
   listPushDevices,
   openConversation,
   pushEndpointOk,
+  pushIcons,
   pushVapidKeys,
   removePushDevice,
   runPushNotifications,
@@ -45,7 +47,7 @@ function browser(host = "fcm.googleapis.com") {
       const d = createDecipheriv("aes-128-gcm", cek, nonce);
       d.setAuthTag(data.subarray(data.length - 16));
       const plain = Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()]);
-      return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString()) as { title: string; body: string; link: string | null; tag: string | null };
+      return JSON.parse(plain.subarray(0, plain.lastIndexOf(2)).toString()) as { title: string; body: string; link: string | null; tag: string | null; icon?: string };
     },
   };
 }
@@ -214,6 +216,49 @@ describe("push notifications (database)", () => {
     gone.add(samPhone.endpoint);
     expect(await runPushNotifications(run, { fetch: service })).toEqual({ notifications: 1, sent: 0, removed: 1 });
     expect(await as(sam, (tx) => listPushDevices(tx))).toEqual([]);
+  });
+
+  it("a white-label agency's pushes carry its own app icon; everyone else's get ASR Media Pro's (none sent)", async () => {
+    const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.test";
+    try {
+      const glow = await as(owner, (tx) => createAgency(tx, { name: "Glow Studio", slug: "glow-studio" }));
+      const glowClient = await as(owner, (tx) => createSubAccount(tx, { agencyId: glow, name: "Glow client" }));
+      const logo = `branding/${glow}/logo-1.png`;
+      await t.admin.update(agencies).set({ branding: { logoUrl: `https://proj.supabase.test/storage/v1/object/public/${logo}`, primaryColor: "#0F766E" } }).where(eq(agencies.id, glow));
+      const icon = appIconPath({ name: "Glow Studio", logoPath: logo, color: "#0f766e" }, "192");
+      expect(icon).toMatch(/^\/api\/app-icon\?p=branding%2F/);
+
+      const iconOf = await run((tx) => pushIcons(tx, [`/agency/${glow}/chat?team=internal`, `/s/${glowClient}/team-chat`, `/s/${subAccountId}/conversations`, `/agency/${agencyId}/chat`, "/account/notifications", null]));
+      expect(iconOf(`/agency/${glow}/chat?team=dm:${owner}`)).toBe(icon);
+      expect(iconOf(`/agency/${glow}`)).toBe(icon);
+      expect(iconOf(`/s/${glowClient}/team-chat?view=messages`)).toBe(icon);
+      // An agency without its own logo, links outside any agency, and anything not looked up: ASR Media Pro's.
+      expect(iconOf(`/s/${subAccountId}/conversations`)).toBeNull();
+      expect(iconOf(`/agency/${agencyId}/chat`)).toBeNull();
+      expect(iconOf("/account/notifications")).toBeNull();
+      expect(iconOf(`/agency/${glow}x/chat`)).toBeNull();
+      expect(iconOf(null)).toBeNull();
+
+      // Through the tick: the alert about the white-label client account shows that agency's icon.
+      const phone = browser();
+      await as(owner, (tx) => savePushDevice(tx, phone));
+      await runPushNotifications(run, { fetch: service });
+      got.length = 0;
+      await t.admin.insert(teamNotifications).values([
+        { agencyId: glow, subAccountId: glowClient, userId: owner, kind: "note_mention", title: "Glow alert", body: "Hi", link: `/s/${glowClient}/conversations` },
+        { agencyId, subAccountId, userId: owner, kind: "note_mention", title: "ASR alert", body: "Hi", link: `/s/${subAccountId}/conversations` },
+      ]);
+      await runPushNotifications(run, { fetch: service });
+      const shown = got.filter((g) => g.endpoint === phone.endpoint).map((g) => phone.decrypt(g.body));
+      expect(shown.find((m) => m.title === "Glow alert")?.icon).toBe(icon);
+      expect(shown.find((m) => m.title === "ASR alert")).toBeDefined();
+      expect(shown.find((m) => m.title === "ASR alert")).not.toHaveProperty("icon");
+      await as(owner, (tx) => removePushDevice(tx, { endpoint: phone.endpoint }));
+    } finally {
+      if (supabase === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = supabase;
+    }
   });
 
   it("does nothing while push isn't set up", async () => {

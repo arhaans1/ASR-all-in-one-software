@@ -36,7 +36,7 @@ import { projectStatusLabel } from "./project-templates";
 import { libraryStorage, type FileStorage } from "./file-storage";
 import { checkLibraryDocument, sniffLibraryDocument } from "./library";
 import { sniffMedia } from "./media-import";
-import { pushPublicKey, sendPush, type PushSubscriptionKeys } from "./push";
+import { pushIconsVia, pushPublicKey, sendPush, type PushSubscriptionKeys } from "./push";
 import { r2Client, r2Config, r2PublicUrl, r2UploadHeaders, type R2Kind } from "./r2";
 
 /** The database's own checks (42501 not allowed, 22023 bad input, 23505 a name that's taken) as messages people see. */
@@ -98,7 +98,7 @@ export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<Co
     };
   }
   for (const [sub, n] of counts) projects[sub]!.count = n;
-  return { ...rail, projects };
+  return { ...rail, projects, now: new Date().toISOString() };
 }
 
 // ── Conversations ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -531,10 +531,11 @@ export const COMM_PUSH_OPTIONS = { ttl: 86_400, urgency: "high" } as const;
 async function deliverCommPush(run: ServiceRun, due: DueCommPush[], opts: { fetch?: typeof fetch; deadline?: number }): Promise<number> {
   let sent = 0;
   const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+  const iconOf = due.length ? await pushIconsVia(run, due.map((d) => d.link)) : () => null;
   for (const d of due) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     for (const s of d.subs ?? []) {
-      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag, topic: d.topic_id }, { fetch: opts.fetch, ...COMM_PUSH_OPTIONS }).catch((error) => {
+      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag, topic: d.topic_id, icon: iconOf(d.link) }, { fetch: opts.fetch, ...COMM_PUSH_OPTIONS }).catch((error) => {
         console.error("chat push failed", error instanceof Error ? error.message : "error");
         return { ok: false, gone: false, status: 0 };
       });
