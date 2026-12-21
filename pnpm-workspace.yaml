@@ -13,8 +13,6 @@ onlyBuiltDependencies:
 overrides:
   "docx>@types/node": "^22.10.0"
 
-# Local fixes to dependencies, applied by pnpm while installing (the worker's Dockerfile copies patches/ too).
+# Local fixes to dependencies, applied by pnpm while installing (apps/worker's Dockerfile copies patches/ too).
 patchedDependencies:
-  # Retries from the recipient's phone are answered to that device only (apps/worker/src/retry-log.ts).
-  "@whiskeysockets/baileys@7.2.1": patches/@whiskeysockets__baileys@7.2.1.patch
   postgres@3.4.9: patches/postgres@3.4.9.patch

@@ -34,8 +34,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # Baileys (apps/worker) pulls libsignal from GitHub over SSH; fetch public GitHub repos over HTTPS.
-      - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
@@ -44,6 +42,24 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
+
+  # The WhatsApp (QR) worker (apps/wa-worker, Go + whatsmeow): vet, tests with the race detector, a static build.
+  wa-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/wa-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/wa-worker/go.mod
+          cache-dependency-path: apps/wa-worker/go.sum
+      - run: test -z "$(gofmt -l .)" || (gofmt -l . && echo "Run gofmt -w apps/wa-worker" && exit 1)
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: CGO_ENABLED=0 go build -trimpath -o /dev/null .
 
   # End-to-end tests of the money flows (apps/e2e): a production build against a fresh local database,
   # a fake Supabase Auth and mocks for Razorpay, Amazon SES/SNS and Resend. No paid services are called.
@@ -73,7 +89,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium
         run: pnpm --filter @asr/e2e exec playwright install --with-deps chromium
