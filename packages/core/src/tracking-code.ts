@@ -2,6 +2,7 @@ import { funnels, metaDatasets, siteTrackingSettings, type UserTx } from "@asr/d
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { claritySnippet, CLARITY_PROJECT_ID } from "./clarity";
 import { autoMetaSettingsSchema, cleanAutoEventNames, cleanAutoMetaSettings, isStandardMetaEvent } from "./meta-event-schema";
 import { trackingCodeSchema } from "./page-schema";
 import { CUSTOM_CODE_DENIED } from "./pages";
@@ -144,12 +145,14 @@ export type PublishedTracking = {
   names?: Record<string, string>;
   /** The GA4 Measurement ID (G-…) whose gtag.js loads on the client's own domains (docs/GOOGLE_ANALYTICS.md). */
   ga4Id?: string | null;
+  /** The Microsoft Clarity project whose script loads on the client's own domains (docs/CLARITY.md). */
+  clarityId?: string | null;
 };
 
 /** What a published page loads besides its content (works signed out). Null when it isn't published. */
 export async function publishedPageTracking(tx: UserTx, pageId: string): Promise<PublishedTracking | null> {
   if (!z.string().uuid().safeParse(pageId).success) return null;
-  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean; names?: unknown; ga4_id?: string | null } | null }>(
+  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean; names?: unknown; ga4_id?: string | null; clarity_id?: string | null } | null }>(
     sql`select app.published_page_tracking(${pageId}::uuid) as t`,
   );
   const t = r?.t;
@@ -164,6 +167,7 @@ export async function publishedPageTracking(tx: UserTx, pageId: string): Promise
     lead: t.lead !== false,
     names: cleanAutoEventNames(t.names),
     ...(typeof t.ga4_id === "string" && GA4_ID.test(t.ga4_id) ? { ga4Id: t.ga4_id } : {}),
+    ...(typeof t.clarity_id === "string" && CLARITY_PROJECT_ID.test(t.clarity_id) ? { clarityId: t.clarity_id } : {}),
   };
 }
 
@@ -246,22 +250,34 @@ export function ga4Snippet(measurementId: string): string {
 }
 
 /**
- * Puts the levels together: the Pixel first, then the GA4 tag, then site, funnel and page code. The GA4 tag loads only on
- * the client's own verified domains (`ga4`, on unless `pixelOnly`), and not twice when the head code already loads it.
+ * Puts the levels together: the Pixel first, then the GA4 tag and the Microsoft Clarity script, then site, funnel and page
+ * code. The GA4 tag and Clarity load only on the client's own verified domains (`ga4` / `clarity`, on unless `pixelOnly`),
+ * and not twice when the head code already loads them.
  */
 export function buildTrackingParts(
   t: PublishedTracking | null,
   page: { headCode?: string; bodyCode?: string } = {},
   events: BrowserPixelEvent[] = [],
-  opts: { pixelOnly?: boolean; ga4?: boolean } = {},
+  opts: { pixelOnly?: boolean; ga4?: boolean; clarity?: boolean } = {},
 ): TrackingParts {
   const join = (parts: (string | undefined | null)[]) => parts.map((p) => (p ?? "").trim()).filter(Boolean).join("\n");
   // On the app's own addresses (/p/…, where people are signed in) only Meta's Pixel loads, never head / body code or GA4.
   if (opts.pixelOnly) return { head: t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", body: "" };
   const ga4Id = (opts.ga4 ?? true) && t?.ga4Id && GA4_ID.test(t.ga4Id) ? t.ga4Id : null;
-  const tagged = ga4Id && [t?.siteHead, t?.funnelHead, page.headCode].some((c) => (c ?? "").includes(`gtag/js?id=${ga4Id}`));
+  const heads = [t?.siteHead, t?.funnelHead, page.headCode];
+  const tagged = ga4Id && heads.some((c) => (c ?? "").includes(`gtag/js?id=${ga4Id}`));
+  const clarityId = (opts.clarity ?? true) && t?.clarityId && CLARITY_PROJECT_ID.test(t.clarityId) ? t.clarityId : null;
+  // Pasted Clarity code for the same project (in either form of Microsoft's snippet) already loads it.
+  const clarityPasted = clarityId && heads.some((c) => (c ?? "").includes(`clarity.ms/tag/${clarityId}`) || (c ?? "").includes(`"clarity", "script", "${clarityId}"`) || (c ?? "").includes(`"clarity","script","${clarityId}"`));
   return {
-    head: join([t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", ga4Id && !tagged ? ga4Snippet(ga4Id) : "", t?.siteHead, t?.funnelHead, page.headCode]),
+    head: join([
+      t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "",
+      ga4Id && !tagged ? ga4Snippet(ga4Id) : "",
+      clarityId && !clarityPasted ? claritySnippet(clarityId) : "",
+      t?.siteHead,
+      t?.funnelHead,
+      page.headCode,
+    ]),
     body: join([t?.siteBody, t?.funnelBody, page.bodyCode]),
   };
 }

@@ -20,9 +20,9 @@ import type { ReactNode } from "react";
 import { AdsRangeNav } from "@/components/ads-funnel/controls";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { GaActionButton, GaPropertyPicker } from "@/components/google-analytics/property-picker";
-import { IntentLink as Link } from "@/components/intent-link";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";
+import { ReportingTabs } from "@/components/reporting-tabs";
 import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
 import { refreshGaSync } from "@/lib/google-analytics";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -83,9 +83,9 @@ export default async function GoogleAnalyticsPage({
       <PageHeader
         title="Google Analytics"
         description="Website traffic from your GA4 property: visitors, where they came from, what they did and which pages they landed on."
-        eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
         actions={linked ? <PrintReportButton /> : undefined}
       />
+      <ReportingTabs subAccountId={subAccountId} current="google-analytics" />
       <ConnectNotice connect={sp.connect} msg={sp.msg} properties={sp.properties} />
 
       {!linked ? (

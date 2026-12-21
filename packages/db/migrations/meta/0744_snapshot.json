@@ -1,5 +1,5 @@
 {
-  "id": "6d34305b-e38e-44b0-8928-82ec406d2d2f",
+  "id": "8c0061e0-6df3-4574-a767-6325ad826a82",
   "prevId": "63cb9027-fa9c-41e9-951b-99c0858ab4b1",
   "version": "7",
   "dialect": "postgresql",
@@ -46285,25 +46285,6 @@
           "notNull": true,
           "default": false
         },
-        "effort_only_mode": {
-          "name": "effort_only_mode",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "wins_channel_id": {
-          "name": "wins_channel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effort_only_notice": {
-          "name": "effort_only_notice",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -46327,19 +46308,6 @@
           "tableTo": "community_channels",
           "columnsFrom": [
             "replay_channel_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "community_engagement_settings_wins_channel_id_community_channels_id_fk": {
-          "name": "community_engagement_settings_wins_channel_id_community_channels_id_fk",
-          "tableFrom": "community_engagement_settings",
-          "tableTo": "community_channels",
-          "columnsFrom": [
-            "wins_channel_id"
           ],
           "columnsTo": [
             "id"
@@ -46385,10 +46353,6 @@
         "community_engagement_settings_widgets_check": {
           "name": "community_engagement_settings_widgets_check",
           "value": "jsonb_typeof(\"community_engagement_settings\".\"widgets\") = 'object' and length(\"community_engagement_settings\".\"widgets\"::text) <= 20000"
-        },
-        "community_engagement_settings_effort_notice_check": {
-          "name": "community_engagement_settings_effort_notice_check",
-          "value": "\"community_engagement_settings\".\"effort_only_notice\" is null or length(\"community_engagement_settings\".\"effort_only_notice\") <= 2000"
         }
       },
       "isRLSEnabled": false
@@ -55943,6 +55907,340 @@
         "google_ads_links_email_check": {
           "name": "google_ads_links_email_check",
           "value": "\"google_ads_links\".\"google_email\" is null or length(\"google_ads_links\".\"google_email\") <= 320"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.clarity_api_usage": {
+      "name": "clarity_api_usage",
+      "schema": "",
+      "columns": {
+        "token_key": {
+          "name": "token_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calls": {
+          "name": "calls",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "clarity_api_usage_pkey": {
+          "name": "clarity_api_usage_pkey",
+          "columns": [
+            "token_key",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "clarity_api_usage_key_check": {
+          "name": "clarity_api_usage_key_check",
+          "value": "\"clarity_api_usage\".\"token_key\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.clarity_settings": {
+      "name": "clarity_settings",
+      "schema": "",
+      "columns": {
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "encrypted_token": {
+          "name": "encrypted_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_hint": {
+          "name": "token_hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_key": {
+          "name": "token_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "synced_at": {
+          "name": "synced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_attempt_at": {
+          "name": "last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_manual_at": {
+          "name": "last_manual_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "clarity_settings_agency_idx": {
+          "name": "clarity_settings_agency_idx",
+          "columns": [
+            {
+              "expression": "agency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "clarity_settings_created_by_profiles_id_fk": {
+          "name": "clarity_settings_created_by_profiles_id_fk",
+          "tableFrom": "clarity_settings",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "clarity_settings_sub_account_fk": {
+          "name": "clarity_settings_sub_account_fk",
+          "tableFrom": "clarity_settings",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "clarity_settings_project_check": {
+          "name": "clarity_settings_project_check",
+          "value": "\"clarity_settings\".\"project_id\" ~ '^[A-Za-z0-9]{6,24}$'"
+        },
+        "clarity_settings_hint_check": {
+          "name": "clarity_settings_hint_check",
+          "value": "\"clarity_settings\".\"token_hint\" is null or length(\"clarity_settings\".\"token_hint\") <= 8"
+        },
+        "clarity_settings_token_key_check": {
+          "name": "clarity_settings_token_key_check",
+          "value": "\"clarity_settings\".\"token_key\" is null or \"clarity_settings\".\"token_key\" ~ '^[0-9a-f]{64}$'"
+        },
+        "clarity_settings_token_check": {
+          "name": "clarity_settings_token_check",
+          "value": "(\"clarity_settings\".\"encrypted_token\" is null) = (\"clarity_settings\".\"token_key\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.clarity_snapshots": {
+      "name": "clarity_snapshots",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "num_days": {
+          "name": "num_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "metrics": {
+          "name": "metrics",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "synced_at": {
+          "name": "synced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "clarity_snapshots_sub_day_idx": {
+          "name": "clarity_snapshots_sub_day_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "clarity_snapshots_sub_account_fk": {
+          "name": "clarity_snapshots_sub_account_fk",
+          "tableFrom": "clarity_snapshots",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "clarity_snapshots_day_key": {
+          "name": "clarity_snapshots_day_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sub_account_id",
+            "project_id",
+            "day"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "clarity_snapshots_days_check": {
+          "name": "clarity_snapshots_days_check",
+          "value": "\"clarity_snapshots\".\"num_days\" between 1 and 3"
+        },
+        "clarity_snapshots_metrics_check": {
+          "name": "clarity_snapshots_metrics_check",
+          "value": "jsonb_typeof(\"clarity_snapshots\".\"metrics\") = 'object'"
         }
       },
       "isRLSEnabled": false

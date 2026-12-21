@@ -394,6 +394,18 @@ docs/GOOGLE_ANALYTICS.md. Connecting a Google account needs Google's consent scr
 Linking, unlinking and disconnecting a client account follow `app.can_client_ga`: on a self-managed account its admins,
 on a managed one only the agency's owners and roles with "Connect Google Analytics and assign GA4 properties".
 
+## Microsoft Clarity
+
+docs/CLARITY.md. Clarity's Data Export API allows 10 requests a day per project, so the numbers are read once a day and
+stored; a refresh works at most once an hour per account and 8 times a day per token. The API token is write-only.
+
+| Tool | What it does |
+|---|---|
+| `get_clarity_report` | Reporting: the latest daily snapshot (the 24 hours before it was read: sessions, distinct users, pages per session, scroll depth, engagement time, dead / rage clicks, quick backs, excessive scrolling, script errors, error clicks, top pages, devices, browsers, systems, countries, referrers), the one before, `days` of history, and links to Clarity's heatmaps and recordings. |
+| `set_clarity_settings` | Admins: `project_id`, optional `api_token` (left out: keeps the saved one) and `enabled` (the script on the account's published pages on its own domains). A new token is tested once. |
+| `refresh_clarity` | Reporting: reads the last 24 hours now; `cooldown` or `quota` with `wait_seconds` when it's too soon. |
+| `disconnect_clarity` | Admins: removes the project, token and stored numbers (the script stops loading). |
+
 ## Domains
 
 Admin-only, with the Pages & websites module (the same as Pages & websites → Domains).
