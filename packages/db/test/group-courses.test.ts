@@ -85,12 +85,13 @@ describe("community_course_access", () => {
     expect(audit!.n).toBe(1);
   });
 
-  it("a course's own group can't also give it; levels must be 2 to 9 and only with mode level", async () => {
+  it("a course's own group can't also give it; levels must be 2 to 20 and only with mode level", async () => {
     const own = (await one<{ id: string }>(sql`select id from communities where course_id = ${courseB}`))!.id;
     expect(await pgError(give(own, courseB))).toBe("22023");
     expect(await pgError(give(groupY, courseB, "level", null))).toBe("23514");
     expect(await pgError(give(groupY, courseB, "included", 3))).toBe("23514");
-    expect(await pgError(give(groupY, courseB, "level", 12))).toBe("23514");
+    expect(await pgError(give(groupY, courseB, "level", 21))).toBe("23514");
+    expect(await pgError(give(groupY, courseB, "level", 1))).toBe("23514");
   });
 
   it("joining an included group gives the course; leaving takes only what the group gave", async () => {
