@@ -158,7 +158,7 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
 - **Enforced in the app.** `requireSubAccount` (every page and server action of the account) sends a locked client to
   `/s/<id>/dashboard/onboarding?locked=1` from any other page of the account, with the note "Complete your onboarding
   first to continue." (the proxy's `x-asr-path` names the page; server actions post to their own page). Allowed:
-  the Onboarding tab and its old `/onboarding` address only (`onboardingLockAllows`; Help waits too). Addresses under `/s/<id>/` that
+  the Onboarding tab, its old `/onboarding` address and Team Chat only (`onboardingLockAllows`; Help waits too). Addresses under `/s/<id>/` that
   aren't pages (typos, made-up links such as `/dashboard/contacts`) go through the account's catch-all page
   (`app/s/[subAccountId]/[...rest]`), so a locked client is sent to Onboarding there too; everyone else gets the 404.
   Each redirect also shows the note as a toast. The sidebar shows Onboarding first and every other item with a lock
@@ -180,6 +180,29 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
   after the submit, after a step ticks (the client's own steps, files, logins, the gateway) and from MCP
   `submit_onboarding_form` / `set_onboarding_step`; it does nothing before that or again after. Required link and
   custom steps can only be ticked once there's a project; before that the team unlocks by hand if they need to.
+- **Team Chat stays open.** The locked client keeps Team Chat (`/s/<id>/team-chat`; the menu item has no lock), so
+  they can ask the agency about the worksheet. It needs no permission `app.can` would refuse: the Comm Hub's
+  functions check the conversation (`app.comm_can_read_conversation`, `app.comm_can_post` via
+  `app.can_access_sub_account`), and every other module stays refused.
+- **Team Chat coachmark.** While the account is locked for them, the menu's Team Chat item is highlighted
+  (`NavItem.highlight`: a soft brand background, a ring and a dot) and `TeamChatCoachmark`
+  (`components/shell/team-chat-coachmark.tsx`) points at it: a pulsing ring around the item and a brand-coloured
+  callout with an arrow, "Need help with the onboarding worksheet? Click **Team Chat** anytime to message our team.".
+  On phones and tablets (below `lg`) the menu is behind the top bar's menu button, so the ring goes around that
+  button and the callout sits under it with an **Open Team Chat** link. Only the callout takes clicks (the frame and
+  the ring are `pointer-events: none`), so the form and the menu keep working. **Got it** (or opening Team Chat) is
+  remembered for that account in that browser (`localStorage` `asr:team-chat-coachmark:<account>`); the item's
+  highlight stays until onboarding is complete. Once the account opens, the layout renders neither. The team never
+  sees it. Tests: `303-team-chat-coachmark.spec.ts`, `packages/core/test/onboarding-team-chat.test.ts`.
+- **Team Chat note on submit.** When the client's own people submit the form (the Onboarding tab, or MCP
+  `submit_onboarding_form` as them), `submitOnboarding` (`packages/core/src/onboarding-submit.ts`) also posts a line in
+  the account's Team Chat (default topic) **from their own account** (`app.comm_post_message`, as them), next to the
+  team's alert and email, which stay as they are. "Onboarding submitted and completed." when that submit completed
+  onboarding; on a first submit with checklist steps still open, "Onboarding form submitted. A few onboarding steps are
+  still to do." (a later submit that completes it then says "Onboarding submitted and completed." once); without the
+  lock's completion (a self-managed account), "Onboarding form submitted.". Edits, autosaves and later re-submits post
+  nothing; the agency's team submitting for the client posts nothing. Team Chat's normal delivery sends it (no push of
+  its own beyond the tick's fallback), and a refused post never fails the submit.
 
 ### Onboarding video
 

@@ -233,6 +233,7 @@ export * from "./project-guides";
 export * from "./client-intake";
 export * from "./client-workspace";
 export * from "./onboarding-lock";
+export * from "./onboarding-submit";
 export * from "./onboarding-video";
 export * from "./intake-alerts";
 export * from "./webinar-interactions";

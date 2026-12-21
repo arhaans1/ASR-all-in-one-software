@@ -104,5 +104,5 @@ export type NavIcon = keyof typeof NAV_ICONS;
  * Settings item for every settings tab). `locked`: shown with a lock, never lit (the onboarding lock sends it to the
  * Onboarding tab; docs/ONBOARDING-REVAMP.md "Onboarding lock").
  */
-export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean; also?: string[]; locked?: boolean; badge?: number };
+export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean; also?: string[]; locked?: boolean; badge?: number; highlight?: boolean };
 export type NavSection = { label?: string; items: NavItem[] };

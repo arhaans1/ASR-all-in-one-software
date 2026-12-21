@@ -62,10 +62,14 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     data-nav-item=""
-                    className={itemClass}
+                    data-nav-icon={item.icon}
+                    data-highlight={item.highlight ? "" : undefined}
+                    className={cn(itemClass, item.highlight && !active && "bg-brand-soft/60 text-ink ring-1 ring-brand/40")}
                   >
                     <Icon className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {/* A small dot keeps the item noticed (e.g. Team Chat while the client is onboarding). */}
+                    {item.highlight && !item.badge ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-brand" /> : null}
                     {item.locked ? <Lock className="size-3.5 shrink-0 opacity-60" aria-label="(locked until onboarding is complete)" /> : null}
                     {item.badge ? <span className="shrink-0 rounded-full bg-brand px-1.5 text-[11px] font-semibold leading-5 text-on-brand" aria-label={`${item.badge} unread`}>{item.badge > 99 ? "99+" : item.badge}</span> : null}
                     <ItemPending />

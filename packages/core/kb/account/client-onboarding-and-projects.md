@@ -41,7 +41,17 @@ There are no separate menu items for them.
 4. Your answers save as you type ("Saving", then "Saved"). Questions from Section A on show examples to guide you. The
    pillar table starts with four rows and you can add more (up to 12).
 5. On the last step click **Submit**. You see "Thank you! Our team has your answers. You can still change them here."
-   You can change answers later and click **Submit again**.
+   You can change answers later and click **Submit again**. The first time you submit, a message from you also
+   appears in **Team Chat** ("Onboarding submitted and completed.", or "Onboarding form submitted. A few onboarding
+   steps are still to do." if some steps are still open), so the team sees it there too. Changing answers or
+   submitting again doesn't post another message.
+
+### Need help? Use Team Chat
+
+While your app is locked until onboarding is complete, **Team Chat** stays open in the menu (everything else shows a
+lock). It's highlighted, and a tip points at it: "Need help with the onboarding worksheet? Click **Team Chat** anytime
+to message our team." On a phone the tip points at the menu button and has an **Open Team Chat** link. Click **Got
+it** to hide the tip; Team Chat stays highlighted until onboarding is done, then the highlight goes away.
 
 ### Logins and keys
 
