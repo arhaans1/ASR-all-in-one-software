@@ -5,7 +5,7 @@ import { subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Mini apps in the member portal (1493): members open published apps of the portal in view (tiers gate them), save
+ * Mini apps in the member portal (1495): members open published apps of the portal in view (tiers gate them), save
  * their own state (16 KB a key, 100 keys) and send only the app's allowed events; the 'checkin' event is the daily
  * check-in, once a day across mini apps, check-in channel posts and the button. Only app_service calls the functions.
  */

@@ -19,7 +19,7 @@ export * from "./community-app-runtime";
 // Mini apps (docs/COMMUNITY.md "Mini apps"): small HTML/CSS/JS apps the team writes for one portal, shown sandboxed to
 // members in the community and inside courses. The team's side runs as the person (RLS: Community to read, "Moderate
 // the community" or an account admin to change); members' state and events come only through the portal's functions
-// (app.student_app*, 1493).
+// (app.student_app*, 1495).
 
 /** "Habit Tracker!" → "habit-tracker" (an app's address in the portal: /apps/<slug>). */
 export function appSlug(name: string): string {

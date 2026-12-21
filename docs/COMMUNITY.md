@@ -1057,7 +1057,7 @@ keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a referen
   `community_member_journey_progress` (the team ticks 'manual' as themselves).
 - **Mini apps**: `community_apps` (per portal; HTML up to 200 KB, CSS 100 KB, JS 200 KB; `allowed_events`; placements
   `community` / `courses`), `community_app_tiers`, `community_app_state` (16 KB a key) and `community_app_events`. The
-  team writes apps; members' state and events come only from the portal's functions. In use since 1493: see
+  team writes apps; members' state and events come only from the portal's functions. In use since 1495: see
   "Mini apps" below.
 
 ## Portal menu
@@ -1078,7 +1078,7 @@ ticks earn `challenge_completed` once. Members: `/learn/<portal>/challenges` (Ha
 
 Small HTML/CSS/JS apps the team writes (habit trackers, quizzes, check-ins) that members open in the portal, in the
 community and inside courses, the same on phones (390 px) and desktops. Tables are from 1491/1492; the portal functions
-are migration 1493 (`packages/db/migrations/1493_community_apps_fns.sql`), the logic `packages/core/src/community-apps.ts`
+are migration 1495 (`packages/db/migrations/1495_community_apps_fns.sql`), the logic `packages/core/src/community-apps.ts`
 and the runtime `packages/core/src/community-app-runtime.ts` (`@asr/core/community-app-runtime`, no database code).
 
 - **Team side**: Engagement → **Mini apps** (`/s/<sub>/learning/engagement?tab=apps`). Create (a draft; "Start from the
