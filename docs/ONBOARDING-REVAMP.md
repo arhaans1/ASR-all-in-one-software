@@ -339,13 +339,31 @@ Like Google Drive, a right-click in the file area opens the Library's own menu i
 - On empty space: **New folder** (inside a folder), **Upload files** (in a folder or Unfiled) and, for people who can
   edit docs, **New doc** and **New sheet**. They're the same actions as the New folder, Upload and New file buttons and
   make the item in the folder that's open. In Archived and in search results, empty space keeps the browser's menu.
-- On a file, doc, sheet or folder card: that item's own ⋮ menu (Preview, Download, Copy link, Rename, Move, Delete, or
-  what the item has), opened at the pointer. A fixed folder that has no menu for the person keeps the browser's menu.
+- On a file, doc, sheet or folder card: that item's own ⋮ menu (Preview, Open in Docs for Word files, Download, Copy
+  link, Rename, Move, Delete, or what the item has), opened at the pointer. A fixed folder that has no menu for the person keeps the browser's menu.
 - `useContextMenu` and `ContextMenu` in `apps/web/src/components/ui/overlay.tsx`: the same Radix menu items as the ⋮
   menus, opened at a point. It flips and shifts to stay in the window, works with the arrow keys and Enter, and Escape
   or a click outside closes it; focus goes back where it was. The Menu key or Shift+F10 opens it at the focused item.
   Text fields (inputs, text areas, editable text) keep the browser's menu, also inside an item's dialogs. Colours are
   the theme's tokens, so it follows light and dark.
+
+### Word files
+
+A Word file (.docx: its type, or its name when the browser gave a generic type) previews formatted in the Library's
+preview: headings, bold and italic, lists, tables, links (they open in a new tab) and images, on a page like a doc's.
+The file is converted on the server (`previewDocxAction` in `apps/web/src/app/library-docx-actions.ts`): only after the
+person's own read of its row passed RLS (`getLibraryFile`), its bytes are read like a download (with their Supabase
+session, or R2's keys on the server; `readFile` in `lib/library-storage.ts`), converted with Docs' importer
+(`convertDocx`, images kept inside the HTML, nothing stored) and sanitized (`sanitizeDocHtml`) before the browser shows
+it. mammoth and the other converters load inside the action only, never with the Library page (docs/ARCHITECTURE.md
+"Heavy modules stay out of the shell"). Files over 10 MB (Docs' import limit), damaged files and very long ones say why
+they can't be shown, with Download below. Old Word files (.doc) are download-only, with a hint to save them as .docx.
+
+**Open in Docs** (beside Download in the preview, and in the file's ⋮ and right-click menus, for Word files only and
+only for people who can edit docs; not on archived files) makes an editable doc of the file in the same folder, the
+same way Docs' Import does (`importWordFile` in `lib/docs-import.ts`: formatting, tables, images in `doc-images`,
+comments, and the Word file kept for download in the `docs` bucket, all as the person), then opens it. The Library
+file stays as it was. It needs Docs (`docs.edit`) and the Library; the database checks the folder again.
 
 ### Auto-filing
 

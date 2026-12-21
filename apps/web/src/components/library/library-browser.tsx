@@ -3,6 +3,8 @@
 import {
   childFolders,
   folderTrail,
+  isDocxFile,
+  isLegacyWordFile,
   LIBRARY_ACCEPT,
   LIBRARY_DOC_MIMES,
   libraryDocMime,
@@ -25,6 +27,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  FilePen,
   FileText,
   FileVideo,
   Folder,
@@ -34,6 +37,7 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Loader2,
   Lock,
   MoreVertical,
   Pencil,
@@ -65,6 +69,7 @@ import { useEdgeFade } from "@/components/ui/edge-fade";
 import { ContextMenu, Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator, useContextMenu, type MenuPoint } from "@/components/ui/overlay";
 import { putFile, uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
+import { DocxPreview, useOpenInDocs } from "./library-docx";
 import { NativeItem, NewFileMenu, useNewNative, type NativeAccess } from "./library-natives";
 
 export type { LibraryView };
@@ -169,6 +174,9 @@ export function LibraryBrowser({
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<LibraryFile | null>(null);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
+  // "Open in Docs" on Word files (docs/ONBOARDING-REVAMP.md §4 "Word files"): only for people who can edit docs here.
+  const openDocs = useOpenInDocs(subAccountId);
+  const openInDocs = (f: LibraryFile) => (docs?.edit && !f.archived && isDocxFile(f) ? () => void openDocs.open(f) : undefined);
   const input = useRef<HTMLInputElement>(null);
   const tabStrip = useRef<HTMLDivElement>(null);
   useEdgeFade(tabStrip);
@@ -572,6 +580,7 @@ export function LibraryBrowser({
               hasTabs={tabs.length > 0}
               run={run}
               onPreview={setPreview}
+              openInDocs={openInDocs}
               onDone={() => router.refresh()}
               onClear={() => (setTyped(""), window.history.pushState(null, "", libraryHref(base, view.kind === "responses" ? null : view)))}
             />
@@ -629,7 +638,7 @@ export function LibraryBrowser({
                             <NativeItem key={n.id} layout="grid" subAccountId={subAccountId} item={n} can={docs!} folderOptions={moveOptions} hasTabs={tabs.length > 0} />
                           ))}
                           {files.map((m) => (
-                            <FileItem key={m.id} layout="grid" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} run={run} onDone={() => router.refresh()} />
+                            <FileItem key={m.id} layout="grid" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} onOpenInDocs={openInDocs(m)} run={run} onDone={() => router.refresh()} />
                           ))}
                         </ul>
                       ) : (
@@ -638,7 +647,7 @@ export function LibraryBrowser({
                             <NativeItem key={n.id} layout="list" subAccountId={subAccountId} item={n} can={docs!} folderOptions={moveOptions} hasTabs={tabs.length > 0} />
                           ))}
                           {files.map((m) => (
-                            <FileItem key={m.id} layout="list" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} run={run} onDone={() => router.refresh()} />
+                            <FileItem key={m.id} layout="list" subAccountId={subAccountId} item={m} folders={folders} hasTabs={tabs.length > 0} onPreview={() => setPreview(m)} onOpenInDocs={openInDocs(m)} run={run} onDone={() => router.refresh()} />
                           ))}
                         </ul>
                       )}
@@ -681,7 +690,7 @@ export function LibraryBrowser({
           </>
         ) : null}
       </ContextMenu>
-      <PreviewDialog subAccountId={subAccountId} item={preview} onClose={() => setPreview(null)} />
+      <PreviewDialog subAccountId={subAccountId} item={preview} onClose={() => setPreview(null)} onOpenInDocs={preview ? openInDocs(preview) : undefined} opening={!!preview && openDocs.opening === preview.id} />
     </div>
   );
 }
@@ -699,6 +708,7 @@ function SearchResults({
   hasTabs,
   run,
   onPreview,
+  openInDocs,
   onDone,
   onClear,
 }: {
@@ -713,6 +723,8 @@ function SearchResults({
   hasTabs: boolean;
   run: <T>(fn: () => Promise<Result<T>>, done?: string) => void;
   onPreview: (f: LibraryFile) => void;
+  /** "Open in Docs" for this file, when it's a Word file and the person can edit docs. */
+  openInDocs: (f: LibraryFile) => (() => void) | undefined;
   onDone: () => void;
   onClear: () => void;
 }) {
@@ -755,7 +767,7 @@ function SearchResults({
           <NativeItem key={n.id} layout={layout} subAccountId={subAccountId} item={n} can={docs!} folderOptions={moveOptions} hasTabs={hasTabs} />
         ))}
         {files.map((m) => (
-          <FileItem key={m.id} layout={layout} subAccountId={subAccountId} item={m} folders={folders} hasTabs={hasTabs} onPreview={() => onPreview(m)} run={run} onDone={onDone} />
+          <FileItem key={m.id} layout={layout} subAccountId={subAccountId} item={m} folders={folders} hasTabs={hasTabs} onPreview={() => onPreview(m)} onOpenInDocs={openInDocs(m)} run={run} onDone={onDone} />
         ))}
       </ul>
     </section>
@@ -931,6 +943,7 @@ function FileItem({
   folders,
   hasTabs,
   onPreview,
+  onOpenInDocs,
   run,
   onDone,
 }: {
@@ -940,6 +953,8 @@ function FileItem({
   folders: LibraryFolder[];
   hasTabs: boolean;
   onPreview: () => void;
+  /** Word files, for people who can edit docs: make an editable doc of it in the same folder and open it. */
+  onOpenInDocs?: () => void;
   run: <T>(fn: () => Promise<Result<T>>, done?: string) => void;
   onDone: () => void;
 }) {
@@ -967,6 +982,11 @@ function FileItem({
       <DropdownItem onSelect={onPreview}>
         <Eye /> Preview
       </DropdownItem>
+      {onOpenInDocs ? (
+        <DropdownItem onSelect={onOpenInDocs}>
+          <FilePen /> Open in Docs
+        </DropdownItem>
+      ) : null}
       <DropdownItem onSelect={download}>
         <Download /> Download
       </DropdownItem>
@@ -1079,11 +1099,24 @@ function FileItem({
 }
 
 /**
- * Images and videos inline; PDFs in a frame (signed link); Office files offer Download. Opens at once, with nothing to
+ * Images and videos inline; PDFs in a frame (signed link); Word files (.docx) formatted, converted on the server, with
+ * "Open in Docs" for people who can edit docs; other Office files (and old .doc files) offer Download. Opens at once, with nothing to
  * wait for: an image shows its grid thumbnail (already loaded) straight away and swaps to the full image once that has
  * loaded; the PDF's and the download's signed links come in behind it.
  */
-function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; item: LibraryFile | null; onClose: () => void }) {
+function PreviewDialog({
+  subAccountId,
+  item,
+  onClose,
+  onOpenInDocs,
+  opening,
+}: {
+  subAccountId: string;
+  item: LibraryFile | null;
+  onClose: () => void;
+  onOpenInDocs?: () => void;
+  opening: boolean;
+}) {
   // Signed links, kept with the file they're for (a link that comes back after the dialog moved on is ignored).
   const [links, setLinks] = useState<{ id: string; open?: string; download?: string }>({ id: "" });
   const [fullFor, setFullFor] = useState<string | null>(null);
@@ -1139,11 +1172,21 @@ function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; 
               </div>
             ) : item.mime === "application/pdf" && url ? (
               <iframe src={url} title={item.name} className="h-[70vh] w-full bg-white" />
+            ) : isDocxFile(item) ? (
+              <DocxPreview subAccountId={subAccountId} item={item} />
+            ) : isLegacyWordFile(item) ? (
+              <p className="max-w-md p-8 text-center text-sm text-muted">This is an old Word file (.doc), which can't be shown here. Download it to open it in Word, or save it as .docx there and upload that to preview it and open it in Docs.</p>
             ) : (
               <p className="p-8 text-center text-sm text-muted">{item.mime.startsWith("application/") && item.mime !== "application/pdf" ? `${kindLabel(item.mime)} files open in their own app. Download it to view.` : "Loading…"}</p>
             )}
           </div>
-          <div className="flex min-h-8 justify-end">
+          <div className="flex min-h-8 flex-wrap justify-end gap-2">
+            {onOpenInDocs ? (
+              <Button type="button" variant="secondary" size="sm" onClick={onOpenInDocs} disabled={opening} aria-busy={opening}>
+                {opening ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <FilePen className="size-4" aria-hidden />}
+                {opening ? "Opening in Docs…" : "Open in Docs"}
+              </Button>
+            ) : null}
             {downloadUrl ? (
               <a href={downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-action px-3 text-sm font-medium text-on-action hover:bg-action-hover">
                 <Download className="size-4" /> Download

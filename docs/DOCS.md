@@ -130,6 +130,10 @@ the person's Drive (exported with their own Google sign-in, so any sharing works
   `import_docx` stores the file with the server key after `app.can(sub, 'docs.edit')` passed for the person (the
   bucket's own insert rule), and removes it again if the doc can't be created (CLAUDE.md).
 
+A Word file already in the Library opens the same way: **Open in Docs** in its preview or its menus makes a doc of it
+in the same folder (docs/ONBOARDING-REVAMP.md §4 "Word files"); the Library's preview of a .docx uses the same
+converter.
+
 **Export** ("Download" on the doc → Word or PDF; MCP `export_doc`; `@asr/core` `doc-export.ts`): the doc's HTML is read
 into blocks once and written as a Word file (the `docx` library: headings, formatting, highlight, links, bullet and
 numbered lists (each counting from its own start), checklists as ☑/☐, quotes in Word's "Quote" style, code, tables,

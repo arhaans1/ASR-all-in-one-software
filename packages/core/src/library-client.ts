@@ -65,6 +65,19 @@ export type LibraryDocMime = keyof typeof LIBRARY_DOC_MIMES;
 export const isLibraryDocMime = (m: string): m is LibraryDocMime => m in LIBRARY_DOC_MIMES;
 export const LIBRARY_DOC_MAX_BYTES = 50 * 1024 * 1024;
 
+/** Word (.docx) files: the Library previews them and opens them in Docs (by type, or by name when the type is generic). */
+export const WORD_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const GENERIC_MIMES = new Set(["", "application/octet-stream", "application/zip", "binary/octet-stream"]);
+export function isDocxFile(file: { mime: string; name: string }): boolean {
+  return file.mime === WORD_DOCX_MIME || (GENERIC_MIMES.has(file.mime) && /\.docx$/i.test(file.name));
+}
+/** Old Word files (.doc): download only (nothing here reads them). */
+export function isLegacyWordFile(file: { mime: string; name: string }): boolean {
+  return file.mime === "application/msword" || (GENERIC_MIMES.has(file.mime) && /\.doc$/i.test(file.name));
+}
+/** The biggest Word file the Library previews or opens in Docs (Docs' own import limit, DOCX_MAX_BYTES). */
+export const LIBRARY_DOCX_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
+
 /** The MIME type for a document by its file name, when the browser didn't say (it often leaves PPT / DOCX empty). */
 export function libraryDocMime(fileName: string, given: string): LibraryDocMime | null {
   if (isLibraryDocMime(given)) return given;
