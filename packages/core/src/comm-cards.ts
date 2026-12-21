@@ -123,7 +123,7 @@ const toTicket = (r: TicketRow): CommTicketCard => ({
   createdAt: new Date(r.created_at).toISOString(),
 });
 
-/** A client account's tickets, newest first (the Client Hub's Projects & Tasks tab). */
+/** A client account's tickets, newest first (the Client Hub's Tickets tab). */
 export async function listClientTickets(tx: UserTx, subAccountId: string): Promise<CommTicketCard[]> {
   const rows = await tx.execute<TicketRow>(sql`
     select ${ticketColumns} from comm_tickets k left join comm_messages m on m.id = k.message_id

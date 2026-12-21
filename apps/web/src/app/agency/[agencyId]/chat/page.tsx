@@ -55,7 +55,7 @@ type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: 
 /**
  * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
  * Library), its project (stage, "+ New project", Projects & Tasks), the agency's Internal Team, groups and DMs, on one
- * page. `?c=<client>&tab=chat|projects|library|calls&topic=&thread=` (`&project=<id>` picks one of several projects),
+ * page. `?c=<client>&tab=chat|projects|library|calls|tickets&topic=&thread=` (`&project=<id>` picks one of several projects),
  * `?team=internal|group:<id>|dm:<user>`, and the team's private notes on a client at `?notes=<client>` (the old
  * `?c=<client>&tab=notes` still opens them). The agency's team assigned to some clients only opens just those
  * (docs/COMM-HUB.md "Who sees which clients"). Everything is read as the signed-in person (RLS).
@@ -70,7 +70,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const team = !notesFor && !client ? (sp.team ?? null) : null;
   // A DM with one of this client's people (docs/COMM-HUB.md "Direct messages with clients"): `?c=<client>&dm=<person>`.
   const clientDm = client && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
-  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls") ? sp.tab : "chat";
+  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets") ? sp.tab : "chat";
 
   const rail = await asUser((tx) => getClientHubRail(tx, agencyId));
   // Which conversation is open (made on first open if it isn't there yet).
@@ -132,6 +132,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} pick={sp.project} me={ctx.userId} />
             : tab === "calls" ? <CallsTab client={client} me={ctx.userId} />
+            : tab === "tickets" ? <TicketsTab agencyId={agencyId} client={client} />
             : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
       </section>
@@ -227,9 +228,10 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
     { key: "projects", label: "Projects & Tasks", href: `${base}?c=${client}&tab=projects` },
     { key: "library", label: "Library", href: `${base}?c=${client}&tab=library` },
     { key: "calls", label: "Calls", href: `${base}?c=${client}&tab=calls` },
+    { key: "tickets", label: "Tickets", href: `${base}?c=${client}&tab=tickets` },
   ];
   return (
-    <nav aria-label="Client" className="no-scrollbar flex gap-4 overflow-x-auto border-b border-line px-4 text-sm font-medium">
+    <nav aria-label="Client" className="no-scrollbar flex gap-3 overflow-x-auto border-b border-line px-3 text-sm font-medium sm:gap-4 sm:px-4">
       {tabs.map((t) => (
         <Link key={t.key} href={t.href} aria-current={t.key === tab ? "page" : undefined} className={cn("shrink-0 border-b-2 py-2 whitespace-nowrap", t.key === tab ? "border-brand text-ink" : "border-transparent text-muted hover:text-ink")}>
           {t.label}
@@ -246,12 +248,27 @@ async function CallsTab({ client, me }: { client: string; me: string }) {
 }
 
 /**
+ * The client's tickets from the chat (docs/COMM-HUB.md "Tickets"): number, status, priority, assignee, board and a link
+ * to the chat message.
+ */
+async function TicketsTab({ agencyId, client }: { agencyId: string; client: string }) {
+  const { tickets, people } = await asUser(async (tx) => {
+    const [tickets, team] = [await listClientTickets(tx, client), await listAgencyTeam(tx, agencyId)];
+    return { tickets, people: Object.fromEntries(team.map((m) => [m.userId, m.name || m.email])) };
+  });
+  return (
+    <div className="mx-auto max-w-5xl" data-comm-slot="tickets">
+      <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets} people={people} chatHref={`/agency/${agencyId}/chat?c=${client}`} />
+    </div>
+  );
+}
+
+/**
  * The client's project in the Client Hub (docs/COMM-HUB.md "Projects in the Client Hub"): the current one (or
- * `?project=`), a switch between them when there are several, its board (ProjectPeek), and the client's tickets.
+ * `?project=`), a switch between them when there are several, and its board (ProjectPeek).
  */
 async function ProjectsTab({ agencyId, client, pick, me }: { agencyId: string; client: string; pick?: string; me: string }) {
-  const [data, tickets] = await asUser(async (tx) => {
-    const tickets = await listClientTickets(tx, client);
+  const data = await asUser(async (tx) => {
     const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => p.status !== "archived");
     const order = (status: string) => {
       const i = COMM_STAGES.findIndex((g) => (g.statuses as readonly string[]).includes(status));
@@ -259,12 +276,10 @@ async function ProjectsTab({ agencyId, client, pick, me }: { agencyId: string; c
     };
     projects.sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
     const chosen = projects.find((p) => p.id === pick) ?? projects[0];
-    const team = await listAgencyTeam(tx, agencyId);
-    const people = Object.fromEntries(team.map((m) => [m.userId, m.name || m.email]));
-    if (!chosen) return [null, { list: tickets, people }] as const;
-    const [project, { types }] = [await getProject(tx, client, chosen.id), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
+    if (!chosen) return null;
+    const [project, team, { types }] = [await getProject(tx, client, chosen.id), await listAgencyTeam(tx, agencyId), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
     const list = projects.map((p) => ({ id: p.id, name: p.name, status: p.status }));
-    return [project ? { project, team, types, list } : null, { list: tickets, people }] as const;
+    return project ? { project, team, types, list } : null;
   });
   const base = `/agency/${agencyId}/chat?c=${client}&tab=projects`;
   return (
@@ -289,9 +304,6 @@ async function ProjectsTab({ agencyId, client, pick, me }: { agencyId: string; c
           Start one from a template to plan this client&apos;s work.
         </EmptyState>
       )}
-      <div data-comm-slot="tickets">
-        <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets.list} people={tickets.people} />
-      </div>
     </div>
   );
 }

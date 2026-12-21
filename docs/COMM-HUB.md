@@ -72,7 +72,8 @@ permission still lets a role use the project actions).
   furthest from finished (Active, then Launched, Paused, Closed), newest first.
 - **Client header**: the stage pill (opens Projects & Tasks) and **+ New project** (a template from the agency's funnel
   types, or an empty board; you land back on Projects & Tasks with it). Projects & Tasks shows the project's board
-  (ProjectPeek), a switch between projects when the client has several (`&project=<id>`), and the client's tickets.
+  (ProjectPeek) and a switch between projects when the client has several (`&project=<id>`). The client's tickets have
+  their own **Tickets** tab (`?c=<sub>&tab=tickets`, see "Tickets").
 - My board's project tasks open the client's Projects & Tasks.
 
 ## Topics, threads and moves
@@ -237,9 +238,11 @@ in client chats, only user messages that aren't deleted, never in the client's T
 - Status stays in step both ways: the card (todo / doing / done) or the project task's done box moves the ticket
   (`app.comm_ticket_sync_card`, `app.comm_ticket_sync_task`), and a status change from the chat moves them.
 - The card under the message shows the number, title, status and priority (the team changes the status there); the
-  client sees it when "Post the ticket status on the message" was on. The Client Hub's Projects & Tasks tab lists every
-  ticket of the client with its assignee, board and a "View chat message" link (`?m=<message>`: the chat scrolls to it,
-  loading earlier pages if needed, opens its thread for a reply, and highlights it).
+  client sees it when "Post the ticket status on the message" was on. The Client Hub's own **Tickets** tab
+  (`?c=<sub>&tab=tickets`, right of Calls; Projects & Tasks shows only projects, phases and tasks) lists every ticket of
+  the client, newest first, with its priority, a status menu, assignee, board and a "View chat message" link
+  (`?m=<message>`: the chat scrolls to it, loading earlier pages if needed, opens its thread for a reply, and highlights
+  it). With none yet it says how to make one and links to the chat.
 - No waiting: "Create Ticket" returns the new card, which shows under the message at once with a toast; a status
   change shows straight away and goes back (with the error) if the save is refused (`getCommTicketCard`, as the person).
 
@@ -271,7 +274,7 @@ calendar. RLS: people in the chat read meetings; nobody writes the table directl
 
 - `data-comm-slot="header-actions"` in the chat header (`headerActions`); `data-comm-slot="menu"` in the header's ⋯
   menu (`menuItems`); each message's ⋯ menu (`messageMenuItems(message)`); `data-comm-slot="message-footer"` under each
-  message (`messageFooter(message)`); `data-comm-slot="tickets"` in the Projects & Tasks tab.
+  message (`messageFooter(message)`); `data-comm-slot="tickets"` in the Tickets tab.
 - A wrapper provides them with `CommExtensionsContext` and merges with the one around it (`useCommExtensions()`), as
   `CommHubExtras` (components/comm-hub/hub-extras.tsx) does, so later phases compose. Things rendered in the slots can
   read the open chat with `useCommPane()`: the conversation (the client's view already applied), the open topic, its
@@ -381,7 +384,7 @@ shown or dialled anywhere.
 
 ## URLs
 
-- `?c=<sub>&tab=chat|projects|library|calls&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
+- `?c=<sub>&tab=chat|projects|library|calls|tickets&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
   `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
 - Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
