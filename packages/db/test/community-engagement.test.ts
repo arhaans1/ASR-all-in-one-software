@@ -300,6 +300,48 @@ describe("challenges", () => {
   });
 });
 
+describe("effort-only privacy mode", () => {
+  it("is off by default; the wins channel must be in the portal, and is cleared when the channel goes", async () => {
+    const upsert = (cols: ReturnType<typeof sql>) =>
+      as(u.owner, (tx) => tx.execute(sql`insert into community_engagement_settings (agency_id, sub_account_id, portal_id) values (${agencyId}, ${subId}, ${subId})
+        on conflict (portal_id) do update set ${cols}`));
+    await upsert(sql`updated_at = now()`);
+    const row = () => one<{ effort_only_mode: boolean; wins_channel_id: string | null; effort_only_notice: string | null }>(
+      sql`select effort_only_mode, wins_channel_id, effort_only_notice from community_engagement_settings where portal_id = ${subId}`);
+    expect(await row()).toEqual({ effort_only_mode: false, wins_channel_id: null, effort_only_notice: null });
+
+    const wins = await id(sql`insert into community_channels (agency_id, sub_account_id, community_id, name) values (${agencyId}, ${subId}, ${general}, 'wins') returning id`);
+    await upsert(sql`effort_only_mode = true, wins_channel_id = ${wins}, effort_only_notice = 'Share your effort, not your numbers.'`);
+    expect(await row()).toEqual({ effort_only_mode: true, wins_channel_id: wins, effort_only_notice: "Share your effort, not your numbers." });
+    expect(await pgError(upsert(sql`effort_only_notice = ${"x".repeat(2001)}`))).toBe("23514");
+
+    // Another portal's channel (same account), or another account's channel, is refused.
+    const otherPortal = await id(sql`insert into portals (agency_id, sub_account_id, name) values (${agencyId}, ${subId}, 'Effort elsewhere') returning id`);
+    const elsewhere = await id(sql`insert into communities (agency_id, sub_account_id, portal_id, name, kind, status) values (${agencyId}, ${subId}, ${otherPortal}, 'Elsewhere', 'group', 'published') returning id`);
+    const otherChannel = await id(sql`insert into community_channels (agency_id, sub_account_id, community_id, name) values (${agencyId}, ${subId}, ${elsewhere}, 'wins') returning id`);
+    expect(await pgError(upsert(sql`wins_channel_id = ${otherChannel}`))).toBe("23503");
+    const strangerAgency = (await one<{ id: string }>(sql`select id from agencies where slug = 'other-agency'`))!.id;
+    const strangerSub = await id(sql`insert into sub_accounts (agency_id, name) values (${strangerAgency}, 'Other client') returning id`);
+    const strangerCommunity = (await one<{ id: string }>(sql`select app.ensure_general_community(${strangerSub}) as id`))!.id;
+    const strangerChannel = await id(sql`insert into community_channels (agency_id, sub_account_id, community_id, name) values (${strangerAgency}, ${strangerSub}, ${strangerCommunity}, 'wins') returning id`);
+    expect(await pgError(upsert(sql`wins_channel_id = ${strangerChannel}`))).toBe("23503");
+    expect((await row())!.wins_channel_id).toBe(wins);
+
+    // The replay channel check still applies.
+    expect(await pgError(upsert(sql`replay_channel_id = ${strangerChannel}`))).toBe("23503");
+
+    // Deleting the wins channel clears it; the mode stays on.
+    await t.admin.execute(sql`delete from community_channels where id = ${wins}`);
+    expect(await row()).toEqual({ effort_only_mode: true, wins_channel_id: null, effort_only_notice: "Share your effort, not your numbers." });
+
+    // Strangers can't turn it on.
+    expect(await pgError(as(u.stranger, (tx) => tx.execute(sql`update community_engagement_settings set effort_only_mode = false where portal_id = ${subId} returning 1`)).then((r) => {
+      if ([...r].length === 0) throw Object.assign(new Error("no rows"), { code: "no-rows" });
+    }))).toBe("no-rows");
+    await upsert(sql`effort_only_mode = false, effort_only_notice = null`);
+  });
+});
+
 describe("access", () => {
   it("the team reads with Community and changes with managing the account; strangers and anon get nothing", async () => {
     const rules = (user: string) => as(user, (tx) => tx.execute(sql`select 1 from community_badges where sub_account_id = ${subId}`)).then((r) => [...r].length);

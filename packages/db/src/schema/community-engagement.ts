@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { type AnyPgColumn, bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { communityChannels, communityEvents } from "./community";
+import { communityTiers } from "./community-tiers";
 import { contacts } from "./crm";
 import { portals } from "./courses";
 import { profiles, subAccounts } from "./tenancy";
@@ -48,7 +49,7 @@ export const communityPointsRules = pgTable(
     unique("community_points_rules_key").on(t.portalId, t.ruleKey),
     check(
       "community_points_rules_rule_check",
-      sql`${t.ruleKey} in ('post', 'comment', 'like_received', 'lesson_completed', 'daily_check_in', 'event_rsvp', 'event_attended', 'challenge_task_done', 'challenge_completed')`,
+      sql`${t.ruleKey} in ('post', 'comment', 'like_received', 'lesson_completed', 'daily_check_in', 'event_rsvp', 'event_attended', 'challenge_task_done', 'challenge_completed', 'intro_post', 'module_completed', 'course_completed', 'replay_watched')`,
     ),
     check("community_points_rules_label_check", sql`char_length(btrim(${t.label})) between 1 and 60`),
     check("community_points_rules_points_check", sql`${t.points} between 0 and 1000`),
@@ -168,12 +169,22 @@ export const communityLevels = pgTable(
     /** A Lucide icon name or one emoji. */
     icon: text("icon"),
     minPoints: integer("min_points").notNull(),
+    /**
+     * How the level is reached: 'points' (min_points, as before), 'steps' (every row of community_level_requirements) or
+     * 'both'. Levels other than plain points, or with a required tier, are "gated" and only ever raise a member's level.
+     */
+    unlockMode: text("unlock_mode").notNull().default("points"),
+    /** A paid-programme level: only members holding this tier (or a higher one) reach it. Same portal (a trigger). */
+    requiredTierId: uuid("required_tier_id").references(() => communityTiers.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
     subFk("community_levels_sub_account_fk", t),
     portalFk("community_levels_portal_fk", t),
     unique("community_levels_key").on(t.portalId, t.level),
+    unique("community_levels_id_portal_key").on(t.id, t.portalId),
+    check("community_levels_unlock_mode_check", sql`${t.unlockMode} in ('points', 'steps', 'both')`),
+    check("community_levels_first_check", sql`${t.level} > 1 or (${t.unlockMode} = 'points' and ${t.requiredTierId} is null)`),
     check("community_levels_level_check", sql`${t.level} between 1 and 20`),
     check("community_levels_name_check", sql`char_length(btrim(${t.name})) between 1 and 40`),
     check("community_levels_icon_check", sql`${t.icon} is null or char_length(${t.icon}) between 1 and 40`),
@@ -278,10 +289,13 @@ export const communityCheckins = pgTable(
     portalId: uuid("portal_id").notNull(),
     contactId: uuid("contact_id").notNull(),
     day: date("day").notNull(),
+    /** What checked the member in: the 'button', a post in a check-in channel ('channel_post') or a mini app ('app_event'). */
+    source: text("source").notNull().default("button"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ name: "community_checkins_pkey", columns: [t.portalId, t.contactId, t.day] }),
+    check("community_checkins_source_check", sql`${t.source} in ('button', 'channel_post', 'app_event')`),
     subFk("community_checkins_sub_account_fk", t),
     portalFk("community_checkins_portal_fk", t),
     contactFk("community_checkins_contact_fk", t),
@@ -366,12 +380,19 @@ export const communityEngagementSettings = pgTable(
     recordingsPage: boolean("recordings_page").notNull().default(false),
     checkinsEnabled: boolean("checkins_enabled").notNull().default(true),
     badgesSeeded: boolean("badges_seeded").notNull().default(false),
+    /** Effort-only privacy mode: members share effort (wins, check-ins), not personal results. Off by default. */
+    effortOnlyMode: boolean("effort_only_mode").notNull().default(false),
+    /** The channel wins are posted to in effort-only mode; a channel of this portal's own communities. */
+    winsChannelId: uuid("wins_channel_id").references(() => communityChannels.id, { onDelete: "set null" }),
+    /** The notice shown to members while effort-only mode is on; null shows the default wording. */
+    effortOnlyNotice: text("effort_only_notice"),
     ...timestamps,
   },
   (t) => [
     subFk("community_engagement_settings_sub_account_fk", t),
     portalFk("community_engagement_settings_portal_fk", t),
     check("community_engagement_settings_widgets_check", sql`jsonb_typeof(${t.widgets}) = 'object' and length(${t.widgets}::text) <= 20000`),
+    check("community_engagement_settings_effort_notice_check", sql`${t.effortOnlyNotice} is null or length(${t.effortOnlyNotice}) <= 2000`),
   ],
 );
 
@@ -405,9 +426,15 @@ export const communityEventAttendance = pgTable(
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
     seconds: integer("seconds").notNull().default(0),
+    /** 'youtube_live' (the room's heartbeat), 'join_click' (a Zoom / Meet Join link) or 'manual' (marked by the team). */
+    source: text("source").notNull().default("youtube_live"),
+    markedBy: uuid("marked_by").references(() => profiles.id, { onDelete: "set null" }),
+    note: text("note"),
   },
   (t) => [
     primaryKey({ name: "community_event_attendance_pkey", columns: [t.eventId, t.contactId, t.occursAt] }),
+    check("community_event_attendance_source_check", sql`${t.source} in ('youtube_live', 'join_click', 'manual')`),
+    check("community_event_attendance_note_check", sql`${t.note} is null or char_length(${t.note}) <= 200`),
     subFk("community_event_attendance_sub_account_fk", t),
     foreignKey({ name: "community_event_attendance_event_fk", columns: [t.eventId, t.subAccountId], foreignColumns: [communityEvents.id, communityEvents.subAccountId] }).onDelete("cascade"),
     contactFk("community_event_attendance_contact_fk", t),

@@ -1018,6 +1018,47 @@ When the team first adds a replay link, it is posted once to the event's replay 
 `EngagementFeedWidgets` sits above the main feed's first page (not in a channel, not on later pages); the events row
 uses the account's time zone.
 
+## Effort-only privacy mode (1490)
+
+Per portal, on `community_engagement_settings`: `effort_only_mode` (off by default), `wins_channel_id` (where wins are
+posted; a channel of one of that portal's own communities, checked by `app.engagement_row_check`, and cleared when the
+channel is deleted) and `effort_only_notice` (up to 2,000 characters; null shows the default wording). Schema only so
+far: the portal and the team's settings don't read these yet.
+
+## Growth groundwork (1491/1492)
+
+Schema, row-level security and checks for the next phases; nothing in the app reads them yet, and with no rows in the
+new tables every member's points and level are what they were. Everything new points only at its own portal (foreign
+keys, or `app.growth_ref_check` / `app.step_config_problem`: 23503 for a reference elsewhere, 22023 for a bad config).
+
+- **Hybrid levels**: `community_levels.unlock_mode` ('points' default, 'steps', 'both') and `required_tier_id` (a
+  paid-programme level: that tier or a higher one). Steps are `community_level_requirements` (`kind`: module, course or
+  lesson completed, `channel_post_count`, check-in or activity streak (longest), `events_attended`,
+  `challenge_completed`, `custom_action` (ledger `custom:<key>` rows), `app_event`), checked by
+  `app.level_requirement_met`. Gated levels (not plain points, or with a tier) are left out of `app.portal_level`, so
+  points alone never reach them; `app.member_level` and `app.member_unlock_level` take the higher of the points level,
+  `app.member_gated_level` and (unlocks) the grandfathered level, so they only ever raise a level. Level 1 can't be
+  gated. Course and access unlock levels now go up to 20.
+- **Points**: built-in rules `intro_post`, `module_completed`, `course_completed`, `replay_watched` (defaults 5, 3, 10,
+  2; nothing awards them yet, and `POINTS_RULES` in core doesn't list them until their phase).
+  `community_channel_points_rules` (per channel, `counts_as_checkin`), `community_custom_point_actions`.
+- **One check-in a day**: `app.record_checkin(portal, contact, source)` ('button', 'channel_post', 'app_event') is the
+  only way in: the first of the day is recorded with its source and gives `daily_check_in` once; later ones from any
+  source change nothing. `app.student_checkin` uses it, and a member's post in a channel whose rule `counts_as_checkin`
+  calls it (trigger on `community_posts`).
+- **Replays and attendance**: `community_event_replay_watches`; `community_event_attendance.source` ('youtube_live',
+  'join_click', 'manual'), `marked_by`, `note`. The team may add, change and remove only 'manual' rows, as themselves
+  (audited); 'manual' and Join-click rows count for `events_attended` whatever their seconds.
+- **Points rewards**: `community_point_rewards` (badge, `unlock_channel`, `unlock_lesson`, `notify_team`, from
+  `active_from`) and `community_member_rewards` ('auto' / 'retroactive' from the portal's functions; the team grants
+  'manual' as themselves and may take any away). `community_channels.read_lock_mode` ('none', 'points_reward', 'tier')
+  with `read_tier_ids` (a deleted tier drops out); `course_lessons.reward_locked`; team alert kind `community_reward`.
+- **Member journey**: `community_journey_steps` (phases, 'auto' with a step rule or 'manual', optional tier) and
+  `community_member_journey_progress` (the team ticks 'manual' as themselves).
+- **Mini apps**: `community_apps` (per portal; HTML up to 200 KB, CSS 100 KB, JS 200 KB; `allowed_events`; placements
+  `community` / `courses`), `community_app_tiers`, `community_app_state` (16 KB a key) and `community_app_events`. The
+  team writes apps; members' state and events come only from the portal's functions.
+
 ## Portal menu
 
 The sidebar (and the phone's menu drawer) links to **Challenges** always and to **Recordings** only while

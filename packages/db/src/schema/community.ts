@@ -108,9 +108,17 @@ export const communityChannels = pgTable(
     readOnlyNote: text("read_only_note"),
     /** A post shown on top of the channel (its own pin, besides the feed's pinned posts). FK in the custom migration. */
     pinnedPostId: uuid("pinned_post_id"),
+    /**
+     * Who may read it: everyone ('none'), members who earned an 'unlock_channel' points reward ('points_reward') or
+     * members of the tiers in read_tier_ids (or a higher one) ('tier'). Tiers of the channel's own portal (a trigger).
+     */
+    readLockMode: text("read_lock_mode").notNull().default("none"),
+    readTierIds: uuid("read_tier_ids").array().notNull().default(sql`'{}'::uuid[]`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("community_channels_read_lock_check", sql`${t.readLockMode} in ('none', 'points_reward', 'tier')`),
+    check("community_channels_read_tiers_check", sql`cardinality(${t.readTierIds}) <= 50 and array_position(${t.readTierIds}, null) is null`),
     check("community_channels_description_check", sql`${t.description} is null or char_length(${t.description}) <= 300`),
     check("community_channels_icon_check", sql`${t.icon} is null or ${t.icon} ~ '^[a-z0-9-]{1,40}$'`),
     check("community_channels_posting_rule_check", sql`${t.postingRule} in ('all', 'tier', 'team')`),
@@ -674,7 +682,7 @@ export const communityCourseAccess = pgTable(
     foreignKey({ name: "community_course_access_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
     foreignKey({ name: "community_course_access_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     check("community_course_access_mode_check", sql`${t.mode} in ('included', 'level', 'paid')`),
-    check("community_course_access_level_check", sql`(${t.mode} = 'level') = (${t.level} is not null) and (${t.level} is null or ${t.level} between 2 and 9)`),
+    check("community_course_access_level_check", sql`(${t.mode} = 'level') = (${t.level} is not null) and (${t.level} is null or ${t.level} between 2 and 20)`),
     check(
       "community_course_access_schedule_check",
       sql`(${t.afterDays} is null or (${t.mode} = 'included' and ${t.afterDays} between 1 and 365)) and (${t.opensOn} is null or ${t.mode} = 'included') and (${t.afterDays} is null or ${t.opensOn} is null)`,

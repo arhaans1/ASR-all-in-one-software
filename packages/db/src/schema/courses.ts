@@ -89,7 +89,7 @@ export const courses = pgTable(
     foreignKey({ name: "courses_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("courses_id_sub_account_key").on(t.id, t.subAccountId),
     check("courses_status_check", sql`${t.status} in ('draft', 'published')`),
-    check("courses_unlock_level_check", sql`${t.unlockLevel} is null or ${t.unlockLevel} between 2 and 9`),
+    check("courses_unlock_level_check", sql`${t.unlockLevel} is null or ${t.unlockLevel} between 2 and 20`),
     check("courses_video_completion_check", sql`${t.videoCompletion} in ('manual', 'auto', 'required')`),
     check("courses_complete_at_percent_check", sql`${t.completeAtPercent} is null or ${t.completeAtPercent} between 50 and 100`),
     index("courses_sub_account_idx").on(t.subAccountId),
@@ -148,6 +148,8 @@ export const courseLessons = pgTable(
     freePreview: boolean("free_preview").notNull().default(false),
     /** A written assignment students hand in for the team to review (packages/core/src/course-assignment.ts); null = none. */
     assignment: jsonb("assignment").$type<Record<string, unknown>>(),
+    /** Opens only for members who earned an 'unlock_lesson' points reward for it (community_member_rewards). */
+    rewardLocked: boolean("reward_locked").notNull().default(false),
     ...timestamps,
   },
   (t) => [
