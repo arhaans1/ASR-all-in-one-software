@@ -5188,6 +5188,13 @@
       "when": 1797852561285,
       "tag": "1486_lesson_library_files",
       "breakpoints": true
+    },
+    {
+      "idx": 743,
+      "version": "7",
+      "when": 1797860407374,
+      "tag": "1487_docs_platform_access",
+      "breakpoints": true
     }
   ]
 }

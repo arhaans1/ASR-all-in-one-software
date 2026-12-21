@@ -15,6 +15,12 @@ The `docs` feature gates the module (on by default). Team members get Docs like 
 gives them view and edit; delete has to be granted on its own. People with view only see the doc without the
 formatting bar ("View only"). Clients use Docs in their own client account with the same keys.
 
+Platform staff with a live support grant, and the platform owner during an owner visit (docs/HIERARCHY.md "Platform
+owner visits"), get all three in the granted account, as in other modules: every `docs.*` check (the docs and sheets
+tables, their comments and versions, the `docs` and `doc-images` buckets, and the triggers' archive checks) reads
+`app.can(sub, key) OR app.platform_sub_access(sub)` (migration 1487). Before that, Docs showed during a visit but
+the database refused it, so the Library's "Open in Docs" failed with "The file couldn't be saved".
+
 ## Data
 
 - `docs`: one row per doc, scoped by `agency_id` / `sub_account_id` (composite foreign key, RLS, `audit`,

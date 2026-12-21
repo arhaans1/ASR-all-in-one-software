@@ -6978,6 +6978,53 @@ describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")"
   });
 });
 
+describe("Docs and Sheets during support access and owner visits (migration 1487)", () => {
+  it("a live grant opens the granted account's docs, sheets, comments and doc files; nothing else, and nothing once it ends", async () => {
+    const { docs, docComments, sheets, supportGrants, platformAdmins } = await import("../src/schema");
+    const visitor = await t.createUser("docs-visitor@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: visitor, role: "owner" });
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const fileCan = (path: string, key: "docs.view" | "docs.edit" | "docs.delete") =>
+      as(visitor, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select coalesce(app.can(app.attachment_path_sub(${path}), ${key}) or app.platform_sub_access(app.attachment_path_sub(${path})), false) as ok`))[0]!.ok);
+    const file = `${ids.subA1}/0b5c1c47-6c8e-4c39-9a51-6f0b0f0b0f0b/Offer.docx`;
+    // Before any visit: nothing ("Open in Docs" failed with "The file couldn't be saved").
+    expect(await pgError(as(visitor, (tx) => tx.insert(docs).values({ ...base, title: "Too early", createdBy: visitor })))).toBe("42501");
+    expect(await fileCan(file, "docs.edit")).toBe(false);
+
+    const [grant] = await t.admin.insert(supportGrants).values({ ...base, platformUserId: visitor, kind: "owner_visit", expiresAt: new Date(Date.now() + 3_600_000) }).returning();
+    try {
+      // The Word file goes to the docs bucket, images to doc-images (same rule), then the doc with its comments.
+      for (const key of ["docs.view", "docs.edit", "docs.delete"] as const) expect(await fileCan(file, key)).toBe(true);
+      expect(await fileCan(`${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(false);
+      const [doc] = await as(visitor, (tx) => tx.insert(docs).values({ ...base, title: "Opened from the Library", html: "<p>Hi</p>", text: "Hi", source: "docx", originalPath: file, originalName: "Offer.docx", createdBy: visitor }).returning());
+      await as(visitor, (tx) => tx.insert(docComments).values({ ...base, docId: doc!.id, body: "Asha (Word): check this", createdBy: visitor }));
+      expect((await as(visitor, (tx) => tx.select().from(docs))).map((d) => d.title)).toContain("Opened from the Library");
+      expect(await as(visitor, (tx) => tx.select().from(docComments).where(eq(docComments.docId, doc!.id)))).toHaveLength(1);
+      await as(visitor, (tx) => tx.update(docs).set({ html: "<p>Hello</p>" }).where(eq(docs.id, doc!.id)));
+      // Binning goes through the trigger's docs.delete check.
+      await as(visitor, (tx) => tx.update(docs).set({ archivedAt: new Date() }).where(eq(docs.id, doc!.id)));
+      const data = { id: "wb", sheetOrder: ["s1"], sheets: { s1: { id: "s1", name: "Sheet1", rowCount: 10, columnCount: 5, cellData: {} } } };
+      await as(visitor, (tx) => tx.insert(sheets).values({ ...base, title: "Visit sheet", data, createdBy: visitor }));
+      // Only the granted account: not another one of the agency, nor another agency's.
+      expect(await pgError(as(visitor, (tx) => tx.insert(docs).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, title: "X", createdBy: visitor })))).toBe("42501");
+      expect(new Set((await as(visitor, (tx) => tx.select().from(docs))).map((d) => d.subAccountId))).toEqual(new Set([ids.subA1]));
+      // Others are unchanged: another agency and a member without Docs still see nothing.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(docs).where(eq(docs.id, doc!.id)))).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(docs).where(eq(docs.id, doc!.id)))).toEqual([]);
+
+      // Once the visit ends (End visit), nothing again.
+      await t.admin.update(supportGrants).set({ revokedAt: new Date() }).where(eq(supportGrants.id, grant!.id));
+      expect(await as(visitor, (tx) => tx.select().from(docs).where(eq(docs.id, doc!.id)))).toEqual([]);
+      expect(await fileCan(file, "docs.view")).toBe(false);
+      expect(await pgError(as(visitor, (tx) => tx.insert(docs).values({ ...base, title: "Too late", createdBy: visitor })))).toBe("42501");
+      await t.admin.delete(docs).where(eq(docs.id, doc!.id));
+      await t.admin.delete(sheets).where(eq(sheets.createdBy, visitor));
+    } finally {
+      await t.admin.delete(supportGrants).where(eq(supportGrants.id, grant!.id));
+    }
+  });
+});
+
 describe("help articles (kb_articles, docs/SUPPORT.md)", () => {
   it("everyone signed in reads published agency / account articles; drafts, admin articles and writes are for support staff", async () => {
     const { kbArticles, platformAdmins } = await import("../src/schema");
