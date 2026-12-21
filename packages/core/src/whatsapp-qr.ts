@@ -1,6 +1,6 @@
 /**
  * WhatsApp (QR, unofficial): the client links their own WhatsApp by scanning a QR code, like
- * WhatsApp Web. The always-on worker (apps/worker) holds the session; the app talks to it over
+ * WhatsApp Web. The always-on worker (apps/wa-worker) holds the session; the app talks to it over
  * HTTP with a shared secret. Env: WHATSAPP_WORKER_URL, WHATSAPP_WORKER_SECRET.
  *
  * Not affiliated with WhatsApp: numbers used this way can be restricted by WhatsApp, especially
@@ -94,7 +94,7 @@ export async function workerMedia(channelId: string, media: { kind: string; raw:
 
 // ── Numbers (several per account: docs/CONVERSATIONS.md "WhatsApp (QR) numbers") ─────────────
 
-/** Linked numbers per account (the worker on a 1 GB server; more need a bigger one: apps/worker/README.md). */
+/** Linked numbers per account (the worker on a 1 GB server; more need a bigger one: apps/wa-worker/README.md). */
 export const QR_NUMBER_LIMIT = 5;
 
 export type QrNumber = {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keeps the WhatsApp worker on the latest main by itself. A systemd timer runs this every 5 minutes (set up once with
 # install-auto-update.sh). Each run fetches main and:
-#   - the worker's own files changed (apps/worker, its Docker setup, the lockfile): runs update.sh now;
+#   - the worker's own files changed (apps/wa-worker, apps/worker, their Docker setup, the lockfile): runs update.sh now;
 #   - only shared code changed (packages/core, packages/db): waits for the quiet hour (21:00 UTC, 02:30 IST), so merges
 #     elsewhere in the app restart WhatsApp at most once a day;
 #   - nothing the worker uses changed: moves the checkout to main without a rebuild.
@@ -22,7 +22,7 @@ main() {
   deployed=$(cat "$state/deployed" 2>/dev/null || true)
   [ "$deployed" = "$target" ] && return 0
 
-  local worker=(apps/worker deploy/wa-worker/docker-compose.yml deploy/wa-worker/Caddyfile pnpm-lock.yaml pnpm-workspace.yaml patches)
+  local worker=(apps/wa-worker apps/worker deploy/wa-worker/docker-compose.yml deploy/wa-worker/Caddyfile pnpm-lock.yaml pnpm-workspace.yaml patches)
   local shared=(packages/core packages/db package.json tsconfig.base.json)
   if [ -z "$deployed" ] || ! git -C "$dir" cat-file -e "$deployed^{commit}" 2>/dev/null; then
     reason="no record of the running version"

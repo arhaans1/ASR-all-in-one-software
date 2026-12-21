@@ -207,7 +207,7 @@ A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited
   - Team members link, reconnect and unlink only their own number. Non-admins see just this card ("Your WhatsApp").
   - Admins (people who manage the account) add numbers for anyone or a shared line, give a number to a team member (**Owner**), unlink any number and star the default.
   - V1: one owner per number, and one number per person.
-- **Limit:** 5 numbers per account (`QR_NUMBER_LIMIT`, and `app.whatsapp_qr_limit()` in a trigger). Each linked number is a WhatsApp Web session on the worker's 1 GB server; more need a bigger server (apps/worker/README.md "Sizing").
+- **Limit:** 5 numbers per account (`QR_NUMBER_LIMIT`, and `app.whatsapp_qr_limit()` in a trigger). Each linked number is a WhatsApp Web session on the worker's 1 GB server; more need a bigger server (apps/wa-worker/README.md "Sizing").
 - **Which number sends (first linked match, `app.whatsapp_qr_route`):**
   1. The number picked for it: the inbox's **From** picker (shown when the account has 2+ numbers), the MCP `send_message` `whatsapp_number_id`, or a "Send WhatsApp (QR)" step's **Send from: this number**.
      A step set to **the booked closer's number** (`qrFrom: "closer"`) goes there next: `app.workflow_closer(enrollment)` gives the appointment's `assigned_user_id`, else its calendar's owner. The appointment is the one that started the run (an "Appointment …" trigger: that contact's appointment on the trigger's calendars whose event time is closest to the run's start, within a day), else the next upcoming booked one, else the latest. Then the contact owner's number.
