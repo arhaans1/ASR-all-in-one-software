@@ -89,6 +89,9 @@ test("Microsoft Clarity: the Reporting tabs, connecting, the daily report and th
     expect(b!.width).toBeGreaterThan(90);
   }
   expect(await noSideScroll(page)).toBe(true);
+  // Top pages: the visits stay in view next to a long address.
+  const visits = await page.locator("[data-clarity-pages] td").filter({ hasText: "1,600" }).boundingBox();
+  expect(visits!.x + visits!.width).toBeLessThanOrEqual(390);
   await shot(page, "clarity-phone");
   await page.goto(base);
   await expect(page.locator("[data-reporting-tabs] [data-ga-report-link]")).toBeVisible();

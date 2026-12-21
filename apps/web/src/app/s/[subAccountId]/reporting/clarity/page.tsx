@@ -267,18 +267,19 @@ function Issues({ m }: { m: ClarityMetrics }) {
 function Pages({ rows }: { rows: ClarityMetrics["pages"] }) {
   if (!rows.length) return <p className="text-sm text-muted">No page visits in this reading.</p>;
   return (
-    <div className="-mx-1 overflow-x-auto">
-      <table className={`${table.table} min-w-[420px]`}>
+    <div className="-mx-1">
+      {/* Fixed columns: a long address is cut short, so the visits stay in view on a phone. */}
+      <table className={`${table.table} table-fixed`}>
         <thead className={table.head}>
           <tr>
-            <th className={`${table.th} w-3/4`}>Page</th>
-            <th className={`${table.th} text-right`}>Visits</th>
+            <th className={table.th}>Page</th>
+            <th className={`${table.th} w-20 text-right sm:w-28`}>Visits</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.url} className={table.row}>
-              <td className={`${table.td} max-w-xs`}>
+              <td className={table.td}>
                 <span className="block truncate text-ink" title={r.url}>
                   {r.url}
                 </span>
