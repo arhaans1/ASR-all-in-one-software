@@ -14,6 +14,7 @@ import {
   libraryShortCode,
   moveLibraryFiles,
   registerLibraryDocument,
+  syncOnboardingFiles,
   renameLibraryFile,
   updateLibraryFolder,
   UPLOAD_LIMITS,
@@ -36,6 +37,13 @@ function refresh(sub: string) {
   revalidatePath(`/s/${sub}/media`);
 }
 
+/** A logo, photo or testimonial added or moved into its Library folder ticks its onboarding step (docs/ONBOARDING-REVAMP.md "Files from the Library"). */
+async function syncOnboarding(sub: string) {
+  const { ticked, unlocked } = await asUser((tx) => syncOnboardingFiles(tx, sub)).catch(() => ({ ticked: [] as string[], unlocked: false }));
+  if (ticked.length) revalidatePath(`/s/${sub}/dashboard`, "layout");
+  if (unlocked) revalidatePath(`/s/${sub}`, "layout");
+}
+
 async function scope(sub: string) {
   const ctx = await requireMediaLibrary(sub);
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
@@ -55,6 +63,7 @@ export async function updateFolderAction(sub: string, id: string, input: { name?
     await scope(sub);
     await asUser((tx) => updateLibraryFolder(tx, sub, id, input));
     refresh(sub);
+    if (input.parentId !== undefined || input.name !== undefined) await syncOnboarding(sub);
     return null;
   }, "updateLibraryFolder");
 }
@@ -73,6 +82,7 @@ export async function moveFilesAction(sub: string, ids: string[], folderId: stri
     await scope(sub);
     await asUser((tx) => moveLibraryFiles(tx, sub, ids, folderId));
     refresh(sub);
+    await syncOnboarding(sub);
     return null;
   }, "moveLibraryFiles");
 }
@@ -136,6 +146,7 @@ export async function finishDocUploadAction(sub: string, input: { path: string; 
       throw error;
     });
     refresh(sub);
+    await syncOnboarding(sub);
     return { id };
   }, "finishLibraryDocUpload");
 }

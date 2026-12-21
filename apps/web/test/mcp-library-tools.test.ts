@@ -1,4 +1,4 @@
-import { createAgency, createDoc, createSheet, createSubAccount, getSubAccountAccess, setDocBinned } from "@asr/core";
+import { createAgency, createDoc, createProject, createSheet, createSubAccount, getProject, getSubAccountAccess, setDocBinned } from "@asr/core";
 import { agencyMembers, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -247,5 +247,24 @@ describe("MCP Library tools", () => {
     await as((tx) => setDocBinned(tx, scope, doc.id, true));
     expect((await owner("list_library")({ sub_account_id: sub, archived: true })).docsAndSheets.map((n: { id: string }) => n.id)).toEqual([doc.id]);
     await expect(owner("delete_library_folder")({ sub_account_id: sub, path: "05 Strategy and Copy/Copy docs" })).rejects.toThrow("Empty the folder first");
+  });
+});
+
+describe("MCP Library tools: onboarding files (docs/ONBOARDING-REVAMP.md \"Files from the Library\")", () => {
+  it("a logo uploaded into Logos and a photo moved into Coach Images tick the client's onboarding steps", async () => {
+    const owner = setup(u.owner);
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: u.owner }, fn);
+    const other = await as((tx) => createSubAccount(tx, { agencyId, name: "Dharan" }));
+    const projectId = await as((tx) => createProject(tx, { agencyId, subAccountId: other, userId: u.owner }, { name: "CAM", status: "onboarding", operatorId: u.owner, funnelType: "CAM", driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "" }));
+    const done = async () => (await as((tx) => getProject(tx, other, projectId)))!.phases.flatMap((p) => p.tasks).filter((x) => x.done && x.taskKey?.startsWith("upload_")).map((x) => x.taskKey).sort();
+
+    const logo = await owner("upload_library_file")({ sub_account_id: other, folder_path: "02 Client Assets/Logos", url: "https://cdn.example.test/logo.png" });
+    expect(logo).toMatchObject({ added: 1, onboardingStepsTicked: ["upload_logo"] });
+    const photo = (await sharp({ create: { width: 4, height: 4, channels: 3, background: "#00aa00" } }).png().toBuffer()).toString("base64");
+    const unfiled = await owner("upload_library_file")({ sub_account_id: other, base64: photo, name: "me.png" });
+    expect(unfiled.onboardingStepsTicked).toBeUndefined();
+    const moved = await owner("move_library_files")({ sub_account_id: other, file_ids: [unfiled.files[0].id], to_path: "02 Client Assets/Coach Images" });
+    expect(moved).toMatchObject({ moved: 1, onboardingStepsTicked: ["upload_images"] });
+    expect(await done()).toEqual(["upload_images", "upload_logo"]);
   });
 });

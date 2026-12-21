@@ -1,7 +1,7 @@
 import { projects, type UserTx } from "@asr/db";
 import { and, desc, eq, notInArray } from "drizzle-orm";
-import { getClientIntake, listIntakeQuestionFiles, listIntakeUploads } from "./client-intake";
-import { intakeStepsDone, withQuestionFiles } from "./client-intake-form";
+import { getClientIntake, listIntakeQuestionFiles, listIntakeUploads, tickClientSteps } from "./client-intake";
+import { INTAKE_UPLOADS, intakeStepsDone, withQuestionFiles } from "./client-intake-form";
 import { accountIntakeForm, accountOnboardingSteps } from "./delivery";
 import { UserFacingError } from "./errors";
 import { stepWizardSection, type OnboardingStep } from "./onboarding-steps";
@@ -99,6 +99,16 @@ export function projectLocked(phases: Parameters<typeof summarizeProject>[0]): b
   return s.hasOnboarding && !s.onboardingComplete;
 }
 
+const UPLOAD_STEPS: readonly string[] = Object.values(INTAKE_UPLOADS).map((u) => u.step);
+
+/**
+ * The client's file steps (logo, photos, testimonials) the intake and the Library cover (intakeDone) whose tasks aren't
+ * ticked yet. Only the file steps catch up on a read; the others tick when the client saves the form, as before.
+ */
+export function pendingIntakeSteps(tasks: readonly { taskKey: string | null; done: boolean; owner?: string }[], intakeDone: readonly string[]): string[] {
+  return [...new Set(tasks.filter((t) => !t.done && (t.owner ?? "client") === "client" && t.taskKey && UPLOAD_STEPS.includes(t.taskKey) && intakeDone.includes(t.taskKey)).map((t) => t.taskKey!))];
+}
+
 export async function getClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null) {
   const [funnelType, list, intake, uploads, steps, form] = await Promise.all([
     getFunnelType(tx, subAccountId),
@@ -111,8 +121,20 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
   const files = await listIntakeQuestionFiles(tx, subAccountId);
   const wanted = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
   const id = wanted ?? list[0]?.id ?? null;
-  const project = id ? await getProject(tx, subAccountId, id) : null;
+  let project = id ? await getProject(tx, subAccountId, id) : null;
   const intakeDone = intakeStepsDone(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))], form.sections);
+  // Catch up: a file step the Library covers but whose task isn't ticked yet (the team put the logo straight into the
+  // Library, or the files were there before the project) is ticked now, so the Project overview opens without a
+  // re-upload. Nothing is written when everything already matches.
+  const pending = project ? pendingIntakeSteps(project.phases.flatMap((p) => p.tasks), intakeDone) : [];
+  const caughtUp = pending.length
+    ? await tx.transaction((sp) => tickClientSteps(sp, subAccountId, pending)).catch((error: unknown) => {
+        // Reading the workspace never fails because of the catch-up; the next save ticks them instead.
+        console.error("onboarding catch-up failed", (error as Error)?.message);
+        return [] as string[];
+      })
+    : [];
+  if (caughtUp.length && project) project = await getProject(tx, subAccountId, project.id);
   const checklist = onboardingChecklist(steps, intakeDone, project ? project.phases.flatMap((p) => p.tasks) : null);
   return {
     funnelType,
@@ -125,6 +147,8 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
     /** Every required step done (optional ones don't hold the project back). */
     onboardingDone: checklist.every((c) => c.done || !c.required),
     locked: project ? projectLocked(project.phases) : true,
+    /** Steps this read ticked to catch up with the intake and the Library (loadClientWorkspace then finishes onboarding if that completed it). */
+    caughtUp,
   };
 }
 export type ClientWorkspace = Awaited<ReturnType<typeof getClientWorkspace>>;

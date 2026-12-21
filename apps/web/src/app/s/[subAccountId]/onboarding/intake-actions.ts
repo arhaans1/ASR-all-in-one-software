@@ -14,7 +14,8 @@ import {
   removeIntakeUpload,
   saveIntakeLogin,
   saveIntakeSection,
-  submitIntake,
+  seesClientSide,
+  submitOnboarding,
   syncIntakeSteps,
   type IntakeSecretKind,
   type IntakeStatus,
@@ -100,17 +101,21 @@ export async function connectIntakeGatewayAction(sub: string, keyId: string, key
   });
 }
 
-/** The client says they're done (they can still change answers). */
+/**
+ * The client says they're done (they can still change answers). The first time, the client's own people also get a
+ * line in Team Chat from them ("Onboarding submitted and completed."; submitOnboarding).
+ */
 export async function submitIntakeAction(sub: string): Promise<DataResult<IntakeSaveResult>> {
   return runDataAction(async () => {
-    const scope = await scopeFor(sub);
+    const ctx = await requireModule(sub, "onboarding");
+    const scope = { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
     return asUser(async (tx) => {
-      const { status, completion } = await submitIntake(tx, scope);
-      const ticked = await syncIntakeSteps(tx, sub);
-      refreshSteps(sub, ticked);
+      const r = await submitOnboarding(tx, scope, { clientSide: seesClientSide(ctx) });
+      refreshSteps(sub, r.ticked);
       revalidatePath(`/s/${sub}/dashboard`, "layout");
-      const { unlocked } = await finishOnboarding(tx, sub);
-      return { status, completion, ticked, unlocked };
+      if (r.unlocked) revalidatePath(`/s/${sub}`, "layout");
+      if (r.chatMessageId) revalidatePath(`/s/${sub}/team-chat`);
+      return { status: r.status, completion: r.completion, ticked: r.ticked, unlocked: r.unlocked };
     });
   });
 }

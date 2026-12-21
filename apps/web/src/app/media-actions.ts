@@ -1,6 +1,6 @@
 "use server";
 
-import { archiveMedia, dimensions, folderCategory, libraryStorage, limitLabel, listLibraryFolders, listMedia, MEDIA_FOLDERS, MEDIA_MIME, MEDIA_VIDEO_MIME, mediaFileUrl, mediaUploadPath, MULTIPART, registerMediaUpload, pickLibraryMedia, updateMedia, UPLOAD_LIMITS, UserFacingError, type FileStorage, type LibraryFile, type LibraryFolder, type LibraryPickKind, type MediaItem } from "@asr/core";
+import { archiveMedia, dimensions, folderCategory, libraryStorage, limitLabel, listLibraryFolders, listMedia, MEDIA_FOLDERS, MEDIA_MIME, MEDIA_VIDEO_MIME, mediaFileUrl, mediaUploadPath, MULTIPART, registerMediaUpload, pickLibraryMedia, syncOnboardingFiles, updateMedia, UPLOAD_LIMITS, UserFacingError, type FileStorage, type LibraryFile, type LibraryFolder, type LibraryPickKind, type MediaItem } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { checkDirectUpload, finishPartsUpload, partsUploadState, putServerFile, removeFile, startDirectUpload, startPartsUpload, type DirectUpload, type PartsUpload } from "@/lib/library-storage";
@@ -14,6 +14,12 @@ const UPLOAD_MAX = 10 * 1024 * 1024;
 const libraryPath = (sub: string) => `/s/${sub}/media`;
 function revalidateLibrary(sub: string) {
   revalidatePath(libraryPath(sub));
+}
+/** A logo, photo or testimonial added or re-filed in the Library ticks its onboarding step (docs/ONBOARDING-REVAMP.md "Files from the Library"). */
+async function syncOnboarding(sub: string) {
+  const { ticked, unlocked } = await asUser((tx) => syncOnboardingFiles(tx, sub)).catch(() => ({ ticked: [] as string[], unlocked: false }));
+  if (ticked.length) revalidatePath(`/s/${sub}/dashboard`, "layout");
+  if (unlocked) revalidatePath(`/s/${sub}`, "layout");
 }
 const uuidOrNull = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
 
@@ -45,6 +51,7 @@ async function storeUpload(subAccountId: string, form: FormData) {
     throw error;
   });
   revalidateLibrary(subAccountId);
+  await syncOnboarding(subAccountId);
   return { id, url: mediaFileUrl({ path, storage }) };
 }
 
@@ -128,6 +135,7 @@ export async function finishVideoUploadAction(
       throw error;
     });
     revalidateLibrary(subAccountId);
+    await syncOnboarding(subAccountId);
     return { id, url: mediaFileUrl({ path: input.path, storage }) };
   }, "finishVideoUpload");
 }
@@ -137,6 +145,7 @@ export async function updateMediaAction(subAccountId: string, id: string, input:
     await requireMediaLibrary(subAccountId);
     await asUser((tx) => updateMedia(tx, subAccountId, id, input as { folder?: "other" }));
     revalidateLibrary(subAccountId);
+    if (input.folder) await syncOnboarding(subAccountId);
     return null;
   });
 }
