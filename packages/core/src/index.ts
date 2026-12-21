@@ -260,6 +260,8 @@ export * from "./meta-ads-auth";
 export * from "./meta-ad-accounts";
 export * from "./meta-ads-summary";
 export * from "./meta-insights";
+export * from "./google-analytics";
+export * from "./google-analytics-sync";
 export * from "./ads-funnel";
 export * from "./meta-breakdown";
 export * from "./meta-metric-catalog";

@@ -58,7 +58,7 @@ const SHOWN = ["clients", "board", "projects", "chat", "meta_ads"] as const;
 
 describe("seeded section keys", () => {
   it("owner and admin get every section; the built-in staff and manager get My board, Projects and Team chat", () => {
-    expect(sectionKeys).toHaveLength(18);
+    expect(sectionKeys).toHaveLength(19);
     expect(roleKeys("agency_owner").sort()).toEqual([...sectionKeys].sort());
     expect(roleKeys("agency_admin").sort()).toEqual([...sectionKeys].sort());
     for (const r of ["agency_manager", "agency_staff"]) expect(roleKeys(r).sort()).toEqual(["agency_sections.board", "agency_sections.chat", "agency_sections.projects"]);

@@ -368,13 +368,31 @@ Meta Pixel loads on the app's `/p/…` addresses too.
 | `get_tracking_health` | Admins: the Tracking health checklist (`checks`: default dataset, published funnels with a dataset, test event code off, token, events reaching Meta), `alerts` (rejected token, sends failing in a row), `funnels_without_dataset`, and per dataset `is_default`, `in_use`, `last_sent_at`, `last_failed_at`, `last_error`, `failures_since_sent`, `token_rejected`. Changes nothing. |
 | `check_meta_token` | `dataset_id`: asks Meta for the dataset with its token (no event sent, nothing saved). `ok` with Meta's `dataset_name`, or `token_rejected` and the `error`. |
 | `set_default_meta_dataset` | `dataset_id` (null: none): the default dataset for every published page (a funnel with its own keeps it). Changes only the default. |
-| `get_tracking` | The site's dataset, head / body code and automatic events; with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
+| `get_tracking` | The site's dataset, head / body code, automatic events and own GA4 Measurement ID (`ga4_measurement_id`, null: the linked GA4 property's); with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
 | `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
-| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
+| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `ga4_measurement_id` (site-wide only; null or "" uses the linked GA4 property's), `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
 log or error; replies say only `has_token`. `list_meta_datasets` also lists recent events with `match_keys` and, for
 sent ones, `match_hints` (event match quality: what's missing and how to add it; docs/FUNNELS.md "Matching the person").
+
+## Google Analytics (GA4)
+
+docs/GOOGLE_ANALYTICS.md. Connecting a Google account needs Google's consent screen, so it's done in the app
+(Reporting → Google Analytics, or Agency → Google Analytics); these tools read and link. Tokens are never returned.
+
+| Tool | What it does |
+|---|---|
+| `get_google_analytics_report` | Reporting: the stored daily GA4 numbers for `range` (`last_7d`, `last_30d`, `last_90d`, ending yesterday) or `since` + `until` (≤ 400 days): totals and the period before (sessions, users, engagement and bounce rate, average engagement time, key events), sessions per day, and the top `top` countries, regions, cities, sources, UTM campaigns, landing pages and devices. |
+| `list_ga_properties` | The GA4 properties the account's own Google connection can see (`client`) and, for the agency's GA people, the agency's (`agency`), plus the linked one. |
+| `link_ga_property` | `property_id` and `source` (`client` / `agency`): links it (it must be visible to that connection); reads its Measurement ID, whose tag then loads on the account's own domains. |
+| `unlink_ga_property` | Unlinks the property (its stored numbers go). |
+| `disconnect_client_ga` | Removes the account's own Google connection and its link (revoked at Google). |
+| `list_ga_clients` | `agency_id`: every client account with its GA4 property and connection (Agency → Google Analytics section). |
+| `disconnect_agency_ga` | `agency_id`: removes the agency's Google connection; properties assigned with it stop updating. |
+
+Linking, unlinking and disconnecting a client account follow `app.can_client_ga`: on a self-managed account its admins,
+on a managed one only the agency's owners and roles with "Connect Google Analytics and assign GA4 properties".
 
 ## Domains
 

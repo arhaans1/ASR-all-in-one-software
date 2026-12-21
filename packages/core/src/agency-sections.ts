@@ -55,6 +55,16 @@ export function canConnectAgencyMeta(access: AgencySectionAccess): boolean {
   return access.role !== "staff" || access.permissions.includes("agency_meta.connect");
 }
 
+/**
+ * Whether someone can change the agency's Google Analytics connection and assign GA4 properties to client accounts
+ * (docs/GOOGLE_ANALYTICS.md "Agency"): the agency's owners, platform staff on a support visit, and agency roles with
+ * "Connect Google Analytics and assign GA4 properties" (agency_analytics.connect). The database checks the same
+ * (app.can_agency_ga).
+ */
+export function canConnectAgencyAnalytics(access: AgencySectionAccess): boolean {
+  return access.role !== "staff" || access.permissions.includes("agency_analytics.connect");
+}
+
 /** Section paths under /agency/<id>, in menu order: where someone without the Client accounts list lands instead. */
 export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
   ["clients", ""],
@@ -65,6 +75,7 @@ export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
   ["client_delivery", "/client-delivery"],
   ["prospecting", "/prospecting"],
   ["meta_ads", "/meta-ads"],
+  ["google_analytics", "/google-analytics"],
   ["reports", "/reports"],
   ["revenue", "/revenue"],
   ["activity", "/activity"],

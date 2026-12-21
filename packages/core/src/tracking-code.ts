@@ -67,6 +67,32 @@ export async function saveSiteTracking(tx: UserTx, scope: { agencyId: string; su
   }
 }
 
+/** The site's own GA4 Measurement ID (Pages → Tracking), null when it uses the linked GA4 property's. */
+export async function getSiteGa4MeasurementId(tx: UserTx, subAccountId: string): Promise<string | null> {
+  const [r] = await tx.select({ id: siteTrackingSettings.ga4MeasurementId }).from(siteTrackingSettings).where(eq(siteTrackingSettings.subAccountId, subAccountId));
+  return r?.id ?? null;
+}
+
+/**
+ * Sets (or clears: blank) the site's GA4 Measurement ID, overriding the linked property's (docs/GOOGLE_ANALYTICS.md "Tag on
+ * funnel pages"). A fixed tag, not custom code: admins (RLS), no funnels.custom_code needed.
+ */
+export async function setSiteGa4MeasurementId(tx: UserTx, scope: { agencyId: string; subAccountId: string }, value: string | null) {
+  const id = (value ?? "").trim().toUpperCase();
+  if (id && !GA4_ID.test(id)) throw new UserFacingError("A GA4 Measurement ID looks like G-XXXXXXXXXX (from Admin → Data streams in Google Analytics).");
+  const adminOnly = "Only admins can change the site's tracking.";
+  try {
+    const rows = await tx.update(siteTrackingSettings).set({ ga4MeasurementId: id || null }).where(eq(siteTrackingSettings.subAccountId, scope.subAccountId)).returning({ id: siteTrackingSettings.id });
+    if (rows[0]) return id || null;
+    const [exists] = await tx.select({ id: siteTrackingSettings.id }).from(siteTrackingSettings).where(eq(siteTrackingSettings.subAccountId, scope.subAccountId));
+    if (exists) throw new UserFacingError(adminOnly);
+    await tx.insert(siteTrackingSettings).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ga4MeasurementId: id || null });
+    return id || null;
+  } catch (error) {
+    denied(error, adminOnly);
+  }
+}
+
 /**
  * The default dataset for every published page (blank: none), alone: the Tracking page's "Make default" and MCP
  * set_default_meta_dataset. Funnels with their own dataset keep it. Admins only (RLS).
@@ -107,17 +133,38 @@ export async function saveFunnelTracking(tx: UserTx, subAccountId: string, funne
 
 // ── Published pages (visitors) ───────────────────────────────────────────────────────
 
-export type PublishedTracking = { pixelId: string | null; siteHead: string; siteBody: string; funnelHead: string; funnelBody: string; viewContent?: boolean; lead?: boolean; names?: Record<string, string> };
+export type PublishedTracking = {
+  pixelId: string | null;
+  siteHead: string;
+  siteBody: string;
+  funnelHead: string;
+  funnelBody: string;
+  viewContent?: boolean;
+  lead?: boolean;
+  names?: Record<string, string>;
+  /** The GA4 Measurement ID (G-…) whose gtag.js loads on the client's own domains (docs/GOOGLE_ANALYTICS.md). */
+  ga4Id?: string | null;
+};
 
 /** What a published page loads besides its content (works signed out). Null when it isn't published. */
 export async function publishedPageTracking(tx: UserTx, pageId: string): Promise<PublishedTracking | null> {
   if (!z.string().uuid().safeParse(pageId).success) return null;
-  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean; names?: unknown } | null }>(
+  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean; names?: unknown; ga4_id?: string | null } | null }>(
     sql`select app.published_page_tracking(${pageId}::uuid) as t`,
   );
   const t = r?.t;
   if (!t) return null;
-  return { pixelId: t.pixel_id, siteHead: t.site_head, siteBody: t.site_body, funnelHead: t.funnel_head, funnelBody: t.funnel_body, viewContent: t.view_content === true, lead: t.lead !== false, names: cleanAutoEventNames(t.names) };
+  return {
+    pixelId: t.pixel_id,
+    siteHead: t.site_head,
+    siteBody: t.site_body,
+    funnelHead: t.funnel_head,
+    funnelBody: t.funnel_body,
+    viewContent: t.view_content === true,
+    lead: t.lead !== false,
+    names: cleanAutoEventNames(t.names),
+    ...(typeof t.ga4_id === "string" && GA4_ID.test(t.ga4_id) ? { ga4Id: t.ga4_id } : {}),
+  };
 }
 
 /** A browser event after the Pixel loads (thank-you page Purchase, ViewContent): same name and event id as the server's, so Meta counts it once. */
@@ -182,18 +229,39 @@ export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; 
 
 export type TrackingParts = { head: string; body: string };
 
-/** Puts the levels together: the Pixel first, then site, funnel and page code. */
+/** A GA4 Measurement ID (web data stream). */
+export const GA4_ID = /^G-[A-Z0-9]{4,20}$/;
+
+/**
+ * Google's fixed gtag.js snippet for a GA4 Measurement ID (docs/GOOGLE_ANALYTICS.md "Tag on funnel pages"). Not custom
+ * code: only a well-formed G-… id gets in, so it needs no funnels.custom_code permission.
+ */
+export function ga4Snippet(measurementId: string): string {
+  if (!GA4_ID.test(measurementId)) return "";
+  return [
+    "<!-- Google tag (gtag.js) -->",
+    `<script async src="https://www.googletagmanager.com/gtag/js?id=${measurementId}"></script>`,
+    `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${measurementId}');</script>`,
+  ].join("\n");
+}
+
+/**
+ * Puts the levels together: the Pixel first, then the GA4 tag, then site, funnel and page code. The GA4 tag loads only on
+ * the client's own verified domains (`ga4`, on unless `pixelOnly`), and not twice when the head code already loads it.
+ */
 export function buildTrackingParts(
   t: PublishedTracking | null,
   page: { headCode?: string; bodyCode?: string } = {},
   events: BrowserPixelEvent[] = [],
-  opts: { pixelOnly?: boolean } = {},
+  opts: { pixelOnly?: boolean; ga4?: boolean } = {},
 ): TrackingParts {
   const join = (parts: (string | undefined | null)[]) => parts.map((p) => (p ?? "").trim()).filter(Boolean).join("\n");
-  // On the app's own addresses (/p/…, where people are signed in) only Meta's Pixel loads, never head / body code.
+  // On the app's own addresses (/p/…, where people are signed in) only Meta's Pixel loads, never head / body code or GA4.
   if (opts.pixelOnly) return { head: t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", body: "" };
+  const ga4Id = (opts.ga4 ?? true) && t?.ga4Id && GA4_ID.test(t.ga4Id) ? t.ga4Id : null;
+  const tagged = ga4Id && [t?.siteHead, t?.funnelHead, page.headCode].some((c) => (c ?? "").includes(`gtag/js?id=${ga4Id}`));
   return {
-    head: join([t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", t?.siteHead, t?.funnelHead, page.headCode]),
+    head: join([t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", ga4Id && !tagged ? ga4Snippet(ga4Id) : "", t?.siteHead, t?.funnelHead, page.headCode]),
     body: join([t?.siteBody, t?.funnelBody, page.bodyCode]),
   };
 }

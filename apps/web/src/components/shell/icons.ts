@@ -1,4 +1,5 @@
 import {
+  ChartLine,
   Globe,
   LifeBuoy,
   Inbox,
@@ -79,6 +80,7 @@ export const NAV_ICONS = {
   reputation: Star,
   social: Share2,
   meta_ads: Target,
+  google_analytics: ChartLine,
   snapshots: Layers,
   project_studio: PenTool,
   media: Images,

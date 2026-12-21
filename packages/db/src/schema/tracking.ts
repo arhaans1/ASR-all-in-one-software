@@ -59,9 +59,15 @@ export const siteTrackingSettings = pgTable(
     bodyCode: text("body_code").notNull().default(""),
     /** Automatic Meta events for things outside funnels (T7): { lead, schedule, purchase, subscription, registration } -> boolean; a missing key is on when there's a dataset. */
     autoEvents: jsonb("auto_events").$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * The GA4 Measurement ID (G-…) whose gtag.js loads on published pages of the client's own domains (docs/GOOGLE_ANALYTICS.md
+     * "Tag on funnel pages"). Null: the linked GA4 property's own (ga_links.measurement_id). Not custom code: a fixed snippet.
+     */
+    ga4MeasurementId: text("ga4_measurement_id"),
     ...timestamps,
   },
   (t) => [
+    check("site_tracking_settings_ga4_check", sql`${t.ga4MeasurementId} is null or ${t.ga4MeasurementId} ~ '^G-[A-Z0-9]{4,20}$'`),
     foreignKey({ name: "site_tracking_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("site_tracking_settings_sub_account_key").on(t.subAccountId),
     check("site_tracking_settings_code_check", sql`char_length(${t.headCode}) <= 20000 and char_length(${t.bodyCode}) <= 20000`),
