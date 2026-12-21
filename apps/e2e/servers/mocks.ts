@@ -35,7 +35,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID, PLATFORM_PLANS } from "./env";
 
-type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
+/** Web Push (fcm) also keeps its urgency header and the encrypted payload (base64), which a test can decrypt with its keys. */
+type Recorded = { service: string; method: string; path: string; body: unknown; at: number; urgency?: string; bytes?: string };
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
 type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
@@ -59,10 +60,10 @@ export function startMocks(port: number) {
   const google = { busy: [] as { start: string; end: string }[], events: new Map<string, GEvent>() };
   const publicUrl = `http://localhost:${port}`;
 
-  const readRaw = async (req: IncomingMessage) => {
+  const readBytes = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
-    return Buffer.concat(chunks).toString("utf8");
+    return Buffer.concat(chunks);
   };
   const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", ...headers });
@@ -552,7 +553,8 @@ export function startMocks(port: number) {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
-      const raw = req.method === "GET" || req.method === "HEAD" ? "" : await readRaw(req);
+      const bytes = req.method === "GET" || req.method === "HEAD" ? Buffer.alloc(0) : await readBytes(req);
+      const raw = bytes.toString("utf8");
       const svc = /^\/svc\/([^/]+)(\/.*)?$/.exec(url.pathname);
       if (svc) {
         const host = svc[1]!;
@@ -582,7 +584,14 @@ export function startMocks(port: number) {
                             : host === "api.x.ai"
                               ? "xai"
                               : host.split(".")[0]!;
-        recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
+        recorded.push({
+          service,
+          method: req.method ?? "GET",
+          path: `${path}${url.search}`,
+          body: parse(raw),
+          at: Date.now(),
+          ...(service === "fcm" ? { urgency: String(req.headers.urgency ?? ""), bytes: bytes.toString("base64") } : {}),
+        });
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "cashfree") return cashfree(req, res, path, raw);
         if (service === "instamojo") return instamojo(req, res, path, raw);

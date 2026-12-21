@@ -307,12 +307,85 @@ describe("unread counts, the rail and push", () => {
     expect([...(await withService(t.admin, (tx) => tx.execute(sql`select * from app.comm_push_due(50)`)))]).toHaveLength(0);
   });
 
+  it("a post's own push is claimed at once (no wait for the tick), with its topic, and only once", async () => {
+    await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+    const conv = await clientConv(subA);
+    const topic = await general(conv);
+    const id = await post(U.staff, topic, "Invoice is ready");
+    const rows = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string; topic_id: string; tag: string; subs: unknown[] }>(sql`select user_id, topic_id, tag, subs from app.comm_push_claim(${id}::uuid)`)))];
+    expect(rows.map((r) => r.user_id).sort()).toEqual([U.clientA, U.staff3].sort());
+    expect(rows.every((r) => r.topic_id === topic && r.tag === `comm-${conv}`)).toBe(true);
+    expect(rows.every((r) => Array.isArray(r.subs) && r.subs.length === 1)).toBe(true);
+    // Claimed: neither a second claim nor the tick sends it again.
+    expect([...(await withService(t.admin, (tx) => tx.execute(sql`select * from app.comm_push_claim(${id}::uuid)`)))]).toHaveLength(0);
+    await t.admin.execute(sql`update comm_push_queue set created_at = now() - interval '5 seconds' where message_id = ${id}`);
+    expect([...(await withService(t.admin, (tx) => tx.execute(sql`select * from app.comm_push_due(50)`)))]).toHaveLength(0);
+  });
+
+  it("the tick doesn't claim a message the post's own push may still send (the last 2 seconds)", async () => {
+    await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+    const id = await post(U.staff, await general(await clientConv(subA)), "Just now");
+    expect([...(await withService(t.admin, (tx) => tx.execute(sql`select * from app.comm_push_due(50)`)))]).toHaveLength(0);
+    expect([...(await withService(t.admin, (tx) => tx.execute(sql`select * from app.comm_push_claim(${id}::uuid)`)))].length).toBeGreaterThan(0);
+  });
+
+  it("looking at the topic on another device (a desktop tab, or one just closed) doesn't hold the push back", async () => {
+    await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+    const conv = await clientConv(subA);
+    const topic = await general(conv);
+    // The client has this very topic open somewhere (a heartbeat a moment ago).
+    await val(U.clientA, sql`select app.comm_heartbeat(${agency}::uuid, ${topic}::uuid) as v`);
+    expect(await one(sql`select active_topic_id from comm_presence where user_id = ${U.clientA}`)).toEqual({ active_topic_id: topic });
+    const id = await post(U.staff, topic, "Are you there?");
+    const rows = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string; topic_id: string }>(sql`select user_id, topic_id from app.comm_push_claim(${id}::uuid)`)))];
+    // Still sent to all their devices; each device decides for itself whether it's showing that topic (sw.js).
+    expect(rows.find((r) => r.user_id === U.clientA)).toEqual({ user_id: U.clientA, topic_id: topic });
+  });
+
+  it("muted chats still hold the push back (unless mentioned)", async () => {
+    await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+    const conv = await clientConv(subA);
+    await val(U.staff3, sql`select app.comm_set_muted(${conv}::uuid, true) as v`);
+    try {
+      const quiet = await post(U.staff, await general(conv), "Routine update");
+      const quietRows = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string }>(sql`select user_id from app.comm_push_claim(${quiet}::uuid)`)))];
+      expect(quietRows.map((r) => r.user_id)).not.toContain(U.staff3);
+      const loud = await post(U.staff, await general(conv), "Need you here", { mentions: [U.staff3] });
+      const loudRows = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string }>(sql`select user_id from app.comm_push_claim(${loud}::uuid)`)))];
+      expect(loudRows.map((r) => r.user_id)).toContain(U.staff3);
+    } finally {
+      await val(U.staff3, sql`select app.comm_set_muted(${conv}::uuid, false) as v`);
+    }
+  });
+
+  it("leaving a topic clears only your own presence there", async () => {
+    const conv = await clientConv(subA);
+    const topic = await general(conv);
+    await val(U.clientA, sql`select app.comm_heartbeat(${agency}::uuid, ${topic}::uuid) as v`);
+    await val(U.staff, sql`select app.comm_heartbeat(${agency}::uuid, ${topic}::uuid) as v`);
+    // Another topic (a switch already moved on): nothing changes.
+    await val(U.clientA, sql`select app.comm_presence_leave(${await general(await clientConv(subB))}::uuid) as v`);
+    expect(await one(sql`select active_topic_id from comm_presence where user_id = ${U.clientA}`)).toEqual({ active_topic_id: topic });
+    await val(U.clientA, sql`select app.comm_presence_leave(${topic}::uuid) as v`);
+    expect(await one(sql`select active_topic_id from comm_presence where user_id = ${U.clientA}`)).toEqual({ active_topic_id: null });
+    expect(await one(sql`select active_topic_id from comm_presence where user_id = ${U.staff}`)).toEqual({ active_topic_id: topic });
+  });
+
   it("only the server can run the push queue", async () => {
     const grants = await one<{ anon: boolean; auth: boolean; svc: boolean }>(sql`select
       has_function_privilege('anon', 'app.comm_push_due(int)', 'execute') as anon,
       has_function_privilege('authenticated', 'app.comm_push_due(int)', 'execute') as auth,
       has_function_privilege('app_service', 'app.comm_push_due(int)', 'execute') as svc`);
     expect(grants).toEqual({ anon: false, auth: false, svc: true });
+    const more = await one<Record<string, boolean>>(sql`select
+      has_function_privilege('authenticated', 'app.comm_push_claim(uuid)', 'execute') as claim_auth,
+      has_function_privilege('anon', 'app.comm_push_claim(uuid)', 'execute') as claim_anon,
+      has_function_privilege('app_service', 'app.comm_push_claim(uuid)', 'execute') as claim_svc,
+      has_function_privilege('authenticated', 'app.comm_push_rows(uuid[])', 'execute') as rows_auth,
+      has_function_privilege('app_service', 'app.comm_push_rows(uuid[])', 'execute') as rows_svc,
+      has_function_privilege('anon', 'app.comm_presence_leave(uuid)', 'execute') as leave_anon,
+      has_function_privilege('authenticated', 'app.comm_presence_leave(uuid)', 'execute') as leave_auth`);
+    expect(more).toEqual({ claim_auth: false, claim_anon: false, claim_svc: true, rows_auth: false, rows_svc: false, leave_anon: false, leave_auth: true });
     const anonFns = await one<{ n: number }>(sql`select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'app' and p.proname like 'comm\\_%' and has_function_privilege('anon', p.oid, 'execute')`);
     expect(anonFns.n).toBe(0);

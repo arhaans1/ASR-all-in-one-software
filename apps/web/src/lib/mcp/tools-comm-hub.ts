@@ -13,6 +13,7 @@ import {
   moveCommMessage,
   pickCommTopic,
   postCommMessage,
+  sendCommMessagePush,
   UserFacingError,
   COMM_MESSAGE_MAX,
   type CommConversation,
@@ -128,14 +129,18 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
     "comm_hub_post_message",
     "Post a message in a conversation's topic (General when topic_id is left out), or reply in a thread with parent_id. In a client's chat the client sees it. @Name mentions people in the conversation. Only when the user asks.",
     { ...convArgs, topic_id: z.uuid().optional(), message: z.string().min(1).max(COMM_MESSAGE_MAX), parent_id: z.uuid().optional(), also_in_topic: z.boolean().optional().describe("With parent_id: also show the reply in the topic.") },
-    async ({ agency_id, topic_id, message: body, parent_id, also_in_topic, ...by }) =>
-      ctx.as(async (tx) => {
+    async ({ agency_id, topic_id, message: body, parent_id, also_in_topic, ...by }) => {
+      const out = await ctx.as(async (tx) => {
         const conv = await conversation(tx, agency_id, by);
         const topic = topicOf(conv, topic_id);
         const mentions = findCommMentions(body, conv.people.filter((p) => p.current && p.id !== ctx.userId));
         const id = await postCommMessage(tx, { topicId: topic.id, body, parentId: parent_id ?? null, alsoInTopic: !!(parent_id && also_in_topic), mentions });
         return { id, topic: topic.name, url: href(agency_id, conv, { topic: topic.id, thread: parent_id ?? null }) };
-      }),
+      });
+      // The push goes out now that the person's own post went through (app.comm_push_claim; never throws).
+      await sendCommMessagePush(ctx.service, out.id);
+      return out;
+    },
   );
 
   tool(

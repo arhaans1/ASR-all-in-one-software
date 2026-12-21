@@ -34,6 +34,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     getCommConversation: async (_tx: unknown, id: string) => (id === CONV ? conv() : null),
     listCommMessages: async (_tx: unknown, topic: string, opts: unknown) => (calls.push(["list", topic, opts]), { messages: [], more: false }),
     postCommMessage: async (_tx: unknown, input: unknown) => (calls.push(["post", input]), "m1"),
+    sendCommMessagePush: async (run: unknown, id: string) => (calls.push(["push", typeof run, id]), { notifications: 1, sent: 1 }),
     moveCommMessage: async (_tx: unknown, id: string, to: string) => (calls.push(["move", id, to]), "s1"),
     createCommTopic: async (_tx: unknown, c: string, name: string) => (calls.push(["topic", c, name]), "t9"),
     createCommGroup: async (_tx: unknown, a: string, name: string, members: string[]) => (calls.push(["group", a, name, members]), "g1"),
@@ -45,7 +46,7 @@ const { commHubTools } = await import("../src/lib/mcp/tools-comm-hub");
 function setup() {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
-  const ctx = { userId: ME, origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}) };
+  const ctx = { userId: ME, origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}), service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}) };
   commHubTools(tool, ctx as never);
   return { names: [...tools.keys()], run: (n: string, a: Record<string, unknown> = {}) => tools.get(n)!(a) };
 }
@@ -63,9 +64,13 @@ describe("MCP Client Hub tools", () => {
     ]);
   });
 
-  it("posts in General by default, with mentions found by name, and links to the chat", async () => {
+  it("posts in General by default, with mentions found by name, links to the chat, and pushes it at once", async () => {
     const r = await setup().run("comm_hub_post_message", { agency_id: AGENCY, sub_account_id: "55555555-0000-4000-8000-000000000001", message: "Hi @Priya Shah" });
-    expect(calls).toEqual([["post", { topicId: GENERAL, body: "Hi @Priya Shah", parentId: null, alsoInTopic: false, mentions: [PRIYA] }]]);
+    // The push is sent right after the post went through (as the server), not left for the every-minute tick.
+    expect(calls).toEqual([
+      ["post", { topicId: GENERAL, body: "Hi @Priya Shah", parentId: null, alsoInTopic: false, mentions: [PRIYA] }],
+      ["push", "function", "m1"],
+    ]);
     expect(r).toMatchObject({ id: "m1", topic: "General" });
     expect((r as { url: string }).url).toContain(`/agency/${AGENCY}/chat?c=55555555-0000-4000-8000-000000000001`);
   });

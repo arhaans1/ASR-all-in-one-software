@@ -11,6 +11,7 @@ import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } 
 import {
   archiveCommTopicAction,
   commHeartbeatAction,
+  commPresenceLeaveAction,
   createCommTopicAction,
   deleteCommMessageAction,
   editCommMessageAction,
@@ -127,12 +128,37 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   useEffect(() => {
     if (document.visibilityState === "visible") void markCommReadAction(topicId);
   }, [topicId, newest]);
-  // Online dots and "don't push me what I'm looking at": a heartbeat every 30 s while the chat is open.
+  // Online dots: a heartbeat every 30 s while the chat is open and visible. Hidden, closed or left, the person is no
+  // longer on this topic. Pushes don't depend on it: every device gets them, and each one skips what it's showing.
   useEffect(() => {
-    void commHeartbeatAction(agencyId, topicId);
-    const t = setInterval(() => document.visibilityState === "visible" && void commHeartbeatAction(agencyId, topicId), 30_000);
-    return () => clearInterval(t);
+    const beat = () => void commHeartbeatAction(agencyId, topicId);
+    const leave = () => void commPresenceLeaveAction(topicId);
+    if (document.visibilityState === "visible") beat();
+    const t = setInterval(() => document.visibilityState === "visible" && beat(), 30_000);
+    const onVisibility = () => (document.visibilityState === "visible" ? beat() : leave());
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
   }, [agencyId, topicId]);
+  // A chat or DM push arrived on this device: the service worker asks which topic this window shows, and skips the
+  // notification only when it's this one and the window is visible and focused (public/sw.js).
+  useEffect(() => {
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+    if (!sw) return;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string } | null;
+      if (!d || d.type !== "asr-showing-topic") return;
+      e.ports[0]?.postMessage({ topic: topicId, visible: document.visibilityState === "visible", focused: document.hasFocus() });
+    };
+    sw.addEventListener("message", onMessage);
+    sw.startMessages?.();
+    return () => sw.removeEventListener("message", onMessage);
+  }, [topicId]);
   // Stay at the bottom while the person is there.
   useEffect(() => {
     const el = list.current;

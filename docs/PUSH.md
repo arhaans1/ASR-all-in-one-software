@@ -27,6 +27,8 @@ never floods anyone). After each send `app.push_sent` records the result: a devi
   A browser that signs in as someone else moves to them.
 - Payloads are encrypted for the device (RFC 8291, aes128gcm) and signed with the server's VAPID key (RFC 8292), with
   `node:crypto` only. The push service only sees ciphertext.
+- Client Hub / Team Chat messages and DMs aren't sent by this tick: they go out right after they're posted, with
+  urgency high, and carry their topic so a device that's showing it skips the notification (docs/COMM-HUB.md "Push").
 - `public/sw.js` shows the notification and, on a tap, focuses an open tab (or opens one) at the notification's link.
   Links are always paths in the app (`//host` is refused). Where the system supports app badges, the installed
   app's icon shows how many notifications are waiting; opening the app clears it.
