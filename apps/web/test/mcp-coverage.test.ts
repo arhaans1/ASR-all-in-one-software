@@ -20,6 +20,7 @@ const NO_TEAM_MEMBER = [
   "app/invite/",
   "app/oauth/",
   "app/auth/",
+  "app/login/",
   "app/account/security/",
 ];
 
