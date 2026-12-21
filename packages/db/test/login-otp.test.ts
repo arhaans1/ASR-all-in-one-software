@@ -16,20 +16,28 @@ const hex = (s: string) => createHash("sha256").update(s).digest("hex");
 const salt = (n: number) => hex(`salt-${n}`).slice(0, 32);
 let n = 0;
 type Issue = { status: string; otp_id: string | null; user_id: string | null; wait_seconds: number };
-const issue = (channel: string, purpose: string, identifier: string, opts: { code?: string; ip?: string | null; user?: string | null } = {}) =>
+type Invite = { kind: string; token: string };
+const issue = (
+  channel: string,
+  purpose: string,
+  identifier: string,
+  opts: { code?: string; ip?: string | null; user?: string | null; invite?: Invite } = {},
+) =>
   withService(t.admin, async (tx) => {
     const s = salt(++n);
     const [r] = await tx.execute<Issue>(
-      sql`select * from app.login_otp_issue(${channel}, ${purpose}, ${identifier}, ${opts.ip === undefined ? hex("1.2.3.4") : opts.ip}, ${hex(`${s}:${opts.code ?? "123456"}`)}, ${s}, ${opts.user ?? null}::uuid)`,
+      sql`select * from app.login_otp_issue(${channel}, ${purpose}, ${identifier}, ${opts.ip === undefined ? hex("1.2.3.4") : opts.ip}, ${hex(`${s}:${opts.code ?? "123456"}`)}, ${s}, ${opts.user ?? null}::uuid, ${opts.invite?.kind ?? null}, ${opts.invite?.token ?? null})`,
     );
     return r!;
   });
 type Verify = { status: string; user_id: string | null; email: string | null; attempts_left: number };
-const verify = (channel: string, purpose: string, identifier: string, code: string, user: string | null = null) =>
+const verify = (channel: string, purpose: string, identifier: string, code: string, user: string | null = null, invite?: Invite) =>
   withService(t.admin, async (tx) => {
     const [p] = await tx.execute<{ otp_id: string; salt: string }>(sql`select * from app.login_otp_pending(${channel}, ${purpose}, ${identifier})`);
     if (!p) return { status: "none", user_id: null, email: null, attempts_left: 0 } as Verify;
-    const [r] = await tx.execute<Verify>(sql`select * from app.login_otp_verify(${p.otp_id}::uuid, ${hex(`${p.salt}:${code}`)}, ${user}::uuid)`);
+    const [r] = await tx.execute<Verify>(
+      sql`select * from app.login_otp_verify(${p.otp_id}::uuid, ${hex(`${p.salt}:${code}`)}, ${user}::uuid, ${invite?.kind ?? null}, ${invite?.token ?? null})`,
+    );
     return r!;
   });
 /** Moves an address's codes back in time (instead of waiting). */
@@ -58,11 +66,14 @@ describe("sign-in codes", () => {
         has_table_privilege('authenticated', 'public.login_otps', 'SELECT') as auth_select,
         has_table_privilege('authenticated', 'public.login_phones', 'INSERT') as phone_insert,
         has_table_privilege('authenticated', 'public.login_phones', 'UPDATE') as phone_update,
-        has_function_privilege('anon', 'app.login_otp_issue(text, text, text, text, text, text, uuid)', 'EXECUTE') as anon_issue,
-        has_function_privilege('authenticated', 'app.login_otp_verify(uuid, text, uuid)', 'EXECUTE') as auth_verify,
+        has_function_privilege('anon', 'app.login_otp_issue(text, text, text, text, text, text, uuid, text, text)', 'EXECUTE') as anon_issue,
+        has_function_privilege('authenticated', 'app.login_otp_verify(uuid, text, uuid, text, text)', 'EXECUTE') as auth_verify,
         has_function_privilege('authenticated', 'app.login_otp_pending(text, text, text)', 'EXECUTE') as auth_pending,
-        has_function_privilege('app_service', 'app.login_otp_issue(text, text, text, text, text, text, uuid)', 'EXECUTE') as service_issue`);
-    expect(grants).toEqual({ anon_select: false, auth_select: false, phone_insert: false, phone_update: false, anon_issue: false, auth_verify: false, auth_pending: false, service_issue: true });
+        has_function_privilege('app_service', 'app.login_otp_issue(text, text, text, text, text, text, uuid, text, text)', 'EXECUTE') as service_issue,
+        has_function_privilege('anon', 'app.login_invitation(text, text)', 'EXECUTE') as anon_invitation,
+        has_function_privilege('authenticated', 'app.login_invitation(text, text)', 'EXECUTE') as auth_invitation,
+        has_function_privilege('app_service', 'app.login_invitation(text, text)', 'EXECUTE') as service_invitation`);
+    expect(grants).toEqual({ anon_select: false, auth_select: false, phone_insert: false, phone_update: false, anon_issue: false, auth_verify: false, auth_pending: false, service_issue: true, anon_invitation: false, auth_invitation: false, service_invitation: true });
     await fails(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.login_otp_pending('email', 'login', 'x@example.com')`)), /permission denied/);
     await fails(as(u.asha, (tx) => tx.execute(sql`select count(*) from login_otps`)), /permission denied/);
   });
@@ -178,5 +189,83 @@ describe("sign-in WhatsApp number", () => {
     expect(await as(u.ravi, async (tx) => (await tx.execute<{ v: boolean }>(sql`select app.remove_my_login_phone() as v`))[0]!.v)).toBe(false);
     expect(await as(u.asha, async (tx) => (await tx.execute<{ v: boolean }>(sql`select app.remove_my_login_phone() as v`))[0]!.v)).toBe(true);
     expect(await mine(u.asha)).toEqual([]);
+  });
+});
+
+describe("invitation codes on /login", () => {
+  const token = (s: string) => `${s}-${"x".repeat(30)}`;
+  const tokenHash = (s: string) => hex(s);
+  let agencyId: string;
+  const invited = (kind: string, tok: string) =>
+    withService(t.admin, async (tx) => [...(await tx.execute<{ kind: string; email: string; place: string | null }>(sql`select * from app.login_invitation(${kind}, ${tok})`))]);
+
+  beforeAll(async () => {
+    agencyId = await as(u.asha, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Invite Agency', 'invite-agency') as id`))[0]!.id);
+    const add = (tok: string, email: string, extra: { expires?: string; accepted?: boolean; revoked?: boolean } = {}) =>
+      t.admin.execute(sql`insert into invitations (agency_id, email, agency_role, token_hash, expires_at, accepted_at, revoked_at)
+        values (${agencyId}, ${email}, 'staff', ${tokenHash(tok)}, now() + ${extra.expires ?? "7 days"}::interval,
+          ${extra.accepted ? sql`now()` : sql`null`}, ${extra.revoked ? sql`now()` : sql`null`})`);
+    await add(token("new"), "New.Person@Example.com");
+    await add(token("old"), "old@example.com", { expires: "-1 day" });
+    await add(token("used"), "used@example.com", { accepted: true });
+    await add(token("gone"), "gone@example.com", { revoked: true });
+    await add(token("ravi"), "ravi@example.com");
+    await add(token("later"), "later@example.com");
+    await t.admin.execute(sql`insert into platform_admin_invites (email, token_hash, expires_at) values ('boss@example.com', ${tokenHash(token("boss"))}, now() + interval '7 days')`);
+  });
+
+  it("finds only pending invitations, of the right kind, with the invited email in lower case", async () => {
+    expect(await invited("team", token("new"))).toEqual([{ kind: "team", email: "new.person@example.com", place: "Invite Agency" }]);
+    expect(await invited("super_admin", token("boss"))).toEqual([{ kind: "super_admin", email: "boss@example.com", place: null }]);
+    expect(await invited("super_admin", token("new"))).toEqual([]);
+    expect(await invited("team", token("boss"))).toEqual([]);
+    for (const tok of [token("old"), token("used"), token("gone"), token("nope"), "short", "bad token with spaces and more than twenty"]) {
+      expect(await invited("team", tok)).toEqual([]);
+    }
+  });
+
+  it("gives a code to the invited email even without an account, and only to that email", async () => {
+    const invite = { kind: "team", token: token("new") };
+    await fails(issue("email", "invite", "someone.else@example.com", { invite }), /no pending invitation/);
+    await fails(issue("email", "invite", "new.person@example.com", { invite: { kind: "team", token: token("old") } }), /no pending invitation/);
+    await fails(issue("email", "invite", "new.person@example.com"), /no pending invitation/);
+    await fails(issue("whatsapp", "invite", "+919812345670", { invite }), /no pending invitation/);
+    // The same as for a plain sign-in: no account, and still recorded.
+    expect(await issue("email", "invite", " New.Person@example.com ", { invite, code: "778899" })).toMatchObject({ status: "sent", user_id: null });
+    expect(await verify("email", "invite", "new.person@example.com", "000000", null, invite)).toMatchObject({ status: "wrong", attempts_left: 4 });
+    expect(await verify("email", "invite", "new.person@example.com", "778899", null, invite)).toEqual({
+      status: "ok",
+      user_id: null,
+      email: "new.person@example.com",
+      attempts_left: 0,
+    });
+    // Single use.
+    expect(await verify("email", "invite", "new.person@example.com", "778899", null, invite)).toMatchObject({ status: "none" });
+  });
+
+  it("gives the account's id when the invited email already has one", async () => {
+    const invite = { kind: "team", token: token("ravi") };
+    await age("ravi@example.com", "20 minutes");
+    expect(await issue("email", "invite", "ravi@example.com", { invite, code: "121212" })).toMatchObject({ status: "sent", user_id: u.ravi });
+    expect(await verify("email", "invite", "ravi@example.com", "121212", null, invite)).toMatchObject({ status: "ok", user_id: u.ravi, email: "ravi@example.com" });
+  });
+
+  it("stops working once the invitation is used or cancelled, or with another invitation's link", async () => {
+    const invite = { kind: "team", token: token("later") };
+    expect(await issue("email", "invite", "later@example.com", { invite, code: "343434" })).toMatchObject({ status: "sent" });
+    expect(await verify("email", "invite", "later@example.com", "343434", null, { kind: "team", token: token("new") })).toMatchObject({ status: "invalid" });
+    await t.admin.execute(sql`update invitations set revoked_at = now() where token_hash = ${tokenHash(token("later"))}`);
+    expect(await verify("email", "invite", "later@example.com", "343434", null, invite)).toMatchObject({ status: "invalid" });
+  });
+
+  it("works for super admin invitations too", async () => {
+    const invite = { kind: "super_admin", token: token("boss") };
+    expect(await issue("email", "invite", "boss@example.com", { invite, code: "565656" })).toMatchObject({ status: "sent", user_id: null });
+    expect(await verify("email", "invite", "boss@example.com", "565656", null, invite)).toMatchObject({ status: "ok", user_id: null, email: "boss@example.com" });
+  });
+
+  it("leaves plain sign-in codes as they were: no account, no sign-in", async () => {
+    expect(await issue("email", "login", "stranger@example.com", { code: "909090" })).toMatchObject({ status: "sent", user_id: null });
+    expect(await verify("email", "login", "stranger@example.com", "909090")).toMatchObject({ status: "wrong" });
   });
 });

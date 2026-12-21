@@ -1,0 +1,2 @@
+ALTER TABLE "login_otps" DROP CONSTRAINT "login_otps_purpose_check";--> statement-breakpoint
+ALTER TABLE "login_otps" ADD CONSTRAINT "login_otps_purpose_check" CHECK ("login_otps"."purpose" IN ('login', 'verify_phone', 'invite'));

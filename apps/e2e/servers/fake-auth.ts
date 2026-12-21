@@ -325,6 +325,17 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         magicLinks.set(tokenHash, u.id);
         return send(res, 200, { id: u.id, email: u.email, properties: { hashed_token: tokenHash, verification_type: "magiclink" } });
       }
+      // An invited person's first sign-in with a code (login-otp.ts ensureInvitedAccount): the account, already confirmed.
+      if (req.method === "POST" && path === "/admin/users") {
+        if (req.headers.apikey !== "e2e-form-files") return fail(res, 401, "no_authorization", "This endpoint requires a valid service key");
+        const b = await readBody(req);
+        const email = String(b.email ?? "").toLowerCase();
+        if (!email.includes("@")) return fail(res, 400, "validation_failed", "Unable to validate email address: invalid format");
+        if (b.email_confirm !== true) return fail(res, 400, "validation_failed", "fake auth: admin users without email_confirm isn't implemented");
+        if (await byEmail(email)) return fail(res, 422, "email_exists", "A user with this email address has already been registered");
+        const [r] = await sql<{ id: string }[]>`insert into auth.users (email, raw_user_meta_data) values (${email}, ${sql.json({} as never)}) returning id`;
+        return send(res, 200, await userJson((await byId(r!.id))!));
+      }
       // Confirming an email change (verifyOtp with the link's token_hash): the address changes, and a session comes back.
       if (req.method === "POST" && path === "/verify") {
         const b = await readBody(req);

@@ -17,7 +17,11 @@ export const loginOtps = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     /** "email" or "whatsapp". */
     channel: text("channel").notNull(),
-    /** "login" signs in; "verify_phone" proves a WhatsApp number before it's saved for sign-in. */
+    /**
+     * "login" signs in; "verify_phone" proves a WhatsApp number before it's saved for sign-in; "invite" signs in the
+     * email a pending invitation was sent to (from /login?next=/invite/… or /admin/join/…), creating the person's
+     * account if they have none yet.
+     */
     purpose: text("purpose").notNull(),
     /** Lower-case email, or the phone number in E.164 (+919800000000). */
     identifier: text("identifier").notNull(),
@@ -39,7 +43,7 @@ export const loginOtps = pgTable(
     index("login_otps_ip_idx").on(t.ipHash, t.createdAt),
     index("login_otps_created_idx").on(t.createdAt),
     check("login_otps_channel_check", sql`${t.channel} IN ('email', 'whatsapp')`),
-    check("login_otps_purpose_check", sql`${t.purpose} IN ('login', 'verify_phone')`),
+    check("login_otps_purpose_check", sql`${t.purpose} IN ('login', 'verify_phone', 'invite')`),
   ],
 );
 

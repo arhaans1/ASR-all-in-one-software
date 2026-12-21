@@ -158,8 +158,8 @@ export async function studentSignIn(page: Page, subAccountId: string, email: str
 }
 
 /** Invites someone to the client's team and signs them up through the invite link; returns their email. */
-export async function inviteTeammate(page: Page, browser: Browser, subAccountId: string, name: string) {
-  const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
+/** Invites `email` to a client account's team ("Create invite link") and returns the link's path (/invite/<token>). */
+export async function createInviteLink(page: Page, subAccountId: string, email: string) {
   await page.goto(`/s/${subAccountId}/team`);
   await page.getByRole("button", { name: "Invite" }).first().click();
   const dialog = page.getByRole("dialog");
@@ -167,7 +167,12 @@ export async function inviteTeammate(page: Page, browser: Browser, subAccountId:
   await dialog.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();
-  const path = new URL((await linkIn())!).pathname;
+  return new URL((await linkIn())!).pathname;
+}
+
+export async function inviteTeammate(page: Page, browser: Browser, subAccountId: string, name: string) {
+  const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
+  const path = await createInviteLink(page, subAccountId, email);
   const ctx = await browser.newContext();
   const them = await ctx.newPage();
   await signUp(them, name, email);

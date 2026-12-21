@@ -39,9 +39,12 @@ designs where usage (AI, sending) is billed to the client.
   person) passed, and only with "Secure email change" on (docs/ARCHITECTURE.md "Changing your sign-in email").
 - Sign-in codes on `/login` (email; WhatsApp only once `OTP_WHATSAPP_CHANNEL_ID` is set; docs/ARCHITECTURE.md "Sign-in codes") are recorded and checked only by
   `app_service` (`app.login_otp_issue`, `app.login_otp_pending`, `app.login_otp_verify`; `login_otps` has no rights for
-  anon or authenticated, codes kept only as an HMAC with a server secret). `SUPABASE_SECRET_KEY` is used there only for
+  anon or authenticated, codes kept only as an HMAC with a server secret), and so is the pending invitation behind
+  `/login?next=/invite/<token>` (`app.login_invitation`; docs/ARCHITECTURE.md "Invitations on /login"). `SUPABASE_SECRET_KEY` is used there only for
   GoTrue's admin `generate_link` (type `magiclink`, nothing sent) for the account a right code belonged to, verified at
-  once with the visitor's own server client (`verifyOtp`), so the session is Supabase's own. A sign-in WhatsApp number
+  once with the visitor's own server client (`verifyOtp`), so the session is Supabase's own; and, only after a right
+  invitation code (`purpose` `invite`, the pending invitation's own email), for GoTrue's admin `POST /admin/users` to make
+  that one email's account, confirmed (`ensureInvitedAccount`). A sign-in WhatsApp number
   (`login_phones`) is saved only by a right `verify_phone` code sent to it, for the person signed in.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `page_slug_redirect` (old page addresses → 308), `page_ab_variant` (a visitor's version in a page's A/B test, recorded once per visitor), `page_ab_running` (whether a page has a running A/B test, so the edge cache leaves it out), `page_image_variants` (the stored WebP copies of the Library images a published page shows, its own account's only), `library_short_link` (the live Library file behind a short link /f/<code>: where it's kept and its type, nothing about the account; docs/ONBOARDING-REVAMP.md "Short links"), `page_site_chrome` (the published menu and footer of a published page's published website, with the live addresses of the pages they link to), `resolve_api_token`, `resolve_domain` (also the portal of a portal domain; `app_service` may call it too, for `isAccountPage` on the server), `portal_route` (which account and portal a member portal's /learn/<slug or id> belongs to, and its slug), `domain_redirect` (a client domain's own URL redirects), `domain_site_files` (its robots.txt and the published pages for its sitemap), `domain_settings` (its 404 page and favicon), `resolve_app_domain` (the agency's own sign-in page), `get_public_form`,
