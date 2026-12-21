@@ -93,7 +93,7 @@ test("Courses & Community: one menu item, old links redirect, Members & access",
   await db`update sub_account_members set modules = '{community}' where sub_account_id = ${subAccountId} and user_id = (select id from profiles where email = ${email})`;
   await them.goto(base);
   const theirTabs = them.getByRole("navigation", { name: "Courses & Community" });
-  await expect(theirTabs.getByRole("link")).toHaveText(["Overview", "Community", "Members & access", "Communities", "Reports & tags", "Analytics", "Engagement"]);
+  await expect(theirTabs.getByRole("link")).toHaveText(["Overview", "Community", "Members & access", "Communities", "Reports & tags", "Analytics", "Engagement", "Rewards & locks", "Journey"]);
   await them.goto(`/s/${subAccountId}/courses`);
   await expect(them.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await ctx.close();
