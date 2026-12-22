@@ -44,13 +44,13 @@ Each module has an "open" permission plus finer ones. For example:
 - **Opportunities**: Open opportunities, Add deals, Edit and move deals, Delete deals.
 - **Conversations and broadcasts**: Open conversations, Send messages, Assign conversations, Send broadcasts.
 - **Calendars**: Open calendars, Book and move appointments, Create and change calendars.
-- **Pages, funnels and forms**: Open, Edit, Publish, Delete.
+- **Pages, funnels and forms**: Open, Edit, Publish, Delete, Custom code on pages (head/body scripts).
 - **Automations**: Open, Edit, Turn automations on and off.
 - **Payments**: Open payments, Products and payment settings, Refund payments.
 - **Settings**: Open settings; Change settings, custom fields and values; Connect integrations and keys; Billing.
 - **Users**: See the team; Invite and change team members; Log in as a team member.
 
-Permissions marked as **sensitive** (deleting, exporting, refunds, billing, integrations, managing the team) are off for team members unless you give them. A few permissions show a lock: only the platform owner can switch those on for your agency (for example custom code on pages, custom domains, unofficial WhatsApp (QR), and Log in as).
+Permissions marked as **sensitive** (deleting, exporting, refunds, billing, integrations, managing the team) are off for team members unless you give them. **Custom code on pages (head/body scripts)** is the exception: anyone who can edit pages has it, until you turn it off for their role or for them. A few permissions show a lock: only the platform owner can switch those on for your agency (for example custom domains, unofficial WhatsApp (QR), and Log in as).
 
 ## Invite someone
 

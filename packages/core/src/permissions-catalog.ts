@@ -116,7 +116,8 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("funnels", "edit", "Edit pages, funnels and forms"),
   sub("funnels", "publish", "Publish pages and funnels"),
   sub("funnels", "delete", "Delete pages, funnels and forms", { sensitive: true }),
-  sub("funnels", "custom_code", "Custom code on pages (head/body scripts)", { superadminOnly: true }),
+  // Every agency and client role has it (migration 1500); it runs on the client's own domain, so a role can have it turned off.
+  sub("funnels", "custom_code", "Custom code on pages (head/body scripts)", { sensitive: true }),
   sub("funnels", "domains", "Connect custom domains", { superadminOnly: true }),
   sub("automations", "view", "Open automations"),
   sub("automations", "edit", "Edit automations"),
@@ -226,12 +227,13 @@ export const SYSTEM_ROLES = [
     permissions: [...keys(agencyKeys, (x) => !["billing.manage", "white_label.manage", "sub_accounts.transfer", "tenant.export", "tenant.hard_delete", "ai_skills.manage", "agency_meta.connect", "agency_analytics.connect", "agency_google_ads.connect"].includes(x.key)), ...keys(subKeys, (x) => x.key !== "settings.billing")],
   },
   { key: "agency_manager", level: "agency", name: "Agency manager", rank: 500, permissions: ["sub_accounts.view", ...AGENCY_STAFF_SECTIONS, ...keys(subKeys, (x) => !["settings.billing", "users.impersonate"].includes(x.key))] },
-  { key: "agency_staff", level: "agency", name: "Agency staff", rank: 400, permissions: ["sub_accounts.view", ...AGENCY_STAFF_SECTIONS, ...keys(subKeys, (x) => !x.sensitive && x.module !== "users" && x.module !== "settings")] },
+  { key: "agency_staff", level: "agency", name: "Agency staff", rank: 400, permissions: ["sub_accounts.view", ...AGENCY_STAFF_SECTIONS, ...keys(subKeys, (x) => (!x.sensitive && x.module !== "users" && x.module !== "settings") || x.key === "funnels.custom_code")] },
   // Client-side roles never include super-admin-only keys: once switched on, they're given one by one.
   { key: "sub_owner", level: "sub_account", name: "Account owner", rank: 300, permissions: keys(subKeys, (x) => !x.superadminOnly) },
   { key: "sub_admin", level: "sub_account", name: "Account admin", rank: 200, permissions: keys(subKeys, (x) => !x.superadminOnly && x.key !== "settings.billing") },
-  // Members get modules one by one (membership overrides); the role itself only opens the dashboard.
-  { key: "sub_member", level: "sub_account", name: "Team member", rank: 100, permissions: ["dashboard.view"] },
+  // Members get modules one by one (membership overrides); the role itself only opens the dashboard. Custom code on pages
+  // does nothing until they have the Pages module.
+  { key: "sub_member", level: "sub_account", name: "Team member", rank: 100, permissions: ["dashboard.view", "funnels.custom_code"] },
   { key: "client_reviewer", level: "sub_account", name: "Client reviewer", rank: 50, permissions: ["dashboard.view", "reporting.view", "project_studio.view", "project_studio.comment", "project_studio.approve", "social.view", "social.approve"] },
 ] as const satisfies readonly { key: string; level: PermissionLevel; name: string; rank: number; permissions: readonly string[] }[];
 export type SystemRoleKey = (typeof SYSTEM_ROLES)[number]["key"];

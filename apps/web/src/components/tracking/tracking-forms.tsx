@@ -256,7 +256,7 @@ export function TrackingCodeForm({
   action: Action;
   datasets: MetaDatasetRow[] | null;
   initial: Omit<TrackingSettings, "autoEvents"> & { autoEvents?: AutoMetaSettings };
-  /** May add or change head / body code (the superadmin-gated permission). */
+  /** May add or change head / body code ("Custom code on pages (head/body scripts)", on unless their role has it turned off). */
   canCode: boolean;
   canSave: boolean;
   /** "site": blank means none; "funnel": blank means the site's dataset. */
@@ -295,7 +295,7 @@ export function TrackingCodeForm({
         <Textarea id="bodyCode" name="bodyCode" rows={4} maxLength={20000} defaultValue={initial.bodyCode} readOnly={!canCode || !canSave} className="font-mono text-xs" spellCheck={false} />
       </div>
       {canCode ? null : (
-        <p className="text-xs text-muted">Adding or changing code needs the &quot;Custom code on pages (head/body scripts)&quot; permission. Your platform admin can switch it on for your agency.</p>
+        <p className="text-xs text-muted">Adding or changing code needs the &quot;Custom code on pages (head/body scripts)&quot; permission. Ask an admin to turn it on for your role.</p>
       )}
       {canSave ? (
         <div className="flex justify-end">

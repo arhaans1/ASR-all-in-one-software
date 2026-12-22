@@ -192,7 +192,7 @@ describe("copy website to another client account", () => {
     await expect(as((tx) => copyWebsiteToAccount(tx, scope(), site, sub))).rejects.toThrow(/another client account/);
     const copy = await as((tx) => copyWebsiteToAccount(tx, scope(), site, other));
     expect(copy).toMatchObject({ name: "Cp site", pages: 2, forms: 1 });
-    expect(copy.gaps.sort()).toEqual(["calendar", "customCode", "outsideLinks", "product"]);
+    expect(copy.gaps.sort()).toEqual(["calendar", "outsideLinks", "product"]);
     const w = (await as((tx) => getWebsite(tx, other, copy.id)))!;
     expect(w).toMatchObject({ status: "draft", theme: { primaryColor: "#445566" } });
     const bySlug = new Map(w.pages.map((p) => [p.slug, p]));
@@ -205,9 +205,15 @@ describe("copy website to another client account", () => {
     const [f] = await t.admin.execute<{ id: string; settings: { redirectUrl: string } }>(sql`select id, settings from forms where sub_account_id = ${other} and name = 'Cp enquiry'`);
     const rows = await t.admin.execute<{ slug: string; content: { headCode?: string; sections: { props: Record<string, string> }[] } }>(sql`select slug, content from pages where website_id = ${copy.id}`);
     const homeCopy = rows.find((r) => r.slug === "cp-home-2")!;
-    expect(homeCopy.content.headCode).toBeUndefined(); // custom code needs funnels.custom_code there (superadmins only)
+    expect(homeCopy.content.headCode).toBe("<script>1</script>"); // custom code comes along (on by default)
     expect(homeCopy.content.sections[0]!.props).toEqual({ formId: f!.id, calendarId: "", productId: "", href: `/p/${other}/cp-about?x=1` });
     expect(f!.settings.redirectUrl).toBe(`/p/${other}/cp-about`);
+    // Turned off for the person: the copy leaves the code out and says so.
+    await t.admin.execute(sql`insert into membership_overrides (membership_id, permission_key, effect) select id, 'funnels.custom_code', 'deny' from memberships where agency_id = ${agencyId}`);
+    const plain = await as((tx) => copyWebsiteToAccount(tx, scope(), site, other));
+    await t.admin.execute(sql`delete from membership_overrides where permission_key = 'funnels.custom_code'`);
+    expect(plain.gaps).toContain("customCode");
+    expect(await t.admin.execute(sql`select 1 from pages where website_id = ${plain.id} and content ? 'headCode'`)).toHaveLength(0);
     // The original account is untouched.
     expect((await as((tx) => getWebsite(tx, sub, site)))!.pages.map((p) => p.id).sort()).toEqual([home, about].sort());
   });

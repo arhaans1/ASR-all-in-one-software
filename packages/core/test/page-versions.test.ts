@@ -1,4 +1,4 @@
-import { agencySuperadminKeys, pages, pageVersions, withUser, type UserTx } from "@asr/db";
+import { pages, pageVersions, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -53,7 +53,6 @@ describe("page version history", () => {
   });
 
   it("restores a version into the draft (the replaced draft is kept), leaving the tracking code and the live page alone", async () => {
-    await t.admin.insert(agencySuperadminKeys).values({ agencyId, permissionKey: "funnels.custom_code" }).onConflictDoNothing();
     await as((tx) => savePageTrackingCode(tx, subAccountId, pageId, { headCode: "<!-- pixel -->", bodyCode: "" }));
     const one = (await as((tx) => listPageVersions(tx, subAccountId, pageId))).at(-1)!;
     await as((tx) => restorePageVersion(tx, subAccountId, pageId, one.id));
