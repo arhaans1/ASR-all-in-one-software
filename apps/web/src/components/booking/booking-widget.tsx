@@ -75,10 +75,12 @@ function calendarLinks(cal: BookingCalendarData, start: Date, meetingUrl: string
  * and its checkout at /pay/…, so they stay on it. On the app's address (/p/<account>/<slug>) the link is kept.
  */
 function onThisAddress(url: string): string {
+  const pagesHost = process.env.NEXT_PUBLIC_PAGES_ORIGIN?.trim().replace(/\/+$/, "");
   try {
     const u = new URL(url);
     const { origin, pathname } = window.location;
-    if (u.origin === origin || pathname.startsWith("/p/")) return url;
+    // (The pages host shows custom pages in a frame: their addresses stay on the app.)
+    if (u.origin === origin || pathname.startsWith("/p/") || origin === pagesHost) return url;
     const account = /^\/p\/([0-9a-f-]{36})\//.exec(u.pathname)?.[1] ?? "";
     return linkOnClientDomain(url, { appOrigin: u.origin, domainOrigin: origin, subAccountId: account });
   } catch {

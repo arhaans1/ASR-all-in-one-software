@@ -334,6 +334,7 @@ export * from "./uploads";
 export * from "./file-import";
 export * from "./drive-api";
 export * from "./drive-copy";
+export { DB_TIMEOUT, isDbHiccup, Slots, StallClock, untilAborted } from "./drive-guard";
 export * from "./drive-import";
 export * from "./r2";
 export * from "./library";

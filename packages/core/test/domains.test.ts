@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dnsRecordsFor, isApexDomain, normalizeHostname, pageLiveUrl, primarySiteDomain, registrableDomain, siteDomains } from "../src/domains";
+import { apexOfWww, dnsRecordsFor, isApexDomain, normalizeHostname, pageLiveUrl, primarySiteDomain, registrableDomain, siteDomains, wwwCompanion } from "../src/domains";
 
 describe("domains", () => {
   it("normalises what people paste", () => {
@@ -16,6 +16,23 @@ describe("domains", () => {
     expect(isApexDomain("offers.drmehta.com")).toBe(false);
     expect(dnsRecordsFor("drmehta.com")).toEqual([{ type: "A", name: "@", value: "76.76.21.21" }]);
     expect(dnsRecordsFor("go.offers.drmehta.com")).toEqual([{ type: "CNAME", name: "go.offers", value: "cname.vercel-dns.com" }]);
+  });
+});
+
+describe("www. companions", () => {
+  it.each(["example.com", "6ddestiny.life", "example.co.in", "example.co.uk", "example.com.au"])("%s is a root domain and gets www.", (host) => {
+    expect(isApexDomain(host)).toBe(true);
+    expect(wwwCompanion(host)).toBe(`www.${host}`);
+    expect(apexOfWww(`www.${host}`)).toBe(host);
+  });
+
+  it.each(["learn.example.com", "www.example.com", "www.example.co.in", "learn.example.co.in", "crm.asrmediapro.com", "www.learn.example.com"])("%s is a subdomain and gets none", (host) => {
+    expect(isApexDomain(host)).toBe(false);
+    expect(wwwCompanion(host)).toBeNull();
+  });
+
+  it("only www.<root domain> belongs to a root domain", () => {
+    for (const host of ["example.com", "learn.example.com", "www.learn.example.com", "www.com"]) expect(apexOfWww(host)).toBeNull();
   });
 });
 

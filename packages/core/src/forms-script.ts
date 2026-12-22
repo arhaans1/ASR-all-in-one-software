@@ -36,6 +36,7 @@ function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);sessionSt
 function ck(n){try{var m=d.cookie.match(new RegExp('(?:^|; )'+n+'=([^;]*)'));return m?decodeURIComponent(m[1]):''}catch(e){return ''}}
 function up(m){try{w.parent.postMessage(m,'*')}catch(e){}}
 function setCk(n,v){try{d.cookie=n+'='+v+'; path=/; max-age='+(90*86400)+'; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')}catch(e){}}
+function here(){return w.asrFrame&&w.asrFrame.url||location.href}
 function cut(v,n){v=v==null?'':String(v);return v.length>n?'':v}
 // ── Tracking on outside pages (our pages have window.asrTracking) ──
 var T=null;
@@ -70,7 +71,7 @@ function own(){
 function tracking(){
   var t=w.asrTracking,o={};
   if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}
-  else{var b=own();for(var k in b)o[k]=b[k];o.event_source_url=cut(location.href,1000)}
+  else{var b=own();for(var k in b)o[k]=b[k];o.event_source_url=cut(here(),1000)}
   if(!o.event_id)o.event_id=uid();
   return o;
 }
@@ -86,6 +87,8 @@ function go(url){
   var u;try{u=new URL(url,O)}catch(e){return false}
   if(u.protocol!=='https:'&&u.protocol!=='http:')return false;
   if(F){up({type:'asr:navigate',url:u.href});return true}
+  // A custom page in its frame on the isolated pages host: the whole window goes there.
+  if(w.asrFrame)return w.asrFrame.go(u.href);
   try{(w.top||w).location.href=u.href}catch(e){w.location.href=u.href}
   return true;
 }
@@ -177,7 +180,7 @@ function wire(f){
     for(var k in c.fields)if(C.k.indexOf(k)>=0&&typeof c.fields[k]==='string'&&c.fields[k]&&!tr[k])tr[k]=c.fields[k];
     var btns=q(f,'[type=submit],button:not([type])');
     f._asrBusy=1;f.setAttribute('data-asr-loading','');btns.forEach(function(b){b.disabled=true});
-    var meta={page:cut(location.href,300)};if(d.referrer)meta.referrer=d.referrer.slice(0,300);
+    var meta={page:cut(here(),300)};if(d.referrer)meta.referrer=d.referrer.slice(0,300);
     fetch(O+'/api/forms/'+id+'/headless',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fields:c.fields,tracking:tr,meta:meta,hp:c.hp})})
     .then(function(r){return r.json().catch(function(){return {}}).then(function(j){return {ok:r.ok,j:j}})})
     .then(function(x){

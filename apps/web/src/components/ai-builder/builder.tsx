@@ -30,7 +30,8 @@ import { Dialog, Sheet } from "@/components/ui/overlay";
 import { MediaPicker } from "@/components/media-picker";
 import type { LaterRecord } from "@asr/core";
 import type { BuildState, BuildView, PublicMessageContent } from "@/lib/ai-builder/state";
-import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
+import { EmbedFrame } from "@/components/embed-frame";
+import { PAGES_IFRAME_ALLOW, PAGES_IFRAME_SANDBOX, SITE_IFRAME_SANDBOX } from "@/lib/site-html";
 import {
   briefTextAction,
   buildLaterRecordsAction,
@@ -70,6 +71,17 @@ type AiKey = { provider: string; label: string; model: string };
  * hidden over the one on screen and replaces it once loaded, its scroll position already restored by the bridge script,
  * so the change appears in place. `frameRef` is the newest frame, whose bridge messages the builder listens to.
  */
+/** A custom page before or after a change. */
+function CompareFrame(props: { title: string; html: string; sandbox: string; className: string }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  return <EmbedFrame frameRef={ref} {...props} />;
+}
+
+/** A custom page's preview: `previewSrc` gives a full address only on the pages host, where it may have its own origin. */
+function sandboxFor(src: string) {
+  return /^https?:\/\//.test(src) ? { sandbox: PAGES_IFRAME_SANDBOX, allow: PAGES_IFRAME_ALLOW, allowFullScreen: true } : { sandbox: SITE_IFRAME_SANDBOX };
+}
+
 function PreviewFrame(props: { frameKey: string; src: string; label: string; sandboxed: boolean; width: string; selecting: boolean; frameRef: RefObject<HTMLIFrameElement | null> }) {
   const { frameKey, src, label, sandboxed, width, selecting, frameRef } = props;
   // In order: the frame on screen first, then the one loading (a newer change drops one still loading).
@@ -93,7 +105,7 @@ function PreviewFrame(props: { frameKey: string; src: string; label: string; san
             aria-hidden={pending || undefined}
             tabIndex={pending ? -1 : undefined}
             onLoad={() => loaded(layer.key)}
-            {...(layer.sandboxed ? { sandbox: SITE_IFRAME_SANDBOX } : {})}
+            {...(layer.sandboxed ? sandboxFor(layer.src) : {})}
             className={cn("absolute inset-0 h-full w-full rounded-xl border border-line bg-white shadow-sm", pending && "pointer-events-none opacity-0", selecting && !pending && "ring-2 ring-brand")}
           />
         );
@@ -829,7 +841,7 @@ export function Builder({ subAccountId, initial, keys, agencyAi, firstPrompt }: 
               <div key={k}>
                 <p className="mb-1 text-xs font-medium text-muted">{k === "before" ? "Before" : "After"}</p>
                 {compare[k] && compare.kind === "html" ? (
-                  <iframe title={k} srcDoc={compare[k]!} sandbox={SITE_IFRAME_SANDBOX} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
+                  <CompareFrame title={k} html={compare[k]!} sandbox={SITE_IFRAME_SANDBOX} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
                 ) : compare[k] ? (
                   <iframe title={k} src={compare[k]!} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
                 ) : (

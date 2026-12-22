@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { decryptSecret } from "./ai";
 import { driveAccessToken, driveApi, DriveError, driveVersion, DRIVE_FOLDER, DRIVE_RECONNECT, DRIVE_SHORTCUT, type DriveApi, type DriveFile } from "./drive-api";
+import { DB_TIMEOUT, isDbHiccup, pgCode, Slots, StallClock, Stalled, untilAborted } from "./drive-guard";
 import { MULTIPART } from "./file-storage";
 import { inspectFile } from "./file-inspect";
 import { blockedFileReason, bytesLabel, fileExtension, fileTypeOf, isJunkFile, MAX_FILE_BYTES, withExtension, type FileType } from "./file-types";
@@ -52,13 +53,16 @@ export function driveFileName(name: string, type: Pick<FileType, "mime">, export
   return ext && ext.length <= 12 ? `${n.slice(0, 199 - ext.length)}.${ext}` : n.slice(0, 200);
 }
 
-export type DriveJob = { id: string; agencyId: string; subAccountId: string; createdBy: string; folderId: string | null; sources: DriveSource[]; status: string };
+export type DriveJob = { id: string; agencyId: string; subAccountId: string; createdBy: string; folderId: string | null; sources: DriveSource[]; status: string; /** Who holds it, in the database. */ worker: string };
 type Item = { id: string; drive_file_id: string; name: string; drive_mime: string; version: string; size_bytes: string | null; attempts: number; path: string | null; upload_id: string | null };
 type NewItem = { id: string; name: string; folder_path: string; folder_id: string | null; mime: string; version: string; size: number | null; skip: string | null };
 
+type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 export type DriveCopyDeps = {
-  /** Database work as app_service (withService). */
-  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+  /** Database work as app_service (withService). It must end by itself (services/drive-worker/src/db.ts). */
+  run: Run;
+  /** The same on a connection of its own, for the hold's renewal: busy file steps never keep it waiting. */
+  beat?: Run;
   r2: R2Client;
   worker: string;
   fetch?: Fetch;
@@ -68,6 +72,16 @@ export type DriveCopyDeps = {
   parts?: number;
   partBytes?: number;
   heartbeatMs?: number;
+  /** Shared by every import of this worker. Files: each import's first one needs no slot, so none is shut out. */
+  extraFiles?: Slots;
+  /** One slot: one part held in memory. */
+  buffers?: Slots;
+  /** A file no data moves for this long is stopped and tried again. */
+  stallMs?: number;
+  /** After this long, an import lets another client account that is waiting go first (0: never). */
+  turnMs?: number;
+  /** Something moved: a step was recorded, or bytes arrived. */
+  onProgress?: () => void;
   /** The worker is shutting down: stops soon, leaving the job for the next worker. */
   signal?: AbortSignal;
   log?: (message: string) => void;
@@ -75,69 +89,144 @@ export type DriveCopyDeps = {
 
 /** The job was stopped by someone, or another worker has it: nothing more to do here. */
 class JobGone extends Error {}
-const pgCode = (e: unknown) => (e as { code?: string })?.code ?? (e as { cause?: { code?: string } })?.cause?.code;
 const pgMessage = (e: unknown) => ((e as { cause?: { message?: string } })?.cause?.message ?? (e as Error)?.message ?? "").slice(0, 300);
 
-/** Takes the next import waiting (or left by a worker that stopped) and works on it to the end. False: nothing to do. */
+/**
+ * A database step that may be sent again (the function answers the same the second time), tried up to `tries` times when
+ * the database is too slow, restarting or unreachable.
+ */
+async function steady<T>(deps: DriveCopyDeps, fn: (tx: UserTx) => Promise<T>, tries = 3): Promise<T> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let n = 1; ; n++) {
+    try {
+      const out = await deps.run(fn);
+      deps.onProgress?.();
+      return out;
+    } catch (error) {
+      if (n >= tries || !isDbHiccup(error) || deps.signal?.aborted) throw error;
+      await sleep(1000 * 3 ** (n - 1));
+    }
+  }
+}
+
+/** Takes the next import waiting (or left by a worker that stopped), or null. */
+export async function claimDriveJob(deps: Pick<DriveCopyDeps, "run" | "worker">): Promise<DriveJob | null> {
+  // A name of its own for each hold: an import this worker lost and took again isn't mistaken for the first time.
+  const worker = `${deps.worker.slice(0, 80)}/${randomUUID().slice(0, 8)}`;
+  const [row] = await deps.run((tx) => tx.execute<{ id: string; agency_id: string; sub_account_id: string; created_by: string; folder_id: string | null; sources: DriveSource[]; status: string }>(sql`select * from app.drive_claim_job(${worker})`));
+  return row ? { id: row.id, agencyId: row.agency_id, subAccountId: row.sub_account_id, createdBy: row.created_by, folderId: row.folder_id, sources: row.sources, status: row.status, worker } : null;
+}
+
+/** Takes the next import and works on it. False: nothing to do. */
 export async function runDriveImport(deps: DriveCopyDeps): Promise<boolean> {
+  const job = await claimDriveJob(deps);
+  if (job) await workDriveJob(deps, job);
+  return !!job;
+}
+
+/** Works on an import this worker took, to its end or until its turn is over. */
+export async function workDriveJob(given: DriveCopyDeps, job: DriveJob): Promise<void> {
+  const deps: DriveCopyDeps = { ...given, worker: job.worker };
   const { run, worker, log = () => undefined } = deps;
-  const [row] = await run((tx) => tx.execute<{ id: string; agency_id: string; sub_account_id: string; created_by: string; folder_id: string | null; sources: DriveSource[]; status: string }>(sql`select * from app.drive_claim_job(${worker})`));
-  if (!row) return false;
-  const job: DriveJob = { id: row.id, agencyId: row.agency_id, subAccountId: row.sub_account_id, createdBy: row.created_by, folderId: row.folder_id, sources: row.sources, status: row.status };
   log(`import ${job.id}: ${job.status}`);
 
   const gone = new AbortController();
   const signal = deps.signal ? AbortSignal.any([gone.signal, deps.signal]) : gone.signal;
-  // Two minutes' hold, renewed every 30 seconds; a "no" means the import was stopped or taken over.
+  // Two minutes' hold, renewed every 30 seconds; a "no" means the import was stopped or taken over. One at a time: on a
+  // slow database, renewals would otherwise pile up and take every connection.
+  let beating = false;
   const beat = setInterval(() => {
-    void run((tx) => tx.execute<{ ok: boolean }>(sql`select app.drive_heartbeat(${job.id}::uuid, ${worker}) as ok`))
+    if (beating) return;
+    beating = true;
+    void (deps.beat ?? run)((tx) => tx.execute<{ ok: boolean }>(sql`select app.drive_heartbeat(${job.id}::uuid, ${worker}) as ok`))
       .then(([r]) => r?.ok === false && gone.abort(new JobGone()))
-      .catch(() => undefined);
+      .catch((e: unknown) => log(`import ${job.id}: couldn't renew the hold (${pgCode(e) ?? "error"})`))
+      .finally(() => (beating = false));
   }, deps.heartbeatMs ?? 30_000);
+  /** Gives the import back now instead of when its hold runs out. Nothing happens when it isn't ours any more. */
+  const release = (waitSeconds: number) => {
+    clearInterval(beat);
+    return steady(deps, (tx) => tx.execute(sql`select app.drive_release_job(${job.id}::uuid, ${worker}, ${waitSeconds}::int)`), 2).catch(() => undefined);
+  };
 
   try {
     const api = await connect(deps, job);
     if (job.status === "scanning") {
       await scan(deps, job, api, signal);
-      await run((tx) => tx.execute(sql`select app.drive_scan_done(${job.id}::uuid, ${worker})`));
+      await steady(deps, (tx) => tx.execute(sql`select app.drive_scan_done(${job.id}::uuid, ${worker})`));
     }
     let failure: unknown = null;
-    const lane = async () => {
+    let turnOver = false;
+    const began = Date.now();
+    let askedAt = began;
+    const checkTurn = async () => {
+      if (!deps.turnMs || turnOver || Date.now() - began < deps.turnMs || Date.now() - askedAt < Math.min(30_000, deps.turnMs)) return;
+      askedAt = Date.now();
+      const [r] = await steady(deps, (tx) => tx.execute<{ yes: boolean }>(sql`select app.drive_others_waiting(${job.id}::uuid) as yes`));
+      turnOver ||= !!r?.yes;
+    };
+    const none = new AbortController();
+    const lane = async (first: boolean) => {
       while (!failure && !signal.aborted) {
-        const [item] = await run((tx) => tx.execute<Item>(sql`select * from app.drive_next_item(${job.id}::uuid, ${worker})`));
-        if (!item) return;
-        await copyItem(deps, job, api, item, signal);
+        await checkTurn();
+        if (turnOver) return;
+        // Waiting for a slot ends when there's nothing left to start.
+        const back = first ? undefined : await deps.extraFiles?.take(1, AbortSignal.any([signal, none.signal])).catch(() => null);
+        if (back === null) return;
+        try {
+          if (failure || turnOver) return;
+          // Not sent twice: if the answer is lost, the file goes back in line when the import is let go.
+          const [item] = await run((tx) => tx.execute<Item>(sql`select * from app.drive_next_item(${job.id}::uuid, ${worker})`));
+          deps.onProgress?.();
+          if (!item) return none.abort();
+          await copyItem(deps, job, api, item, signal);
+        } finally {
+          back?.();
+        }
       }
     };
-    await Promise.all(Array.from({ length: deps.files ?? 3 }, () => lane().catch((e: unknown) => void (failure ??= e))));
+    await Promise.all(Array.from({ length: deps.files ?? 3 }, (_, n) => lane(n === 0).catch((e: unknown) => void (failure ??= e))));
     if (failure) throw failure;
     signal.throwIfAborted();
-    await run((tx) => tx.execute(sql`select app.drive_finish_job(${job.id}::uuid, ${worker})`));
+    // A file that failed just as the other lanes ran out went back in line.
+    if (!turnOver) await lane(true);
+    signal.throwIfAborted();
+    if (turnOver) {
+      await release(0);
+      return log(`import ${job.id}: lets other clients' imports go first`);
+    }
+    await steady(deps, (tx) => tx.execute(sql`select app.drive_finish_job(${job.id}::uuid, ${worker})`));
     log(`import ${job.id}: finished`);
   } catch (error) {
     if (signal.aborted || error instanceof JobGone || pgCode(error) === "55000") {
-      log(`import ${job.id}: let go`);
-      return true;
+      if (!deps.signal?.aborted) await release(0);
+      return log(`import ${job.id}: let go`);
     }
     const lost = error instanceof DriveError && error.code === "token";
-    if (lost) await run((tx) => tx.execute(sql`select app.drive_connection_error(${job.createdBy}::uuid, ${DRIVE_RECONNECT})`));
-    if (error instanceof DriveError || pgCode(error) === "42501") {
-      // What was copied stays, and is skipped when the import is run again.
-      const reason = lost ? `${DRIVE_RECONNECT} Then run the import again: files already copied are skipped.` : error instanceof DriveError ? error.message : "The person who started this import can no longer add files to this Library";
-      await run((tx) => tx.execute(sql`select app.drive_finish_job(${job.id}::uuid, ${worker}, ${reason})`)).catch(() => undefined);
-      log(`import ${job.id}: ended early (${reason})`);
-      return true;
+    try {
+      if (lost) await steady(deps, (tx) => tx.execute(sql`select app.drive_connection_error(${job.createdBy}::uuid, ${DRIVE_RECONNECT})`));
+      if (error instanceof DriveError || pgCode(error) === "42501") {
+        // What was copied stays, and is skipped when the import is run again.
+        const reason = lost ? `${DRIVE_RECONNECT} Then run the import again: files already copied are skipped.` : error instanceof DriveError ? error.message : "The person who started this import can no longer add files to this Library";
+        await steady(deps, (tx) => tx.execute(sql`select app.drive_finish_job(${job.id}::uuid, ${worker}, ${reason})`));
+        return log(`import ${job.id}: ended early (${reason})`);
+      }
+    } catch (e) {
+      if (pgCode(e) === "55000") return log(`import ${job.id}: let go`);
+      await release(30);
+      throw e;
     }
-    // The database or R2 couldn't be reached: the hold runs out and the import carries on by itself.
+    // The database or R2 couldn't be reached: given back, it carries on by itself in half a minute. If that can't be
+    // recorded either, its hold runs out.
+    await release(30);
     throw error;
   } finally {
     clearInterval(beat);
   }
-  return true;
 }
 
 async function connect(deps: DriveCopyDeps, job: DriveJob): Promise<DriveApi> {
-  const [c] = await deps.run((tx) => tx.execute<{ refresh_token_encrypted: string }>(sql`select * from app.drive_token(${job.createdBy}::uuid)`));
+  const [c] = await steady(deps, (tx) => tx.execute<{ refresh_token_encrypted: string }>(sql`select * from app.drive_token(${job.createdBy}::uuid)`));
   if (!c) throw new DriveError(DRIVE_RECONNECT, "token");
   const refresh = decryptSecret(c.refresh_token_encrypted);
   let held: Promise<{ token: string; expiresAt: number }> | null = null;
@@ -154,9 +243,10 @@ async function connect(deps: DriveCopyDeps, job: DriveJob): Promise<DriveApi> {
 
 /** Lists everything picked, folder by folder, making the Library folders on the way. Running it again adds nothing twice. */
 async function scan(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, signal: AbortSignal) {
-  const { run, worker } = deps;
+  const { worker } = deps;
   const add = async (items: NewItem[]) => {
-    if (items.length) await run((tx) => tx.execute(sql`select app.drive_add_items(${job.id}::uuid, ${worker}, ${JSON.stringify(items)}::jsonb)`));
+    deps.onProgress?.();
+    if (items.length) await steady(deps, (tx) => tx.execute(sql`select app.drive_add_items(${job.id}::uuid, ${worker}, ${JSON.stringify(items)}::jsonb)`));
   };
   const entry = (f: Pick<DriveFile, "id" | "name" | "mimeType" | "size" | "md5Checksum" | "modifiedTime" | "capabilities">, path: string[], folderId: string | null, skip = driveSkipReason(f)): NewItem => ({
     id: f.id,
@@ -208,7 +298,7 @@ async function scan(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, signal: A
   await add(top);
   for (let next = queue.shift(); next; next = queue.shift()) {
     const { id, path } = next;
-    const [made] = await run((tx) => tx.execute<{ id: string }>(sql`select app.drive_ensure_folder(${job.id}::uuid, ${worker}, array(select jsonb_array_elements_text(${JSON.stringify(path)}::jsonb))) as id`));
+    const [made] = await steady(deps, (tx) => tx.execute<{ id: string }>(sql`select app.drive_ensure_folder(${job.id}::uuid, ${worker}, array(select jsonb_array_elements_text(${JSON.stringify(path)}::jsonb))) as id`));
     let pageToken: string | undefined;
     do {
       signal.throwIfAborted();
@@ -227,44 +317,69 @@ async function scan(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, signal: A
 /** A file that can't be copied, and won't be by trying again. */
 class Skip extends Error {}
 
-async function copyItem(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, item: Item, signal: AbortSignal) {
-  const { run, worker, r2, log = () => undefined } = deps;
-  const upload = { path: item.path, id: item.upload_id };
-  const stop = (status: "skipped" | "failed", reason: string, retry = false, keep = false) =>
-    run((tx) => tx.execute(sql`select app.drive_item_stop(${item.id}::uuid, ${worker}, ${status}, ${reason}, ${retry}, ${keep})`));
+/** Why a file couldn't be copied this time, for the person who looks at the import. */
+function failReason(error: unknown): string {
+  if (error instanceof DriveError) return error.message;
+  if (error instanceof Stalled) return `${error.message}, so its copy was stopped. Run the import again to copy it`;
+  if (pgCode(error) === DB_TIMEOUT || isDbHiccup(error)) return "The CRM's database was too busy to record it. Run the import again to copy it";
+  return "The copy was interrupted. Run the import again to copy it";
+}
+
+type Upload = { path: string | null; id: string | null };
+/** One file on its way: its clock, and the signal that ends it (the import's or the clock's). */
+type Going = { clock: StallClock; signal: AbortSignal };
+
+async function copyItem(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, item: Item, jobSignal: AbortSignal) {
+  const { worker, r2, log = () => undefined } = deps;
+  const upload: Upload = { path: item.path, id: item.upload_id };
   const drop = async () => {
     if (!upload.path) return;
     const bucket = bucketOf(upload.path);
     if (upload.id) await r2.abortMultipart(bucket, upload.path, upload.id).catch(() => undefined);
     await r2.remove(bucket, [upload.path]).catch(() => undefined);
   };
+  /** Only once the database says it's over for this file are its bytes removed: until then a Library row may list them. */
+  const stop = async (status: "skipped" | "failed", reason: string, retry = false) => {
+    const [r] = await steady(deps, (tx) => tx.execute<{ now: string | null }>(sql`select app.drive_item_stop(${item.id}::uuid, ${worker}, ${status}, ${reason}, ${retry}, ${retry}) as now`));
+    if (r?.now === "skipped" || r?.now === "failed") await drop();
+  };
+  const clock = new StallClock(deps.stallMs ?? 150_000, deps.onProgress);
+  const going: Going = { clock, signal: AbortSignal.any([jobSignal, clock.signal]) };
   try {
     // It keeps bringing the worker down (or every try ended with it): not again.
-    if (item.attempts > 5) throw new Skip("It couldn't be copied after several tries");
-    const got = DRIVE_EXPORTS[item.drive_mime] ? await copyExport(deps, job, api, item, upload, signal) : await copyBinary(deps, job, api, item, upload, signal);
-    const look = await inspectFile(r2Reader(r2, got.type.bucket, got.path, got.size), got.type);
+    if (item.attempts > 5) return await stop("failed", "It couldn't be copied after several tries");
+    const copy = async () => {
+      const got = DRIVE_EXPORTS[item.drive_mime] ? await copyExport(deps, job, api, item, upload, going) : await copyBinary(deps, job, api, item, upload, going);
+      // A picture may be read whole to find its size.
+      const memory = got.type.mime.startsWith("image/") ? Math.min(3, Math.ceil(got.size / MULTIPART.partBytes)) : 1;
+      const look = await clock.holding(deps.buffers, memory, going.signal, () => inspectFile(r2Reader(r2, got.type.bucket, got.path, got.size), got.type));
+      return { ...got, look };
+    };
+    const { look, ...got } = await untilAborted(copy(), going.signal);
     if (look.problem !== null) throw new Skip(look.problem);
-    await run((tx) =>
+    // Each try has its own time limit. Sent again after a lost answer, it gives the row that is there.
+    clock.end();
+    await steady(deps, (tx) =>
       tx.execute(sql`select app.drive_item_copied(${item.id}::uuid, ${worker}, ${got.path}, ${got.name}, ${got.type.mime}, ${got.type.bucket}, ${got.size}::bigint, ${look.width}::int, ${look.height}::int)`),
     );
   } catch (error) {
     // Stopped or taken over: the parts stay for whoever carries on (R2 drops them after a week).
-    if (signal.aborted || pgCode(error) === "55000") throw new JobGone();
+    if (jobSignal.aborted || pgCode(error) === "55000") throw new JobGone();
     if (error instanceof DriveError && error.code === "token") throw error;
     if (error instanceof Skip || (error instanceof DriveError && (error.code === "missing" || error.code === "blocked"))) {
-      await drop();
       await stop("skipped", error.message);
     } else if (pgCode(error) === "22023") {
       // The storage limit, reached while this one was on its way.
-      await drop();
       await stop("skipped", pgMessage(error));
     } else if (pgCode(error) === "42501") {
       await drop();
       throw error;
     } else {
-      log(`file ${item.id}: ${error instanceof Error ? error.message.slice(0, 200) : "error"}`);
-      await stop("failed", error instanceof DriveError ? error.message : "The copy was interrupted. Run the import again to copy it", true, true);
+      log(`file ${item.id}, try ${item.attempts}: ${error instanceof Error ? error.message.slice(0, 200) : "error"}`);
+      await stop("failed", failReason(error), true);
     }
+  } finally {
+    clock.end();
   }
 }
 
@@ -274,38 +389,59 @@ const bucketOf = (path: string) => (path.split("/")[1] === "docs" ? "library" : 
 type Copied = { path: string; name: string; type: FileType; size: number };
 
 async function roomFor(deps: DriveCopyDeps, job: DriveJob, bytes: number) {
-  const [r] = await deps.run((tx) => tx.execute<{ why: string | null }>(sql`select app.drive_room(${job.id}::uuid, ${bytes}::bigint) as why`));
+  const [r] = await steady(deps, (tx) => tx.execute<{ why: string | null }>(sql`select app.drive_room(${job.id}::uuid, ${bytes}::bigint) as why`));
   if (r?.why) throw new Skip(r.why);
 }
 const saveProgress = (deps: DriveCopyDeps, item: Item, path: string, uploadId: string | null, bytes: number, size: number | null = null) =>
-  deps.run((tx) => tx.execute(sql`select app.drive_item_progress(${item.id}::uuid, ${deps.worker}, ${path}, ${uploadId}, ${bytes}::bigint, ${size}::bigint)`));
+  steady(deps, (tx) => tx.execute(sql`select app.drive_item_progress(${item.id}::uuid, ${deps.worker}, ${path}, ${uploadId}, ${bytes}::bigint, ${size}::bigint)`));
+
+/** How often a file's progress is written down: often enough to watch, seldom enough not to be felt in the CRM. */
+const SAVE_EVERY = 5000;
+/** The most parts streamToR2 has in memory: three on their way and the next one filling. */
+const STREAM_PARTS = 4;
 
 /** Exports can't be asked for in parts, so one that's cut off starts again. */
-async function copyExport(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, item: Item, upload: { path: string | null; id: string | null }, signal: AbortSignal): Promise<Copied> {
+async function copyExport(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, item: Item, upload: Upload, { clock, signal }: Going): Promise<Copied> {
   const to = DRIVE_EXPORTS[item.drive_mime]!;
   await roomFor(deps, job, 0);
   const type = fileTypeOf(`f.${to.ext}`);
   const path = newLibraryPath(job.subAccountId, type, "other");
+  // The new place is written down first, so a late answer about the last try's file can't count; then that one goes.
+  await saveProgress(deps, item, path, null, 0);
+  const before = upload.path;
   upload.path = path;
   upload.id = null;
-  const body = await api.export(item.drive_file_id, to.mime, signal);
-  let sent = 0;
-  const counted = async function* () {
-    for await (const part of pieces(body, deps.partBytes ?? MULTIPART.partBytes)) {
-      yield part;
-      sent += part.length;
-      await saveProgress(deps, item, path, null, sent);
-    }
-  };
-  const { size } = await streamToR2(deps.r2, { kind: type.bucket, key: path, mime: type.mime }, counted());
+  if (before) await deps.r2.remove(bucketOf(before), [before]).catch(() => undefined);
+  const { size } = await clock.holding(deps.buffers, STREAM_PARTS, signal, async () => {
+    const body = await api.export(item.drive_file_id, to.mime, signal);
+    const heard = async function* () {
+      for await (const chunk of body) {
+        clock.moved(chunk.length);
+        yield chunk;
+      }
+    };
+    let sent = 0;
+    const counted = async function* () {
+      let savedAt = Date.now();
+      for await (const part of pieces(heard(), deps.partBytes ?? MULTIPART.partBytes)) {
+        yield part;
+        clock.touch();
+        sent += part.length;
+        if (Date.now() - savedAt < SAVE_EVERY) continue;
+        savedAt = Date.now();
+        await saveProgress(deps, item, path, null, sent);
+      }
+    };
+    return streamToR2(deps.r2, { kind: type.bucket, key: path, mime: type.mime }, counted(), { signal });
+  });
   return { path, name: driveFileName(item.name, type, to.ext), type, size };
 }
 
 /** Any other file, in parts, several at a time; parts that arrived before are kept. */
-async function copyBinary(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, item: Item, upload: { path: string | null; id: string | null }, signal: AbortSignal): Promise<Copied> {
+async function copyBinary(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, item: Item, upload: Upload, { clock, signal }: Going): Promise<Copied> {
   const { r2 } = deps;
   const id = item.drive_file_id;
-  const meta = await api.get(id);
+  const meta = await api.get(id, undefined, signal);
   const changed = () => new Skip("It changed in Drive during the import. Run the import again to copy it");
   if (meta.trashed) throw new Skip("It was deleted in Drive");
   if (driveVersion(meta) !== item.version) throw changed();
@@ -316,11 +452,21 @@ async function copyBinary(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, ite
   const partBytes = deps.partBytes ?? MULTIPART.partBytes;
   const count = Math.ceil(size / partBytes);
   const lengthOf = (n: number) => Math.min(partBytes, size - (n - 1) * partBytes);
-  const read = (n: number) => api.range(id, (n - 1) * partBytes, (n - 1) * partBytes + lengthOf(n), signal);
+  const read = (n: number) => api.range(id, (n - 1) * partBytes, (n - 1) * partBytes + lengthOf(n), signal, clock.moved);
+  /** Runs with room for one part in memory. */
+  const withPart = <T>(fn: () => Promise<T>) => clock.holding(deps.buffers, 1, signal, fn);
 
   let type: FileType | null = null;
   const done = new Map<number, R2Part>();
-  let first: Uint8Array | null = null;
+  const send = async (bucket: FileType["bucket"], n: number, bytes: Uint8Array): Promise<R2Part> => {
+    const put = () => r2.uploadPart(bucket, upload.path!, upload.id!, n, bytes, signal);
+    const etag = await put().catch((e: unknown) => {
+      if (signal.aborted) throw e;
+      return put();
+    });
+    clock.touch();
+    return { partNumber: n, etag, size: bytes.length };
+  };
   if (upload.path && upload.id) {
     const bucket = bucketOf(upload.path);
     const parts = await r2.listParts(bucket, upload.path, upload.id);
@@ -332,11 +478,18 @@ async function copyBinary(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, ite
     } else if ((await r2.head(bucket, upload.path))?.size === size) return { path: upload.path, name: driveFileName(item.name, settled), type: settled, size };
   }
   if (!type) {
-    first = await read(1);
-    const head = Buffer.from(first.buffer, first.byteOffset, first.byteLength);
-    type = detectFileType(item.name, item.drive_mime, sniffMedia(head)?.mime ?? sniffLibraryDocument(first, item.name));
-    upload.path = newLibraryPath(job.subAccountId, type, "other");
-    upload.id = await r2.startMultipart(type.bucket, upload.path, r2FileHeaders(type.mime));
+    // The first part says what the file is, and goes up at once, so it isn't kept while others wait for room.
+    type = await withPart(async () => {
+      const first = await read(1);
+      const head = Buffer.from(first.buffer, first.byteOffset, first.byteLength);
+      const t = detectFileType(item.name, item.drive_mime, sniffMedia(head)?.mime ?? sniffLibraryDocument(first, item.name));
+      signal.throwIfAborted();
+      upload.path = newLibraryPath(job.subAccountId, t, "other");
+      upload.id = await r2.startMultipart(t.bucket, upload.path, r2FileHeaders(t.mime));
+      await saveProgress(deps, item, upload.path, upload.id, 0, size);
+      done.set(1, await send(t.bucket, 1, first));
+      return t;
+    });
   }
   const { bucket } = type;
   const path = upload.path!;
@@ -353,12 +506,10 @@ async function copyBinary(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, ite
       while (done.has(next)) next++;
       if (next > count) return;
       const n = next++;
-      const bytes = n === 1 && first ? first : await read(n);
-      if (n === 1) first = null;
-      const etag = await r2.uploadPart(bucket, path, uploadId, n, bytes).catch(() => r2.uploadPart(bucket, path, uploadId, n, bytes));
-      done.set(n, { partNumber: n, etag, size: bytes.length });
-      sent += bytes.length;
-      if (Date.now() - savedAt > 2000) {
+      const part = await withPart(async () => send(bucket, n, await read(n)));
+      done.set(n, part);
+      sent += part.size;
+      if (Date.now() - savedAt > SAVE_EVERY) {
         savedAt = Date.now();
         await saveProgress(deps, item, path, uploadId, sent, size);
       }
@@ -367,7 +518,8 @@ async function copyBinary(deps: DriveCopyDeps, job: DriveJob, api: DriveApi, ite
   await Promise.all(Array.from({ length: Math.min(deps.parts ?? 3, count) }, () => lane().catch((e: unknown) => void (failure ??= e))));
   if (failure) throw failure;
   // Parts read minutes (or a restart) apart must be of the same file.
-  if (count > 1 && driveVersion(await api.get(id)) !== item.version) throw changed();
+  if (count > 1 && driveVersion(await api.get(id, undefined, signal)) !== item.version) throw changed();
+  signal.throwIfAborted();
   await r2.completeMultipart(bucket, path, uploadId, [...done.values()].sort((a, b) => a.partNumber - b.partNumber));
   return { path, name: driveFileName(item.name, type), type, size };
 }

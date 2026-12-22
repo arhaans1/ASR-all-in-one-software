@@ -325,7 +325,7 @@ export const domains = pgTable(
     ...tenantColumns,
     hostname: text("hostname").notNull().unique(),
     homePageId: uuid("home_page_id").references(() => pages.id, { onDelete: "set null" }),
-    /** pending: added here; active: DNS verified and HTTPS ready; error: see statusDetail. */
+    /** pending: waiting for DNS; issuing_ssl: DNS verified, no valid certificate yet; active: DNS verified and HTTPS ready; error: see statusDetail. */
     status: text("status").notNull().default("pending"),
     statusDetail: text("status_detail"),
     /** Extra DNS records the host asked for (e.g. a TXT record proving ownership). */
@@ -359,7 +359,7 @@ export const domains = pgTable(
       columns: [t.subAccountId, t.agencyId],
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
-    check("domains_status_check", sql`${t.status} in ('pending', 'active', 'error')`),
+    check("domains_status_check", sql`${t.status} in ('pending', 'issuing_ssl', 'active', 'error')`),
     check("domains_hostname_check", sql`${t.hostname} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
     index("domains_sub_account_idx").on(t.subAccountId),
   ],

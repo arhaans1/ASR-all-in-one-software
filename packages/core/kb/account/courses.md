@@ -280,7 +280,7 @@ Your portal can open at your own address, like **learn.yourbusiness.com**, inste
 
 1. Type the domain under **Portal domain** and click **Connect domain**.
 2. Add the DNS record shown (copy each part with its button) where you manage your domain's DNS, for example GoDaddy, Hostinger or Cloudflare.
-3. Click **Check now**. When it says **Connected**, your portal opens at that address, and the link at the top of the tab (and on **Overview**) uses it.
+3. Click **Check now**. It may show **Issuing SSL certificate** for 1–5 minutes first. When it says **Connected**, your portal opens at that address, and the link at the top of the tab (and on **Overview**) uses it.
 
 Good to know:
 

@@ -176,7 +176,7 @@ export async function streamToR2(
   r2: Pick<R2Client, "startMultipart" | "uploadPart" | "completeMultipart" | "abortMultipart">,
   to: { kind: R2Kind; key: string; mime: string },
   parts: AsyncIterable<Uint8Array>,
-  opts: { maxBytes?: number; deadline?: number; tooSlow?: string } = {},
+  opts: { maxBytes?: number; deadline?: number; tooSlow?: string; signal?: AbortSignal } = {},
 ): Promise<{ size: number; sha256: string }> {
   const uploadId = await r2.startMultipart(to.kind, to.key, r2FileHeaders(to.mime));
   const done: R2Part[] = [];
@@ -194,8 +194,8 @@ export async function streamToR2(
       hash.update(part);
       const partNumber = ++n;
       const job: Promise<void> = r2
-        .uploadPart(to.kind, to.key, uploadId, partNumber, part)
-        .catch(() => r2.uploadPart(to.kind, to.key, uploadId, partNumber, part))
+        .uploadPart(to.kind, to.key, uploadId, partNumber, part, opts.signal)
+        .catch(() => r2.uploadPart(to.kind, to.key, uploadId, partNumber, part, opts.signal))
         .then((etag) => void done.push({ partNumber, etag, size: part.length }))
         .catch((e: unknown) => void (failure = e))
         .finally(() => running.delete(job));
@@ -204,6 +204,7 @@ export async function streamToR2(
     }
     await Promise.all(running);
     if (failure) throw failure;
+    opts.signal?.throwIfAborted();
     if (!size) throw new UserFacingError("That file is empty.");
     await r2.completeMultipart(to.kind, to.key, uploadId, done.sort((a, b) => a.partNumber - b.partNumber));
     return { size, sha256: hash.digest("hex") };

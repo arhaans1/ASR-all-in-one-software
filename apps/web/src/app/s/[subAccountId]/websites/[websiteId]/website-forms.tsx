@@ -1,5 +1,6 @@
 "use client";
 
+import { domainStatus } from "@/lib/domain-status";
 import { Globe, Loader2, Rocket, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
@@ -240,12 +241,6 @@ export function SiteSettingsForm({
   );
 }
 
-const STATUS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
-  active: { label: "Connected", tone: "success" },
-  pending: { label: "Waiting for DNS", tone: "warning" },
-  error: { label: "Problem", tone: "danger" },
-};
-
 /** The site's domain: its root opens the home page and every page lives at domain/<address>. */
 export function DomainForm({
   subAccountId,
@@ -264,7 +259,7 @@ export function DomainForm({
 }) {
   const { busy, run } = useRun();
   const current = domains.find((d) => d.id === domainId) ?? null;
-  const st = current ? (STATUS[current.status] ?? { label: current.status, tone: "neutral" as const }) : null;
+  const st = current ? domainStatus(current.status) : null;
   return (
     <div className="max-w-2xl space-y-6">
       <Card>
@@ -307,7 +302,7 @@ export function DomainForm({
                     .map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.hostname}
-                        {d.status !== "active" ? " (waiting for DNS)" : ""}
+                        {d.status === "active" ? "" : d.status === "issuing_ssl" ? " (issuing SSL certificate)" : " (waiting for DNS)"}
                       </option>
                     ))}
                 </Select>

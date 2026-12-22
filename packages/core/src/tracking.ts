@@ -608,7 +608,8 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     // In a pop-up or embed the page that counts is the one around the frame (its address came with #asr_trk); anywhere
     // else this page, without forms.js's internal parameters.
     "var P=null;try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h){var po=rd(h[1]);put(po);if(po&&typeof po.event_source_url==='string'&&/^https?:/.test(po.event_source_url))P=po.event_source_url}}catch(x){}" +
-    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){if(q.has(k))q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
+    // A custom page in its frame on the isolated pages host (docs/FUNNELS.md "The pages host") knows its own address.
+    "function here(){if(w.asrFrame&&w.asrFrame.url)return w.asrFrame.url;try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){if(q.has(k))q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     // A visitor who sent a form here in the last 90 days (identify below).

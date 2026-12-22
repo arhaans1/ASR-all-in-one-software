@@ -48,13 +48,18 @@ export function idleTimeout(env: string | undefined = process.env.DB_IDLE_TIMEOU
   return Number.isFinite(n) && n >= 5 && n <= 600 ? n : DEFAULT_IDLE_TIMEOUT;
 }
 
-export function createDatabase(url: string, options: { max?: number } = {}): Database {
+/** `keepAlive`: seconds of silence before the system checks that the other end is still there; `connectTimeout`: seconds. */
+export type DatabaseOptions = { max?: number; keepAlive?: number; connectTimeout?: number; idleTimeout?: number };
+
+export function createDatabase(url: string, options: DatabaseOptions = {}): Database {
   const client = postgres(url, {
     // Supabase's transaction pooler (port 6543) does not support prepared statements. patches/postgres@3.4.9.patch
     // remembers each query's parameter types instead, so a repeated query takes one round trip (docs/ARCHITECTURE.md).
     prepare: false,
     max: options.max ?? poolMax(),
-    idle_timeout: idleTimeout(),
+    idle_timeout: options.idleTimeout ?? idleTimeout(),
+    ...(options.keepAlive ? { keep_alive: options.keepAlive } : {}),
+    ...(options.connectTimeout ? { connect_timeout: options.connectTimeout } : {}),
   });
   return drizzle(client);
 }
@@ -108,15 +113,22 @@ export async function withAnon<T>(db: Database, fn: (tx: UserTx) => Promise<T>):
   });
 }
 
+/** Limits the database itself keeps for one transaction (milliseconds): a statement, waiting for a lock, and silence from us. */
+export type TxLimits = { statementMs: number; lockMs: number; idleMs: number };
+
 /**
  * Run trusted server-side steps as `app_service`: reading a client's encrypted payment keys,
  * recording checkouts and applying payment/billing events after a verified webhook or provider
  * check. Never call it with unverified input deciding what changes. No tables are readable.
  */
-export async function withService<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+export async function withService<T>(db: Database, fn: (tx: UserTx) => Promise<T>, limits?: TxLimits): Promise<T> {
+  // In the same statement, for this transaction only.
+  const kept = limits
+    ? sql`, set_config('statement_timeout', ${String(limits.statementMs)}, true), set_config('lock_timeout', ${String(limits.lockMs)}, true), set_config('idle_in_transaction_session_timeout', ${String(limits.idleMs)}, true)`
+    : sql``;
   return db.transaction(async (tx) => {
     // One statement, as in withUser. Assuming app_service is still checked the same way: only logins granted it can.
-    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)`);
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)${kept}`);
     return fn(tx);
   });
 }
