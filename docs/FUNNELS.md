@@ -682,7 +682,8 @@ default (`expires_hours`, at most 168).
   pages they can read.
 - The page is read with `app.preview_page` (trusted server step) once the link checks out; the proxy lets `/preview`
   through without a session only when the request carries `pt`. Website (HTML) pages are served as written at
-  `/preview/<account>/<page>/html` in the same sandbox as when published, without tracking. Both are `noindex`.
+  `/preview/<account>/<page>/html` in the same sandbox as when published (on the pages host when there is one, see
+  "The pages host"), without tracking. Both are `noindex`.
 - Expired or changed links show "This preview link has expired". Forms, bookings and order forms on a preview are
   real, as in the signed-in preview.
 
@@ -718,7 +719,9 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
     the client's domain, where the Pixel's cookies belong to the client's site.
   - Website (HTML) pages (`/site/…`) always get the code injected into the document (before
     `</head>` / `</body>`), inside the CSP sandbox. On the client's own verified domain the sandbox adds
-    `allow-same-origin` so tracking cookies work; on app hosts it stays opaque (`SITE_SANDBOX`).
+    `allow-same-origin` (and `allow-presentation`) so tracking cookies and video players work
+    (`SITE_SANDBOX_CLIENT_DOMAIN`). On app hosts the page runs on the isolated pages host the same way ("The pages host"),
+    or stays opaque (`SITE_SANDBOX`) when none is set up.
   - For Meta, the domain should also be verified in Business Settings → Brand safety → Domains.
 - **Native tracker:** every public page also sets the first-party tracking cookies and fills the forms' tracking (see FORMS.md → Tracking). It needs no Pixel and runs on app addresses too.
 - Visitors' pages read all this through `app.published_page_tracking(page_id)` (anon, published pages
@@ -878,7 +881,7 @@ browser (Pixel) with the same event id, so Meta counts each once.
     hashes before the Lead fires, so the browser and server events carry the same person and external_id. In a pop-up or
     embed the frame passes them to the page around it (`asr:form:submitted`). The Pixel's own init reads the stored
     hashes on later pages (`pixelSnippet`), so edge-cached pages stay the same for everyone. Website (HTML) pages at the
-    app's address run in an opaque-origin sandbox without storage, so nothing is kept there; on the client's own domain
+    app's address run in an opaque-origin sandbox without storage (on the pages host: storage in memory), so nothing is kept there; on the client's own domain
     the sandbox allows the site's origin and they keep it like any page. Plain website form posts (no script) get no
     advanced matching.
   - **Bookings** do the same: the booking reply (`/api/book/<calendar>`, booking widgets and booking.js) carries `am` and
@@ -1328,7 +1331,8 @@ by an AI app (through MCP) or pasted in. They live under Pages with an "HTML" la
   the client's domain there (`app.published_page_kind`, cached 30 s). The response carries a
   `Content-Security-Policy: sandbox …` header: the page runs as an opaque origin, so its scripts can't
   read the app's cookies or call the app as the signed-in person, while links, forms, popups and
-  scripts still work. The app's own previews use the same sandbox in an iframe.
+  scripts still work. The app's own previews use the same sandbox in an iframe. With the pages host set up, pages at the
+  app's addresses get a real origin there instead (next section).
 - **Forms:** `<form method="post" action="{{form_action}}">` (it becomes `/api/forms/site/<page>`).
   Fields named `name` (or `first_name` / `last_name`), `email` and `phone` (also `mobile`,
   `whatsapp`…) fill the contact; any other fields are saved as a note. Email or phone is required.
@@ -1349,6 +1353,58 @@ by an AI app (through MCP) or pasted in. They live under Pages with an "HTML" la
 Section pages can hold your own HTML too: the **Custom code** section (sandboxed frame, as tall as its content;
 custom forms and pop-up buttons work inside it). Buttons on section pages linking to `#popup:<form id>` open that
 form in a pop-up (plain `#popup` still opens the page's own popup form). See docs/CUSTOM-PAGES.md.
+
+## The pages host
+
+A sandbox reaches every frame inside the page, so in the opaque sandbox the Vimeo and YouTube players have no origin
+either and stay blank. `allow-same-origin` on the app's own address would fix that and hand the page's scripts the app's
+sign-in. So custom HTML at the app's addresses runs on a host of its own, on a **separate registrable domain** without any
+cookie of the app: `PUBLIC_PAGES_ORIGIN`, e.g. `https://pages.asrcdn.com`. Clients' own domains don't need it.
+
+**Setting it up** (in this order; until the last step nothing changes):
+1. Add `pages.asrcdn.com` to the app's Vercel project (Domains) and the DNS record Vercel asks for in Cloudflare
+   (DNS only, or proxied with the Host header left as it is). No redirect to or from another domain.
+2. Check that `https://pages.asrcdn.com/` answers with a valid certificate.
+3. Set `PUBLIC_PAGES_ORIGIN=https://pages.asrcdn.com` in Vercel's settings and **redeploy**: the browser's half and the
+   host's rewrites are written in at build time. `NEXT_PUBLIC_PAGES_ORIGIN` works as another name for it.
+   `https://pages.asrcdn.com/login` must answer 404.
+
+To turn it off, unset it (or set it to `off`) and redeploy. Never put this host in `APP_URL` or `APP_HOSTNAMES`. The setting is
+ignored (`parsePagesOrigin` in `apps/web/src/lib/pages-origin.ts`) when it isn't https, is a host of the app or
+`*.vercel.app`, or shares a parent domain with one (`pages.asrmediapro.com` could share cookies with
+`crm.asrmediapro.com`): pages then keep the opaque sandbox. Locally: `http://pages.localhost:<port>` with the app on
+`http://localhost:<port>`.
+
+**How a visit works.** Addresses stay the same. `/p/<account>/<slug>` on an app host (or an agency's app domain) answers with
+a shell (`lib/page-shell.ts`): the page's title, description, link preview and icons written again from their values, and
+one full-window frame of `<pages host>/site/<account>/<slug>` with the visitor's query string. Nothing else of the page
+reaches the app's address; the shell's CSP allows only its own script. The frame's address also carries `asr_fr`
+(`lib/pages-frame.ts`): the page's own address, the referrer and the visit's tracking, since the app's cookies don't
+exist there; that's what keeps split tests, UTMs and `fbc` / `fbp` right. A script at the top of the page takes the parameter out
+of the address again and offers `window.asrFrame` (`url`, `out(href)`, `go(href)`), which the tracker, forms.js and
+booking.js use. Links and plain forms open in the whole window at the app's address; `#anchors` stay; a plain form's
+redirect and a script's `location.href = …` ask the shell to go there (`asr:navigate`). When another website frames
+`/p/…`, the page is served in the opaque sandbox as before, because the pages host may only be framed by the app.
+
+**What the host answers** (`lib/pages-host.ts`, `pagesHostRewrites` in `next.config.ts`): an allowlist. `/site/…`,
+`/preview/…/html` with a signed link, `/f`, `/book`, `/pay`, `/chat`, `/api/forms`, `/api/book`, `/api/pay`, `/api/track`,
+`/api/chat`, `/api/geo`, the image and font helpers, `/api/page-frame`, `forms.js`, `booking.js`, `chat.js` and static
+files. Everything else is a 404 (the app, sign-in, portals, invoices, every other API), decided before any session is
+looked at. `/p/…` there goes back to the app. Responses carry `SITE_SANDBOX_CLIENT_DOMAIN`, `frame-ancestors` (the app and
+agencies' app domains) and `X-Robots-Tag: noindex, indexifembedded`. **Never add an address that knows who's signed in,
+and never keep anything private there**: all accounts' pages share this one origin. So `localStorage` / `sessionStorage` are
+in memory in custom pages there (`PRIVATE_STORAGE`), and forms, bookings and chats embedded in them (`/f`, `/book`, `/chat`)
+keep the opaque sandbox and get no cookies (`pagesHostEmbed`); checkouts keep a real origin, which payment windows need.
+
+**Custom code sections and the editors' previews** (`EmbedFrame`, `lib/isolated-frame.ts`): their HTML stays in `srcdoc` with an
+opaque origin, unless it has a frame or a Vimeo, YouTube or Wistia player. Then it runs in `<pages host>/api/page-frame`, an empty
+page that takes the HTML from the page around it (the app, agencies' app domains and clients' verified domains only). If the
+host doesn't answer in 6 seconds it falls back to `srcdoc`. `allow-same-origin` must never be given to a `srcdoc` frame or
+one on the app's address: it would be the app's own origin.
+
+**Limits.** The Meta Pixel in a page at an app address reports the pages host as its page (our Conversions API copy has the
+real address): a client with a domain allow list in Events Manager adds the pages host there. Browsers without
+the Navigation API open a script's own `location.href = …` inside the frame. Ads should point at the client's domain.
 
 ## Version history
 
@@ -1415,6 +1471,21 @@ page of the same kind (B), at A's own web address. Page editor → **More → A/
 - **Not counted:** a website-form lead who was already a contact and submits from a new browser (website
   forms keep the visitor id only on new contacts); headless forms (ROADMAP 8b) will count like built-in forms.
 
+
+## Connecting a domain
+
+`packages/core/src/vercel-domains.ts`, for site, funnel and portal domains alike (`connectClientDomain`,
+`checkClientDomain`, `disconnectClientDomain`; agencies' app domains use the plain Vercel steps):
+
+- **Status** (`domains.status`): `pending` (Waiting for DNS) → `issuing_ssl` (Issuing SSL certificate: Vercel has verified the
+  DNS, but `https://<domain>/` doesn't answer with a valid certificate yet) → `active` (Connected). The jobs tick checks the
+  first for a week and the second until HTTPS works, both every 5 minutes, and connected domains daily. Links use a domain
+  only while it's `active`. A timeout doesn't take a connected domain back to `issuing_ssl`; a wrong certificate does.
+- **www.:** a root domain (`isApexDomain`: example.com, example.co.in) also gets `www.<domain>` on the Vercel project as a 308
+  redirect to it, when it's added and again at any later check that finds it missing. It's left alone if it's already on the
+  project, is a domain here itself (`app.hostname_in_use`), or the root domain redirects; if another Vercel project owns it,
+  that's logged. It's removed with the root domain. Adding `www.<domain>` as a domain of its own turns the redirect off; only
+  the account with the root domain (or its agency, as its app domain) can.
 
 ## Sitemap, robots.txt and redirects
 
@@ -1770,7 +1841,7 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   pages) or `/cdn/p-page/<account>/<slug>` (pages with an Order form section), with the visit's tracking in `_asr_pv`.
   These copies never run the Meta Pixel or custom code (only clients' domains do). Per visit, as on domains: split-test
   visitors, thank-you pages, watch links, the app's own navigations and server actions, and website (HTML) pages, whose
-  sandbox can't read the visit's cookie on the app's addresses. They're purged with the account (`site:<account>`) and
+  sandbox (or frame on the pages host) can't read the visit's cookie on the app's addresses. They're purged with the account (`site:<account>`) and
   warmed with it, for accounts without an active domain (`app.public_warm_app_pages`, migration 0849, given `APP_URL`).
   The proxy learns what lives at the address (a website page or sections, and whether it renders light) from
   `/api/page-route/<account>/<slug>`, an edge-cached answer tagged `site:<account>`, as `/api/site-route` does for domains,

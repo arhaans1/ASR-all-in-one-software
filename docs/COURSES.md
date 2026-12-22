@@ -117,7 +117,7 @@ The portal can run on the client's own domain, like `learn.yourbusiness.com`, in
 **Courses & Community → Domain** (account admins; 0954/0955) shows the portal's link to share (with a QR code), adds the
 domain, shows the DNS record to add with copy buttons, **Check now**, the status and **Remove**, with the usual
 stumbling blocks: use a subdomain, Cloudflare's proxy must be **DNS only** (grey cloud), CAA records must allow
-letsencrypt.org, and DNS can take up to 24 hours. The `/learn/<account>` link keeps working everywhere.
+letsencrypt.org, and DNS can take up to 24 hours. Statuses and www. work as in docs/FUNNELS.md "Connecting a domain". The `/learn/<account>` link keeps working everywhere.
 
 - `domains.purpose` (`site`, the default: pages and websites as before; `portal`: the member portal), at most one portal
   domain per account (`domains_one_portal_idx`). A portal domain has no home page. It is registered with the host for

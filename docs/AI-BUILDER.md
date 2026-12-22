@@ -127,7 +127,8 @@ chat on the left, a live preview of every step or page on the right, version his
   rows and columns left out; `pageNodePath` in `packages/core/src/ai-builder/node-path.ts`, read as the person). Pages
   made of sections (v1) can't be selected.
 - **Preview** (right): the draft of each funnel step in order (else each page of its website, home first, and the build's other pages), through a signed preview
-  address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
+  address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page (custom pages: straight from the pages
+  host when there is one, docs/FUNNELS.md "The pages host", so videos play). It switches to
   and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
   screen and replaces it once loaded (`PreviewFrame`), so a change appears in place instead of a blank reload; pop-ups and forms work as on the live page
   (submissions are real). Desktop, tablet and phone widths. A checkout step shows its checkout.

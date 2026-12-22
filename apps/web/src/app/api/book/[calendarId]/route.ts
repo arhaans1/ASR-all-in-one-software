@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
 import { sendBookingMessagesNow } from "@/lib/booking-messages";
 import { corsPreflight, PUBLIC_CORS } from "@/lib/cors";
+import { visitorOrigin } from "@/lib/pages-frame";
 import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
@@ -80,8 +81,7 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
     // Google / Outlook calendar (neither fails the booking).
     // The visitor's own hashed details and visitor key, for the page's Pixel (advanced matching) and later page events.
     const visitor = await knownVisitorForAppointment((fn) => withService(db, fn), appointmentId).catch(() => null);
-    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
-    const origin = `${request.headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
+    const origin = await visitorOrigin(request.headers, tracking.event_source_url);
     if (price) {
       await withService(db, async (tx) => {
         await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));

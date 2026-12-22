@@ -1,5 +1,8 @@
 import { knownVisitorForPage, submitSiteForm, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
+import { requestHost } from "@/lib/hosts";
+import { frameRedirect } from "@/lib/pages-frame";
+import { isPagesHost } from "@/lib/pages-origin";
 import { siteHeaders } from "@/lib/site-html";
 import { requestTracking } from "@/lib/tracker";
 
@@ -32,11 +35,11 @@ function safeRedirect(value: string | undefined) {
   }
 }
 
-function thanks(message: string, status = 200) {
+function thanks(message: string, status: number, pagesHost: boolean) {
   const body = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${status === 200 ? "Thank you" : "Please check the form"}</title>
 <style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;background:#f8fafc;color:#0f172a}main{max-width:420px;text-align:center}a{color:#4f46e5}</style></head>
 <body><main><h1>${status === 200 ? "Thank you!" : "Almost there"}</h1><p>${escape(message)}</p><p><a href="javascript:history.back()">Go back</a></p></main></body></html>`;
-  return new Response(body, { status, headers: siteHeaders() });
+  return new Response(body, { status, headers: siteHeaders({}, { pagesHost }) });
 }
 
 export function OPTIONS() {
@@ -51,10 +54,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ pag
   const { pageId } = await params;
   const type = request.headers.get("content-type") ?? "";
   const wantsJson = type.includes("application/json") || (request.headers.get("accept") ?? "").includes("application/json");
+  // Posted inside the page's frame on the isolated pages host (docs/FUNNELS.md "The pages host").
+  const pagesHost = isPagesHost(requestHost(request.headers));
   const reply = (status: number, message: string, redirect?: string | null) => {
     if (wantsJson) return Response.json(status === 200 ? { ok: true, message } : { error: message }, { status, headers: CORS });
+    if (status === 200 && redirect && pagesHost) return new Response(frameRedirect(redirect), { headers: siteHeaders({}, { pagesHost }) });
     if (status === 200 && redirect) return new Response(null, { status: 303, headers: { location: redirect } });
-    return thanks(message, status);
+    return thanks(message, status, pagesHost);
   };
 
   const raw: Record<string, string> = {};

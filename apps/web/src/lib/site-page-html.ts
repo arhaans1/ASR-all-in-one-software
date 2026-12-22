@@ -1,5 +1,7 @@
 import { BOOKING_SCRIPT_TAG, nextStepMeta, usesBookingScript, buildTrackingParts, LATIN_LETTERS, pageImageVariants, r2PublicBase, selfHostPageFonts, speedUpHtml, formsScriptTag, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { inlineVideos } from "@asr/core/inline-videos";
 import { getDatabase, withAnon } from "@asr/db";
+import { pageFrameScript, type FrameContext } from "./pages-frame";
 
 // Images in the project's public storage get resized copies: their stored copies, else /api/thumb (docs/FUNNELS.md "Speed").
 const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
@@ -21,6 +23,8 @@ export async function siteHtmlDocument(input: {
   clientDomain: boolean;
   notFound?: boolean;
   fields: TrackingValues;
+  /** On the isolated pages host: the page around it (lib/pages-frame.ts). */
+  frame?: Pick<FrameContext, "url" | "referrer">;
   /** The page's Library images with stored copies (looked up here when not given). */
   images?: PageImages;
 }): Promise<string> {
@@ -28,7 +32,7 @@ export async function siteHtmlDocument(input: {
   const images = input.images ?? (await loadPageImages(page.id));
   const html = page.content.html ?? "";
   // A page with pop-up forms keeps every basic Latin letter in its fonts: the pop-up's header (forms.js) uses them.
-  const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
+  const fonted = await selfHostPageFonts(inlineVideos(renderSiteHtml(html, page.id)), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
   let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, r2: R2, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : [], { ga4: input.clientDomain, clarity: input.clientDomain }));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
@@ -40,7 +44,7 @@ export async function siteHtmlDocument(input: {
   const tracker = trackerScript(input.fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });
   // The forms script: later when the page only has pop-up buttons, at once for custom or embedded forms.
   // The booking script: booking forms in the page's own design and the visitor's name (docs/CUSTOM-PAGES.md).
-  const scripts = [tracker, usesFormsScript(html) ? formsScriptTag(html) : "", usesBookingScript(html) ? BOOKING_SCRIPT_TAG : ""].filter(Boolean).join("\n");
+  const scripts = [input.frame ? pageFrameScript(input.frame) : "", tracker, usesFormsScript(html) ? formsScriptTag(html) : "", usesBookingScript(html) ? BOOKING_SCRIPT_TAG : ""].filter(Boolean).join("\n");
   return injectTrackerIntoHtml(withCode, scripts);
 }
 

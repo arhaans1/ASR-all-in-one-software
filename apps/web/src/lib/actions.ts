@@ -3,6 +3,7 @@ import { isMemberBlocked, MEMBER_BLOCKED_MESSAGE, storageLimitMessage, UserFacin
 import * as Sentry from "@sentry/nextjs";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
+import { appMainOrigin, isPagesHost } from "./pages-origin";
 
 export type ActionState = { error?: string; code?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
 
@@ -47,6 +48,8 @@ export async function requestOrigin(): Promise<string> {
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  // Checkouts started from the isolated pages host come back to the app's own address (docs/FUNNELS.md "The pages host").
+  if (isPagesHost(host.split(":")[0]!.toLowerCase())) return appMainOrigin() ?? `${proto}://${host}`;
   return `${proto}://${host}`;
 }
 

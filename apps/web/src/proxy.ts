@@ -8,6 +8,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
 import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_ID_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
+import { pagesHostEmbed, pagesHostResponse } from "@/lib/pages-host";
+import { isPagesHost } from "@/lib/pages-origin";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { getClaimsFast } from "@/lib/supabase/jwks";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
@@ -246,13 +248,20 @@ const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
+  // The isolated pages host: public pages and what they embed only, never the app or a client's domain.
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
+  if (isPagesHost(host)) return pagesHostResponse(request, host) ?? pagesHostEmbed(request, await answer(request));
+  return answer(request);
+}
+
+async function answer(request: NextRequest) {
   // Edge-cached copies are only reached through the rewrites below (for a host the page was found on), never directly.
   // (/cdn/site reads a built page's copy from /cdn/page with the server's own key.)
   if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
   const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/portal-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/booking.js" || request.nextUrl.pathname === "/chat.js";
-  if (!isAppHost(host) && !isPublicApi) {
+  if (!isPagesHost(host) && !isAppHost(host) && !isPublicApi) {
     const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
     const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
     let notClientDomain = false;

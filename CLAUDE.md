@@ -47,6 +47,9 @@ designs where usage (AI, sending) is billed to the client.
   invitation code (`purpose` `invite`, the pending invitation's own email), for GoTrue's admin `POST /admin/users` to make
   that one email's account, confirmed (`ensureInvitedAccount`). A sign-in WhatsApp number
   (`login_phones`) is saved only by a right `verify_phone` code sent to it, for the person signed in.
+- The isolated pages host (`PUBLIC_PAGES_ORIGIN`; docs/FUNNELS.md "The pages host") runs clients' own HTML with a real origin.
+  It's an allowlist of public addresses (`apps/web/src/lib/pages-host.ts`): never add one that reads a session or shows private data,
+  never make it an app host, and never give `allow-same-origin` to a `srcdoc` frame or a frame on the app's address.
 - The member portal's 6-digit sign-in codes (docs/COURSES.md "Signing in") are apart from `/login`'s: `portal_login_otps` has no rights for
   anon or authenticated, and only `app_service` records and checks them (`app.portal_login_otp_issue`, `app.portal_login_otp_pending`,
   `app.portal_login_otp_verify`, with the portal named in the transaction). A right code opens the signed student session for that
@@ -81,7 +84,7 @@ designs where usage (AI, sending) is billed to the client.
   `get_messaging_channel`, `message_dnd` (Do not disturb, asked before every send), `messages_scheduled_due` ("Send later" messages that are due), `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`, incoming WhatsApp files (`set_inbound_media`, `inbound_media_due`, `set_inbound_media_files`),
   built-in email via Amazon SES (`email_sender`, `email_count_sent`, `ses_event` after checking the SNS signature,
   `sending_domains_to_check`, `set_sending_domain_status`, and the same for agency domains `agency_sending_domains_to_check`, `set_agency_sending_domain_status`, replies at `reply.<domain>` on those domains `reply_domains_to_check`, `set_reply_domain_status`, `email_reply_domain` (the Reply-To's domain once verified) and `reply_domain_allowed` (receiving only for the owning account or agency), SES tenants per account `email_tenant_state`, `email_tenant_record`),
-  background checks of clients' custom domains with Vercel (`custom_domains_to_check`, `set_custom_domain_check`),
+  background checks of clients' custom domains with Vercel (`custom_domains_to_check`, `set_custom_domain_check`, and `hostname_in_use` before a root domain's www. redirect is added or removed),
   replies received by Amazon SES after checking the SNS signature and the signed reply address (`record_ses_inbound`, `set_ses_inbound_files`, and `email_reply_target` for the Reply-To of built-in sends), incoming email from clients' mailboxes (`imap_channels_due`, `set_imap_state`, `record_inbound_email`, and the Sent folder: `record_mailbox_sent_email`, `set_mailbox_message_files`, `set_imap_sent_state`),
   WhatsApp Embedded Signup's app-level webhook and the setup guide's webhook check (`whatsapp_embedded_channels`, `whatsapp_webhook_seen`), and numbers registered later when Meta's /register failed at connect (`whatsapp_set_registration`, `whatsapp_registrations_due`),
   the WhatsApp (QR) worker (`wa_auth_read`, `wa_auth_write`, `wa_auth_clear`, `wa_qr_channels`, `wa_qr_set_state`, and `wa_sent_prune` for the copies of sent messages it keeps for WhatsApp's retry receipts, 7 days),

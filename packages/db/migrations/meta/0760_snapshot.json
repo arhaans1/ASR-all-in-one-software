@@ -1,5 +1,5 @@
 {
-  "id": "e8741b30-4e1f-4795-a126-88c524b030ee",
+  "id": "5b772c9b-c63f-4091-88f1-b43781927b9a",
   "prevId": "1fa24aa4-2a3f-42a9-bf85-eed5c0e0d10d",
   "version": "7",
   "dialect": "postgresql",
@@ -6166,7 +6166,7 @@
         },
         "domains_status_check": {
           "name": "domains_status_check",
-          "value": "\"domains\".\"status\" in ('pending', 'active', 'error')"
+          "value": "\"domains\".\"status\" in ('pending', 'issuing_ssl', 'active', 'error')"
         },
         "domains_hostname_check": {
           "name": "domains_hostname_check",
@@ -59197,12 +59197,6 @@
         },
         "lease_until": {
           "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "turn_at": {
-          "name": "turn_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 
 /** Second-level suffixes where the registrable domain has three labels (e.g. clinic.co.in). */
-const TWO_PART_SUFFIXES = new Set(["co.in", "net.in", "org.in", "firm.in", "gen.in", "ind.in", "co.uk", "org.uk", "com.au", "net.au", "co.nz", "com.sg", "com.my", "co.za", "com.br", "ac.in", "edu.in", "gov.in"]);
+const TWO_PART_SUFFIXES = new Set(["co.in", "net.in", "org.in", "firm.in", "gen.in", "ind.in", "co.uk", "org.uk", "com.au", "net.au", "co.nz", "com.sg", "com.my", "co.za", "com.br", "ac.in", "edu.in", "gov.in", "res.in", "me.uk", "org.au", "org.nz", "net.nz", "co.jp", "co.id", "co.il", "co.ke", "co.kr", "co.th", "co.ae", "com.ar", "com.bd", "com.co", "com.hk", "com.lk", "com.mx", "com.ng", "com.np", "com.ph", "com.pk", "com.sa", "com.tr", "com.tw", "com.vn"]);
 
 /** Turns what people paste ("https://Offers.DrMehta.com/") into a hostname, or explains the problem. */
 export function normalizeHostname(input: string): string {
@@ -29,6 +29,23 @@ export function registrableDomain(hostname: string): string {
 export function isApexDomain(hostname: string): boolean {
   return registrableDomain(hostname) === hostname;
 }
+
+/** The www. host that goes with a root domain (www.yourclinic.com for yourclinic.com); null for a subdomain. */
+export function wwwCompanion(hostname: string): string | null {
+  return isApexDomain(hostname) ? `www.${hostname}` : null;
+}
+
+/** The root domain a www. host goes with (yourclinic.com for www.yourclinic.com); null for anything else. */
+export function apexOfWww(hostname: string): string | null {
+  const apex = hostname.startsWith("www.") ? hostname.slice(4) : "";
+  return apex.includes(".") && isApexDomain(apex) ? apex : null;
+}
+
+/** issuing_ssl: DNS is verified, but the domain doesn't answer over HTTPS with a valid certificate yet. */
+export type DomainStatus = "pending" | "issuing_ssl" | "active" | "error";
+
+/** The domain's DNS records are in place, so there's nothing left to add at the registrar. */
+export const domainDnsReady = (status: string) => status === "active" || status === "issuing_ssl";
 
 export type DnsRecord = { type: "A" | "CNAME" | "TXT"; name: string; value: string };
 
@@ -106,6 +123,10 @@ function rethrow(error: unknown): never {
 /** `scope.portalId`: for a portal domain, which of the account's portals it serves (docs/MULTI-PORTAL.md; default its first). */
 export async function addDomain(tx: UserTx, scope: { agencyId: string; subAccountId: string; portalId?: string }, input: string, homePageId?: string | null, purpose: DomainPurpose = "site") {
   const hostname = normalizeHostname(input);
+  // www.<root domain> opens the root domain (vercel-domains.ts), so another account can't take it over.
+  const apex = apexOfWww(hostname);
+  const owner = apex ? await resolveDomain(tx, apex) : null;
+  if (owner && owner.subAccountId !== scope.subAccountId) throw new UserFacingError("That domain is already connected to an account.");
   try {
     const [row] = await tx
       .insert(domains)
@@ -139,7 +160,7 @@ export async function setDomainStatus(
   tx: UserTx,
   subAccountId: string,
   domainId: string,
-  check: { status: "pending" | "active" | "error"; detail: string | null; records: DnsRecord[] },
+  check: { status: DomainStatus; detail: string | null; records: DnsRecord[] },
 ) {
   await tx
     .update(domains)
@@ -165,6 +186,12 @@ export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ sub
   if (!r) return null;
   const portal = r.purpose === "portal";
   return { subAccountId: r.sub_account_id, homeSlug: r.home_slug, purpose: portal ? "portal" : "site", portalId: portal ? (r.portal_id ?? r.sub_account_id) : null };
+}
+
+/** Whether any account's domain, or an agency's app domain, is this hostname (yes or no only; signed-in people and withService). */
+export async function hostnameInUse(tx: UserTx, hostname: string): Promise<boolean> {
+  const rows = await tx.execute<{ r: boolean }>(sql`select app.hostname_in_use(${hostname}) as r`);
+  return rows[0]?.r === true;
 }
 
 /** For visitors (withAnon): 'html' for a published website page, 'sections' for a built page, null when nothing is live there. */

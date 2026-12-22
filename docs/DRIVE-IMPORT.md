@@ -73,7 +73,7 @@ change in Drive comes in as a new file next to the old one, which stays.
 ## When something goes wrong
 
 On Dec 22, 2026 the database was overloaded and restarted. The worker's connections stayed open, waiting for answers that
-never came, and one import held up 141 others for two hours. Since migration 1504:
+never came, and one import held up 141 others for two hours. Since migration 1505:
 
 | What happens | What the worker does |
 |---|---|
@@ -134,6 +134,6 @@ person, with the connection they made in the app (docs/MCP-TOOLS.md "Media and t
 
 `packages/core/src/drive-api.ts` (Google's side), `drive-import.ts` (connecting, browsing, starting, following),
 `drive-copy.ts` (the copying), `apps/web/src/app/drive-actions.ts`, `apps/web/src/components/library/drive-import.tsx`,
-`drive-guard.ts` (slots, the stall clock), migrations 1501, 1502 and 1504. Tests: `packages/core/test/drive-import.test.ts`,
+`drive-guard.ts` (slots, the stall clock), migrations 1501, 1502 and 1505. Tests: `packages/core/test/drive-import.test.ts`,
 `packages/core/test/drive-resilience.test.ts`, `services/drive-worker/test/`,
 `apps/e2e/tests/311-drive-import.spec.ts` (the app and the real worker with a stand-in Google and R2).

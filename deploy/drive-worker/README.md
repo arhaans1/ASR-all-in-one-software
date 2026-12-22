@@ -14,8 +14,8 @@ opens no ports and needs no domain.
 
 ## Before you start
 
-1. The migrations `1501_library_storage`, `1502_library_storage_fns` and `1504_drive_import_hardening` are applied to
-   production. 1504 must be there before the worker is updated to the code that uses it.
+1. The migrations `1501_library_storage`, `1502_library_storage_fns` and `1505_drive_import_hardening` are applied to
+   production. 1505 must be there before the worker is updated to the code that uses it.
 2. Cloudflare R2 is on (docs/R2.md).
 3. The Google OAuth client exists and its id and secret are in Vercel (docs/DRIVE-IMPORT.md "Google setup").
 

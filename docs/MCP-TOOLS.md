@@ -425,7 +425,7 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | Tool | What it does |
 |---|---|
 | `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. `purpose: "portal"` (e.g. learn.example.com) serves the member portal at the domain instead (one per account, no home page; admins with Courses or Community; docs/COURSES.md "Portal domain"). A domain already in this account is returned and checked again (`created: false`). |
-| `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
+| `verify_domain` | `domain_id` or `hostname`: checks now. `status` is `pending` (waiting for DNS), `issuing_ssl` (DNS is verified and the SSL certificate is being issued, usually 1–5 minutes), `active` (DNS and HTTPS both work) or `error`; `ssl` is active once HTTPS works. |
 | `remove_domain` | `domain_id` or `hostname` (admins): disconnects the domain and releases it at the host; its redirects, robots.txt and site settings go with it, and pages stay at their app links. Only when the user clearly asks. |
 | `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
 | `list_domains` | Every connected domain with its status, `purpose` (`site` or `portal`) and the records still needed. |
@@ -443,7 +443,8 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 the domain itself), `value`, and `fqdn` (the full name). A subdomain gets a CNAME to `cname.vercel-dns.com`, a root
 domain an A record to `76.76.21.21`, plus a TXT record when the host asks for proof of ownership. The domain is
 registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
-on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
+on its own once DNS and its certificate are in place (`automaticChecks: false` means the hosting settings are missing).
+A root domain's result also has `www`: its www. address, set up along with it as a redirect.
 
 ## Email sending and channels
 

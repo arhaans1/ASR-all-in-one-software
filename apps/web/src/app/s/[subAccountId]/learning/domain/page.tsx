@@ -1,21 +1,17 @@
-import { dnsRecordsFor, listDomains, portalSlug, portalUrl, registrableDomain, suggestPortalSlug, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
+import { dnsRecordsFor, domainDnsReady, listDomains, portalSlug, portalUrl, registrableDomain, suggestPortalSlug, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { CopyText } from "@/components/copy-text";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, table } from "@/components/ui";
+import { WwwNote } from "@/components/www-note";
+import { domainStatus } from "@/lib/domain-status";
 import { requestOrigin } from "@/lib/actions";
 import { asUser } from "@/lib/session";
 import { requireLearning } from "../access";
 import { addPortalDomainAction, checkPortalDomainAction, removePortalDomainAction, setPortalSlugAction } from "./actions";
 
 export const metadata = { title: "Domain · Courses & Community" };
-
-const STATUS = {
-  active: { label: "Connected", tone: "success" },
-  pending: { label: "Waiting for DNS", tone: "warning" },
-  error: { label: "Problem", tone: "danger" },
-} as const;
 
 /** What trips people up when connecting a domain (shown before and while it connects). */
 function Tips() {
@@ -42,8 +38,8 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
   const portalId = ctx.portal.id;
   const [domains, link, slug] = await asUser(async (tx) => [await listDomains(tx, subAccountId), await portalUrl(tx, portalId, origin), await portalSlug(tx, portalId)] as const);
   const d = domains.find((x) => x.purpose === "portal" && x.portalId === portalId) ?? null;
-  const status = d ? (STATUS[d.status as keyof typeof STATUS] ?? STATUS.pending) : null;
-  const records = d && d.status !== "active" ? dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []) : [];
+  const status = d ? domainStatus(d.status) : null;
+  const records = d && !domainDnsReady(d.status) ? dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []) : [];
 
   return (
     <div className="space-y-6">
@@ -131,9 +127,10 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
                       </tbody>
                     </table>
                   </div>
+                  {vercelDomainsConfigured() ? <WwwNote hostname={d.hostname} /> : null}
                 </div>
               ) : null}
-              {d.status !== "active" ? <Tips /> : null}
+              {!domainDnsReady(d.status) ? <Tips /> : null}
               {d.checkedAt ? <p className="text-xs text-subtle">Last checked {formatDate(d.checkedAt)}</p> : null}
             </>
           ) : (

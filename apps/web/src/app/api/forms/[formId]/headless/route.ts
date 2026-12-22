@@ -1,5 +1,7 @@
 import { formMailboxChecker, HeadlessValidationError, knownVisitor, metaFormEvent, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
-import { linkForRequest } from "@/lib/hosts";
+import { linkForRequest, requestHost } from "@/lib/hosts";
+import { frameRedirect } from "@/lib/pages-frame";
+import { isPagesHost } from "@/lib/pages-origin";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
 import { requestTracking } from "@/lib/tracker";
@@ -21,11 +23,11 @@ function tooMany(key: string) {
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-function page(title: string, lines: string[], status: number) {
+function page(title: string, lines: string[], status: number, pagesHost: boolean) {
   const body = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>
 <style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;background:#f8fafc;color:#0f172a}main{max-width:440px;text-align:center}a{color:#4f46e5}li{text-align:left}</style></head>
 <body><main><h1>${escape(title)}</h1>${lines.map((l) => `<p>${escape(l)}</p>`).join("")}<p><a href="javascript:history.back()">Go back</a></p></main></body></html>`;
-  return new Response(body, { status, headers: siteHeaders() });
+  return new Response(body, { status, headers: siteHeaders({}, { pagesHost }) });
 }
 
 export const OPTIONS = corsPreflight;
@@ -39,12 +41,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
   const { formId } = await params;
   const type = request.headers.get("content-type") ?? "";
   const json = type.includes("application/json") || type.includes("text/plain");
+  // Posted inside the page's frame on the isolated pages host (docs/FUNNELS.md "The pages host").
+  const pagesHost = isPagesHost(requestHost(request.headers));
   const reply = (status: number, data: Record<string, unknown>) => {
     if (json) return Response.json(data, { status, headers: PUBLIC_CORS });
+    if (status === 200 && typeof data.redirectUrl === "string" && data.redirectUrl && pagesHost) return new Response(frameRedirect(data.redirectUrl), { headers: siteHeaders({}, { pagesHost }) });
     if (status === 200 && typeof data.redirectUrl === "string" && data.redirectUrl) return new Response(null, { status: 303, headers: { location: data.redirectUrl } });
-    if (status === 200) return page("Thank you!", [String(data.successMessage || "We've got your details.")], 200);
+    if (status === 200) return page("Thank you!", [String(data.successMessage || "We've got your details.")], 200, pagesHost);
     const errors = data.errors && typeof data.errors === "object" ? Object.entries(data.errors as Record<string, string>).map(([k, v]) => `${k}: ${v}`) : [];
-    return page("Almost there", [String(data.error ?? "Please check the form."), ...errors], status);
+    return page("Almost there", [String(data.error ?? "Please check the form."), ...errors], status, pagesHost);
   };
 
   let fields: Record<string, string | string[]> = {};
