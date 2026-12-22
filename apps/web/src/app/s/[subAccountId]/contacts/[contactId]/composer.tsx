@@ -13,6 +13,7 @@ import { addTaskAction } from "../tasks/actions";
 import { logCallAction } from "./call-actions";
 import { composerNoteAction, sendFromContactAction } from "./record-actions";
 import { emitRecord, useRecordEvent, type ComposerTab } from "./record-events";
+import { whatsappGroupBlocker, type WhatsAppGroupTarget } from "./send-blockers";
 
 const TABS: { key: ComposerTab; label: string; icon: ReactNode }[] = [
   { key: "note", label: "Note", icon: <StickyNote /> },
@@ -37,6 +38,7 @@ export function Composer({
   people,
   userId,
   whatsapp,
+  whatsappGroup,
   canEmail,
   canMessage,
   canBook,
@@ -51,8 +53,10 @@ export function Composer({
   email: string | null;
   people: { value: string; label: string }[];
   userId: string;
-  /** The WhatsApp channel to send on (the API first), or null when none is connected. */
+  /** The WhatsApp channel to send on (the API first; always QR for a group), or null when none is connected. */
   whatsapp: "whatsapp" | "whatsapp_qr" | null;
+  /** Set when the contact is a WhatsApp group: sent to from the number in it, with no phone. */
+  whatsappGroup: WhatsAppGroupTarget | null;
   canEmail: boolean;
   /** Has Conversations and may send. */
   canMessage: boolean;
@@ -99,7 +103,7 @@ export function Composer({
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} className="p-3 sm:p-4">
         {tab === "note" ? <NotePanel subAccountId={subAccountId} contactId={contactId} /> : null}
-        {tab === "whatsapp" ? <MessagePanel subAccountId={subAccountId} contactId={contactId} channel={whatsapp} to={phone} kind="whatsapp" /> : null}
+        {tab === "whatsapp" ? <MessagePanel subAccountId={subAccountId} contactId={contactId} channel={whatsapp} to={phone} kind="whatsapp" group={whatsappGroup} /> : null}
         {tab === "email" ? <MessagePanel subAccountId={subAccountId} contactId={contactId} channel={canEmail ? "email" : null} to={email} kind="email" /> : null}
         {tab === "call" ? <CallPanel subAccountId={subAccountId} contactId={contactId} tz={tz} phone={phone} options={callOptions} /> : null}
         {tab === "task" ? (
@@ -145,11 +149,36 @@ function NotePanel({ subAccountId, contactId }: { subAccountId: string; contactI
   );
 }
 
-function MessagePanel({ subAccountId, contactId, channel, to, kind }: { subAccountId: string; contactId: string; channel: "whatsapp" | "whatsapp_qr" | "email" | null; to: string | null; kind: "whatsapp" | "email" }) {
+/** The WhatsApp and Email tabs. A WhatsApp group (`group`) needs no phone; when it can't be sent to, this says why instead. */
+export function MessagePanel({
+  subAccountId,
+  contactId,
+  channel,
+  to,
+  kind,
+  group = null,
+}: {
+  subAccountId: string;
+  contactId: string;
+  channel: "whatsapp" | "whatsapp_qr" | "email" | null;
+  to: string | null;
+  kind: "whatsapp" | "email";
+  group?: WhatsAppGroupTarget | null;
+}) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, start] = useTransition();
   const label = kind === "email" ? "email" : "WhatsApp";
+  const groupWhy = group ? whatsappGroupBlocker(group) : null;
+  if (groupWhy)
+    return (
+      <p className="text-sm text-muted">
+        {groupWhy}{" "}
+        <Link href={`/s/${subAccountId}/conversations/channels?tab=whatsapp`} className="font-medium text-brand hover:underline">
+          Open Channels
+        </Link>
+      </p>
+    );
   if (!channel)
     return (
       <p className="text-sm text-muted">
@@ -159,7 +188,7 @@ function MessagePanel({ subAccountId, contactId, channel, to, kind }: { subAccou
         </Link>
       </p>
     );
-  if (!to) return <p className="text-sm text-muted">{kind === "email" ? "Add their email address first (Contact info, on the left)." : "Add their phone number first (Contact info, on the left)."}</p>;
+  if (!to && !group) return <p className="text-sm text-muted">{kind === "email" ? "Add their email address first (Contact info, on the left)." : "Add their phone number first (Contact info, on the left)."}</p>;
   const send = () =>
     start(async () => {
       const res = await sendFromContactAction(subAccountId, contactId, { channel, subject: kind === "email" ? subject : undefined, body });
@@ -183,8 +212,16 @@ function MessagePanel({ subAccountId, contactId, channel, to, kind }: { subAccou
       className="space-y-2"
     >
       <p className="text-xs text-muted">
-        To <span className="font-medium text-ink">{to}</span>
-        {kind === "whatsapp" ? " · free text only within 24 hours of their last message; use the inbox for templates and files." : " · your email signature is added."}
+        {group ? (
+          <>
+            To: <span className="font-medium text-ink">WhatsApp group</span> · from {group.number ?? "its number"}
+          </>
+        ) : (
+          <>
+            To <span className="font-medium text-ink">{to}</span>
+            {kind === "whatsapp" ? " · free text only within 24 hours of their last message; use the inbox for templates and files." : " · your email signature is added."}
+          </>
+        )}
       </p>
       {kind === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" maxLength={300} /> : null}
       <Textarea
