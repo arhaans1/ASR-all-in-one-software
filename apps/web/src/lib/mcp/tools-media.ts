@@ -2,15 +2,16 @@ import "server-only";
 import {
   assertWithinMeter,
   canAddMedia,
-  checkMediaFile,
-  decodeBase64File,
-  downloadPublicFile,
   ensureLibraryPath,
   findMediaByPath,
   MEDIA_FOLDERS,
   MEDIA_IMPORT_MAX_FILES,
   mediaImportPath,
   fileStore,
+  importLibraryFile,
+  r2Client,
+  r2Config,
+  type ImportDeps,
   storedFileUrl,
   storeStorage,
   makePageImage,
@@ -34,7 +35,7 @@ const fileShape = z.strictObject({
   folder: z.enum(MEDIA_FOLDERS).optional().describe("Category (default: the call's category, else other)"),
 });
 
-type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFile; image?: typeof makePageImage };
+type Deps = { store?: () => MediaImportStore; r2?: ImportDeps["r2"]; open?: ImportDeps["open"]; image?: typeof makePageImage };
 
 /**
  * upload_media: adds images and videos to a client account's media library from links or base64, and returns
@@ -45,12 +46,13 @@ type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFi
  */
 export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
   const store = deps.store ?? (() => fileStore("media"));
-  const download = deps.download ?? downloadPublicFile;
+  const cfg = r2Config();
+  const r2 = deps.r2 !== undefined ? deps.r2 : cfg ? r2Client(cfg) : null;
   const makeImage = deps.image ?? makePageImage;
 
   tool(
     "upload_media",
-    `Add images (PNG, JPEG, WebP, GIF, up to 15 MB) or videos (MP4, MOV, up to 50 MB) to a client account's Library from public links (Google Drive and Dropbox share links work) or base64. One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. Returns each file's library id and public URL, to use in pages, emails, lessons, course covers and products. The same file added twice returns the same item (existing: true).`,
+    `Add images or videos to a client account's Library from public links (Google Drive and Dropbox share links work; up to 20 GB each, streamed straight to storage) or base64 (up to 50 MB). One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. Returns each file's library id and public URL, to use in pages, emails, lessons, course covers and products (PNG, JPEG, WebP, GIF, MP4, MOV, M4V and WebM; other kinds, such as HEIC, SVG, TIFF, MKV or AVI, are kept privately and have url null). The same file added twice returns the same item (existing: true).`,
     {
       ...subArg,
       url: fileShape.shape.url,
@@ -75,29 +77,10 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       for (const item of list) {
         const source = item.url ? item.url.slice(0, 200) : "base64";
         try {
-          if (!!item.url === !!item.base64) throw new UserFacingError("Give each file either url or base64.");
-          const got = item.url ? await download(item.url) : { data: decodeBase64File(item.base64!), name: "" };
-          const kind = await checkMediaFile(got.data);
           const fileFolder = item.folder ?? folder ?? "other";
-          const path = mediaImportPath(sub, fileFolder, got.data, kind.ext);
-          const fileName = (item.name || got.name || `${kind.video ? "Video" : "Image"}.${kind.ext}`).slice(0, 200);
-          const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
-          if (found) {
-            results.push({ ok: true, existing: true, id: found.id, url: storedFileUrl(s, { path, storage: found.storage }), name: found.name, archived: !!found.deletedAt, source });
-            continue;
-          }
-          await s.put(path, got.data, kind.mime);
-          let id: string;
-          try {
-            id = await ctx.as((tx) =>
-              registerMediaUpload(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: fileFolder, folderId: libraryFolder?.id ?? null, funnelId: funnel_id ?? null }),
-            );
-          } catch (error) {
-            // Refused by RLS (or anything else): the file must not stay in Storage without its library row.
-            await s.remove(path).catch(() => {});
-            throw error;
-          }
-          results.push({ ok: true, existing: false, id, url: s.publicUrl(path), name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: fileFolder, source });
+          const f = await importLibraryFile({ as: ctx.as, store: deps.store ? () => s : (bucket) => fileStore(bucket), r2, open: deps.open }, a.scope, item, { category: fileFolder, folderId: libraryFolder?.id ?? null, funnelId: funnel_id ?? null, only: "media" });
+          if (f.existing) results.push({ ok: true, existing: true, id: f.id, url: f.url, name: f.name, archived: f.archived, source });
+          else results.push({ ok: true, existing: false, id: f.id, url: f.url, name: f.name, mime: f.mime, sizeBytes: f.sizeBytes, width: f.width, height: f.height, folder: fileFolder, source });
         } catch (error) {
           if (!(error instanceof UserFacingError)) console.error("upload_media failed", (error as Error)?.message);
           results.push({ ok: false, source, error: error instanceof UserFacingError ? error.message : "Couldn't add this file. Try again." });

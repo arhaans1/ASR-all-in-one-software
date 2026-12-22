@@ -144,7 +144,7 @@ There are three ways to create one: ask your AI app (ChatGPT, Claude, Grok or an
 
 Copy in the pages and messages is placeholder text: pages use [square brackets] and messages start with [EDIT].
 
-**Videos for paid VSLs and evergreen webinars**: pick a video from your Library (click **Add from Library** next to the video link; MP4 or MOV, up to 50 MB), or paste a YouTube (unlisted) or Vimeo link. Longer videos go on YouTube or Vimeo. Google Drive links can't be added: Google limits how often a Drive file can be played, so viewers get stuck. A Drive video saved earlier still plays, but the funnel shows a warning to replace it.
+**Videos for paid VSLs and evergreen webinars**: pick a video from your Library (click **Add from Library** next to the video link; MP4 or MOV, up to 20 GB), or paste a YouTube (unlisted) or Vimeo link. Longer videos go on YouTube or Vimeo. Google Drive links can't be added: Google limits how often a Drive file can be played, so viewers get stuck. A Drive video saved earlier still plays, but the funnel shows a warning to replace it.
 
 ### Create a funnel (admins)
 

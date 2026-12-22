@@ -20,6 +20,10 @@ import {
   setAgencySuperadminKey,
   setPlanFeature,
   setPlanSnapshot,
+  setPlanStorageLimit,
+  setClientStorageLimit,
+  storageLimitBytes,
+  agencyStorage,
   setSubAccountFeature,
   setSubAccountPlan,
   requestUpgrade,
@@ -60,6 +64,7 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
     interval: p.interval,
     accounts: p.accounts,
     templateId: p.snapshot_id,
+    storageLimitGb: p.storageLimitBytes === null ? null : p.storageLimitBytes / 1024 ** 3,
     features: p.features,
   });
 
@@ -83,26 +88,58 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "save_client_plan",
-    "Add a client plan, or change one with plan_id: name, price in whole rupees and interval (month, year or one_time). Features are set with set_plan_feature.",
+    "Add a client plan, or change one with plan_id: name, price in whole rupees interval (month, year or one_time) and storage_limit_gb, the most each client account on it can store (null: no limit; an account's own limit from set_client_storage_limit wins). Features are set with set_plan_feature.",
     {
       agency_id: z.uuid(),
       plan_id: z.uuid().optional(),
       name: z.string().min(1).max(60).optional(),
       price: z.number().int().min(0).max(100_000_000).optional(),
       interval: z.enum(["month", "year", "one_time"]).optional(),
+      storage_limit_gb: z.number().min(0.1).max(1_000_000).nullable().optional(),
     },
-    async ({ agency_id, plan_id, name, price, interval }) => {
+    async ({ agency_id, plan_id, name, price, interval, storage_limit_gb }) => {
       const before = plan_id ? await plan(agency_id, plan_id) : (await agency(agency_id), null);
       if (!before && !name) throw new UserFacingError("A new plan needs a name.");
-      const id = await ctx.as((tx) =>
-        saveClientPlan(tx, agency_id, plan_id ?? null, {
+      const id = await ctx.as(async (tx) => {
+        const saved = await saveClientPlan(tx, agency_id, plan_id ?? null, {
           name: name ?? before!.name,
           price: price ?? before?.price ?? 0,
           currency: "INR",
           interval: (interval ?? before?.interval ?? "month") as "month" | "year" | "one_time",
-        }),
-      );
+        });
+        if (storage_limit_gb !== undefined) await setPlanStorageLimit(tx, saved, storageLimitBytes(storage_limit_gb));
+        return saved;
+      });
       return shapePlan(await plan(agency_id, id));
+    },
+  );
+
+  tool(
+    "get_agency_storage",
+    "How much each of the agency's client accounts stores (Library files and contacts' files; archived Library files are listed apart and don't count), the agency's total, and each account's storage limit in GB: its own, else its plan's, else none.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await agency(agency_id);
+      const rows = await ctx.as((tx) => agencyStorage(tx, agency_id));
+      const toGb = (b: number | null) => (b === null ? null : b / 1024 ** 3);
+      return {
+        totalBytes: rows.reduce((a, r) => a + r.libraryBytes + r.contactBytes, 0),
+        accounts: rows.map((r) => ({ id: r.subAccountId, name: r.name, usedBytes: r.libraryBytes + r.contactBytes, libraryBytes: r.libraryBytes, archivedLibraryBytes: r.archivedBytes, contactFileBytes: r.contactBytes, files: r.files, ownLimitGb: toGb(r.ownLimit), planLimitGb: toGb(r.planLimit), plan: r.planName, limitGb: toGb(r.ownLimit ?? r.planLimit) })),
+        url: `${ctx.origin}/agency/${agency_id}/usage`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_client_storage_limit",
+    "Set the most a client account can store, in GB (Library and contacts' files together); null removes its own limit, so its plan's applies, else none. New files past the limit are refused; nothing already stored is touched.",
+    { agency_id: z.uuid(), sub_account_id: z.uuid(), limit_gb: z.number().min(0.1).max(1_000_000).nullable() },
+    async ({ agency_id, sub_account_id, limit_gb }) => {
+      await account(agency_id, sub_account_id);
+      await ctx.as((tx) => setClientStorageLimit(tx, sub_account_id, storageLimitBytes(limit_gb)));
+      const r = (await ctx.as((tx) => agencyStorage(tx, agency_id))).find((x) => x.subAccountId === sub_account_id);
+      return { id: sub_account_id, limitGb: limit_gb, usedBytes: r ? r.libraryBytes + r.contactBytes : null };
     },
   );
 

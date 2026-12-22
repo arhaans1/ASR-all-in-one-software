@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -153,6 +154,11 @@ export const subAccounts = pgTable(
      * own. The agency turns it off per client on Agency → AI settings (app.set_sub_account_agency_ai).
      */
     agencyAi: boolean("agency_ai").notNull().default(true),
+    /**
+     * The most Library and contact files this account can keep, in bytes (docs/R2.md "Storage used and limits"). Null: the
+     * client plan's limit, or none. Set with app.set_sub_account_storage_limit.
+     */
+    storageLimitBytes: bigint("storage_limit_bytes", { mode: "number" }),
     /** Archived (app.archive_sub_account): hidden and nobody can sign in; restorable for 30 days, then purged. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by"),
@@ -161,6 +167,7 @@ export const subAccounts = pgTable(
   (t) => [
     check("sub_accounts_billing_pause_reason_check", sql`${t.billingPauseReason} is null or ${t.billingPauseReason} in ('payment_failed', 'cancelled', 'manual')`),
     index("sub_accounts_billing_subscription_idx").on(t.billingSubscriptionId),
+    check("sub_accounts_storage_limit_check", sql`${t.storageLimitBytes} is null or ${t.storageLimitBytes} > 0`),
     check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
     check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
     check("sub_accounts_management_check", sql`${t.management} in ('managed', 'self')`),

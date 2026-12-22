@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkContactFileBytes,
+  CONTACT_FILE_LIMITS,
   cleanFileName,
   contactFileKind,
-  contactFileNameFor,
   contactFileOpensInline,
   contactFilePath,
   contactFileProblem,
@@ -15,26 +14,27 @@ import {
 
 const SUB = "11111111-1111-4111-8111-111111111111";
 const CONTACT = "22222222-2222-4222-8222-222222222222";
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF");
 
 describe("contact files: types and names", () => {
-  it("takes the types the bucket takes, by declared type or by extension", () => {
+  it("knows a file by its name, else by the declared type", () => {
     expect(contactFileType({ name: "a.pdf", type: "application/pdf" })).toBe("application/pdf");
     expect(contactFileType({ name: "photo.jpg", type: "image/jpg" })).toBe("image/jpeg");
     expect(contactFileType({ name: "pack.zip", type: "application/x-zip-compressed" })).toBe("application/zip");
     // Windows often sends no type for Office files: the extension decides.
     expect(contactFileType({ name: "Brief.DOCX", type: "" })).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-    expect(contactFileType({ name: "site.html", type: "text/html" })).toBeNull();
-    expect(contactFileType({ name: "logo.svg", type: "image/svg+xml" })).toBeNull();
-    expect(contactFileType({ name: "run.exe", type: "" })).toBeNull();
+    expect(contactFileType({ name: "scene.blend", type: "" })).toBe("application/octet-stream");
   });
 
   it("explains why a picked file can't be added", () => {
-    expect(contactFileProblem({ name: "a.pdf", size: 1000, type: "application/pdf" })).toBeNull();
-    expect(contactFileProblem({ name: "a.pdf", size: 0, type: "application/pdf" })).toMatch(/empty/);
-    expect(contactFileProblem({ name: "a.pdf", size: 25 * 1024 * 1024 + 1, type: "application/pdf" })).toMatch(/25 MB/);
-    expect(contactFileProblem({ name: "a.html", size: 10, type: "text/html" })).toMatch(/can't be added/);
+    expect(contactFileProblem({ name: "a.pdf", size: 1000 })).toBeNull();
+    // Web pages and drawings are kept (they only ever download).
+    expect(contactFileProblem({ name: "a.html", size: 10 })).toBeNull();
+    expect(contactFileProblem({ name: "a.pdf", size: 0 })).toMatch(/empty/);
+    expect(contactFileProblem({ name: "a.mov", size: 20 * 1024 ** 3 })).toBeNull();
+    expect(contactFileProblem({ name: "a.mov", size: 20 * 1024 ** 3 + 1 })).toMatch(/20 GB/);
+    expect(contactFileProblem({ name: "a.pdf", size: 25 * 1024 * 1024 + 1 }, CONTACT_FILE_LIMITS.supabase)).toMatch(/25 MB/);
+    expect(contactFileProblem({ name: "setup.exe", size: 10 })).toMatch(/Programs and installers/);
   });
 
   it("picks an icon kind, opens images and PDFs in the browser, and shows sizes", () => {
@@ -49,7 +49,7 @@ describe("contact files: types and names", () => {
     expect(formatFileSize(300)).toBe("300 B");
     expect(formatFileSize(1024)).toBe("1 KB");
     expect(formatFileSize(5_000)).toBe("5 KB");
-    expect(formatFileSize(2_500_000)).toBe("2.4 MB");
+    expect(formatFileSize(2_500_000)).toBe("2.38 MB");
   });
 
   it("keeps files in the contact's own folder", () => {
@@ -61,21 +61,6 @@ describe("contact files: types and names", () => {
     expect(isContactFilePath(SUB, CONTACT, `${SUB}/${CONTACT}/a.pdf`)).toBe(false);
     expect(cleanFileName("  bad\u0000name.pdf ")).toBe("badname.pdf");
     expect(cleanFileName("\u0001")).toBe("file");
-  });
-});
-
-describe("contact files over MCP: checked by their bytes", () => {
-  it("accepts images and documents by what they are, not what they're called", () => {
-    expect(checkContactFileBytes(PNG, "anything.pdf")).toBe("image/png");
-    expect(checkContactFileBytes(PDF, "contract")).toBe("application/pdf");
-    expect(contactFileNameFor("contract", "application/pdf")).toBe("contract.pdf");
-    expect(contactFileNameFor("anything.pdf", "image/png")).toBe("anything.png");
-    expect(contactFileNameFor("photo.png", "image/png")).toBe("photo.png");
-  });
-
-  it("refuses empty, unknown and HTML files", () => {
-    expect(() => checkContactFileBytes(Buffer.alloc(0), "a.pdf")).toThrow(/empty/);
-    expect(() => checkContactFileBytes(Buffer.from("<html><script>alert(1)</script></html>"), "a.html")).toThrow(/Over the connector/);
   });
 });
 

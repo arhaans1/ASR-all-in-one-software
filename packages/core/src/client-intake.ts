@@ -3,6 +3,7 @@ import { and, arrayContains, desc, eq, inArray, isNull, notInArray, or, sql } fr
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { decryptSecret, encryptSecret } from "./ai";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
+import { blockedFileReason, isPublicMime, storedFileType } from "./file-types";
 import {
   INTAKE_FILE_ACCEPT_LABELS,
   INTAKE_UPLOAD_CATEGORIES,
@@ -29,7 +30,7 @@ import {
   type IntakeUpload,
   type IntakeUploadKind,
 } from "./client-intake-form";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { isPermissionDenied, storageLimitMessage, UserFacingError } from "./errors";
 import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
 // Payments code is loaded only when a gateway is connected, so the pages that read intakes (the account layout's
 // onboarding lock, projects) don't carry it (docs/ARCHITECTURE.md "Paused accounts' billing code").
@@ -331,17 +332,25 @@ export async function listIntakeUploads(tx: UserTx, subAccountId: string): Promi
   });
 }
 
-/** Checks a new onboarding file before it's stored: its kind, type and size. Returns the library folder. */
-export function checkIntakeUpload(kind: unknown, mime: string, sizeBytes: number, storage: FileStorage = "supabase"): { kind: IntakeUploadKind; folder: string; video: boolean } {
+/** Checks a new onboarding file before it's stored: what it's for, its type and size. Returns its Library category and bucket. */
+export function checkIntakeUpload(kind: unknown, file: { name: string; mime: string; sizeBytes: number }, storage: FileStorage = "supabase"): { kind: IntakeUploadKind; folder: string; bucket: "media" | "library" } {
   if (!isIntakeUploadKind(kind)) throw new UserFacingError("Choose what you're uploading.");
   const spec = INTAKE_UPLOADS[kind];
-  const video = (MEDIA_VIDEO_MIME as readonly string[]).includes(mime);
-  if (video && !spec.video) throw new UserFacingError("Use an image here: PNG, JPEG, WebP or GIF.");
-  if (!video && !(MEDIA_MIME as readonly string[]).includes(mime)) throw new UserFacingError(spec.video ? "Use an image (PNG, JPEG, WebP, GIF) or an MP4 / MOV video." : "Use a PNG, JPEG, WebP or GIF image.");
-  if (!(sizeBytes > 0)) throw new UserFacingError("That file is empty.");
-  if (video ? sizeBytes > UPLOAD_LIMITS[storage].video : sizeBytes > MEDIA_MAX_BYTES) throw new UserFacingError(video ? `Videos can be up to ${limitLabel(UPLOAD_LIMITS[storage].video)}.` : "Images can be up to 15 MB.");
-  return { kind, folder: spec.folder, video };
+  checkIntakeFile(file, storage);
+  if (!spec.kinds.includes(storedFileType(file).kind)) throw new UserFacingError(kind === "photo" ? "Use an image here (JPG, PNG, HEIC…)." : kind === "logo" ? "Use an image or a design file here (PNG, SVG, AI, PDF…)." : "Use an image, a video, a recording or a document here.");
+  return { kind, folder: spec.folder, bucket: isPublicMime(file.mime) ? "media" : "library" };
 }
+
+/** What every onboarding file has to pass: not a program, not empty, not over the limit. */
+function checkIntakeFile(file: { name: string; sizeBytes: number }, storage: FileStorage) {
+  const blocked = blockedFileReason(file.name);
+  if (blocked) throw new UserFacingError(blocked);
+  if (!(file.sizeBytes > 0)) throw new UserFacingError("That file is empty.");
+  if (file.sizeBytes > UPLOAD_LIMITS[storage]) throw new UserFacingError(`Files can be up to ${limitLabel(UPLOAD_LIMITS[storage])}.`);
+}
+
+/** A new onboarding file's place, as lib/uploads.ts makes it: `<account>/<category>/<id>.<ext>`, or `<account>/docs/` for private files. */
+const isNewFilePath = (path: string, prefix: string) => path.startsWith(prefix) && /^[0-9a-f-]{36}\.[a-z0-9]{1,12}$/.test(path.slice(prefix.length));
 
 /**
  * Records a file the client just stored at `path` (with their own Supabase session, so Storage RLS applied) in the
@@ -353,21 +362,21 @@ export async function registerIntakeUpload(
   input: { kind: unknown; path: string; name: string; mime: string; sizeBytes: number; width?: number | null; height?: number | null; storage?: FileStorage },
 ): Promise<{ upload: IntakeUpload; ticked: string[] }> {
   const storage = input.storage ?? "supabase";
-  const { kind, folder } = checkIntakeUpload(input.kind, input.mime, input.sizeBytes, storage);
-  const prefix = `${scope.subAccountId}/${folder}/`;
-  const rest = input.path.slice(prefix.length);
-  if (!input.path.startsWith(prefix) || !/^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(rest)) throw new UserFacingError("That file isn't in this account's library.");
+  const { kind, folder, bucket } = checkIntakeUpload(input.kind, input, storage);
+  if (!isNewFilePath(input.path, `${scope.subAccountId}/${bucket === "media" ? folder : "docs"}/`)) throw new UserFacingError("That file isn't in this account's library.");
   const name = input.name.trim().slice(0, 200) || INTAKE_UPLOADS[kind].title;
   let id: string;
   try {
     const [row] = await tx
       .insert(mediaAssets)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder, name, storage, path: input.path, mime: input.mime, sizeBytes: input.sizeBytes, width: input.width ?? null, height: input.height ?? null, tags: ["onboarding", kind], createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder, name, bucket, storage, path: input.path, mime: input.mime, sizeBytes: input.sizeBytes, width: input.width ?? null, height: input.height ?? null, tags: ["onboarding", kind], createdBy: scope.userId })
       .returning({ id: mediaAssets.id, createdAt: mediaAssets.createdAt });
     id = row!.id;
     const ticked = await syncIntakeSteps(tx, scope.subAccountId);
-    return { upload: { id, kind, name, url: mediaFileUrl({ path: input.path, storage }), mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString(), source: "form" }, ticked };
+    return { upload: { id, kind, name, url: bucket === "media" ? mediaFileUrl({ path: input.path, storage }) : null, mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString(), source: "form" }, ticked };
   } catch (error) {
+    const full = storageLimitMessage(error);
+    if (full) throw new UserFacingError(full);
     if (isPermissionDenied(error)) throw new UserFacingError("You can't add files to this onboarding form.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That file is already uploaded.");
     throw error;
@@ -392,12 +401,12 @@ export async function listIntakeQuestionFiles(tx: UserTx, subAccountId: string):
 }
 
 /** Where a file on a file question is kept (for a signed link), if the person can read it and it's still on the form. */
-export async function intakeQuestionFileLocation(tx: UserTx, subAccountId: string, id: string): Promise<{ bucket: "media" | "library"; storage: FileStorage; path: string; name: string } | null> {
+export async function intakeQuestionFileLocation(tx: UserTx, subAccountId: string, id: string): Promise<{ bucket: "media" | "library"; storage: FileStorage; path: string; name: string; mime: string } | null> {
   const [row] = await tx
-    .select({ bucket: mediaAssets.bucket, storage: mediaAssets.storage, path: mediaAssets.path, name: mediaAssets.name })
+    .select({ bucket: mediaAssets.bucket, storage: mediaAssets.storage, path: mediaAssets.path, name: mediaAssets.name, mime: mediaAssets.mime })
     .from(mediaAssets)
     .where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding", "question"]), isNull(mediaAssets.deletedAt)));
-  return row ? { bucket: row.bucket === "library" ? "library" : "media", storage: row.storage as FileStorage, path: row.path, name: row.name } : null;
+  return row ? { bucket: row.bucket === "library" ? "library" : "media", storage: row.storage as FileStorage, path: row.path, name: row.name, mime: row.mime } : null;
 }
 
 /** The account's file question (section and question keys), or a refusal in words. */
@@ -417,18 +426,14 @@ export async function intakeFileQuestion(tx: UserTx, subAccountId: string, secti
 export async function checkIntakeQuestionUpload(
   tx: UserTx,
   subAccountId: string,
-  input: { section: unknown; field: unknown; mime: string; sizeBytes: number; storage?: FileStorage },
-): Promise<{ section: string; field: string; bucket: "media" | "library"; folder: string; cls: "image" | "video" | "document" }> {
+  input: { section: unknown; field: unknown; name: string; mime: string; sizeBytes: number; storage?: FileStorage },
+): Promise<{ section: string; field: string; bucket: "media" | "library"; folder: string }> {
   const q = await intakeFileQuestion(tx, subAccountId, input.section, input.field);
-  const cls = intakeFileClass(input.mime);
-  if (!cls || !intakeFileAccepts(q.field.accept, cls)) throw new UserFacingError(`"${q.field.label}" takes ${INTAKE_FILE_ACCEPT_LABELS[q.field.accept].toLowerCase()}.`);
-  const storage = input.storage ?? "supabase";
-  if (!(input.sizeBytes > 0)) throw new UserFacingError("That file is empty.");
-  const max = cls === "image" ? MEDIA_MAX_BYTES : cls === "video" ? UPLOAD_LIMITS[storage].video : UPLOAD_LIMITS[storage].document;
-  if (input.sizeBytes > max) throw new UserFacingError(`${cls === "image" ? "Images" : cls === "video" ? "Videos" : "Documents"} can be up to ${limitLabel(max)}.`);
+  checkIntakeFile(input, input.storage ?? "supabase");
+  if (!intakeFileAccepts(q.field.accept, intakeFileClass(input.mime, input.name))) throw new UserFacingError(`"${q.field.label}" takes ${INTAKE_FILE_ACCEPT_LABELS[q.field.accept].toLowerCase()}.`);
   const have = (await listIntakeQuestionFiles(tx, subAccountId)).filter((f) => f.section === q.section && f.field === q.field.key).length;
   if (have >= q.field.maxFiles) throw new UserFacingError(`"${q.field.label}" takes up to ${q.field.maxFiles} file${q.field.maxFiles === 1 ? "" : "s"}. Remove one first.`);
-  return { section: q.section, field: q.field.key, bucket: cls === "document" ? "library" : "media", folder: cls === "document" ? "docs" : "other", cls };
+  return { section: q.section, field: q.field.key, ...(isPublicMime(input.mime) ? { bucket: "media", folder: "other" } : { bucket: "library", folder: "docs" }) };
 }
 
 /**
@@ -441,9 +446,8 @@ export async function registerIntakeQuestionFile(
   input: { section: unknown; field: unknown; path: string; name: string; mime: string; sizeBytes: number; width?: number | null; height?: number | null; storage?: FileStorage },
 ): Promise<{ file: IntakeQuestionFile; ticked: string[]; completion: number }> {
   const storage = input.storage ?? "supabase";
-  const where = await checkIntakeQuestionUpload(tx, scope.subAccountId, { section: input.section, field: input.field, mime: input.mime, sizeBytes: input.sizeBytes, storage });
-  const prefix = `${scope.subAccountId}/${where.folder}/`;
-  if (!input.path.startsWith(prefix) || !/^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(input.path.slice(prefix.length))) throw new UserFacingError("That file isn't in this account's library.");
+  const where = await checkIntakeQuestionUpload(tx, scope.subAccountId, { section: input.section, field: input.field, name: input.name, mime: input.mime, sizeBytes: input.sizeBytes, storage });
+  if (!isNewFilePath(input.path, `${scope.subAccountId}/${where.folder}/`)) throw new UserFacingError("That file isn't in this account's library.");
   const name = input.name.trim().slice(0, 200) || "File";
   try {
     const [row] = await tx
@@ -472,6 +476,8 @@ export async function registerIntakeQuestionFile(
       completion: after.completion,
     };
   } catch (error) {
+    const full = storageLimitMessage(error);
+    if (full) throw new UserFacingError(full);
     if (isPermissionDenied(error)) throw new UserFacingError("You can't add files to this onboarding form.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That file is already uploaded.");
     throw error;
@@ -489,7 +495,7 @@ export async function attachIntakeQuestionFile(tx: UserTx, scope: Scope, input: 
     .where(and(eq(mediaAssets.id, input.fileId), eq(mediaAssets.subAccountId, scope.subAccountId), isNull(mediaAssets.deletedAt)));
   if (!asset) throw new UserFacingError("That file isn't in this account's Library.");
   if (asset.tags.includes("question")) throw new UserFacingError("That file is already on a question. Remove it there first.");
-  const where = await checkIntakeQuestionUpload(tx, scope.subAccountId, { section: input.section, field: input.field, mime: asset.mime, sizeBytes: asset.sizeBytes, storage: asset.storage as FileStorage });
+  const where = await checkIntakeQuestionUpload(tx, scope.subAccountId, { section: input.section, field: input.field, name: asset.name, mime: asset.mime, sizeBytes: asset.sizeBytes, storage: asset.storage as FileStorage });
   const tags = [...new Set([...asset.tags, "onboarding", "question", intakeQuestionTag(where.section, where.field)])];
   const rows = await tx.update(mediaAssets).set({ tags }).where(eq(mediaAssets.id, asset.id)).returning({ id: mediaAssets.id });
   if (!rows.length) throw new UserFacingError("You can't add files to this onboarding form.");

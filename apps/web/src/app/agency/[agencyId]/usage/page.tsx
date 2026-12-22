@@ -1,5 +1,7 @@
 import {
+  agencyStorage,
   billingConfig,
+  bytesLabel,
   emailUsageByAccount,
   formatMoney,
   getAgencyBillingPause,
@@ -28,7 +30,7 @@ import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader, 
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
-import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, subscribeAction } from "./actions";
+import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, setStorageLimitAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
@@ -46,13 +48,14 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
     asUser(async (tx) => ({
       usage: await getAgencyUsage(tx, agencyId),
       email: await emailUsageByAccount(tx, { agencyId }, emailMonth),
+      storage: await agencyStorage(tx, agencyId),
       emailNow: thisMonth ? null : await emailUsageByAccount(tx, { agencyId }),
     })),
   );
   const access = await requireAgencySection(agencyId, "usage");
   const canBill = access.role === "owner" || access.role === "platform_admin";
   const canCap = access.permissions.includes("saas_plans.manage");
-  const [{ usage, email, emailNow }, { subscription, billingProfile, invoices, pause }] = await Promise.all([
+  const [{ usage, email, emailNow, storage }, { subscription, billingProfile, invoices, pause }] = await Promise.all([
     usageLoad(),
     canBill
       ? asUser(async (tx) => ({
@@ -71,6 +74,10 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   const subscribed = subscription && (subscription.status === "active" || subscription.status === "past_due");
   const until = subscription?.currentPeriodEnd ? new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" }).format(subscription.currentPeriodEnd) : null;
   const plan = planOf(usage.plan);
+  const usedBytes = (r: (typeof storage)[number]) => r.libraryBytes + r.contactBytes;
+  const totalStored = storage.reduce((a, r) => a + usedBytes(r), 0);
+  const archivedStored = storage.reduce((a, r) => a + r.archivedBytes, 0);
+  const gb = (bytes: number | null) => (bytes === null ? "" : String(Math.round((bytes / 1024 ** 3) * 100) / 100));
   const month = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(usage.periodStart);
   const m = (k: keyof typeof usage.metered) => usage.metered[k] ?? 0;
   // The plan's email allowance counts built-in (Amazon SES) sends; a client's own SMTP server doesn't count.
@@ -397,6 +404,60 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </CardBody>
+      </Card>
+
+      <Card className="mt-8">
+        <CardHeader
+          title="Storage"
+          description="Everything each client account keeps: Library files and contacts' files. Archived Library files are kept too, but don't count. There's no limit unless you set one, here or on a client plan."
+          actions={<p className="text-sm text-ink"><span className="font-semibold tabular-nums" data-testid="storage-total">{bytesLabel(totalStored)}</span> in total{archivedStored ? <span className="text-muted"> + {bytesLabel(archivedStored)} archived</span> : null}</p>}
+        />
+        <CardBody className="overflow-x-auto">
+          <table className={cn("w-full text-left text-sm", table.stack)}>
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Client account</th>
+                <th className="py-2 pr-3 text-right font-medium">Used</th>
+                <th className="py-2 pr-3 text-right font-medium">Library</th>
+                <th className="py-2 pr-3 text-right font-medium">Contact files</th>
+                <th className="py-2 pr-3 text-right font-medium">Files</th>
+                <th className="py-2 font-medium">Limit (GB)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {storage.map((r) => {
+                const limit = r.ownLimit ?? r.planLimit;
+                const full = limit !== null && usedBytes(r) >= limit;
+                return (
+                  <tr key={r.subAccountId} className="border-t border-line max-sm:px-0">
+                    <td className="py-2 pr-3 text-ink" data-main="">{r.name}</td>
+                    <td className={cn("py-2 pr-3 text-right font-medium tabular-nums", full && "text-danger")} data-label="Used">
+                      {bytesLabel(usedBytes(r))}
+                      {limit !== null ? <span className="block text-xs font-normal text-muted">of {bytesLabel(limit)}</span> : null}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums" data-label="Library">
+                      {bytesLabel(r.libraryBytes)}
+                      {r.archivedBytes ? <span className="block text-xs text-muted">+ {bytesLabel(r.archivedBytes)} archived</span> : null}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums" data-label="Contact files">{bytesLabel(r.contactBytes)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums" data-label="Files">{r.files.toLocaleString("en-IN")}</td>
+                    <td className="py-2" data-label="Limit (GB)">
+                      {canCap ? (
+                        <ActionForm action={setStorageLimitAction.bind(null, agencyId, r.subAccountId)} className="flex items-center gap-1">
+                          <input name="gb" inputMode="decimal" defaultValue={gb(r.ownLimit)} placeholder={r.planLimit === null ? "No limit" : `${gb(r.planLimit)} (plan)`} aria-label={`Storage limit in GB for ${r.name}`} className={cn(inputClass, "h-8 w-28")} />
+                          <SubmitButton size="sm" variant="ghost">Save</SubmitButton>
+                        </ActionForm>
+                      ) : (
+                        <span className="text-muted">{limit === null ? "No limit" : gb(limit)}</span>
+                      )}
+                      {full ? <p className="mt-1 text-xs text-danger">Reached: new files are refused.</p> : null}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </CardBody>

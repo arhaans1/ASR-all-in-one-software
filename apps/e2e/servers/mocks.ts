@@ -35,6 +35,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeDrive, type FakeFile } from "../../../packages/core/test/fake-drive";
 import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID, PLATFORM_PLANS } from "./env";
 
 /** Web Push (fcm) also keeps its urgency header and the encrypted payload (base64), which a test can decrypt with its keys. */
@@ -575,6 +576,15 @@ export function startMocks(port: number) {
     return res.end("<h1>Not found</h1>");
   }
 
+  // Google Drive for "Import from Google Drive" (tests/311-drive-import.spec.ts sets its files).
+  const drive = new FakeDrive([]);
+  const driveAnswer = (req: IncomingMessage, res: ServerResponse, host: string, path: string, search: string, raw: string) => {
+    const a = drive.handle(`https://${host}${path}${search}`, new Headers(Object.entries(req.headers).map(([k, v]) => [k, String(v)] as [string, string])), new URLSearchParams(raw));
+    const body = Buffer.from(a.body ?? "");
+    res.writeHead(a.status, { ...a.headers, "content-length": String(body.length) });
+    res.end(body);
+  };
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
@@ -626,6 +636,7 @@ export function startMocks(port: number) {
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
+        if (path.startsWith("/drive/v3/") || path === "/big-export" || path === "/revoke" || (path === "/token" && raw.includes("client_id=e2e-drive-client"))) return driveAnswer(req, res, host, path, url.search, raw);
         if (service === "google") return googleApi(req, res, host, path, raw);
         if (host === "backend.composio.dev") return composio(req, res, path, raw);
         // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
@@ -724,6 +735,12 @@ export function startMocks(port: number) {
           Object.assign(event, { start: { dateTime: b.move.start }, end: { dateTime: b.move.end } });
         }
         return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
+      }
+      if (url.pathname === "/__mock/drive" && req.method === "POST") {
+        const b = JSON.parse(raw) as { email: string; files: (Omit<FakeFile, "data"> & { data?: string })[] };
+        drive.email = b.email;
+        drive.files = b.files.map((f) => ({ ...f, data: f.data === undefined ? undefined : Buffer.from(f.data, "base64") }));
+        return json(res, 200, { ok: true });
       }
       if (url.pathname === "/__mock/google") return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
       if (url.pathname === "/__mock/composio" && req.method === "POST") {

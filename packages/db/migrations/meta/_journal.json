@@ -5272,6 +5272,20 @@
       "when": 1797930100000,
       "tag": "1498_whatsapp_qr_existing_contacts",
       "breakpoints": true
+    },
+    {
+      "idx": 755,
+      "version": "7",
+      "when": 1797930200000,
+      "tag": "1499_library_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 756,
+      "version": "7",
+      "when": 1797930300000,
+      "tag": "1500_library_storage_fns",
+      "breakpoints": true
     }
   ]
 }

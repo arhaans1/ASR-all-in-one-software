@@ -395,13 +395,13 @@ export async function agencyEntitlements(tx: UserTx, agencyId: string) {
 
 /** The agency's client plans with their feature states, and which client accounts use each. */
 export async function listClientPlans(tx: UserTx, agencyId: string) {
-  const plans = await tx.execute<{ id: string; name: string; price: number; currency: string; interval: string; accounts: number; snapshot_id: string | null }>(sql`
-    select p.id, p.name, p.price, p.currency, p.interval, p.snapshot_id, (select count(*)::int from public.sub_accounts s where s.plan_id = p.id) as accounts
+  const plans = await tx.execute<{ id: string; name: string; price: number; currency: string; interval: string; accounts: number; snapshot_id: string | null; storage_limit: string | null }>(sql`
+    select p.id, p.name, p.price, p.currency, p.interval, p.snapshot_id, p.storage_limit_bytes::text as storage_limit, (select count(*)::int from public.sub_accounts s where s.plan_id = p.id) as accounts
     from public.plans p where p.agency_id = ${agencyId}::uuid and p.level = 'sub_account' order by p.price, p.name`);
   const feats = plans.length
     ? await tx.execute<{ plan_id: string; feature_key: string; state: FeatureState }>(sql`select plan_id, feature_key, state from public.plan_features where plan_id in ${sql`(${sql.join(plans.map((p) => sql`${p.id}::uuid`), sql`, `)})`}`)
     : [];
-  return plans.map((p) => ({ ...p, features: Object.fromEntries(feats.filter((f) => f.plan_id === p.id).map((f) => [f.feature_key, f.state])) as Record<string, FeatureState> }));
+  return plans.map(({ storage_limit, ...p }) => ({ ...p, storageLimitBytes: storage_limit === null ? null : Number(storage_limit), features: Object.fromEntries(feats.filter((f) => f.plan_id === p.id).map((f) => [f.feature_key, f.state])) as Record<string, FeatureState> }));
 }
 
 /** Client accounts with their plan and their own feature settings. */

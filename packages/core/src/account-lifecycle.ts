@@ -186,6 +186,19 @@ export async function purgeOrphanR2Files(run: <T>(fn: (tx: UserTx) => Promise<T>
   return n;
 }
 
+/**
+ * Contact files' R2 objects whose row is gone (deleted, or gone with their contact): a trigger lists them in storage_trash,
+ * and the jobs tick removes them here. Returns how many it removed.
+ */
+export async function emptyStorageTrash(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, r2: R2Client | null = r2FromEnv(), limit = 200): Promise<number> {
+  if (!r2) return 0;
+  const paths = (await run((tx) => tx.execute<{ path: string }>(sql`select t as path from app.storage_trash_due(${limit}) t`))).map((r) => r.path);
+  if (!paths.length) return 0;
+  await r2.remove("library", paths);
+  await run((tx) => tx.execute(sql`select app.storage_trash_done(array(select jsonb_array_elements_text(${JSON.stringify(paths)}::jsonb)))`));
+  return paths.length;
+}
+
 function r2FromEnv(): R2Client | null {
   const cfg = r2Config();
   return cfg ? r2Client(cfg) : null;

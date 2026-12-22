@@ -1,0 +1,23 @@
+{
+  "name": "@asr/drive-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Copies files from Google Drive into clients' Libraries (docs/DRIVE-IMPORT.md). Runs on its own small server.",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@asr/core": "workspace:*",
+    "@asr/db": "workspace:*",
+    "tsx": "^4.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.0.0"
+  }
+}

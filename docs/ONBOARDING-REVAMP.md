@@ -352,6 +352,9 @@ can view, upload, make docs and manage folders; fixed folders keep the rules abo
 
 ### Files
 
+With Cloudflare R2 on (docs/R2.md), every file can be up to 20 GB and almost any type is taken; see "File types" and
+"Uploading" there, which also cover the onboarding form's uploads. The rules below are those without R2.
+
 - Images (PNG, JPEG, WebP, GIF, 15 MB) and videos (MP4, MOV, 50 MB) stay in the public `media` bucket, because pages,
   emails and posts link them.
 - Documents go to a new **private** `library` bucket (50 MB): PDF, DOCX, PPTX, PPT, XLSX. They're read through
@@ -503,6 +506,9 @@ Built (PR 5, migrations 0504, 0505):
   Library doesn't show onboarding answers.
 
 ## 7. Import from Google Drive
+
+**Built another way: see docs/DRIVE-IMPORT.md** (an internal app with `drive.readonly` for ASR's own accounts, and a worker
+that copies whole folders). The plan below is kept for its research only.
 
 Scopes: no restricted scope. `drive.readonly` would need Google's yearly CASA assessment, so the import uses only
 the Picker with `drive.file` (non-sensitive) and public share links.
@@ -735,4 +741,4 @@ Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) 
 | 6 | Funnel types and task templates per agency | 0506, 0507 | merged (#504) |
 | 7 | Onboarding steps and Meta access per agency | 0508, 0509 | merged (#510) |
 | 8 | Intake form builder | 0510, 0511 | in review |
-| 9 | Import from Google Drive | | planned |
+| 9 | Import from Google Drive | docs/DRIVE-IMPORT.md | built |

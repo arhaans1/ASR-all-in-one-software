@@ -210,7 +210,7 @@ describe("Library: folders and files", () => {
     // The same path again finds it (any case) rather than making another.
     expect((await as((tx) => ensureLibraryPath(tx, scope(), "05 strategy and copy/landing page/drafts")))!.id).toBe(deep!.id);
     expect(await as((tx) => ensureLibraryPath(tx, scope(), " / "))).toBeNull();
-    await expect(as((tx) => ensureLibraryPath(tx, scope(), Array.from({ length: 13 }, (_, i) => `L${i}`).join("/")))).rejects.toThrow("up to 12 levels");
+    await expect(as((tx) => ensureLibraryPath(tx, scope(), Array.from({ length: 21 }, (_, i) => `L${i}`).join("/")))).rejects.toThrow("up to 20 levels");
 
     const folders = await as((tx) => listLibraryFolders(tx, sub));
     const ads = findLibraryFolder(folders, "01 Ads")!;

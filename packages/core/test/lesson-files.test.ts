@@ -104,7 +104,7 @@ describe("attaching Library files to a lesson", () => {
     expect((await stored()).some((a) => "file_id" in a && a.file_id === foreignPdf)).toBe(false);
   });
 
-  it("refuses files that aren't documents or pictures, and ids that aren't files", async () => {
+  it("refuses videos (they'd give away a public address), and ids that aren't files", async () => {
     await expect(lesson([{ name: "Video", file_id: video }])).rejects.toThrow(/can't be a download/);
     await expect(lesson([{ name: "Nothing", file_id: crypto.randomUUID() }])).rejects.toThrow(/isn't in this client account's Library/);
     await expect(lesson([{ name: "Bad", file_id: "not-an-id" }])).rejects.toThrow();
@@ -112,7 +112,7 @@ describe("attaching Library files to a lesson", () => {
 });
 
 describe("the Library picker for downloads", () => {
-  it("offers this account's documents and images, by id, but not videos or other accounts' files", async () => {
+  it("offers this account's files, by id, but not videos or other accounts' files", async () => {
     const page = await as((tx) => pickLibraryMedia(tx, sub, { kind: "download" }));
     const ids = page.files.map((f) => f.id);
     expect(ids).toEqual(expect.arrayContaining([pdf, image]));

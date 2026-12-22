@@ -7,6 +7,7 @@ import {
   applyIntakeTaxProfile,
   applyIntakeToCamInputs,
   checkIntakeUpload,
+  fileTypeOf,
   getCamInputs,
   getIntakeOverview,
   intakeLinkRecipients,
@@ -189,15 +190,21 @@ describe("steps the intake ticks (pure)", () => {
   });
 
   it("checks an onboarding file's kind, type and size", () => {
-    expect(checkIntakeUpload("logo", "image/png", 1000)).toEqual({ kind: "logo", folder: "brand", video: false });
-    expect(checkIntakeUpload("photo", "image/jpeg", 1000)).toEqual({ kind: "photo", folder: "coach_images", video: false }); // filed into the Library's Coach Images
-    expect(checkIntakeUpload("testimonial", "video/mp4", 1000)).toEqual({ kind: "testimonial", folder: "testimonials", video: true });
-    expect(() => checkIntakeUpload("contract", "image/png", 1000)).toThrow(UserFacingError);
-    expect(() => checkIntakeUpload("logo", "video/mp4", 1000)).toThrow(/image/);
-    expect(() => checkIntakeUpload("photo", "image/svg+xml", 1000)).toThrow(UserFacingError);
-    expect(() => checkIntakeUpload("photo", "image/png", 16 * 1024 * 1024)).toThrow(/15 MB/);
-    expect(() => checkIntakeUpload("testimonial", "video/quicktime", 51 * 1024 * 1024)).toThrow(/50 MB/);
-    expect(() => checkIntakeUpload("logo", "image/png", 0)).toThrow(/empty/);
+    const file = (name: string, sizeBytes = 1000) => ({ name, mime: fileTypeOf(name).mime, sizeBytes });
+    expect(checkIntakeUpload("logo", file("a.png"))).toEqual({ kind: "logo", folder: "brand", bucket: "media" });
+    expect(checkIntakeUpload("logo", file("a.ai"))).toEqual({ kind: "logo", folder: "brand", bucket: "library" });
+    expect(checkIntakeUpload("photo", file("a.jpg"))).toEqual({ kind: "photo", folder: "coach_images", bucket: "media" }); // filed into the Library's Coach Images
+    expect(checkIntakeUpload("photo", file("a.heic")).bucket).toBe("library");
+    expect(checkIntakeUpload("testimonial", file("a.mp4"))).toEqual({ kind: "testimonial", folder: "testimonials", bucket: "media" });
+    expect(() => checkIntakeUpload("contract", file("a.png"))).toThrow(UserFacingError);
+    expect(() => checkIntakeUpload("logo", file("a.mp4"))).toThrow(/image/);
+    expect(() => checkIntakeUpload("photo", file("a.pdf"))).toThrow(UserFacingError);
+    expect(() => checkIntakeUpload("testimonial", file("a.exe"))).toThrow(/Programs/);
+    // 20 GB of any type in R2; 50 MB while the server has only Supabase Storage.
+    expect(checkIntakeUpload("testimonial", file("a.mov", 20 * 1024 ** 3), "r2").kind).toBe("testimonial");
+    expect(() => checkIntakeUpload("testimonial", file("a.mov", 20 * 1024 ** 3 + 1), "r2")).toThrow(/20 GB/);
+    expect(() => checkIntakeUpload("testimonial", file("a.mov", 51 * 1024 * 1024))).toThrow(/50 MB/);
+    expect(() => checkIntakeUpload("logo", file("a.png", 0))).toThrow(/empty/);
   });
 
   it("the worksheet step needs every question section that applies, not the access sections", () => {

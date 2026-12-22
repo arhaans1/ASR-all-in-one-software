@@ -101,8 +101,9 @@ describe("lessonVideoLink", () => {
     expect(u.pathname).toBe(`/asr-library-private/${SUB}/course-videos/library/c.mp4`);
     expect(u.searchParams.get("X-Amz-Expires")).toBe(String(LESSON_VIDEO_SECONDS));
     expect(u.searchParams.get("X-Amz-Signature")).toBeTruthy();
-    expect(calls.map((c) => c.method)).toEqual(["HEAD", "PUT"]);
-    expect(calls[1]!.headers.get("x-amz-copy-source")).toBe(`/asr-library-public/${SUB}/library/c.mp4`);
+    // Is the copy there, how big is the original (over 4 GB it's copied in parts), then the copy.
+    expect(calls.map((c) => c.method)).toEqual(["HEAD", "HEAD", "PUT"]);
+    expect(calls[2]!.headers.get("x-amz-copy-source")).toBe(`/asr-library-public/${SUB}/library/c.mp4`);
     // Known now: no more storage calls, just a new signature.
     calls.length = 0;
     expect(await lessonVideoLink(SUB, url, ENV, f)).toContain("X-Amz-Signature=");

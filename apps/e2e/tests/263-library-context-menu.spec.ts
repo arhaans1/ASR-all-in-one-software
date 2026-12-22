@@ -51,7 +51,7 @@ test("Library: right-click opens New folder / Upload / New doc / New sheet on em
   await page.mouse.click(area.x + 40, area.y + 40, { button: "right" });
   await expect(menu).toBeVisible();
   expect(await browserMenuKept(page)).toBe(false);
-  await expect(menu.getByRole("menuitem")).toHaveText(["New folder", "Upload files", "New doc", "New sheet"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["New folder", "Upload files", "Upload a folder", "New doc", "New sheet"]);
   const at = (await menu.boundingBox())!;
   expect(Math.abs(at.x - (area.x + 40))).toBeLessThan(4);
   expect(Math.abs(at.y - (area.y + 40))).toBeLessThan(8);

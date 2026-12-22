@@ -1,5 +1,5 @@
 import "server-only";
-import { countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, type LibraryView } from "@asr/core";
+import { canImportFromDrive, countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, storageStatus, type LibraryView } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
@@ -33,19 +33,22 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     const page = await listLibraryFilesPage(tx, sub, where);
     return docs ? { ...page, natives: await listLibraryNatives(tx, sub, where) } : page;
   };
-  const { folders, unfiled, responsesTabId, view, page, intake } = await asUser(async (tx) => {
+  const { folders, unfiled, responsesTabId, view, page, intake, storage, drive } = await asUser(async (tx, user) => {
     // One by one: statements of one transaction share a connection, and sent together they're slower behind the
     // pooler (packages/core/src/one-by-one.ts).
-    const [folders, unfiled, responsesTabId, guessed] = await oneByOne(
+    const [folders, unfiled, responsesTabId, guessed, storage, drive] = await oneByOne(
       () => listLibraryFolders(tx, sub),
       () => countUnfiled(tx, sub),
       () => (answers ? libraryResponsesFolder(tx, sub) : null),
       () => (guess && search.responses !== "1" ? filesOf(tx, guess) : null),
+      () => storageStatus(tx, sub),
+      // The team's own Google accounts only, and never someone else's connection while logged in as them.
+      () => (user.imp ? false : canImportFromDrive(tx, { userId: user.sub, agencyId: ctx.agency.id, agencyTeam: ctx.agencyTeam, email: user.email })),
     );
     const view = libraryView(search, folders, { agency, responsesTabId });
     const page = guess && guessed && libraryViewKey(guess) === libraryViewKey(view) ? guessed : await filesOf(tx, view);
     const intake = view.kind === "responses" ? await getIntakeOverview(tx, sub) : null;
-    return { folders, unfiled, responsesTabId, view, page, intake };
+    return { folders, unfiled, responsesTabId, view, page, intake, storage, drive };
   });
 
   let responses = null;
@@ -70,7 +73,7 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     );
   }
   return (
-    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} docs={docs} responsesTabId={responsesTabId}>
+    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} docs={docs} responsesTabId={responsesTabId} storage={storage} drive={drive}>
       {responses}
     </LibraryBrowser>
   );

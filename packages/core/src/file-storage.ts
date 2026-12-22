@@ -1,4 +1,5 @@
 import { mediaPublicUrl } from "./ai-gen/images";
+import { MAX_FILE_BYTES } from "./file-types";
 import { r2Config, r2PublicBase, r2PublicUrl } from "./r2";
 
 /**
@@ -22,21 +23,17 @@ export function mediaFileUrl(file: { path: string; storage?: string | null }, en
 
 const MB = 1024 * 1024;
 /**
- * Upload limits by where the file goes. Supabase's Free plan caps a file at 50 MB; R2 has no such cap, so videos
- * (straight from the browser) take up to 2 GB and documents (checked by their bytes on the server) up to 100 MB.
- * Images go through the app either way (10 MB in the app, 15 MB through MCP).
+ * The most one file can be, by where it goes (docs/R2.md "Limits"): 20 GiB of any type in R2, sent in parts. Without R2
+ * it's Supabase Storage's 50 MB.
  */
-export const UPLOAD_LIMITS: Record<FileStorage, { video: number; document: number }> = {
-  supabase: { video: 50 * MB, document: 50 * MB },
-  r2: { video: 2000 * MB, document: 100 * MB },
-};
+export const UPLOAD_LIMITS: Record<FileStorage, number> = { supabase: 50 * MB, r2: MAX_FILE_BYTES };
 
 /**
- * Big videos go to R2 in parts (docs/R2.md "Big files in parts"): from 64 MB, in 16 MB parts (R2 wants every part but
- * the last the same size, and at least 5 MB). A dropped connection then costs a part, not the whole file, and choosing
- * the same file again carries on from the parts that arrived.
+ * Files go to R2 in 16 MB parts (docs/R2.md "Big files in parts"): R2 wants every part but the last the same size, and
+ * at least 5 MB; 20 GiB is 1,280 of them. A dropped connection then costs a part, not the whole file, and choosing the
+ * same file again carries on from the parts that arrived.
  */
-export const MULTIPART = { minBytes: 64 * MB, partBytes: 16 * MB } as const;
+export const MULTIPART = { partBytes: 16 * MB } as const;
 
 /** How many parts a file of `size` bytes has. */
 export const partCount = (size: number, partBytes: number = MULTIPART.partBytes) => Math.max(1, Math.ceil(size / partBytes));
@@ -58,5 +55,5 @@ export function partsProblem(parts: { partNumber: number; size: number }[], size
   return total === size ? null : "The parts don't add up to the file";
 }
 
-/** "50 MB", "2 GB". */
-export const limitLabel = (bytes: number) => (bytes >= 1000 * MB ? `${Math.round(bytes / (1000 * MB))} GB` : `${Math.round(bytes / MB)} MB`);
+/** "50 MB", "20 GB". */
+export const limitLabel = (bytes: number) => (bytes >= 1000 * MB ? `${Math.round(bytes / (1024 * MB))} GB` : `${Math.round(bytes / MB)} MB`);

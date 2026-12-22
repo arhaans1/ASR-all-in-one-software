@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -267,7 +267,8 @@ export const mediaAssets = pgTable(
     storage: text("storage").notNull().default("supabase"),
     path: text("path").notNull(),
     mime: text("mime").notNull(),
-    sizeBytes: integer("size_bytes").notNull().default(0),
+    /** Up to 20 GiB (docs/R2.md), so a bigint; read as a number (well under 2^53). */
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
     width: integer("width"),
     height: integer("height"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
@@ -282,6 +283,11 @@ export const mediaAssets = pgTable(
      * docs/FUNNELS.md "Speed"): null until made, empty when the image has none (not an image sharp reads).
      */
     variants: smallint("variants").array(),
+    /**
+     * When the WebP picture browsers can show was made for a photo they can't (HEIC / HEIF): it is at
+     * `<path>.preview.webp` next to the original, in the same private bucket (docs/R2.md "Previews").
+     */
+    previewAt: timestamp("preview_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -293,9 +299,11 @@ export const mediaAssets = pgTable(
     foreignKey({ name: "media_assets_folder_fk", columns: [t.folderId, t.subAccountId], foreignColumns: [mediaFolders.id, mediaFolders.subAccountId] }),
     check("media_assets_folder_check", sql`${t.folder} in (${sql.raw(MEDIA_FOLDERS.map((f) => `'${f}'`).join(", "))})`),
     check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
-    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', ${sql.raw([...MEDIA_DOC_MIMES, ...MEDIA_AUDIO_MIMES].map((m) => `'${m}'`).join(", "))})`),
+    // Any file type is kept (docs/R2.md "File types"); the app refuses programs and installers (packages/core/src/file-types.ts).
+    check("media_assets_mime_check", sql`length(${t.mime}) <= 150 and ${t.mime} ~ '^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$'`),
     check("media_assets_storage_check", sql`${t.storage} in ('supabase', 'r2')`),
-    check("media_assets_bucket_check", sql`(${t.bucket} = 'media' and (${t.mime} like 'image/%' or ${t.mime} like 'video/%')) or (${t.bucket} = 'library' and ${t.mime} not like 'image/%' and ${t.mime} not like 'video/%')`),
+// Only pictures and videos browsers show go in the public bucket; HTML, code, SVG, archives and everything else are private.
+    check("media_assets_bucket_check", sql`${t.bucket} = 'library' or (${t.bucket} = 'media' and ${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'))`),
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
     index("media_assets_job_idx").on(t.jobId),
     index("media_assets_folder_idx").on(t.subAccountId, t.folderId),

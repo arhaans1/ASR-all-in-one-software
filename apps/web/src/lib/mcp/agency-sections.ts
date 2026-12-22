@@ -151,6 +151,8 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   get_ai_spend: "ai_spend",
   // Plan & usage
   get_agency_usage: "usage",
+  get_agency_storage: "usage",
+  set_client_storage_limit: "usage",
   list_client_email_usage: "usage",
   set_client_email_limit: "usage",
   resume_client_email: "usage",

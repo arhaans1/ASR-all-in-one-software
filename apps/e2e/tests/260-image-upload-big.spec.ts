@@ -50,7 +50,7 @@ test("a big cover image uploads (made smaller first), and a failed upload shows 
   await expect(cover).toHaveValue(/\/media\/[0-9a-f-]{36}\/lms_banners\/[0-9a-f-]{36}\.(webp|jpg)$/);
   const [asset] = await db`select mime, size_bytes, width, height from media_assets where sub_account_id = ${subAccountId} and name like 'cover.%'`;
   expect(["image/webp", "image/jpeg"]).toContain(asset!.mime);
-  expect(asset!.size_bytes).toBeLessThan(4 * 1024 * 1024);
+  expect(Number(asset!.size_bytes)).toBeLessThan(4 * 1024 * 1024);
   expect([asset!.width, asset!.height]).toEqual([1600, 1000]);
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByText(/Something went wrong/)).toHaveCount(0);

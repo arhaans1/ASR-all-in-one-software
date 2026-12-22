@@ -20,6 +20,11 @@ import {
   profiles,
   subAccountMembers,
   subAccounts,
+  contactFiles,
+  mediaAssets,
+  mediaFolders,
+  driveImportJobs,
+  driveImportItems,
 } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
@@ -5710,8 +5715,9 @@ describe("Library (docs/ONBOARDING-REVAMP.md §4, §9)", () => {
     const [pdf] = await file(L.portal, { mime: "application/pdf", bucket: "library", path: `${L.sub1}/docs/${crypto.randomUUID()}.pdf`, folderId: id("onboarding") });
     expect(pdf).toBeTruthy();
     expect(await pgError(file(L.portal, { mime: "application/pdf" }))).toBe("23514");
-    expect(await pgError(file(L.portal, { bucket: "library" }))).toBe("23514");
-    expect(await pgError(file(L.portal, { mime: "application/msword", bucket: "library" }))).toBe("23514");
+    // Any type can be kept privately (docs/R2.md "File types"); only pictures and videos browsers show are public.
+    expect(await pgError(file(L.portal, { mime: "text/html" }))).toBe("23514");
+    expect(await pgError(file(L.portal, { mime: "image/svg+xml" }))).toBe("23514");
     // Plain uploads only, as themselves.
     expect(await pgError(file(L.portal, { generated: true }))).toBe("42501");
     expect(await pgError(as(L.portal, (tx) => tx.insert(mediaAssets).values({ ...base, folder: "brand", name: "x", path: `${L.sub1}/brand/x.png`, mime: "image/png", sizeBytes: 1, createdBy: L.owner })))).toBe("42501");
@@ -6259,6 +6265,221 @@ describe("contact files", () => {
     expect(await t.admin.select().from(contactFiles).where(eq(contactFiles.contactId, c!.id))).toEqual([]);
     const fn = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', 'app.orphan_storage_files(int)', 'execute') as ok`);
     expect(fn[0]!.ok).toBe(false);
+  });
+});
+
+describe("library storage and Google Drive imports", () => {
+  const GB = 1024 ** 3;
+  const one = async <T extends Record<string, unknown>>(p: Promise<Iterable<T>>) => [...(await p)][0]!;
+  const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+  const asset = (sub: string, extra: Record<string, unknown> = {}) => ({ agencyId: ids.agencyA, subAccountId: sub, folder: "other", name: "a.zip", bucket: "library", storage: "r2", path: `${sub}/uploads/${crypto.randomUUID()}.zip`, mime: "application/zip", sizeBytes: 10, createdBy: ids.ownerA, ...extra }) as typeof mediaAssets.$inferInsert;
+  const setLimit = (user: string, sub: string, bytes: number | null) => as(user, (tx) => tx.execute(sql`select app.set_sub_account_storage_limit(${sub}::uuid, ${bytes}::bigint)`));
+  const status = (user: string, sub: string) => as(user, async (tx) => one(tx.execute<{ used_bytes: string; archived_bytes: string; limit_bytes: string | null }>(sql`select * from app.storage_status(${sub}::uuid)`)));
+
+  it("keeps files up to 20 GB of any type privately, and only pictures and videos browsers show in the public bucket", async () => {
+    const add = (v: Record<string, unknown>) => as(ids.ownerA, (tx) => tx.insert(mediaAssets).values(asset(ids.subA2, v)).returning());
+    const [big] = await add({ sizeBytes: 20 * GB, mime: "video/x-matroska", name: "course.mkv" });
+    expect(big!.sizeBytes).toBe(20 * GB);
+    // Nothing a browser could run is ever in the public bucket.
+    for (const mime of ["text/html", "image/svg+xml", "application/zip", "application/javascript", "application/pdf"]) expect(await pgError(add({ bucket: "media", mime }))).toBe("23514");
+    expect(await pgError(add({ mime: "not a type" }))).toBe("23514");
+    expect(await add({ bucket: "media", mime: "video/webm", path: `${ids.subA2}/other/a.webm` })).toHaveLength(1);
+    await t.admin.delete(mediaAssets).where(eq(mediaAssets.subAccountId, ids.subA2));
+  });
+
+  it("storage limits: a client's own, else its plan's, else none; set only by whoever manages the plans", async () => {
+    // No limit by default.
+    expect((await status(ids.ownerA, ids.subA2)).limit_bytes).toBeNull();
+    expect(await pgError(setLimit(ids.clientAdmin, ids.subA1, GB))).toBe("42501");
+    expect(await pgError(setLimit(ids.ownerB, ids.subA1, GB))).toBe("42501");
+    expect(await pgError(setLimit(ids.ownerA, ids.subA2, 0))).toBe("22023");
+
+    const plan = await one(as(ids.ownerA, (tx) => tx.execute<{ id: string }>(sql`select app.save_client_plan(${ids.agencyA}::uuid, null, 'Storage plan', 0, 'INR', 'month') as id`)));
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_plan_storage_limit(${plan.id}::uuid, 1000)`)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_plan_storage_limit(${plan.id}::uuid, 1000)`));
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_sub_account_plan(${ids.subA2}::uuid, ${plan.id}::uuid)`));
+    expect((await status(ids.ownerA, ids.subA2)).limit_bytes).toBe("1000");
+    await setLimit(ids.ownerA, ids.subA2, 100);
+
+    const put = (size: number, extra = {}) => as(ids.ownerA, (tx) => tx.insert(mediaAssets).values(asset(ids.subA2, { sizeBytes: size, ...extra })).returning());
+    const [first] = await put(60);
+    const [c] = await t.admin.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, firstName: "Storage" }).returning();
+    const contactFile = (size: number) => as(ids.ownerA, (tx) => tx.insert(contactFiles).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, contactId: c!.id, path: `${ids.subA2}/${c!.id}/${crypto.randomUUID()}.pdf`, storage: "r2", name: "a.pdf", sizeBytes: size, mimeType: "application/pdf", uploadedBy: ids.ownerA }).returning());
+    const [file] = await contactFile(30);
+    expect(await status(ids.ownerA, ids.subA2)).toMatchObject({ used_bytes: "90", archived_bytes: "0", limit_bytes: "100" });
+    // Contact files and Library files share the limit.
+    expect(await pgError(put(11))).toBe("22023");
+    expect(await pgError(contactFile(11))).toBe("22023");
+    expect(await put(10)).toHaveLength(1);
+    // Archiving makes room; bringing it back needs the room again.
+    await as(ids.ownerA, (tx) => tx.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, first!.id)));
+    expect(await status(ids.ownerA, ids.subA2)).toMatchObject({ used_bytes: "40", archived_bytes: "60" });
+    const [second] = await put(60);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(mediaAssets).set({ deletedAt: null }).where(eq(mediaAssets.id, first!.id))))).toBe("22023");
+    // Renaming a file never trips the limit, even after it was lowered.
+    await setLimit(ids.ownerA, ids.subA2, 1);
+    expect(await as(ids.ownerA, (tx) => tx.update(mediaAssets).set({ name: "b.zip" }).where(eq(mediaAssets.id, second!.id)).returning())).toHaveLength(1);
+
+    const rows = await as(ids.ownerA, (tx) => tx.execute<{ sub_account_id: string; library_bytes: string; contact_bytes: string; archived_bytes: string; own_limit: string; plan_limit: string }>(sql`select * from app.agency_storage(${ids.agencyA}::uuid)`));
+    expect([...rows].find((r) => r.sub_account_id === ids.subA2)).toMatchObject({ library_bytes: "70", contact_bytes: "30", archived_bytes: "60", own_limit: "1", plan_limit: "1000" });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.agency_storage(${ids.agencyA}::uuid)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select * from app.agency_storage(${ids.agencyA}::uuid)`)))).toBe("42501");
+    expect(await pgError(status(ids.ownerB, ids.subA2))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.storage_status(${ids.subA2}::uuid)`)))).toBe("42501");
+
+    // A contact's R2 file is queued for removal, also when only the contact is deleted; nobody signed in sees the queue.
+    await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
+    const due = () => service((tx) => tx.execute<{ p: string }>(sql`select p from app.storage_trash_due(100) p`));
+    expect([...(await due())].map((r) => r.p)).toContain(file!.path);
+    for (const q of [sql`select * from public.storage_trash`, sql`select app.storage_trash_due(1)`, sql`select app.storage_trash_done(array['x'])`]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    await service((tx) => tx.execute(sql`select app.storage_trash_done(array[${file!.path}])`));
+    expect([...(await due())].map((r) => r.p)).not.toContain(file!.path);
+
+    await setLimit(ids.ownerA, ids.subA2, null);
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_sub_account_plan(${ids.subA2}::uuid, null)`));
+    await t.admin.delete(mediaAssets).where(eq(mediaAssets.subAccountId, ids.subA2));
+  });
+
+  it("Drive connections: only the person's own, and never the token", async () => {
+    const save = (user: string, email: string) => as(user, (tx) => tx.execute(sql`select app.save_drive_connection(${email}, 'sealed')`));
+    await save(ids.ownerA, "Team@Example.com");
+    await save(ids.ownerB, "other@example.com");
+    const seen = await as(ids.ownerA, (tx) => tx.execute<{ google_email: string }>(sql`select google_email from public.drive_connections`));
+    expect([...seen]).toEqual([{ google_email: "team@example.com" }]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select refresh_token_encrypted from public.drive_connections`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.drive_token(${ids.ownerA}::uuid)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`insert into public.drive_connections (user_id, google_email, refresh_token_encrypted) values (${ids.ownerA}, 'x@example.com', 'x')`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`update public.drive_connections set google_email = 'x@example.com'`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.save_drive_connection('a@example.com', 'x')`)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(sql`delete from public.drive_connections`));
+    expect([...(await t.admin.execute<{ user_id: string }>(sql`select user_id from public.drive_connections`))]).toEqual([{ user_id: ids.ownerB }]);
+    await save(ids.ownerA, "team@example.com");
+  });
+
+  it("Drive imports: started by the agency's team, worked by the server only, resumable and safe to run again", async () => {
+    const insert = (user: string, sub: string, extra: Record<string, unknown> = {}) =>
+      as(user, async (tx) => {
+        const v = { createdBy: user, googleEmail: "team@example.com", folderId: null, ...extra } as { createdBy: string; googleEmail: string; folderId: string | null };
+        return [...(await tx.execute<{ id: string }>(sql`insert into public.drive_import_jobs (agency_id, sub_account_id, created_by, google_email, folder_id, sources)
+          values (${ids.agencyA}, ${sub}, ${v.createdBy}, ${v.googleEmail}, ${v.folderId}, '[{"id":"f1","name":"Course","folder":true}]'::jsonb) returning id`))];
+      });
+    // The client's own people (even admins), other agencies, someone else's name or Google account, another account's folder: refused.
+    expect(await pgError(insert(ids.clientAdmin, ids.subA1))).toBe("42501");
+    expect(await pgError(insert(ids.ownerB, ids.subA1))).toBe("42501");
+    expect(await pgError(insert(ids.ownerA, ids.subA1, { createdBy: ids.clientAdmin }))).toBe("42501");
+    expect(await pgError(insert(ids.ownerA, ids.subA1, { googleEmail: "other@example.com" }))).toBe("42501");
+    const [elsewhere] = await t.admin.insert(mediaFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Elsewhere" }).returning();
+    expect(["42501", "23503"]).toContain(await pgError(insert(ids.ownerA, ids.subA1, { folderId: elsewhere!.id })));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`insert into public.drive_import_jobs (agency_id, sub_account_id, created_by, google_email, sources, status) values (${ids.agencyA}, ${ids.subA1}, ${ids.ownerA}, 'team@example.com', '[]'::jsonb, 'copying')`)))).toBe("42501");
+
+    const [job] = await insert(ids.ownerA, ids.subA1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ id: driveImportJobs.id }).from(driveImportJobs))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: driveImportJobs.id }).from(driveImportJobs))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(driveImportJobs).set({ status: "done" }).where(eq(driveImportJobs.id, job!.id))))).toBe("42501");
+    for (const q of [
+      sql`select * from app.drive_claim_job('me')`,
+      sql`select app.drive_heartbeat(${job!.id}::uuid, 'me')`,
+      sql`select app.drive_ensure_folder(${job!.id}::uuid, 'me', array['x'])`,
+      sql`select app.drive_add_items(${job!.id}::uuid, 'me', '[]')`,
+      sql`select app.drive_scan_done(${job!.id}::uuid, 'me')`,
+      sql`select * from app.drive_next_item(${job!.id}::uuid, 'me')`,
+      sql`select app.drive_item_progress(${job!.id}::uuid, 'me', 'p', 'u', 1)`,
+      sql`select app.drive_room(${job!.id}::uuid, 1)`,
+      sql`select app.drive_item_copied(${job!.id}::uuid, 'me', 'p', 'n', 'a/b', 'library', 1, null, null)`,
+      sql`select app.drive_item_stop(${job!.id}::uuid, 'me', 'failed', 'x')`,
+      sql`select app.drive_finish_job(${job!.id}::uuid, 'me')`,
+      sql`select app.drive_connection_error(${ids.ownerB}::uuid, 'x')`,
+      sql`select app.drive_user_can_add(${ids.subA1}::uuid, ${ids.ownerA}::uuid)`,
+    ]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+
+    type Item = { id: string; drive_file_id: string; path: string | null; upload_id: string | null; bytes_done: string };
+    const claim = (w: string) => service(async (tx) => [...(await tx.execute<{ id: string }>(sql`select * from app.drive_claim_job(${w})`))]);
+    const next = (id: string, w: string) => service(async (tx) => [...(await tx.execute<Item>(sql`select * from app.drive_next_item(${id}::uuid, ${w})`))][0]);
+    const add = (id: string, w: string, items: object[]) => service(async (tx) => (await one(tx.execute<{ n: number }>(sql`select app.drive_add_items(${id}::uuid, ${w}, ${JSON.stringify(items)}::jsonb) as n`))).n);
+    const file = (id: string, version = "v1", extra = {}) => ({ id, name: `${id}.zip`, folder_path: "Course", folder_id: null, mime: "application/zip", version, size: 100, ...extra });
+    const copied = (id: string, w: string, path: string) => service((tx) => tx.execute(sql`select app.drive_item_copied(${id}::uuid, ${w}, ${path}, 'x.zip', 'application/zip', 'library', 100, null, null)`));
+
+    expect((await claim("w1"))[0]!.id).toBe(job!.id);
+    // Held by one worker at a time.
+    expect(await claim("w2")).toEqual([]);
+    expect(await pgError(add(job!.id, "w2", [file("a")]))).toBe("55000");
+    const folder = () => service((tx) => one(tx.execute<{ id: string }>(sql`select app.drive_ensure_folder(${job!.id}::uuid, 'w1', array['Course', 'Week 1/2', '  ']) as id`)));
+    const made = await folder();
+    expect(await folder()).toEqual(made);
+    const chain = await t.admin.execute<{ name: string }>(sql`with recursive up as (select * from public.media_folders where id = ${made.id}::uuid union all select f.* from public.media_folders f join up on f.id = up.parent_id) select name from up`);
+    expect([...chain].map((r) => r.name)).toEqual(["Folder", "Week 1-2", "Course"]);
+
+    expect(await add(job!.id, "w1", [file("a", "v1", { folder_id: made.id }), file("b"), file("c", "v1", { skip: "A Google Form can't be copied" }), file("d")])).toBe(4);
+    expect(await add(job!.id, "w1", [file("a")])).toBe(0);
+    await service((tx) => tx.execute(sql`select app.drive_scan_done(${job!.id}::uuid, 'w1')`));
+    const a = (await next(job!.id, "w1"))!;
+    await service((tx) => tx.execute(sql`select app.drive_item_progress(${a.id}::uuid, 'w1', ${`${ids.subA1}/drive/a.zip`}, 'up-1', 50)`));
+    // The worker died: another takes over once the hold ran out, with what arrived.
+    await t.admin.update(driveImportJobs).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(driveImportJobs.id, job!.id));
+    expect((await claim("w2"))[0]!.id).toBe(job!.id);
+    expect(await pgError(copied(a.id, "w1", `${ids.subA1}/drive/a.zip`))).toBe("55000");
+    const items: Item[] = [];
+    for (let i; (i = await next(job!.id, "w2")); ) items.push(i);
+    expect(items.map((i) => i.drive_file_id).sort()).toEqual(["a", "b", "d"]);
+    expect(items.find((i) => i.id === a.id)).toMatchObject({ upload_id: "up-1", bytes_done: "50" });
+    const byId = (id: string) => items.find((i) => i.drive_file_id === id)!;
+    // Only inside the account's own files.
+    expect(await pgError(copied(byId("a").id, "w2", `${ids.subB1}/drive/a.zip`))).toBe("22023");
+    await copied(byId("a").id, "w2", `${ids.subA1}/drive/a.zip`);
+    const [row] = await t.admin.select().from(mediaAssets).where(eq(mediaAssets.path, `${ids.subA1}/drive/a.zip`));
+    expect(row).toMatchObject({ folderId: made.id, createdBy: ids.ownerA, bucket: "library", storage: "r2" });
+    // Over the account's limit: said before copying, and refused at the end.
+    await setLimit(ids.ownerA, ids.subA1, Number((await status(ids.ownerA, ids.subA1)).used_bytes) + 50);
+    const room = await one(service((tx) => tx.execute<{ why: string | null }>(sql`select app.drive_room(${job!.id}::uuid, 100) as why`)));
+    expect(room.why).toMatch(/storage limit/);
+    expect(await pgError(copied(byId("b").id, "w2", `${ids.subA1}/drive/b.zip`))).toBe("22023");
+    await setLimit(ids.ownerA, ids.subA1, null);
+    const stop = (id: string, retry: boolean) => service(async (tx) => (await one(tx.execute<{ s: string }>(sql`select app.drive_item_stop(${id}::uuid, 'w2', 'failed', 'Google was busy', ${retry}) as s`))).s);
+    expect(await stop(byId("b").id, true)).toBe("pending");
+    expect(await stop(byId("d").id, false)).toBe("failed");
+    await service((tx) => tx.execute(sql`select app.drive_finish_job(${job!.id}::uuid, 'w2')`));
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ id: driveImportItems.id }).from(driveImportItems))).toEqual([]);
+    const [done] = await as(ids.ownerA, (tx) => tx.select({ status: driveImportJobs.status }).from(driveImportJobs).where(eq(driveImportJobs.id, job!.id)));
+    expect(done!.status).toBe("done");
+
+    // Again: the unchanged file is skipped, a changed one comes in, and one deleted from the Library comes back.
+    const again = async (version: string) => {
+      const [j] = await insert(ids.ownerA, ids.subA1);
+      await claim("w3");
+      await add(j!.id, "w3", [file("a", version)]);
+      const got = await next(j!.id, "w3");
+      const [it] = await as(ids.ownerA, (tx) => tx.select().from(driveImportItems).where(eq(driveImportItems.jobId, j!.id)));
+      await as(ids.ownerA, (tx) => tx.execute(sql`select app.drive_cancel_import(${j!.id}::uuid)`));
+      return { got: !!got, item: it!, id: j!.id };
+    };
+    const same = await again("v1");
+    expect(same.got).toBe(false);
+    expect(same.item).toMatchObject({ status: "skipped", reason: expect.stringMatching(/^Already in the Library, unchanged/) });
+    expect((await again("v2")).got).toBe(true);
+    await t.admin.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, row!.id));
+    const back = await again("v1");
+    expect(back.got).toBe(true);
+    // Stopped: the worker's hold ends at once; only the team can stop one.
+    expect((await one(service((tx) => tx.execute<{ ok: boolean }>(sql`select app.drive_heartbeat(${back.id}::uuid, 'w3') as ok`)))).ok).toBe(false);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.drive_cancel_import(${back.id}::uuid)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.drive_cancel_import(${back.id}::uuid)`)))).toBe("42501");
+    const [audited] = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "drive_import_jobs"), eq(auditLog.entityId, back.id), eq(auditLog.action, "insert")));
+    expect(audited).toBeTruthy();
+
+    // Someone who left the agency: their import adds nothing more.
+    const left = await t.createUser("drive-left@example.com");
+    await t.admin.insert(agencyMembers).values({ agencyId: ids.agencyA, userId: left, role: "staff" });
+    await as(left, (tx) => tx.execute(sql`select app.save_drive_connection('team@example.com', 'sealed')`));
+    const [theirs] = await insert(left, ids.subA1);
+    await claim("w4");
+    await add(theirs!.id, "w4", [file("z")]);
+    const z = (await next(theirs!.id, "w4"))!;
+    await t.admin.delete(agencyMembers).where(eq(agencyMembers.userId, left));
+    expect(await pgError(copied(z.id, "w4", `${ids.subA1}/drive/z.zip`))).toBe("42501");
+    await t.admin.delete(driveImportJobs).where(eq(driveImportJobs.subAccountId, ids.subA1));
+    await t.admin.delete(mediaAssets).where(eq(mediaAssets.subAccountId, ids.subA1));
+    // From the inside out: a folder with something in it can't be deleted.
+    for (const name of ["Folder", "Week 1-2", "Course", "Elsewhere"]) await t.admin.delete(mediaFolders).where(eq(mediaFolders.name, name));
   });
 });
 

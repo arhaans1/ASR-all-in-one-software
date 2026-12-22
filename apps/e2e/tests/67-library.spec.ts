@@ -97,10 +97,10 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await expect(path.getByLabel("A fixed folder from the agency")).toBeVisible();
   const [logos] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'client_assets/logos'`;
 
-  // Uploads: files of other types are refused with a reason; an image lands in this folder as a logo.
+  // Uploads: programs are refused with a reason; an image lands in this folder as a logo.
   const files = page.getByLabel("Files to upload");
-  await files.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-  await expect(page.getByText(/^notes\.txt: Use an image/)).toBeVisible();
+  await files.setInputFiles({ name: "setup.exe", mimeType: "application/octet-stream", buffer: Buffer.from("hello") });
+  await expect(page.locator('[data-upload="setup.exe"]')).toContainText("Programs and installers (.exe) can't be added");
   await files.setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png(120, 60) });
   await expect(page.getByRole("button", { name: "Preview banner.png" })).toBeVisible();
   await loaded(page.getByRole("button", { name: "Preview banner.png" }).locator("img"));
@@ -154,12 +154,14 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await page.getByRole("region", { name: "Folders" }).getByRole("link", { name: "2025 shoot" }).click();
   await expect(path.getByRole("link", { name: "2025 shoot" })).toHaveAttribute("aria-current", "page");
   await files.setInputFiles({ name: "fake.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
-  await expect(page.getByText("fake.pdf: That file isn't a readable PDF.")).toBeVisible();
+  await expect(page.locator('[data-upload="fake.pdf"]')).toContainText("That file isn't a readable PDF.");
   await files.setInputFiles([
     { name: "brief.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nbrief") },
     { name: "Plan.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: docx() },
   ]);
-  await expect(page.getByText("2 files uploaded")).toBeVisible();
+  for (const name of ["brief.pdf", "Plan.docx"]) await expect(page.locator(`[data-upload="${name}"]`)).toHaveAttribute("data-status", "done");
+  // A file that was refused keeps the tray open; close it.
+  await page.getByTestId("upload-tray").getByRole("button", { name: "Close" }).click();
   const docs = await db`select name, bucket, path, folder from media_assets where sub_account_id = ${subAccountId} and bucket = 'library' order by name collate "C"`;
   expect(docs.map((d) => d.name)).toEqual(["Plan.docx", "brief.pdf"]);
   expect(docs[1]!.path).toMatch(new RegExp(`^${subAccountId}/docs/.+\\.pdf$`));

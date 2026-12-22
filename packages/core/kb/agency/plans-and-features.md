@@ -62,6 +62,8 @@ Hidden here, ask the platform team.
 3. Click **Create plan**.
 4. The plan appears as a new column. For each feature, pick a state, or leave it on **Agency (…)** to follow your agency's
    plan.
+5. To limit how much each client on the plan can store, type the size in GB in **Storage: no limit (GB)** under the plan's
+   name. Leave it empty for no limit. A client's own limit (on [Plan and usage](/help/plan-and-usage)) wins.
 
 The price and billing shown on a plan are for your reference. What clients actually pay is set on the product that
 sells the plan (see "Sell client accounts" below).

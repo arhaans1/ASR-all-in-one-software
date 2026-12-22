@@ -2,7 +2,12 @@
 export const APP_PORT = Number(process.env.E2E_APP_PORT ?? 3100);
 export const AUTH_PORT = Number(process.env.E2E_AUTH_PORT ?? 54321);
 export const MOCK_PORT = Number(process.env.E2E_MOCK_PORT ?? 4010);
+/** The same build with Cloudflare R2 and Google Drive imports set up (docs/R2.md, docs/DRIVE-IMPORT.md); the main app keeps files in Supabase Storage. */
+export const R2_APP_PORT = Number(process.env.E2E_R2_APP_PORT ?? 3110);
+export const R2_PORT = Number(process.env.E2E_R2_PORT ?? 4011);
 export const APP_URL = `http://localhost:${APP_PORT}`;
+export const R2_APP_URL = `http://localhost:${R2_APP_PORT}`;
+export const R2_URL = `http://localhost:${R2_PORT}`;
 export const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 export const AUTH_URL = `http://localhost:${AUTH_PORT}`;
 export const CRON_SECRET = "e2e-cron-secret";
@@ -33,6 +38,22 @@ export const buildEnv = {
   NEXT_PUBLIC_SUPABASE_URL: AUTH_URL,
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
   NEXT_TELEMETRY_DISABLED: "1",
+  NEXT_PUBLIC_R2_PUBLIC_URL: `${R2_URL}/asr-public`,
+};
+
+/** The Google accounts the Drive import tests sign up and connect with (a retried test takes the next one). */
+export const DRIVE_ACCOUNTS = ["drive-0@e2e.test", "drive-1@e2e.test", "drive-2@e2e.test"];
+
+/** What the app with R2 and the Drive import worker have on top. */
+export const r2Env = {
+  R2_ENDPOINT: R2_URL,
+  R2_ACCESS_KEY_ID: "e2e-r2-key",
+  R2_SECRET_ACCESS_KEY: "e2e-r2-secret",
+  R2_PUBLIC_BUCKET: "asr-public",
+  R2_PRIVATE_BUCKET: "asr-private",
+  GOOGLE_DRIVE_OAUTH_CLIENT_ID: "e2e-drive-client",
+  GOOGLE_DRIVE_OAUTH_CLIENT_SECRET: "e2e-drive-secret",
+  DRIVE_IMPORT_ACCOUNTS: DRIVE_ACCOUNTS.join(","),
 };
 
 /** Everything the app process needs at run time. No real keys: outside calls go to servers/mocks.ts. */

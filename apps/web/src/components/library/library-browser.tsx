@@ -5,9 +5,6 @@ import {
   folderTrail,
   isDocxFile,
   isLegacyWordFile,
-  LIBRARY_ACCEPT,
-  LIBRARY_DOC_MIMES,
-  libraryDocMime,
   libraryHref,
   libraryView,
   libraryViewKey,
@@ -17,6 +14,7 @@ import {
   type LibraryNative,
   type LibraryView,
 } from "@asr/core/library-client";
+import { bytesLabel, isHeic, opensInline, storedFileType } from "@asr/core/file-types";
 import {
   Archive,
   ArchiveRestore,
@@ -24,6 +22,11 @@ import {
   ChevronRight,
   ClipboardList,
   Download,
+  FileArchive,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FolderUp,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -56,19 +59,19 @@ import {
   createFolderAction,
   deleteFolderAction,
   fileLinkAction,
-  finishDocUploadAction,
   moveFilesAction,
   renameFileAction,
   shortLinkAction,
-  startDocUploadAction,
   updateFolderAction,
 } from "@/app/library-actions";
 import { Button, EmptyState, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { useEdgeFade } from "@/components/ui/edge-fade";
 import { ContextMenu, Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator, useContextMenu, type MenuPoint } from "@/components/ui/overlay";
-import { putFile, uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
+import { droppedFiles, inputFiles } from "@/lib/dropped-files";
+import { addLibraryFiles, onUploaded, type PickedFile } from "@/lib/upload-store";
 import { thumbUrl } from "@/lib/thumb";
+import { DriveImportButton } from "./drive-import";
 import { DocxPreview, useOpenInDocs } from "./library-docx";
 import { NativeItem, NewFileMenu, useNewNative, type NativeAccess } from "./library-natives";
 
@@ -125,9 +128,8 @@ const PREFETCH_AFTER_MS = 120;
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const kindLabel = (m: string) => (m.startsWith("image/") ? "Image" : m.startsWith("video/") ? "Video" : m.startsWith("audio/") ? "Voice note" : (LIBRARY_DOC_MIMES[m as keyof typeof LIBRARY_DOC_MIMES]?.label ?? "File"));
+const sizeLabel = bytesLabel;
+const kindLabel = (f: Pick<LibraryFile, "mime" | "name">) => storedFileType(f).label;
 /** "11 Dec 2026", in India time like the rest of the app. */
 const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const dateLabel = (iso: string) => DATE.format(new Date(iso));
@@ -148,6 +150,8 @@ export function LibraryBrowser({
   agency,
   docs = null,
   responsesTabId = null,
+  storage = null,
+  drive = false,
   children,
 }: {
   subAccountId: string;
@@ -165,12 +169,15 @@ export function LibraryBrowser({
   docs?: NativeAccess | null;
   /** The tab that shows the onboarding answers (the template's "responses" folder), if any. */
   responsesTabId?: string | null;
+  /** What the account stores, and its limit (null: none). */
+  storage?: { usedBytes: number; limitBytes: number | null } | null;
+  /** "Import from Google Drive" for the agency's own team (docs/DRIVE-IMPORT.md). */
+  drive?: boolean;
   /** The onboarding answers, when `view` is "responses". */
   children?: ReactNode;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const [progress, setProgress] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<LibraryFile | null>(null);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -178,6 +185,7 @@ export function LibraryBrowser({
   const openDocs = useOpenInDocs(subAccountId);
   const openInDocs = (f: LibraryFile) => (docs?.edit && !f.archived && isDocxFile(f) ? () => void openDocs.open(f) : undefined);
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const tabStrip = useRef<HTMLDivElement>(null);
   useEdgeFade(tabStrip);
 
@@ -371,41 +379,33 @@ export function LibraryBrowser({
       router.refresh();
     });
 
-  const uploadOne = async (file: File, label: string): Promise<string | null> => {
-    const onProgress = (percent: number) => setProgress(`${label} ${percent}%`);
-    if (IMAGE_TYPES.includes(file.type) || VIDEO_TYPES.includes(file.type)) {
-      const res = await uploadToLibrary(subAccountId, file, "", currentId, onProgress);
-      return res.ok ? null : res.error;
+  // Uploads go through the tray (lib/upload-store.ts), so people can carry on working; this page shows each file as it lands.
+  const upload = async (picked: PickedFile[]) => {
+    if (!picked.length) return;
+    try {
+      const { added, skipped } = await addLibraryFiles(subAccountId, currentId, picked);
+      if (skipped) toast.success(added ? `${skipped} file${skipped === 1 ? " was" : "s were"} already here, so only the rest upload.` : "Everything in there is already in the Library.");
+      if (picked.some((p) => p.folder)) router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error && error.message && !error.message.startsWith("server") ? error.message : "The upload couldn't start. Check your connection and try again.");
     }
-    const mime = libraryDocMime(file.name, file.type);
-    if (!mime) return "Use an image, an MP4 / MOV video, or a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file.";
-    const s = await startDocUploadAction(subAccountId, { name: file.name, mime, size: file.size });
-    if (failed(s)) return s.error;
-    if (!(await putFile(s.data, file, onProgress))) return "The file didn't upload. Check your connection and try again.";
-    const done = await finishDocUploadAction(subAccountId, { path: s.data.path, name: file.name, mime: s.data.mime, folderId: currentId, storage: s.data.storage });
-    return failed(done) ? done.error : null;
   };
-  const upload = (list: File[]) => {
-    if (!list.length) return;
-    start(async () => {
-      let ok = 0;
-      for (const [i, file] of list.entries()) {
-        const label = list.length > 1 ? `Uploading ${i + 1} of ${list.length}…` : "Uploading…";
-        setProgress(label);
-        const error = await uploadOne(file, label);
-        if (error) toast.error(`${file.name}: ${error}`);
-        else ok++;
-      }
-      setProgress(null);
-      if (input.current) input.current.value = "";
-      if (ok) toast.success(ok === 1 ? "File uploaded" : `${ok} files uploaded`);
-      router.refresh();
+  useEffect(() => {
+    let timer: number | null = null;
+    const off = onUploaded((sub, kind) => {
+      if (sub !== subAccountId || kind !== "library") return;
+      // Many small files land close together: one refresh for all of them.
+      timer ??= window.setTimeout(() => ((timer = null), router.refresh()), 1500);
     });
-  };
+    return () => {
+      off();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [router, subAccountId]);
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    if (canUpload) upload(Array.from(e.dataTransfer.files));
+    if (canUpload) void droppedFiles(e.dataTransfer).then(upload);
   };
 
   // Keep the open tab in view when the strip scrolls sideways (many tabs, or a narrow screen).
@@ -544,12 +544,51 @@ export function LibraryBrowser({
               />
             ) : null}
             {canUpload && !query && docs?.edit ? <NewFileMenu subAccountId={subAccountId} folderId={currentId} disabled={busy} /> : null}
+            {canUpload && !query && drive ? <DriveImportButton subAccountId={subAccountId} folderId={currentId} folderName={view.kind === "folder" ? title : null} /> : null}
             {canUpload && !query ? (
               <>
-                <input ref={input} type="file" multiple accept={LIBRARY_ACCEPT} className="hidden" aria-label="Files to upload" onChange={(e) => upload(Array.from(e.target.files ?? []))} />
-                <Button type="button" size="sm" disabled={busy} onClick={() => input.current?.click()}>
-                  <Upload /> {progress ?? "Upload"}
-                </Button>
+                <input
+                  ref={input}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  aria-label="Files to upload"
+                  onChange={(e) => {
+                    const picked = inputFiles(e.currentTarget.files);
+                    e.currentTarget.value = "";
+                    void upload(picked);
+                  }}
+                />
+                <input
+                  ref={(el) => {
+                    folderInput.current = el;
+                    // Not a React prop: picks a folder with everything in it.
+                    el?.setAttribute("webkitdirectory", "");
+                  }}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  aria-label="Folder to upload"
+                  onChange={(e) => {
+                    const picked = inputFiles(e.currentTarget.files);
+                    e.currentTarget.value = "";
+                    void upload(picked);
+                  }}
+                />
+                <DropdownMenu
+                  trigger={
+                    <Button type="button" size="sm">
+                      <Upload /> Upload <ChevronDown />
+                    </Button>
+                  }
+                >
+                  <DropdownItem onSelect={() => input.current?.click()}>
+                    <Upload /> Upload files
+                  </DropdownItem>
+                  <DropdownItem onSelect={() => folderInput.current?.click()}>
+                    <FolderUp /> Upload a folder
+                  </DropdownItem>
+                </DropdownMenu>
               </>
             ) : null}
             {view.kind !== "responses" ? (
@@ -608,7 +647,7 @@ export function LibraryBrowser({
                 </EmptyState>
               ) : !loading && !subfolders.length && !files.length && !natives.length ? (
                 <EmptyState icon={view.kind === "archived" ? Archive : FolderOpen} title={view.kind === "archived" ? "Nothing archived" : "Nothing here yet"}>
-                  {canUpload ? `Drop files here or press Upload: images, MP4 / MOV videos, PDF, Word, PowerPoint and Excel files.${docs?.edit ? " Or make a document or sheet with New file." : ""}` : null}
+                  {canUpload ? `Drop files or whole folders here, or press Upload. Any kind of file works, up to 20 GB each.${docs?.edit ? " Or make a document or sheet with New file." : ""}` : null}
                 </EmptyState>
               ) : (
                 <>
@@ -674,9 +713,14 @@ export function LibraryBrowser({
           </DropdownItem>
         ) : null}
         {canUpload ? (
-          <DropdownItem disabled={busy} onSelect={() => input.current?.click()}>
-            <Upload /> Upload files
-          </DropdownItem>
+          <>
+            <DropdownItem onSelect={() => input.current?.click()}>
+              <Upload /> Upload files
+            </DropdownItem>
+            <DropdownItem onSelect={() => folderInput.current?.click()}>
+              <FolderUp /> Upload a folder
+            </DropdownItem>
+          </>
         ) : null}
         {canNewFile ? (
           <>
@@ -690,6 +734,12 @@ export function LibraryBrowser({
           </>
         ) : null}
       </ContextMenu>
+      {storage ? (
+        <p className="text-xs text-muted" data-testid="storage-used">
+          {bytesLabel(storage.usedBytes)} used{storage.limitBytes === null ? "" : ` of ${bytesLabel(storage.limitBytes)}`} (Library and contact files)
+          {storage.limitBytes !== null && storage.usedBytes >= storage.limitBytes ? <span className="text-danger">. The limit is reached: delete files you don&apos;t need, or ask your agency for more space.</span> : null}
+        </p>
+      ) : null}
       <PreviewDialog subAccountId={subAccountId} item={preview} onClose={() => setPreview(null)} onOpenInDocs={preview ? openInDocs(preview) : undefined} opening={!!preview && openDocs.opening === preview.id} />
     </div>
   );
@@ -922,15 +972,23 @@ function FolderMenu({ subAccountId, item, folders, agency, run, onDone, at, onCl
   );
 }
 
-function Thumb({ item, className }: { item: LibraryFile; className?: string }) {
-  if (item.mime.startsWith("image/") && item.url)
-    // eslint-disable-next-line @next/next/no-img-element -- public library files
-    return <img src={thumbUrl(item.url)} alt="" loading="lazy" decoding="async" width={item.width ?? undefined} height={item.height ?? undefined} className={cn("bg-surface-muted object-contain", className)} />;
-  const Icon = item.mime.startsWith("video/") ? FileVideo : FileText;
+/** An iPhone photo's picture: a WebP made from it (the first time it's shown). */
+const photoUrl = (subAccountId: string, item: LibraryFile) => `/api/library/${subAccountId}/preview/${item.id}`;
+
+const KIND_ICON = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, archive: FileArchive, code: FileCode } as const;
+
+function Thumb({ subAccountId, item, className }: { subAccountId: string; item: LibraryFile; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  const src = item.mime.startsWith("image/") && item.url ? thumbUrl(item.url) : isHeic(item.mime) ? photoUrl(subAccountId, item) : null;
+  if (src && !broken)
+    // eslint-disable-next-line @next/next/no-img-element -- library files of any size
+    return <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} width={item.width ?? undefined} height={item.height ?? undefined} className={cn("bg-surface-muted object-contain", className)} />;
+  const { kind, label } = storedFileType(item);
+  const Icon = KIND_ICON[kind as keyof typeof KIND_ICON] ?? FileText;
   return (
-    <span className={cn("flex flex-col items-center justify-center gap-1 bg-surface-muted text-muted", className)}>
-      <Icon className="size-7" aria-hidden />
-      <span className="text-[10px] font-medium uppercase">{kindLabel(item.mime)}</span>
+    <span className={cn("flex flex-col items-center justify-center gap-1 overflow-hidden bg-surface-muted text-muted", className)}>
+      <Icon className="size-7 shrink-0" aria-hidden />
+      <span className="max-w-full truncate px-1 text-[10px] font-medium uppercase">{label}</span>
     </span>
   );
 }
@@ -1041,7 +1099,7 @@ function FileItem({
       {layout === "grid" ? (
         <>
           <button type="button" onClick={onPreview} className="block w-full" aria-label={`Preview ${item.name}`}>
-            <Thumb item={item} className="aspect-[4/3] w-full" />
+            <Thumb subAccountId={subAccountId} item={item} className="aspect-[4/3] w-full" />
           </button>
           <div className="flex items-center gap-1 px-2.5 py-2">
             <div className="min-w-0 flex-1">
@@ -1049,7 +1107,7 @@ function FileItem({
                 {item.name}
               </p>
               <p className="text-xs text-muted">
-                {kindLabel(item.mime)} · {sizeLabel(item.sizeBytes)}
+                {kindLabel(item)} · {sizeLabel(item.sizeBytes)}
               </p>
             </div>
             {menu}
@@ -1058,12 +1116,12 @@ function FileItem({
       ) : (
         <>
           <button type="button" onClick={onPreview} aria-label={`Preview ${item.name}`} className="shrink-0 overflow-hidden rounded-md">
-            <Thumb item={item} className="size-10" />
+            <Thumb subAccountId={subAccountId} item={item} className="size-10" />
           </button>
           <button type="button" onClick={onPreview} className="min-w-0 flex-1 truncate text-left text-sm text-ink" title={item.name}>
             {item.name}
           </button>
-          <span className="hidden w-24 text-xs text-muted sm:block">{kindLabel(item.mime)}</span>
+          <span className="hidden w-24 text-xs text-muted sm:block">{kindLabel(item)}</span>
           <span className="hidden w-20 text-right text-xs text-muted tabular-nums sm:block">{sizeLabel(item.sizeBytes)}</span>
           <span className="hidden w-28 text-right text-xs text-muted md:block">{dateLabel(item.createdAt)}</span>
           {menu}
@@ -1099,7 +1157,8 @@ function FileItem({
 }
 
 /**
- * Images and videos inline; PDFs in a frame (signed link); Word files (.docx) formatted, converted on the server, with
+ * Images (iPhone photos as a WebP made from them), videos and recordings the browser can play, and PDFs in a frame (signed
+ * link), with nothing converted: a video it can't play offers Download. HTML, SVG, code and archives only download. Word files (.docx) formatted, converted on the server, with
  * "Open in Docs" for people who can edit docs; other Office files (and old .doc files) offer Download. Opens at once, with nothing to
  * wait for: an image shows its grid thumbnail (already loaded) straight away and swaps to the full image once that has
  * loaded; the PDF's and the download's signed links come in behind it.
@@ -1120,13 +1179,15 @@ function PreviewDialog({
   // Signed links, kept with the file they're for (a link that comes back after the dialog moved on is ignored).
   const [links, setLinks] = useState<{ id: string; open?: string; download?: string }>({ id: "" });
   const [fullFor, setFullFor] = useState<string | null>(null);
+  /** A file this browser turned out not to show or play. */
+  const [brokenFor, setBrokenFor] = useState<string | null>(null);
   useEffect(() => {
     if (!item) return;
     let live = true;
     const add = (part: { open?: string; download?: string }) => live && setLinks((l) => (l.id === item.id ? { ...l, ...part } : { id: item.id, ...part }));
     void (async () => {
-      // The PDF's frame first (it's what's on screen), then the download link.
-      if (item.mime === "application/pdf" || item.mime.startsWith("audio/")) {
+      // The PDF's frame (or the player's address) first, it's what's on screen, then the download link.
+      if (!item.url && opensInline(item.mime)) {
         const open = await fileLinkAction(subAccountId, item.id, false);
         if (!failed(open)) add({ open: open.data.url });
       }
@@ -1138,23 +1199,26 @@ function PreviewDialog({
     };
   }, [item, subAccountId]);
   const mine = item && links.id === item.id ? links : null;
-  // Public images and videos have their address already; a PDF needs its signed link.
-  const url = item ? (item.url && !item.mime.startsWith("application/") ? item.url : (mine?.open ?? null)) : null;
+  // Public images and videos have their address already; a PDF or a recording needs its signed link.
+  const heic = !!item && isHeic(item.mime);
+  const url = item && brokenFor !== item.id ? (item.url ?? (heic ? photoUrl(subAccountId, item) : (mine?.open ?? null))) : null;
+  const shows = !!item && brokenFor !== item.id && (heic || opensInline(item.mime));
+  const broken = () => item && setBrokenFor(item.id);
   const downloadUrl = mine?.download ?? null;
   const full = !!item && fullFor === item.id;
   return (
-    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()} title={item?.name ?? ""} description={item ? `${kindLabel(item.mime)} · ${sizeLabel(item.sizeBytes)}${item.width && item.height ? ` · ${item.width}×${item.height}` : ""}` : undefined} extraWide>
+    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()} title={item?.name ?? ""} description={item ? `${kindLabel(item)} · ${sizeLabel(item.sizeBytes)}${item.width && item.height ? ` · ${item.width}×${item.height}` : ""}` : undefined} extraWide>
       {item ? (
         <div className="space-y-4">
           <div className="flex max-h-[70vh] min-h-48 items-center justify-center overflow-hidden rounded-lg bg-surface-muted">
             {item.mime.startsWith("video/") && url ? (
-              <video src={url} controls className="max-h-[70vh] w-full" aria-label={item.name} />
+              <video key={item.id} src={url} controls playsInline preload="metadata" onError={broken} className="max-h-[70vh] w-full" aria-label={item.name} />
             ) : item.mime.startsWith("audio/") && url ? (
-              <audio src={url} controls className="w-full max-w-md p-6" aria-label={item.name} />
+              <audio key={item.id} src={url} controls onError={broken} className="w-full max-w-md p-6" aria-label={item.name} />
             ) : item.mime.startsWith("image/") && url ? (
               <div className="grid max-h-[70vh] place-items-center">
                 {/* The grid's thumbnail (in the browser's cache) at the full image's size, until the full image is in. */}
-                {!full ? (
+                {!full && !heic ? (
                   // eslint-disable-next-line @next/next/no-img-element -- public library files
                   <img src={thumbUrl(url)} alt="" aria-hidden data-testid="preview-placeholder" width={item.width ?? undefined} height={item.height ?? undefined} className="col-start-1 row-start-1 h-auto max-h-[70vh] max-w-full object-contain" />
                 ) : null}
@@ -1167,7 +1231,8 @@ function PreviewDialog({
                   width={item.width ?? undefined}
                   height={item.height ?? undefined}
                   onLoad={() => setFullFor(item.id)}
-                  className={cn("col-start-1 row-start-1 h-auto max-h-[70vh] max-w-full object-contain", !full && "opacity-0")}
+                  onError={broken}
+                  className={cn("col-start-1 row-start-1 h-auto max-h-[70vh] max-w-full object-contain", !full && !heic && "opacity-0")}
                 />
               </div>
             ) : item.mime === "application/pdf" && url ? (
@@ -1177,7 +1242,15 @@ function PreviewDialog({
             ) : isLegacyWordFile(item) ? (
               <p className="max-w-md p-8 text-center text-sm text-muted">This is an old Word file (.doc), which can't be shown here. Download it to open it in Word, or save it as .docx there and upload that to preview it and open it in Docs.</p>
             ) : (
-              <p className="p-8 text-center text-sm text-muted">{item.mime.startsWith("application/") && item.mime !== "application/pdf" ? `${kindLabel(item.mime)} files open in their own app. Download it to view.` : "Loading…"}</p>
+              <p className="max-w-md p-8 text-center text-sm text-muted">
+                {shows
+                  ? "Loading…"
+                  : item.mime.startsWith("video/")
+                    ? "This browser can't play this video. Download it to watch it in a video player."
+                    : item.mime.startsWith("audio/")
+                      ? "This browser can't play this recording. Download it to listen to it."
+                      : `${kindLabel(item)} files open in their own app. Download it to view.`}
+              </p>
             )}
           </div>
           <div className="flex min-h-8 flex-wrap justify-end gap-2">

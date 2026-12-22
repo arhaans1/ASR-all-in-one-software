@@ -344,9 +344,7 @@ function MediaChooser({ subAccountId, onPick, disabled }: { subAccountId: string
       const r = await uploadToLibrary(subAccountId, file, "social");
       if (!r.ok) toast.error(`${file.name}: ${r.error}`);
       else {
-        const list = await listMediaAction(subAccountId, "social", "all");
-        const item = "error" in list ? null : list.data.find((m) => m.id === r.id);
-        if (item) onPick({ path: item.path, url: item.url, mime: item.mime });
+        if (r.file.url) onPick({ path: r.file.path, url: r.file.url, mime: r.file.mime });
       }
       setUploading((n) => n - 1);
     }

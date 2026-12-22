@@ -515,7 +515,7 @@ See docs/BRAND-KIT.md.
 
 ## Media and the Library
 
-`upload_media` adds images (PNG, JPEG, WebP, GIF, up to 15 MB) and videos (MP4, MOV, up to 50 MB) to a client
+`upload_media` adds images and videos (up to 20 GB from a link, 50 MB as base64) to a client
 account's Library and returns their public URLs for pages, emails, lessons, course covers and products.
 
 - One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (the category pickers and
@@ -551,7 +551,14 @@ The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the t
 | `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
 | `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
 | `delete_library_folder` | `path` of an empty custom folder. |
-| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: PDF, DOCX, PPTX, PPT, XLSX (50 MB, checked by their bytes, no macros) plus images and videos. |
+| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: any file but programs, installers and Office files with macros; up to 20 GB from a link, 50 MB as base64 (docs/R2.md "Imports from a link"). |
+| `start_file_upload` | A file on the person's own computer, up to 20 GB: `name`, `size_bytes`, and `folder_path` or `contact_id`. Returns `upload`, the part size and the first part addresses to PUT to. |
+| `get_file_upload_parts` | More addresses (`part_numbers`, 50 at a time), or, without them, the parts that arrived. |
+| `finish_file_upload` | Joins the parts, checks the file and adds it; `cancel: true` drops it. |
+| `browse_google_drive` | The Google Drive the person connected in the Library: `where`, a `folder`, or `search`. ASR's own team only (docs/DRIVE-IMPORT.md). |
+| `start_drive_import` | `sources` (Drive links or ids of files and folders) into `folder_path`. Files imported before and unchanged are skipped. Returns the import's id. |
+| `get_drive_import` | `import_id`: progress, and what was copied, skipped or failed with why. Without it: the latest imports. |
+| `cancel_drive_import` | Stops one; files already copied stay. |
 | `get_library_file` | `file_id`: details and a link (documents: a private link for 10 minutes). |
 | `move_library_files` | `file_ids`, `to_path` (`""` / `Unfiled` = no folder). |
 | `rename_library_file` | `file_id`, `name`. |
@@ -967,7 +974,7 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 | `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
 | `list_contact_files` | `contact_id`: the files on the contact (the contact page's Files card), newest first: `id`, `name`, `size_bytes`, `type`, `added_at`, `added_by` and `url` (the app's link). Needs Contacts. |
 | `get_contact_file` | `file_id`: the file's details and `link`, a private link for 10 minutes (images and PDFs open, other files download). |
-| `upload_contact_file` | `contact_id` and `url` (a public link; Google Drive and Dropbox share links work) or `base64`, optional `name`: images (PNG, JPEG, WebP, GIF), MP4 and PDF, Word, Excel and PowerPoint files up to 25 MB, checked by their bytes (no macros). Needs Edit contacts. |
+| `upload_contact_file` | `contact_id` and `url` (a public link; Google Drive and Dropbox share links work) or `base64`, optional `name`: any file but programs, installers and macro files, up to 20 GB from a link (25 MB without Cloudflare R2). Needs Edit contacts. |
 | `delete_contact_file` | `file_id`: removes the file from the contact for good. Needs Edit contacts. Destructive. |
 
 `update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
@@ -1131,7 +1138,7 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | Tool | What it does |
 |---|---|
 | `list_client_plans` | The agency's client plans (price in rupees, interval, template, each feature's state), every account's plan and overrides, and the feature list. |
-| `save_client_plan` | Adds a plan, or changes one's name, price or interval; the rest stays. |
+| `save_client_plan` | Adds a plan, or changes one's name, price, interval or `storage_limit_gb` (per client on it; null: none); the rest stays. |
 | `delete_client_plan` | Deletes a client plan. |
 | `set_plan_feature` | A plan switches one feature on, locks it (upgrade prompt) or hides it; null follows the default. |
 | `set_plan_template` | The template new accounts on the plan are set up from (or none). |
@@ -1171,6 +1178,8 @@ is done there too.
 | `set_client_paused` | Pauses a client account by hand (its own people lose access) or brings it back. |
 | `get_client_plan_payment_link` | An existing client account's plan and the client plans on sale; with `product_id`, the signed checkout link that moves that account to the plan when paid (no new account). |
 | `list_client_email_usage` | Built-in email per client account for a month, with its monthly limit and any automatic sending pause. |
+| `get_agency_storage` | What each client account stores (Library and contacts' files), the total and each limit in GB. |
+| `set_client_storage_limit` | The most one client account can store, in GB (`null`: its plan's limit, else none). |
 | `set_client_email_limit` | A client account's monthly built-in email limit (`null`: none). |
 | `resume_client_email` | Resumes built-in email after an automatic pause (bounces or complaints). |
 | `get_agency_billing` | Agency owners: the ASR plan subscription, billing details for GST invoices and ASR's invoices. |

@@ -5,7 +5,9 @@
  * the download keeps working when the file is renamed or moved to another folder, and never expires for members.
  *
  * - The team adds one only from its own account's Library: a new file id must be a live file of the lesson's account
- *   that the person's own read finds (RLS), and a picture or a document (PDF, Word, Excel, PowerPoint).
+ *   that the person's own read finds (RLS). Any kind of file: pictures show in the lesson, the rest are downloads.
+ *   Not a video from the public bucket: its link would give away the public address, which members never see
+ *   (docs/COURSES.md "Private lesson videos"); it goes in the lesson's video field.
  * - Members open it through the portal's download route: after the signed session, app.student_lesson_files (as
  *   app_service) checks the member's own read of the lesson (app.student_lesson, or a free preview), that the lesson
  *   lists the file and that it's still in the same account's Library; only then is a fresh 10-minute signed link made
@@ -15,8 +17,9 @@
 import { courseLessons, mediaAssets, type UserTx } from "@asr/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { UserFacingError } from "./errors";
+import { isPublicMime } from "./file-types";
 import type { FileStorage } from "./file-storage";
-import { downloadFileName, isLessonFileMime, isLibraryAttachment, lessonFileLabel, type LessonAttachment, type StudentLessonFile } from "./lesson-images";
+import { downloadFileName, isLibraryAttachment, isShownPicture, lessonFileLabel, type LessonAttachment, type StudentLessonFile } from "./lesson-images";
 import { fileStore } from "./media-import";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,7 +41,7 @@ export async function lessonFileInfo(tx: UserTx, subAccountId: string, ids: read
     .where(and(eq(mediaAssets.subAccountId, subAccountId), inArray(mediaAssets.id, wanted)));
   for (const id of wanted) {
     const r = rows.find((x) => x.id === id);
-    out[id] = r ? { id, name: r.name, mime: r.mime, type: lessonFileLabel(r.mime), folderId: r.folderId, deleted: !!r.deletedAt } : { id, name: null, mime: null, type: null, deleted: true, folderId: null };
+    out[id] = r ? { id, name: r.name, mime: r.mime, type: lessonFileLabel(r.mime, r.name), folderId: r.folderId, deleted: !!r.deletedAt } : { id, name: null, mime: null, type: null, deleted: true, folderId: null };
   }
   return out;
 }
@@ -48,8 +51,8 @@ export const attachmentFileIds = (attachments: readonly LessonAttachment[] | nul
 
 /**
  * Checks the Library files newly added to a lesson (ones it already had stay, even once deleted, so the team can still
- * save the lesson and replace them): each must be a live file of this account the person can read, and a picture or a
- * document. Never another account's file, even one the person can also open.
+ * save the lesson and replace them): each must be a live file of this account the person can read. Never another
+ * account's file, even one the person can also open, nor a video that has a public address.
  */
 export async function checkLessonFiles(tx: UserTx, subAccountId: string, lessonId: string, attachments: readonly LessonAttachment[]): Promise<void> {
   const ids = attachmentFileIds(attachments);
@@ -62,7 +65,7 @@ export async function checkLessonFiles(tx: UserTx, subAccountId: string, lessonI
   for (const id of added) {
     const f = info[id];
     if (!f || f.deleted || !f.mime) throw new UserFacingError("That Library file isn't in this client account's Library (or was deleted). Pick a file from this account's Library.");
-    if (!isLessonFileMime(f.mime)) throw new UserFacingError(`"${f.name}" can't be a download: pick a PDF, Word, Excel or PowerPoint file, or an image.`);
+    if (f.mime.startsWith("video/") && isPublicMime(f.mime)) throw new UserFacingError(`"${f.name}" can't be a download: add videos in the lesson's video field, where they play privately.`);
   }
 }
 
@@ -103,7 +106,7 @@ const serverStore: SignStore = (kind, storage) =>
  * extension); pictures open in place. Only for a file app.student_lesson_files returned for the member.
  */
 export async function lessonFileLink(file: StudentLessonFileRow, store: SignStore = serverStore): Promise<string> {
-  const image = file.mime.startsWith("image/");
+  const image = isShownPicture(file.mime);
   return store(file.bucket, file.storage).signedUrl(file.path, LESSON_FILE_LINK_SECONDS, image ? undefined : downloadFileName(file.name, file.mime));
 }
 

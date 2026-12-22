@@ -15,6 +15,8 @@ import {
   resolveOnboarding,
   resolveUpgradeRequest,
   setPlanSnapshot,
+  setPlanStorageLimit,
+  storageLimitBytes,
   copyMembershipPermissions,
   createRole,
   resetSystemRole,
@@ -322,6 +324,16 @@ export async function deleteSnapshotAction(agencyId: string, snapshotId: string)
     await assertAgencySection(agencyId, "templates");
     await asUser((tx) => deleteSnapshot(tx, snapshotId));
     revalidatePath(`/agency/${agencyId}/templates`);
+    return null;
+  });
+}
+
+/** The most each client account on this plan can store, in GB (empty: no limit). An account's own limit wins. */
+export async function setPlanStorageLimitAction(agencyId: string, planId: string, gb: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await assertAgencySection(agencyId, "plans");
+    await asUser((tx) => setPlanStorageLimit(tx, planId, storageLimitBytes(String(gb).replace(/[,\s]/g, ""))));
+    revalidatePath(`/agency/${agencyId}/features`);
     return null;
   });
 }

@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import {
-  boolean,
+  bigint, boolean,
   check,
   customType,
   foreignKey,
@@ -310,8 +310,9 @@ export const contactCalls = pgTable(
 
 /**
  * A file the team attached to a contact (GHL contact "Documents"): a contract, an ID, a brief. The file is in the
- * private Storage bucket "contact-files" at `path` ("<sub_account_id>/<contact_id>/<random>/<file name>"); its size
- * and type are read from Storage after the upload (docs/CONTACTS.md "Files").
+ * private Storage bucket "contact-files" ("supabase") or Cloudflare R2's private bucket ("r2", new files once R2 is set up)
+ * at `path` ("<sub_account_id>/<contact_id>/<random>/<file name>"); its size and type are read from storage after the
+ * upload (docs/CONTACTS.md "Files").
  */
 export const contactFiles = pgTable(
   "contact_files",
@@ -320,8 +321,9 @@ export const contactFiles = pgTable(
     ...tenantColumns,
     contactId: uuid("contact_id").notNull(),
     path: text("path").notNull(),
+    storage: text("storage").notNull().default("supabase"),
     name: text("name").notNull(),
-    sizeBytes: integer("size_bytes").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     mimeType: text("mime_type").notNull(),
     uploadedBy: uuid("uploaded_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -334,7 +336,8 @@ export const contactFiles = pgTable(
     index("contact_files_sub_account_idx").on(t.subAccountId),
     check("contact_files_name_check", sql`length(${t.name}) between 1 and 200`),
     check("contact_files_path_check", sql`length(${t.path}) <= 400`),
-    check("contact_files_size_check", sql`${t.sizeBytes} between 1 and 26214400`),
+    check("contact_files_size_check", sql`${t.sizeBytes} between 1 and 21474836480 and (${t.storage} = 'r2' or ${t.sizeBytes} <= 26214400)`),
+    check("contact_files_storage_check", sql`${t.storage} in ('supabase', 'r2')`),
     check("contact_files_type_check", sql`length(${t.mimeType}) between 1 and 120`),
   ],
 );

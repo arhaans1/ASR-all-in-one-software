@@ -5,7 +5,7 @@ import { AlertTriangle } from "lucide-react";
 import { cn } from "@/components/ui";
 
 /** What a paid VSL or webinar video field takes (docs/FUNNELS.md "Videos for VSLs and webinars"). */
-export const VSL_VIDEO_SOURCES = "A video from the Library (Add from Library; MP4 or MOV, up to 50 MB), or a YouTube (unlisted) or Vimeo link. Longer videos: YouTube or Vimeo.";
+export const VSL_VIDEO_SOURCES = "A video from the Library (Add from Library; MP4, MOV or WebM, up to 20 GB; it plays exactly as uploaded), or a YouTube (unlisted) or Vimeo link.";
 
 /**
  * Under a paid VSL or webinar video field: a Google Drive link is flagged. A new one can't be saved; one saved before

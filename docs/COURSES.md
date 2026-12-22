@@ -947,12 +947,11 @@ A Library file is kept on the lesson **by its id** (`{ name, file_id }` in `cour
   other changes first.
 - **Only the lesson's own account.** `updateLesson` (`checkLessonFiles`) accepts a new file id only when the person's own
   read (RLS) finds a live file of the lesson's account, never another account's, even one the person can also open; and
-  only a picture or a document (PDF, Word, Excel, PowerPoint; `LESSON_FILE_TYPES`). `app.student_lesson_files` checks
+  not a video with a public address (MP4, MOV, M4V, WebM): its link would give that address away, so videos go in the
+  lesson's video field ("Private lesson videos"). Any other kind of file is fine. `app.student_lesson_files` checks
   the account again, so a lesson row written any other way can't reach another account's file.
-- The Library itself takes PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx, .ppt) files and images, so those are
-  what can be attached; older .doc and .xls files would work too once the Library accepts them.
-- Course Editor: **Add from Library** under Downloads (the picker's `download` kind: the account's live documents and
-  images, picked by id) and **Add link**. Duplicating or importing a lesson within the account keeps its Library files.
+- Course Editor: **Add from Library** under Downloads (the picker's `download` kind: the account's live files but
+  those videos, picked by id) and **Add link**. Duplicating or importing a lesson within the account keeps its Library files.
 - MCP: `create_lesson`, `update_lesson`, `create_course` and `update_course` take `attachments: [{ library_file_id,
   name? }]` next to `{ name, url }` (ids from `list_library`); `get_course` and the lesson tools return each lesson's
   `downloads` with the file's current name, type and `status` (`ok`, or `deleted` with a warning).

@@ -1,12 +1,12 @@
 ---
 title: Library (files and folders)
-summary: The account's Drive-style file area for images, videos and documents, with folder tabs, a folder tree, uploads, preview, move, rename and archive, plus the agency's fixed folder structure for managed accounts.
+summary: The account's Drive-style file area for any kind of file up to 20 GB, with folder tabs, a folder tree, uploads that carry on after an interruption, Google Drive imports, preview, move, rename and archive, plus the agency's fixed folder structure for managed accounts.
 area: library
 position: 270
 ---
 
 The Library is the client account's shared file space, laid out like Google Drive. It holds brand assets, ads, funnel
-images, videos and documents (PDF, Word, PowerPoint and Excel). Images made by Project Studio and files the client
+images, videos, recordings, documents, design files and almost anything else. Images made by Project Studio and files the client
 uploads during onboarding are filed here too, and every image picker in the app (pages, emails, courses, social posts,
 ads) reads from it.
 
@@ -32,7 +32,7 @@ Other Library permissions in the catalog are "Upload to the Library" (`media.upl
 ## How it is laid out
 
 - **Top tabs** are the top-level folders.
-- Clicking a tab shows its inner folders as a **tree on the left** (folders can go up to 12 levels deep).
+- Clicking a tab shows its inner folders as a **tree on the left** (folders can go up to 20 levels deep).
 - On the right you see the current folder's sub-folders and files, with breadcrumbs and a **Grid** / **List** switch
   (your choice is remembered on this device).
 - **Unfiled** appears as a tab only while there are files that aren't in a folder yet.
@@ -84,24 +84,59 @@ You can only delete a folder when it is empty, so nothing is lost by accident.
 
 ## Upload files
 
-1. Open the folder (or Unfiled).
-2. Click **Upload**, or drag files onto the page ("Drop files here or press Upload"). You can add several at once.
+1. Open the folder the files should go in (or Unfiled).
+2. Click **Upload**, then **Upload files** (choose as many as you like) or **Upload a folder**. Or drag files and folders
+   onto the page.
 
-Allowed files and limits:
+A whole folder comes in with all its sub-folders: the same folders are made in the Library, or used if they're already
+there. Upload the same folder again and files that are already there are left out.
 
-| Type | Formats | Max size |
-| --- | --- | --- |
-| Images | PNG, JPEG, WebP, GIF | 15 MB |
-| Videos | MP4, MOV | 50 MB |
-| Documents | PDF, Word (DOCX), PowerPoint (PPTX, PPT), Excel (XLSX) | 50 MB |
+**The upload tray** at the bottom right shows every file and the total: how far they are and about how long is left. Carry
+on working anywhere in the account while files upload. You can pause, resume or cancel each file, or pause everything. The tray
+closes by itself when all files are up, and stays if one needs your attention.
 
-Where the platform keeps files in its large-file storage, videos can be up to 2 GB and documents up to 100 MB. If a
-file is too big, the upload says the limit. Big videos show how far the upload has got.
+**If something interrupts an upload**, it carries on from where it stopped instead of starting again:
 
-- Files with macros (DOCM, PPTM, XLSM, or a document containing macros) are refused.
-- Each document is checked after upload; a file that isn't really what its name says is removed again.
-- Images and videos get public links, because pages, emails and posts use them. Documents are private: they open
-  only for people with Library access, or for anyone you send the file's short link to (**Copy link**).
+- Connection lost: it waits and continues by itself.
+- Page closed or reloaded: open the account again in the same browser. The tray shows the files that didn't finish. Click
+  **Choose** and pick the same files. Only the missing part is sent. This works for 6 days.
+
+Keep the browser tab open while files upload.
+
+### What you can upload
+
+Each file can be up to **20 GB**.
+
+| Type | Formats |
+| --- | --- |
+| Videos | MP4, MOV, M4V, WebM, AVI, MKV |
+| Images | PNG, JPEG, WebP, GIF, HEIC and HEIF (iPhone), SVG, TIFF, CR3 and other RAW photos |
+| Audio | MP3, M4A, WAV, AAC, OGG |
+| Documents | PDF, Word (DOC, DOCX), Excel (XLS, XLSX), PowerPoint (PPT, PPTX), CSV, TXT, RTF, MD |
+| Design | PSD, AI, EPS, CDR, INDD |
+| Other | ZIP, RAR, HTML, JSON, CSS, JS, subtitles (SRT, VTT), fonts (WOFF, WOFF2, TTF, OTF, EOT) |
+
+Other kinds of files are fine too: they're kept and can be downloaded. What's never accepted, to keep everyone safe:
+programs and installers (like EXE, MSI, BAT, DMG, APK) and Office files with macros (DOCM, XLSM, PPTM).
+
+- Each file is checked after it's uploaded. One that isn't really what its name says is removed again.
+- PNG, JPEG, WebP and GIF images and MP4, MOV, M4V and WebM videos get public links, because pages, emails and posts use
+  them. Everything else is private: it opens only for people with Library access, or for anyone you send the file's short
+  link to (**Copy link**).
+- Web pages, code, SVG drawings and ZIP / RAR files only ever download. They never open inside the app.
+
+### Preview
+
+Click a file to see it without downloading: images, iPhone photos, PDFs, Word files, audio, and videos your browser can
+play (MP4, WebM and most MOV). Videos are kept exactly as you uploaded them. If your browser can't play one (often MKV or
+AVI), download it. An iPhone photo shows as a normal picture; **Download** gives you the original HEIC.
+
+### Storage used
+
+The bottom of the Library shows how much the account stores: its Library files and the files on its contacts. Deleted
+(archived) files don't count. There's no limit unless your agency set one. When a limit is reached, new files are refused
+and everything already there stays. Agencies see all their clients under
+[Plan and usage](/help/plan-and-usage).
 
 ## Work with files
 
@@ -156,15 +191,28 @@ close the menu. In a text box, right-click still shows your browser's own menu (
 
 The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
 
-## Google Drive
+## Import from Google Drive
 
-There is no "import from Google Drive" button in the Library itself today. To bring files in:
+ASR's own team can copy files and whole folders straight from Google Drive with **Import from Google Drive**, next to
+**Upload**. (You only see the button if your sign-in may use it.)
 
-- download them from Drive and upload them here, or
-- use an AI app connected with the MCP connector: `upload_library_file` and `upload_media` accept public Google Drive
-  share links ("Anyone with the link") and Dropbox links.
+1. Open the Library folder the files should go in and click **Import from Google Drive**.
+2. The first time, click **Connect Google Drive** and sign in with the team's Google account. The app can only read files
+   there, never change or delete them.
+3. Pick files or folders under **My Drive**, **Shared with me** or **Shared drives**, or search by name. Pick a folder to
+   take everything in it, with its sub-folders.
+4. Click **Import**. The copy runs on our servers, so you can close the window or your computer.
+5. Open the window again any time to see how far it is. At the end it shows how many files were copied and skipped;
+   **See why** lists each file that wasn't copied and the reason.
 
-Google Docs can be imported into [Docs](/help/docs), and Google Docs, Sheets and Slides into Project Studio drafts.
+Google Docs, Sheets and Slides come in as editable Word, Excel and PowerPoint files. Google Forms and Sites can't be saved
+as files, so they're skipped. Import the same folder again whenever you like: files that are already here and haven't
+changed are skipped. A file that changed in Drive comes in as a new file, and the older one stays.
+
+Everyone else can download files from Drive and upload them here, or use an AI app connected with the MCP connector:
+`upload_library_file` and `upload_media` accept Google Drive share links ("Anyone with the link") and Dropbox links.
+
+Google Docs can also be imported into [Docs](/help/docs), and Google Docs, Sheets and Slides into Project Studio drafts.
 
 ## How it connects
 
@@ -197,7 +245,9 @@ Folders are addressed by path from the top tab, for example `05 Strategy and Cop
 - `create_library_folder`: make a folder by path (missing parents too).
 - `update_library_folder`: rename, move or hide a folder (fixed folders: only agency people, and they can't move).
 - `delete_library_folder`: delete an empty custom folder.
-- `upload_library_file`: upload documents, images or videos into a folder, from a public link or base64.
+- `upload_library_file`: upload any file into a folder, from a public link (up to 20 GB) or base64 (up to 50 MB).
+- `start_file_upload`, `get_file_upload_parts` and `finish_file_upload`: upload a file from your own computer, in parts.
+- `browse_google_drive`, `start_drive_import`, `get_drive_import` and `cancel_drive_import`: Google Drive imports.
 - `upload_media`: add images and videos (optionally into a folder) and get their public links.
 - `get_library_file`: a file's details and a link (documents: a private link for 10 minutes).
 - `move_library_files`, `rename_library_file`, `delete_library_file` (archive, or restore).
@@ -206,16 +256,22 @@ Folders are addressed by path from the top tab, for example `05 Strategy and Cop
 
 ## Troubleshooting
 
-- **"Use an image, an MP4 / MOV video, or a PDF, Word (DOCX), PowerPoint (PPTX, PPT) or Excel (XLSX) file."** That file
-  type isn't supported. Convert it (for example save a .doc as .docx).
-- **"Files with macros can't be added. Save it without macros and try again."** Save a copy without macros.
-- **"Images can be up to 15 MB."** or **"Documents can be up to 50 MB."** Make the file smaller.
+- **"Programs and installers (.exe) can't be added, to keep everyone safe."** These are never accepted, in a folder or on their
+  own.
+- **"Office files with macros can't be added. Save it without macros and try again."** Save a copy without macros.
+- **"This file … doesn't fit: the account uses … of its …"** The storage limit your agency set is reached. Delete files you
+  don't need, or ask your agency for more space.
+- **"That file isn't a readable PDF."** (or Word, Excel, image…) The file is damaged, or its name ends in the wrong type.
+  Open it on your computer and save it again.
+- **"The page closed before this file finished."** Click **Choose** in the upload tray and pick the same file.
+- **"not the same file as before, so it can't carry on"** The file changed since. Upload it as a new file.
+- **"No answer from the import server yet."** The Google Drive import starts by itself once the import server is running.
 - **"The file didn't upload. Check your connection and try again."** or **"The file didn't arrive. Please upload it
   again."** Try the upload again.
 - **"This is one of the agency's fixed folders, so it can't be deleted."** Fixed folders stay. Agency people can hide it
   from the client instead.
 - **"You can't delete that folder."** Empty the folder first, or ask whoever can change it.
-- **"Folder paths can be up to 12 levels deep."** Use a shallower structure.
+- **"Folder paths can be up to 20 levels deep."** Use a shallower structure.
 - **A folder the agency sees is missing for the client.** It may be hidden from the client. Agency people can use
   **Show to the client**.
 - **I can't find the Library.** You need one of the modules listed above or the Library permission. Ask an account

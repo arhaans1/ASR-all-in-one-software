@@ -9,16 +9,13 @@ import { OnboardingLockNote, TeamLockBanner } from "@/components/projects/onboar
 import { cn } from "@/components/ui/cn";
 import { isClientView, loadWorkspace, requireWorkspace } from "@/lib/dashboard-tabs";
 import { asUser } from "@/lib/session";
-import { finishQuestionUploadAction, questionFileLinkAction, removeQuestionFileAction, startQuestionUploadAction, uploadQuestionImageAction } from "../../onboarding/question-file-actions";
+import { questionFileLinkAction, removeQuestionFileAction } from "../../onboarding/question-file-actions";
 import {
   connectIntakeGatewayAction,
-  finishIntakeVideoAction,
   removeIntakeFileAction,
   saveIntakeSecretAction,
   saveIntakeSectionAction,
-  startIntakeVideoAction,
   submitIntakeAction,
-  uploadIntakeFileAction,
 } from "../../onboarding/intake-actions";
 import { setStepAction } from "../../onboarding/actions";
 import { unlockOnboardingAction } from "../../onboarding/lock-actions";
@@ -99,6 +96,7 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
       {toggle}
       {!client ? <div className="mb-4 rounded-lg border border-brand/20 bg-brand-soft px-4 py-2 text-sm text-brand">You&apos;re seeing the client&apos;s form. Changes you make here save to their answers.</div> : null}
       <IntakeForm
+        subAccountId={subAccountId}
         initial={{ answers: intake.answers, status: intake.status, secretsSaved: intake.secretsSaved, uploads }}
         startStep={sp.step}
         form={form.sections}
@@ -106,9 +104,6 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
         questionFiles={{
           initial: questionFiles,
           actions: {
-            onUploadImage: uploadQuestionImageAction.bind(null, subAccountId),
-            onStart: startQuestionUploadAction.bind(null, subAccountId),
-            onFinish: finishQuestionUploadAction.bind(null, subAccountId),
             onRemove: removeQuestionFileAction.bind(null, subAccountId),
             onLink: questionFileLinkAction.bind(null, subAccountId),
           },
@@ -119,9 +114,6 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
         onConnectGateway={connectIntakeGatewayAction.bind(null, subAccountId)}
         onSubmit={submitIntakeAction.bind(null, subAccountId)}
         files={{
-          onUpload: uploadIntakeFileAction.bind(null, subAccountId),
-          onStartVideo: startIntakeVideoAction.bind(null, subAccountId),
-          onFinishVideo: finishIntakeVideoAction.bind(null, subAccountId),
           onRemove: removeIntakeFileAction.bind(null, subAccountId),
         }}
       />

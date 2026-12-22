@@ -33,6 +33,8 @@ export function sniffMedia(data: Buffer): Kind | null {
   if (data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP") return { mime: "image/webp", ext: "webp", video: false };
   if (data.subarray(4, 8).toString("latin1") === "ftyp") {
     const brand = data.subarray(8, 12).toString("latin1");
+    // iPhone photos and other pictures use the same container as MP4.
+    if (/^(hei[cxms]|hev[cxms]|mif1|msf1|avif|avis|crx )$/.test(brand)) return null;
     return brand === "qt  " ? { mime: "video/quicktime", ext: "mov", video: true } : { mime: "video/mp4", ext: "mp4", video: true };
   }
   return null;
@@ -69,43 +71,78 @@ const fileNameFrom = (res: Response, url: URL) => {
   return raw.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200);
 };
 
-/** Downloads a public file (at most 50 MB), following and re-checking redirects. */
-export async function downloadPublicFile(raw: string, deps: { fetch?: typeof fetch; lookup?: Lookup } = {}): Promise<{ data: Buffer; name: string }> {
+export type PublicFile = { name: string; mime: string; size: number | null; body: AsyncIterable<Uint8Array>; cancel: () => void };
+
+/** Opens a public file to read as it comes, whatever its size, following and re-checking redirects. */
+export async function openPublicFile(raw: string, deps: { fetch?: typeof fetch; lookup?: Lookup } = {}): Promise<PublicFile> {
   const f = deps.fetch ?? fetch;
   let url = directDownloadUrl(raw);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const problem = await checkWebhookUrl(url, deps.lookup);
     if (problem) throw new UserFacingError(`${problem}: ${new URL(url).hostname}`);
     let res: Response;
+    // The minute is for the answer to start; a big file may take longer to arrive.
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 60_000);
     try {
-      res = await f(url, { redirect: "manual", signal: AbortSignal.timeout(60_000), headers: { accept: "image/*,video/*,*/*;q=0.5" } });
+      res = await f(url, { redirect: "manual", signal: stop.signal, headers: { accept: "image/*,video/*,*/*;q=0.5" } });
     } catch {
       throw new UserFacingError(`Couldn't download from ${new URL(url).hostname}.`);
+    } finally {
+      clearTimeout(timer);
     }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       url = new URL(res.headers.get("location")!, url).toString();
       continue;
     }
     if (!res.ok) throw new UserFacingError(`${new URL(url).hostname} answered ${res.status}. Is the file shared publicly?`);
-    if (/text\/html/i.test(res.headers.get("content-type") ?? "")) {
+    if (/text\/html/i.test(res.headers.get("content-type") ?? "") && !/^attachment/i.test(res.headers.get("content-disposition") ?? "")) {
+      stop.abort();
       throw new UserFacingError(/google/.test(url) ? "Google Drive returned a page, not the file: share it as \"Anyone with the link\"." : "That link opens a web page, not a file.");
     }
     const declared = Number(res.headers.get("content-length") ?? 0);
-    if (declared > MEDIA_VIDEO_MAX_BYTES) throw new UserFacingError("That file is over 50 MB.");
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const reader = res.body?.getReader();
-    for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
-      size += part.value.length;
-      if (size > MEDIA_VIDEO_MAX_BYTES) {
-        await reader!.cancel().catch(() => {});
-        throw new UserFacingError("That file is over 50 MB.");
-      }
-      chunks.push(Buffer.from(part.value));
-    }
-    return { data: Buffer.concat(chunks), name: fileNameFrom(res, new URL(url)) };
+    return {
+      name: fileNameFrom(res, new URL(url)),
+      mime: res.headers.get("content-type") ?? "",
+      // A compressed answer's length isn't the file's.
+      size: declared > 0 && !res.headers.get("content-encoding") ? declared : null,
+      body: readBody(res),
+      cancel: () => stop.abort(),
+    };
   }
   throw new UserFacingError("That link redirects too many times.");
+}
+
+async function* readBody(res: Response): AsyncGenerator<Uint8Array> {
+  const reader = res.body?.getReader();
+  if (!reader) return;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+/** Downloads a public file into memory (at most 50 MB); openPublicFile reads bigger ones as they come. */
+export async function downloadPublicFile(raw: string, deps: { fetch?: typeof fetch; lookup?: Lookup } = {}): Promise<{ data: Buffer; name: string }> {
+  const file = await openPublicFile(raw, deps);
+  const tooBig = () => new UserFacingError("That file is over 50 MB.");
+  if ((file.size ?? 0) > MEDIA_VIDEO_MAX_BYTES) {
+    file.cancel();
+    throw tooBig();
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const part of file.body) {
+    size += part.length;
+    if (size > MEDIA_VIDEO_MAX_BYTES) throw tooBig();
+    chunks.push(Buffer.from(part));
+  }
+  return { data: Buffer.concat(chunks), name: file.name };
 }
 
 /** A base64 file, with or without a data: prefix. */

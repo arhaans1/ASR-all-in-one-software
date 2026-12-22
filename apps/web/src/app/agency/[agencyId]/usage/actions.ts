@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelAgencySubscription, changeAgencyPlan, resumeEmailSending, saveAgencyBillingProfile, setEmailMonthlyCap, startAgencySubscription, UserFacingError, type PaidPlan } from "@asr/core";
+import { cancelAgencySubscription, changeAgencyPlan, resumeEmailSending, saveAgencyBillingProfile, setClientStorageLimit, setEmailMonthlyCap, storageLimitBytes, startAgencySubscription, UserFacingError, type PaidPlan } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -65,6 +65,17 @@ export async function resumeEmailAction(agencyId: string, subAccountId: string, 
     revalidatePath(`/agency/${agencyId}/usage`);
     return { message: "Sending resumed." };
   }, "resumeEmailSending");
+}
+
+/** The most a client account can store (Library and contact files), in GB; empty: its plan's limit, else none. */
+export async function setStorageLimitAction(agencyId: string, subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await assertAgencySection(agencyId, "usage");
+    const bytes = storageLimitBytes(formText(form, "gb").replace(/[,\s]/g, ""));
+    await asUser((tx) => setClientStorageLimit(tx, subAccountId, bytes));
+    revalidatePath(`/agency/${agencyId}/usage`);
+    return { message: bytes === null ? "Storage limit removed." : "Storage limit saved." };
+  }, "setStorageLimit");
 }
 
 export async function setEmailCapAction(agencyId: string, subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {

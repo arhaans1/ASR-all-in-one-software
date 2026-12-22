@@ -90,4 +90,21 @@ describe("uploads in parts", () => {
     expect(progress[0]).toBe(44);
     expect(await sendParts(file(45), 10, stand({ done: null }).api, { resume: true })).toBe("gone");
   });
+
+  it("uses the addresses that came with the start, and sends a part again whose ETag isn't the one it remembers", async () => {
+    const s = stand({ done: [1, 2, 3].map((partNumber) => ({ partNumber, size: 10, etag: `e${partNumber}` })) as never });
+    const kept: [number, string][] = [];
+    s.api.put = async (url) => (s.arrived.set(Number(new URL(url).searchParams.get("n")), new Uint8Array()), "new");
+    const remembered = new Map([[1, "e1"], [2, "other"]]);
+    expect(await sendParts(file(40), 10, s.api, { resume: true, remembered, urls: { 2: "https://r2.test/part?n=2", 4: "https://r2.test/part?n=4" }, onPart: (n, etag) => kept.push([n, etag]) })).toBe("ok");
+    expect(kept).toEqual([[2, "new"], [4, "new"]]);
+    expect(s.asked).toEqual([]);
+  });
+
+  it("stops at once when paused", async () => {
+    const s = stand();
+    let paused = false;
+    expect(await sendParts(file(100), 10, s.api, { concurrency: 1, onPart: (n) => void (paused = n === 2), stopped: () => paused })).toBe("stopped");
+    expect([...s.arrived.keys()]).toEqual([1, 2]);
+  });
 });

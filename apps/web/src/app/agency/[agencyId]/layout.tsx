@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { CallDock } from "@/components/comm-calls/call-dock";
+import { UploadTray } from "@/components/uploads/upload-tray";
 import type { NavSection } from "@/components/shell/icons";
 import { agencyAppBrand, canSeeAgencySection, getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
 import { AgencyPauseBanner } from "@/components/agency-billing-pause";
@@ -141,6 +142,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         // Client calls ring on any agency page (docs/COMM-HUB.md "Calls"); notifications must be on to use it.
         <>
           <CallDock me={ctx.userId}>{children}</CallDock>
+          <UploadTray me={ctx.userId} />
           {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
         </>
       )}
