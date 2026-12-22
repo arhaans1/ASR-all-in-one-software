@@ -53,7 +53,7 @@ Emails from your own domain (like `hello@yourclinic.in`) get the best delivery.
 
 1. Go to **Channels → Email services**, down to **Sending domains**.
 2. In **Add a domain**, type your domain (for example `yourclinic.in`) and click **Add domain**.
-3. A table of DNS records appears: three DKIM records (CNAME), a MAIL FROM record (MX) and SPF record (TXT), and a recommended DMARC record. Each has a copy button.
+3. A table of DNS records appears: three DKIM records (CNAME), a MAIL FROM record (MX) and SPF record (TXT), and a recommended DMARC record. Names, values and the MX record's **Priority** (its own column) have copy buttons.
 4. Add these records where your domain's DNS is managed (GoDaddy, Cloudflare, Hostinger…). Some DNS providers add your domain to the name automatically: then enter only the part before `.yourdomain`. If you already have an SPF or DMARC record, keep it and don't add a second one.
 5. Click **Verify now**, or wait: pending domains are checked automatically every 10 minutes for 3 days. DNS changes can take from a few minutes to a few hours.
 6. When the domain shows **Verified** (and **MAIL FROM ready**), go back to **Sending**, set the **From address** to your domain and click **Save**.

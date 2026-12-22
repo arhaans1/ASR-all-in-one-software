@@ -131,7 +131,7 @@ beforeEach(() => {
 describe("replies at reply.<domain>", () => {
   it("records for the reply subdomain: an MX to SES receiving and the DKIM CNAMEs", () => {
     expect(replyDnsRecords("smile.in", ["r1", "r2", "r3"], "us-east-1")).toEqual([
-      { purpose: "Replies (MX)", type: "MX", name: "reply.smile.in", value: "10 inbound-smtp.us-east-1.amazonaws.com", required: true },
+      { purpose: "Replies (MX)", type: "MX", name: "reply.smile.in", priority: 10, value: "inbound-smtp.us-east-1.amazonaws.com", required: true },
       { purpose: "Replies (DKIM)", type: "CNAME", name: "r1._domainkey.reply.smile.in", value: "r1.dkim.amazonses.com", required: true },
       { purpose: "Replies (DKIM)", type: "CNAME", name: "r2._domainkey.reply.smile.in", value: "r2.dkim.amazonses.com", required: true },
       { purpose: "Replies (DKIM)", type: "CNAME", name: "r3._domainkey.reply.smile.in", value: "r3.dkim.amazonses.com", required: true },
