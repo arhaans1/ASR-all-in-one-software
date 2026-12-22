@@ -11,6 +11,7 @@ import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../../_ui/member
 import { PortalShell } from "../../_ui/shell";
 import { TierBadge } from "../../_ui/tier-badge";
 import { MemberLevel } from "../../_ui/level-badge";
+import { MemberBadges } from "../../_ui/member-badges";
 import { card } from "../../_ui/ui";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
@@ -154,6 +155,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                       badges={
                         <>
                           {staff ? null : <MemberLevel level={m.level} looks={looks} />}
+                          <MemberBadges badges={achievements?.badges} />
                           <TierBadge badge={tier} />
                         </>
                       }

@@ -1025,8 +1025,21 @@ rule's **daily cap** is the most its net can reach in one day on the account's c
 - **Badges:** `community_badges` with criteria `points`, `level`, `streak`, `posts`, `comments`, `lessons`,
   `challenges`, `events` (a threshold each) or `manual` (the team gives it). Automatic badges are checked on the member's
   next activity (`app.award_auto_badges`). Built-in streak badges at 7, 21 and 45 days, once per portal.
+- **Badge pictures:** each badge can have the team's own https image (**Engagement → Levels & badges**, from the Library or
+  a link; `image_url` over MCP), else its emoji or icon (`_ui/badge-picture.tsx`). An edit that leaves a description,
+  icon, colour or picture out keeps it; an empty one clears it (`saveBadge`). A member's earned badges show as up to three
+  small pictures beside their name (posts, comments, lesson comments, saved posts, the members list, profiles, the
+  leaderboard; one in the right rail), then "+N" (`_ui/member-badges.tsx`). They're read after the page is on its way
+  (`nameBadgesFor`: about 4 ms a member, up to 60 people, kept a minute) with `studentMemberBadges`, which returns only
+  earned badges' names and looks, and only for people the page already showed.
+- **Every badge, for members:** the portal's own reads (`app.student_board_page`) name each badge that's on, not its look or
+  criteria. So the team's writes keep a short copy in `community_engagement_settings.widgets.badgeCatalog`
+  (`syncBadgeCatalog`, as the person, RLS), which members already read through `app.student_feed_widgets`;
+  `studentAllBadges` puts the two together. A portal whose badges were made before this gets its copy the next time
+  someone who can moderate opens **Levels & badges** or saves a badge; until then its own badges show by name only.
 - **Streaks:** days in a row with any points (`community_member_streaks`), on the account's clock.
-- **Celebrations:** a new level or badge shows a 1-second confetti and a Share card once (`app.student_celebrated`);
+- **Celebrations:** a new level or badge shows a 1-second confetti and a Share card once, with the new badges' pictures
+  (beside the level's when both come together; `app.student_celebrated`);
   no confetti under reduced motion.
 - **Teams:** houses or cohorts (`community_teams`, `community_team_members`), one team per member; the leaderboard can
   rank within a team.
@@ -1058,12 +1071,14 @@ Top to bottom (1497):
 2. **Levels**: every level's badge, icon, full name, real unlock rule with what's ticked off, reward, and the first five
    members on it now ("Be the first to get here" when nobody is). A level for a paid programme has a button to that
    programme's Upgrade page (or its product). `app.student_level_board`.
-3. **Members**: everyone, 25 a page, ranked for **All time**, this **Month** (the default) or this **Week** (from Monday,
+3. **Badges**: every badge that's on, with its picture, how to earn it (`badgeHowTo`) and whether the member has it: theirs in
+   full colour, the rest greyed out (`_ui/engagement/badge-shelf.tsx`, `studentAllBadges`). A team login sees them all plain.
+4. **Members**: everyone, 25 a page, ranked for **All time**, this **Month** (the default) or this **Week** (from Monday,
    on the account's clock; the old `?p=7d` / `?p=30d` still work). The period changes the ranking only, never a level.
    Search by name (ranks stay the whole list's), narrow by group, tier, badge or team, medals for the first three, and the
    member's own rank always in sight. Members without points in the period come last, without a rank.
    `app.student_board_page`.
-4. **How to earn points**, then Challenges.
+5. **How to earn points**, then Challenges.
 
 Before anyone has points the list is an invite with easy ways to start.
 
@@ -1270,9 +1285,16 @@ and the runtime `packages/core/src/community-app-runtime.ts` (`@asr/core/communi
   "Preview as member" session's writes roll back). Height follows the app (240–20,000 px); **Full screen** fills the
   screen (Escape closes).
 - **Bridge** (`window.asrApp`, `APP_BRIDGE_GUIDE`): `getState(key?)` (synchronous, loaded with the page),
-  `setState(key, value)`, `removeState(key)`, `reloadState()`, `track(event, details?)`, `checkin(details?)`,
+  `setState(key, value)`, `removeState(key)`, `reloadState()`, `getProgress()`, `track(event, details?)`, `checkin(details?)`,
   `ready()`, and `member.firstName`, `app`, `placement`, `preview`, `allowedEvents`. Calls return promises and time
   out after 20 s.
+- **Starting up**: the frame is in the page's own HTML, so an app can run before the portal listens. Once it does, it says
+  `hello` (`APP_HELLO`) and the app sends its unanswered requests again; the portal skips ids it already took, so nothing
+  is lost or counted twice.
+- **getProgress()**: the signed-in member's own points, points this week, level and next level, streaks and earned badges
+  (with `image_url`), read only (`appProgressAction`, `appProgress` over `studentEngagement`). It takes no arguments: the
+  frame's request keeps nothing but the call itself, and the server uses only the session's member, after checking they can
+  open the app. A team preview and the editor's preview get sample numbers.
 - **Limits** (`APP_LIMITS`, enforced in SQL): state 16 KB a key, 100 keys a member per app, keys
   `[A-Za-z0-9_.:-]{1,80}`, a null value removes the key; events only from the app's `allowed_events` (up to 50 keys),
   details one object up to 4,000 characters, 500 events a member per app per day on the account's clock.

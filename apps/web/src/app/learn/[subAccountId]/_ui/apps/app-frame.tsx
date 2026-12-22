@@ -1,9 +1,9 @@
 "use client";
 
-import { APP_SANDBOX, appDocument, appEventProblem, appStateProblem, parseAppRequest, type AppBoot, type AppReply } from "@asr/core/community-app-runtime";
+import { APP_HELLO, APP_SANDBOX, appDocument, appEventProblem, appStateProblem, parseAppRequest, type AppBoot, type AppReply } from "@asr/core/community-app-runtime";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appEventAction, appStateAction, appStateReloadAction } from "../../apps/actions";
+import { appEventAction, appProgressAction, appStateAction, appStateReloadAction } from "../../apps/actions";
 
 type Checkin = { ok?: boolean; new?: boolean; points?: number; streak?: number; reason?: string } | null;
 
@@ -31,6 +31,8 @@ export function AppFrame({
   const [full, setFull] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const sent = useRef<number[]>([]);
+  /** Requests taken already: the app sends its waiting ones again when it hears we're listening. */
+  const taken = useRef(new Set<number>());
   // The document changes only with a new version of the app (not with the member's own saves).
   // eslint-disable-next-line react-hooks/exhaustive-deps -- boot.state is the state at load; the app keeps its own copy after that
   const srcDoc = useMemo(() => appDocument(code, boot), [boot.app.id, boot.app.version]);
@@ -51,6 +53,8 @@ export function AppFrame({
         setHeight(Math.min(Math.max(Math.round(req.height), 240), 20_000));
         return;
       }
+      if (taken.current.has(req.id)) return;
+      taken.current.add(req.id);
       const reply = (r: Omit<AppReply, "__asrApp" | "id">) => win.postMessage({ __asrApp: 1, id: req.id, ...r } satisfies AppReply, "*");
       const now = Date.now();
       sent.current = sent.current.filter((t) => now - t < 60_000);
@@ -59,6 +63,10 @@ export function AppFrame({
       if (req.op === "getState") {
         const r = await appStateReloadAction(sub, boot.app.id).catch(() => null);
         return reply(r?.ok ? { ok: true, result: r.result ?? {} } : { ok: false, error: r && !r.ok ? r.error : "That didn't work. Try again." });
+      }
+      if (req.op === "getProgress") {
+        const r = await appProgressAction(sub, boot.app.id).catch(() => null);
+        return reply(r?.ok ? { ok: true, result: r.result } : { ok: false, error: r && !r.ok ? r.error : "That didn't work. Try again." });
       }
       if (req.op === "setState") {
         const problem = appStateProblem(req.key, req.value);
@@ -75,6 +83,7 @@ export function AppFrame({
       return reply({ ok: true, result: r.result });
     };
     window.addEventListener("message", onMessage);
+    frame.current?.contentWindow?.postMessage(APP_HELLO, "*");
     return () => window.removeEventListener("message", onMessage);
   }, [sub, boot.app.id, boot.allowedEvents, notify]);
 

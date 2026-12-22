@@ -9,6 +9,8 @@ import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
 import { TierBadge } from "../_ui/tier-badge";
 import { MemberLevel } from "../_ui/level-badge";
+import { NameBadges } from "../_ui/member-badges";
+import { nameBadgesFor } from "../_ui/name-badges";
 import { EmptyState } from "../_ui/ui";
 import { MemberSearch } from "./search";
 import { MemberSort } from "./sort";
@@ -45,6 +47,8 @@ export default async function Members({ params, searchParams }: { params: Promis
       : ({} as Record<string, TierBadgeData>);
     return [d, t] as const;
   });
+  // The team earns no badges; owners and admins show their role instead.
+  const earned = nameBadgesFor(sub, (dir?.members ?? []).filter((m) => !m.team && m.role !== "owner" && m.role !== "admin").map((m) => m.contact_id));
   // Member chat is on: Chat opens a conversation; off, the button says so (not on your own card).
   const chatOn = portal.home.unread_chats != null;
   const settingsHref = chatOn ? null : await chatSettingsHref(sub, portal, base);
@@ -158,6 +162,8 @@ export default async function Members({ params, searchParams }: { params: Promis
                           </Link>
                           <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
                           {m.team || m.role === "owner" || m.role === "admin" ? null : <MemberLevel level={m.level} looks={looks} />}
+                          {/* Above the name's link (which covers the row), so each badge's name shows on hover. */}
+                          <NameBadges all={earned} id={m.contact_id} className="relative z-10" />
                           <TierBadge badge={tiers[m.contact_id]} />
                           {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
                         </p>

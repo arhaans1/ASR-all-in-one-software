@@ -5,6 +5,8 @@ import { levelLooksFor, requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { EmptyState } from "../_ui/ui";
 import { MemberLevel } from "../_ui/level-badge";
+import { NameBadges } from "../_ui/member-badges";
+import { nameBadgesFor } from "../_ui/name-badges";
 import { TierBadge } from "../_ui/tier-badge";
 import { PostCard } from "../_ui/feed/post-card";
 import { portalTx } from "@/lib/learn";
@@ -34,6 +36,7 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
     await studentTierBadges(tx, sub, posts.map((p) => p.author.contact_id)).catch(() => ({}) as Record<string, TierBadgeData>),
     await studentMemberLevels(tx, sub, posts.map((p) => p.author.contact_id)).catch(() => ({}) as Record<string, number>),
   ] as const);
+  const earned = nameBadgesFor(sub, posts.map((p) => p.author.contact_id));
 
   const nav = (n: number) => (n > 1 ? `${base}/saved?page=${n}` : `${base}/saved`);
   const btn = "inline-flex h-11 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--muted)] hover:text-[var(--text)]";
@@ -76,6 +79,7 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
               badges={
                 <>
                   <MemberLevel level={p.author.contact_id ? levels[p.author.contact_id] : null} looks={looks} />
+                  <NameBadges all={earned} id={p.author.contact_id} />
                   <TierBadge badge={p.author.contact_id ? tiers[p.author.contact_id] : null} />
                 </>
               }

@@ -143,6 +143,7 @@ The MCP connector (`/api/mcp`) lets Claude or any AI tool design emails and buil
 | `create_email_template`, `update_email_template` | Save `html` (custom HTML) or `blocks` (a block design), with `subject` and `preheader`. |
 | `create_workflow` (also `create_email_sequence`) | One call: name, trigger, steps. A `send_email` step takes `template_id` (copies its design and subject), `html`, `blocks` or `text`, each with an optional `preheader`; a `wait` step takes `amount` and `unit` (minutes, hours, days). Every other step type is documented in docs/AUTOMATIONS-MCP.md and checked before saving. Saved as a **draft**. |
 | `update_workflow` (also `update_email_sequence`) | Change a workflow's name, trigger, steps (replaces them all) or exit goals. |
+| `update_workflow_step` | Change one step, e.g. one email's subject, preview text or content, and leave the others as they are. |
 
 - Turn a sequence on with `set_workflow_status` after the person agrees.
 - Everything runs as the signed-in person (RLS applies). Sequences need an admin level with the Automations module;

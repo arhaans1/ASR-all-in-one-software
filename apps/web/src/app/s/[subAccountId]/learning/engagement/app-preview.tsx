@@ -1,6 +1,6 @@
 "use client";
 
-import { APP_SANDBOX, appDocument, appEventProblem, appStateProblem, parseAppRequest, type AppBoot, type AppReply } from "@asr/core/community-app-runtime";
+import { APP_HELLO, APP_SANDBOX, appDocument, appEventProblem, appStateProblem, parseAppRequest, SAMPLE_PROGRESS, type AppBoot, type AppReply } from "@asr/core/community-app-runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 /**
@@ -15,6 +15,7 @@ export function AppPreview({ code, boot }: { code: { html: string; css: string; 
   const [log, setLog] = useState<string[]>([]);
   const [run, setRun] = useState(0);
   const state = useRef<Record<string, unknown>>({});
+  const taken = useRef(new Set<number>());
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new run (Restart) or saved code makes a fresh document
   const srcDoc = useMemo(() => appDocument(code, { ...boot, state: {}, preview: true }), [code.html, code.css, code.js, run]);
 
@@ -30,11 +31,17 @@ export function AppPreview({ code, boot }: { code: { html: string; css: string; 
       const req = parseAppRequest(e.data);
       if (!req) return;
       if (req.op === "resize") return setHeight(Math.min(Math.max(Math.round(req.height), 240), 4000));
+      if (taken.current.has(req.id)) return;
+      taken.current.add(req.id);
       const reply = (r: Omit<AppReply, "__asrApp" | "id">) => win.postMessage({ __asrApp: 1, id: req.id, ...r } satisfies AppReply, "*");
       const note = (line: string) => setLog((l) => [...l.slice(-49), line]);
       if (req.op === "getState") {
         note("reloadState()");
         return reply({ ok: true, result: state.current });
+      }
+      if (req.op === "getProgress") {
+        note("getProgress() (sample numbers)");
+        return reply({ ok: true, result: SAMPLE_PROGRESS });
       }
       if (req.op === "setState") {
         const problem = appStateProblem(req.key, req.value);
@@ -50,6 +57,7 @@ export function AppPreview({ code, boot }: { code: { html: string; css: string; 
       return reply({ ok: true, result: { checkin: req.key === "checkin" ? { ok: true, new: true, points: 0, streak: 1 } : null } });
     };
     window.addEventListener("message", onMessage);
+    frame.current?.contentWindow?.postMessage(APP_HELLO, "*");
     return () => window.removeEventListener("message", onMessage);
   }, [boot.allowedEvents]);
 

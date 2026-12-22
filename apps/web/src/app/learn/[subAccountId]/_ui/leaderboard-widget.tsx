@@ -1,5 +1,6 @@
 "use client";
 
+import type { NameBadge } from "@asr/core";
 import type { LevelLook } from "@asr/core/level-badges";
 import { Trophy } from "lucide-react";
 import { useState, useTransition } from "react";
@@ -8,6 +9,7 @@ import type { BoardCard, BoardPeriodKey } from "./board-data";
 import { Avatar } from "./level";
 import { MemberLevel } from "./level-badge";
 import { Coin, RankMark } from "./medal";
+import { MemberBadges, NameBadges } from "./member-badges";
 
 const PERIODS: { key: BoardPeriodKey; label: string }[] = [
   { key: "all", label: "All time" },
@@ -20,7 +22,7 @@ const PERIODS: { key: BoardPeriodKey; label: string }[] = [
  * (docs/COMMUNITY.md "Leaderboard"), medals for the first three, and the member's own place under them when they aren't
  * in it.
  */
-export function LeaderboardWidget({ sub, initial, href, levels, color }: { sub: string; initial: BoardCard; href: string; levels: LevelLook[]; color: string }) {
+export function LeaderboardWidget({ sub, initial, earned, href, levels, color }: { sub: string; initial: BoardCard; /** The first list's earned badges, still being read. */ earned: Promise<Record<string, NameBadge[]>>; href: string; levels: LevelLook[]; color: string }) {
   const [period, setPeriod] = useState<BoardPeriodKey>("7d");
   const [loaded, setLoaded] = useState<Partial<Record<BoardPeriodKey, BoardCard>>>({});
   const [pending, start] = useTransition();
@@ -75,6 +77,7 @@ export function LeaderboardWidget({ sub, initial, href, levels, color }: { sub: 
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 <span className="truncate font-medium">{r.name}</span>
                 <MemberLevel level={r.level} looks={levels} />
+                {r.badges ? <MemberBadges badges={r.badges} most={1} /> : <NameBadges all={earned} id={r.contact_id} most={1} />}
               </span>
               {points(r.points)}
             </li>
