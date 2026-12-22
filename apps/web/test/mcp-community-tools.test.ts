@@ -30,7 +30,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     getPost: async (_tx: unknown, _sub: string, id: string) => (id === "p" ? { id: "p", communityId: COM, channelId: CH, title: null, body: "Hello", imageUrl: null, pinned: false, createdAt: new Date() } : null),
     listComments: async () => [{ id: "k1", body: "Nice", createdAt: new Date(), authorIsTeam: false, authorName: "Asha" }],
     postFollowerCount: async () => 3,
-    addTeamComment: async (_tx: unknown, _scope: unknown, post: string, body: string) => (calls.push(["comment", post, body]), "k2"),
+    postAuthorName: async () => "Olivia",
+    addTeamComment: async (_tx: unknown, _scope: unknown, post: string, body: string, _parent?: string, postAs?: string) => (calls.push(postAs ? ["comment", post, body, postAs] : ["comment", post, body]), "k2"),
     sendReplyNotice: async (_tx: unknown, id: string, origin: string) => void calls.push(["notice", id, origin]),
     deleteComment: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteComment", id]),
     listPendingPosts: async () => [
@@ -97,9 +98,14 @@ describe("MCP community tools", () => {
 
   it("posts now or later, picking the channel by name", async () => {
     await setup()("create_community_post")({ community_id: COM, channel: "announcements", body: "Welcome!", poll_answers: ["Yes", "No"] });
-    expect(calls[0]).toEqual(["post", COM, { channelId: CH, title: "", body: "Welcome!", imageUrl: null, pollOptions: "Yes\nNo" }]);
+    expect(calls[0]).toEqual(["post", COM, { channelId: CH, title: "", body: "Welcome!", imageUrl: null, pollOptions: "Yes\nNo", postAs: null }]);
     expect(await setup()("create_community_post")({ community_id: COM, channel: CH, body: "Soon", publish_at: "2026-12-20T10:00" })).toMatchObject({ scheduledId: "sched" });
     expect(calls[1]).toEqual(["schedule", COM, expect.objectContaining({ channelId: CH, publishAt: "2026-12-20T10:00" })]);
+    // Post as another team member, now or later.
+    await setup()("create_community_post")({ community_id: COM, channel: CH, body: "From Sam", post_as_user_id: "55555555-2222-4333-8444-555555555555" });
+    expect(calls[2]).toEqual(["post", COM, expect.objectContaining({ postAs: "55555555-2222-4333-8444-555555555555" })]);
+    await setup()("create_community_post")({ community_id: COM, channel: CH, body: "Later from Sam", publish_at: "2026-12-20T10:00", post_as_user_id: "55555555-2222-4333-8444-555555555555" });
+    expect(calls[3]).toEqual(["schedule", COM, expect.objectContaining({ postAs: "55555555-2222-4333-8444-555555555555" })]);
     await expect(setup()("create_community_post")({ community_id: COM, channel: "Wins", body: "x" })).rejects.toThrow(/No channel "Wins".*Announcements/);
   });
 
@@ -179,7 +185,9 @@ describe("MCP community tools", () => {
     await expect(setup()("get_community_post")({ post_id: "gone" })).rejects.toThrow(/No post/);
     expect(await setup()("comment_on_community_post")({ post_id: "p", text: "Welcome!" })).toEqual({ id: "k2" });
     await setup()("delete_community_comment")({ comment_id: "k1" });
-    expect(calls).toEqual([["comment", "p", "Welcome!"], ["notice", "k2", "https://crm.example.test"], ["deleteComment", "k1"]]);
+    // Post as someone else on the team (owners and admins; the database checks it again).
+    await setup()("comment_on_community_post")({ post_id: "p", text: "Hi all", post_as_user_id: "u2" });
+    expect(calls).toEqual([["comment", "p", "Welcome!"], ["notice", "k2", "https://crm.example.test"], ["deleteComment", "k1"], ["comment", "p", "Hi all", "u2"], ["notice", "k2", "https://crm.example.test"]]);
   });
   it("moves a scheduled post, posts one now, and removes a post's image (and its file only when there was one)", async () => {
     expect(await setup()("reschedule_community_post")({ scheduled_id: "s", publish_at: "2026-12-22T10:00" })).toEqual({ scheduledId: "s", publishAt: "2026-12-22T04:30:00.000Z" });

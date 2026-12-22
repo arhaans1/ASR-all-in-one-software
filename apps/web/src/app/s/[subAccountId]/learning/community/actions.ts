@@ -3,6 +3,10 @@
 import {
   addMemberByEmail,
   addTeamComment,
+  type AuthorKind,
+  changeCommunityAuthor,
+  transferCommunityPosts,
+  type TransferCounts,
   approveJoinRequest,
   createInvite,
   deleteInvite,
@@ -52,7 +56,7 @@ import {
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
 import { learningPortals } from "@/lib/learning-portal";
@@ -126,12 +130,12 @@ export async function teamPostAction(sub: string, id: string, _: ActionState, fo
     const s = await scope(sub);
     const publishAt = formText(form, "publishAt");
     if (publishAt) {
-      const input = { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? ""), publishAt };
+      const input = { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? ""), publishAt, postAs: formText(form, "postAs") };
       await asUser((tx) => scheduleTeamPost(tx, s, id, input));
       revalidatePath(path(sub, id));
       return { message: form.get("emailMembers") === "on" ? "Scheduled. Scheduled posts aren't emailed: once it's live, use Email members on the post." : "Scheduled. It goes live at that time." };
     }
-    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? "") }));
+    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? ""), postAs: formText(form, "postAs") }));
     revalidatePath(path(sub, id));
     if (form.get("emailMembers") !== "on") return { message: "Posted." };
     // The post stays even if the email can't go out; it can be emailed later from the post's card.
@@ -256,7 +260,7 @@ export async function removePostImageAction(sub: string, id: string, postId: str
 export async function teamCommentAction(sub: string, id: string, postId: string, parentId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    const commentId = await asUser((tx) => addTeamComment(tx, s, postId, String(form.get("body") ?? ""), parentId));
+    const commentId = await asUser((tx) => addTeamComment(tx, s, postId, String(form.get("body") ?? ""), parentId, formText(form, "postAs")));
     revalidatePath(`${path(sub, id)}/p/${postId}`);
     // Email the member who wrote the post, or the comment answered (if they want it); a failed email never fails the comment.
     try {
@@ -265,6 +269,43 @@ export async function teamCommentAction(sub: string, id: string, postId: string,
     } catch (error) {
       console.error("reply email failed", error);
     }
+  });
+}
+
+/**
+ * Owners and admins: who a team post, comment / reply or scheduled post is by (docs/COMMUNITY.md "Post as and
+ * changing authors"). Only the author changes; nobody is notified and no points move. Logged in the activity log.
+ */
+export async function changeAuthorAction(sub: string, id: string, kind: AuthorKind, itemId: string, postId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const r = await asUser((tx) => changeCommunityAuthor(tx, sub, kind, itemId, formText(form, "toUserId")));
+    revalidatePath(path(sub, id));
+    if (postId) revalidatePath(`${path(sub, id)}/p/${postId}`);
+    return { message: r.changed ? "Author changed." : "It's already by them." };
+  });
+}
+
+/**
+ * Owners and admins: moves everything one team member wrote to another, in the whole account or one community.
+ * With `preview` it only counts.
+ */
+export async function transferPostsAction(sub: string, id: string, input: { fromUserId: string; toUserId: string; communityId: string | null; preview: boolean }): Promise<DataResult<TransferCounts>> {
+  return runDataAction(async () => {
+    await scope(sub);
+    // A public endpoint: only plain strings, and anything but an explicit false only counts.
+    const clean = {
+      fromUserId: typeof input?.fromUserId === "string" ? input.fromUserId : "",
+      toUserId: typeof input?.toUserId === "string" ? input.toUserId : "",
+      communityId: typeof input?.communityId === "string" && input.communityId ? input.communityId : null,
+      preview: input?.preview !== false,
+    };
+    const r = await asUser((tx) => transferCommunityPosts(tx, sub, clean));
+    if (r.moved) {
+      revalidatePath(path(sub));
+      revalidatePath(path(sub, id));
+    }
+    return r;
   });
 }
 

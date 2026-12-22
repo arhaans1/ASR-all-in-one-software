@@ -10,6 +10,7 @@ import {
   unblockMember,
   addMemberByEmail,
   addTeamComment,
+  postAuthorName,
   approveJoinRequest,
   joinRequestTarget,
   aboutStats,
@@ -92,6 +93,8 @@ import { portalArg, usePortal } from "./tools-portals";
  */
 
 const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Use YYYY-MM-DDTHH:MM");
+/** "Post as" (docs/COMMUNITY.md "Post as and changing authors"): owners and admins write as someone else on the team. */
+export const postAsArg = z.uuid().optional().describe("Owners and admins: write it as this team member (list_community_team_members); default the connected person");
 
 export function communityTools(tool: ToolFn, ctx: McpCtx) {
   const account = async (sub?: string) => {
@@ -138,12 +141,13 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
             likes: p.likeCount,
             comments: p.commentCount,
             author: p.authorName,
+            authorUserId: p.authorUserId,
             byTeam: p.authorIsTeam,
             poll: p.pollOptions ? { answers: p.pollOptions, votes: p.pollCounts, closed: !!p.pollClosedAt } : null,
             createdAt: p.createdAt,
             activeAt: p.activeAt,
           })),
-          scheduled: scheduled.map((s) => ({ id: s.id, channelId: s.channelId, title: s.title, body: s.body, publishAt: eventInputValue(s.publishAt, tz), author: s.authorName })),
+          scheduled: scheduled.map((s) => ({ id: s.id, channelId: s.channelId, title: s.title, body: s.body, publishAt: eventInputValue(s.publishAt, tz), author: s.authorName, authorUserId: s.authorUserId })),
           timeZone: tz,
           url: adminUrl(sub, community_id),
         };
@@ -154,7 +158,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_community_post",
-    "Post in a community as the team (anyone with the Community module): channel (id or name), title, text, optional image (https, e.g. from upload_media) and poll (2-6 answers). With publish_at (YYYY-MM-DDTHH:MM on the account's clock) it waits and goes live then. Members aren't emailed; the team can use Email members on the post in the app.",
+    "Post in a community as the team (anyone with the Community module): channel (id or name), title, text, optional image (https, e.g. from upload_media) and poll (2-6 answers). With publish_at (YYYY-MM-DDTHH:MM on the account's clock) it waits and goes live then. post_as_user_id (owners and admins only; list_community_team_members shows who) writes it as that team member: their name, photo and Team badge. Members aren't emailed; the team can use Email members on the post in the app.",
     {
       ...subArg,
       community_id: z.uuid(),
@@ -164,15 +168,16 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       image_url: z.string().max(1000).optional(),
       poll_answers: z.array(z.string().min(1).max(80)).max(6).optional(),
       publish_at: localTime.optional(),
+      post_as_user_id: postAsArg,
     },
-    async ({ sub_account_id, community_id, channel, title, body, image_url, poll_answers, publish_at }) => {
+    async ({ sub_account_id, community_id, channel, title, body, image_url, poll_answers, publish_at, post_as_user_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const c = await community(tx, sub, community_id);
         const ch = c.channels.find((x) => x.id === channel) ?? c.channels.find((x) => x.name.toLowerCase() === channel.trim().toLowerCase());
         if (!ch) throw new UserFacingError(`No channel "${channel}" in this community. Channels: ${c.channels.map((x) => x.name).join(", ")}.`);
-        const input = { channelId: ch.id, title: title ?? "", body, imageUrl: image_url ?? null, pollOptions: poll_answers?.join("\n") ?? null };
+        const input = { channelId: ch.id, title: title ?? "", body, imageUrl: image_url ?? null, pollOptions: poll_answers?.join("\n") ?? null, postAs: post_as_user_id ?? null };
         if (publish_at) {
           const s = await scheduleTeamPost(tx, a.scope, community_id, { ...input, publishAt: publish_at });
           return { scheduledId: s.id, publishAt: s.publishAt.toISOString(), url: adminUrl(sub, community_id) };
@@ -241,7 +246,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "post_scheduled_community_post_now",
-    "Post a scheduled community post right away instead of at its time; the connected person becomes its author. Members aren't emailed (email_community_post does that).",
+    "Post a scheduled community post right away instead of at its time. It keeps its author when the connected person is an owner or admin (and the author is still on the team); otherwise the connected person becomes its author. Members aren't emailed (email_community_post does that).",
     { ...subArg, scheduled_id: z.uuid() },
     async ({ sub_account_id, scheduled_id }) => {
       const a = await account(sub_account_id);
@@ -593,7 +598,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_community_post",
-    "One community post with its comments (oldest first: author, team or member, text, time, likes, editedAt; a reply has parentId, the comment it sits under) and how many members follow it.",
+    "One community post with its author (authorUserId for a team post) and its comments (oldest first: author, authorUserId for the team's, team or member, text, time, likes, editedAt; a reply has parentId, the comment it sits under) and how many members follow it.",
     { ...subArg, post_id: z.uuid() },
     async ({ sub_account_id, post_id }) => {
       const a = await account(sub_account_id);
@@ -612,6 +617,9 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
             imageUrl: post.imageUrl,
             pinned: post.pinned,
             likeCount: post.likeCount,
+            author: await postAuthorName(tx, post),
+            authorUserId: post.authorUserId,
+            byTeam: !!post.authorUserId,
             createdAt: post.createdAt,
             editedAt: post.editedAt,
             followers: await postFollowerCount(tx, post_id),
@@ -626,14 +634,14 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "comment_on_community_post",
-    "Comment on a community post as the connected person (the team), or with reply_to_comment_id reply under that comment (get_community_post lists them). The member who wrote the post, or the comment answered, gets the usual reply email if they want it. Show the user the comment before posting.",
-    { ...subArg, post_id: z.uuid(), text: z.string().min(1).max(5000), reply_to_comment_id: z.uuid().optional() },
-    async ({ sub_account_id, post_id, text, reply_to_comment_id }) => {
+    "Comment on a community post as the connected person (the team), or with reply_to_comment_id reply under that comment (get_community_post lists them). post_as_user_id (owners and admins only; list_community_team_members) writes it as that team member. The member who wrote the post, or the comment answered, gets the usual reply email if they want it. Show the user the comment before posting.",
+    { ...subArg, post_id: z.uuid(), text: z.string().min(1).max(5000), reply_to_comment_id: z.uuid().optional(), post_as_user_id: postAsArg },
+    async ({ sub_account_id, post_id, text, reply_to_comment_id, post_as_user_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       const id = await ctx.as(async (tx) => {
         if (!(await getPost(tx, sub, post_id))) throw new UserFacingError("No post with that id (list_community_posts shows them).");
-        return addTeamComment(tx, a.scope, post_id, text, reply_to_comment_id);
+        return addTeamComment(tx, a.scope, post_id, text, reply_to_comment_id, post_as_user_id);
       });
       // Same as the app: a failed reply email never fails the comment.
       try {

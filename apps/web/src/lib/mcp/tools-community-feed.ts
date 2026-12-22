@@ -28,6 +28,7 @@ import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+import { postAsArg } from "./tools-community";
 import { portalArg, usePortal } from "./tools-portals";
 
 /**
@@ -115,7 +116,7 @@ export function communityFeedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_rich_community_post",
-    "Post in a community as the team with up to 10 images (https links, e.g. from upload_media; the first shows largest), up to 3 tags (ids or names), a poll (2-6 answers; multiple: several answers each; closes_at: ISO time with offset) and a preview card for the first non-video link in the text (fetched now; link_preview false skips it). Members aren't emailed. For a single image or a scheduled post, create_community_post does it.",
+    "Post in a community as the team with up to 10 images (https links, e.g. from upload_media; the first shows largest), up to 3 tags (ids or names), a poll (2-6 answers; multiple: several answers each; closes_at: ISO time with offset) and a preview card for the first non-video link in the text (fetched now; link_preview false skips it). post_as_user_id (owners and admins only; list_community_team_members) writes it as that team member. Members aren't emailed. For a single image or a scheduled post, create_community_post does it.",
     {
       ...subArg,
       community_id: z.uuid(),
@@ -126,8 +127,9 @@ export function communityFeedTools(tool: ToolFn, ctx: McpCtx) {
       tags: z.array(z.string().min(1).max(40)).max(3).optional().describe("Tag ids or names (list_community_tags)"),
       poll: z.object({ answers: z.array(z.string().min(1).max(80)).min(2).max(6), multiple: z.boolean().optional(), closes_at: z.iso.datetime({ offset: true }).optional() }).optional(),
       link_preview: z.boolean().optional(),
+      post_as_user_id: postAsArg,
     },
-    async ({ sub_account_id, community_id, channel, title, body, images, tags, poll, link_preview }) => {
+    async ({ sub_account_id, community_id, channel, title, body, images, tags, poll, link_preview, post_as_user_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       const video = firstVideoLink(body)?.url;
@@ -155,6 +157,7 @@ export function communityFeedTools(tool: ToolFn, ctx: McpCtx) {
           tagIds,
           poll: poll ? { options: poll.answers, multiple: poll.multiple, closesAt: poll.closes_at ? new Date(poll.closes_at) : null } : null,
           link,
+          postAs: post_as_user_id ?? null,
         });
         return { id, link_card: link ? { url: link.url, title: link.title } : null, url: `${ctx.origin}/s/${sub}/learning/community/${community_id}/p/${id}` };
       });

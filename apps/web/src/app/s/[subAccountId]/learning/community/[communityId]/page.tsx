@@ -1,4 +1,4 @@
-import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, eventDates, EVENT_REPEAT_LABELS, EVENT_REPEATS, repeatLabel, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins, setPortalScope } from "@asr/core";
+import { communityTeamWriters, listCommunities, postAsChoices, recentNewOwners, FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, eventDates, EVENT_REPEAT_LABELS, EVENT_REPEATS, repeatLabel, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins, setPortalScope } from "@asr/core";
 import { ArrowLeft, ChevronLeft, ChevronRight, Mail, MessageCircle, Pin } from "lucide-react";
 import { ReactionCounts } from "@/components/community/reaction-counts";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -15,16 +15,19 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
+import { ChangeAuthor, PostAsSelect } from "../post-as";
+import { TransferPosts } from "../transfer-posts";
+import { NewOwnerPrompt } from "../new-owner-prompt";
 import { MediaUrlInput } from "@/components/library-picker";
-import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, createInviteAction, setInviteOffAction, deleteInviteAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, skipEventDateAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { changeAuthorAction, aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, createInviteAction, setInviteOffAction, deleteInviteAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, skipEventDateAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 import { LinkedText } from "@/components/linked-text";
 
 export const metadata = { title: "Community" };
 
-export default async function CommunityPage({ params, searchParams }: { params: Promise<{ subAccountId: string; communityId: string }>; searchParams: Promise<{ tab?: string; ch?: string; sort?: string; page?: string }> }) {
+export default async function CommunityPage({ params, searchParams }: { params: Promise<{ subAccountId: string; communityId: string }>; searchParams: Promise<{ tab?: string; ch?: string; sort?: string; page?: string; transfer_to?: string }> }) {
   const { subAccountId, communityId } = await params;
-  const { tab = "feed", ch, sort: sortParam, page: pageParam } = await searchParams;
+  const { tab = "feed", ch, sort: sortParam, page: pageParam, transfer_to: transferTo } = await searchParams;
   // Sort and pages, like the portal's feed (docs/COMMUNITY.md "Sorting and older posts").
   const view = feedView(sortParam, pageParam);
   const validId = /^[0-9a-f-]{36}$/i.test(communityId);
@@ -70,7 +73,13 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const invites = settings && !c.courseId
             ? await oneByOne(() => listInvites(tx, subAccountId, communityId), () => recentInviteJoins(tx, subAccountId, communityId), async () => portalUrl(tx, c.portalId, await requestOrigin())).then(([list, recent, home]) => ({ list, recent, home }))
             : null;
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites, portalProblem: portal?.problem ?? null };
+          // Owners and admins: "Post as", "Change author" and "Transfer posts" (docs/COMMUNITY.md "Post as and changing authors").
+          const authors = tab === "feed" || settings ? await postAsChoices(tx, subAccountId) : null;
+          const transfer = settings && authors
+            ? await oneByOne(() => communityTeamWriters(tx, subAccountId), () => listCommunities(tx, subAccountId)).then(([writers, list]) => ({ writers, communities: list.map((x) => ({ id: x.id, name: x.name })) }))
+            : null;
+          const newOwners = authors && (tab === "feed" || settings) ? await recentNewOwners(tx, subAccountId).catch(() => []) : [];
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites, authors, transfer, newOwners, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -78,7 +87,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts: fetched, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites } = data;
+  const { c, posts: fetched, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites, authors, transfer, newOwners } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -112,6 +121,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           </div>
         }
       />
+      {newOwners.length ? <NewOwnerPrompt owners={newOwners.map((o) => ({ key: o.membershipId, userId: o.userId, name: o.name }))} settingsHref={`${base}?tab=settings`} /> : null}
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (
           <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
@@ -160,7 +170,10 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                         <input type="checkbox" name="emailMembers" className="accent-brand" /> Also email it to members{c.status === "published" ? "" : " (once the community is live)"}
                       </label>
                     ) : <span />}
-                    <SubmitButton size="sm">Post as team</SubmitButton>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <PostAsSelect authors={authors} />
+                      <SubmitButton size="sm">Post as team</SubmitButton>
+                    </div>
                   </div>
                 </ActionForm>
               </CardBody>
@@ -190,6 +203,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                         <ActionForm action={deleteScheduledAction.bind(null, subAccountId, communityId, sp.id)}>
                           <SubmitButton variant="ghost" size="sm" className="h-8 text-xs text-danger" confirm="Delete this scheduled post? It won't go out.">Delete</SubmitButton>
                         </ActionForm>
+                        <ChangeAuthor authors={authors} current={sp.authorUserId} action={changeAuthorAction.bind(null, subAccountId, communityId, "scheduled", sp.id, null)} />
                       </div>
                     </li>
                   ))}
@@ -280,6 +294,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     {p.broadcastId ? <span className="inline-flex items-center gap-1" title="Emailed to members"><Mail className="size-3.5" /> Emailed</span> : null}
                     {moderator ? (
                       <div className="ml-auto flex items-center gap-1">
+                        {p.authorIsTeam ? <ChangeAuthor authors={authors} current={p.authorUserId} action={changeAuthorAction.bind(null, subAccountId, communityId, "post", p.id, null)} /> : null}
                         {manager && p.authorIsTeam && !p.broadcastId && c.status === "published" ? (
                           <ActionForm action={announceAction.bind(null, subAccountId, communityId, p.id)}>
                             <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">Email members</SubmitButton>
@@ -478,6 +493,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               ["posts", "Posts"],
               ["access", "Who gets access"],
               ["channels", "Channels"],
+              ...(transfer ? [["transfer", "Transfer posts"]] : []),
               ...(c.kind === "group" ? [["danger", "Delete group"]] : []),
             ].map(([id, label]) => (
               <li key={id}>
@@ -743,6 +759,14 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </ActionForm>
             </CardBody>
           </Card>
+          {transfer && authors ? (
+            <Card className="relative"><span id="transfer" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader title="Transfer posts" description="Move everything one team member wrote (posts, comments and replies, scheduled posts) to someone else on the team, e.g. when the account gets a new owner. Preview the exact counts first." />
+              <CardBody>
+                <TransferPosts subAccountId={subAccountId} communityId={communityId} team={authors} writers={transfer.writers} communities={transfer.communities} defaultTo={transferTo ?? null} />
+              </CardBody>
+            </Card>
+          ) : null}
           {c.kind === "group" ? (
             <Card className="relative ring-1 ring-danger/20"><span id="danger" aria-hidden className="pointer-events-none absolute -top-6" />
               <CardHeader title="Delete group" description="Removes all posts, comments and members." />

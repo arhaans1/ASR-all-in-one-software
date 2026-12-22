@@ -77,6 +77,9 @@ const ENTITY_LABEL: Record<string, string> = {
   communities: "community group",
   community_posts: "community post",
   community_comments: "community comment",
+  community_scheduled_posts: "scheduled community post",
+  // One "Transfer posts" run (app.community_transfer_posts; docs/COMMUNITY.md "Post as and changing authors").
+  community_author_transfers: "community post authors",
   community_members: "community member",
   products: "product",
   orders: "order",
@@ -137,6 +140,7 @@ const COLUMN_LABEL: Record<string, string> = {
   stage_id: "stage",
   lost_reason: "lost reason",
   owner_user_id: "owner",
+  author_user_id: "author",
   accepted_at: "accepted",
   revoked_at: "cancelled",
   token_hash: "link",
