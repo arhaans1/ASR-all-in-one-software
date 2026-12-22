@@ -128,6 +128,7 @@ The country matters for contacts saved without a country code (for example "9876
 Tiles at the top show how many numbers there are, how many are connected, how many need connecting, and the messages sent in the last 30 days. Each number is a card with its phone and flag, its messages sent in the last 30 days, owner (or "Shared line"), when it connected (or since when it's been down), a status (**Connected**, **Connecting**, **Waiting for scan**, **Reconnecting**, **Disconnected** or **Not linked**) and a star on the default. Buttons:
 - **Reconnect** / **Scan QR**: link it again (owner or admin). It opens the same window at the QR step.
 - **Disconnect** / **Remove**: asks first, then unlinks it from WhatsApp and removes it (owner or admin). Its threads and messages stay.
+- **Create contacts from unknown numbers** (owner or admin): off by default, so only messages from people already in your contacts appear in Conversations. Messages from anyone else aren't saved here; they stay on the phone. **Turn on** to add every new sender as a contact.
 - **Owner** (admins): give the number to a team member or make it the shared line. Replies to a number are assigned to its owner.
 - The star (admins): make it the account's **default** number.
 
@@ -203,6 +204,7 @@ Up to 5 files (10 MB each) can be sent from the inbox over both the API and QR. 
 - `retry_whatsapp_registration`: register the API number with Meta again, with its 6-digit PIN if it has one (admins).
 - `remove_whatsapp_number`: unlink a WhatsApp (QR) number (its owner or an admin).
 - `set_default_whatsapp_number`, `set_whatsapp_number_owner`: the default number and who owns each number (admins).
+- `set_whatsapp_number_create_contacts`: whether unknown senders to a QR number become contacts (its owner or an admin).
 - `list_whatsapp_groups`, `save_whatsapp_groups`, `turn_off_whatsapp_group`: choose which groups a linked number records and sends to.
 - `disconnect_channel` with `channel: "whatsapp"`: disconnect the API number.
 
@@ -239,5 +241,7 @@ Linking a number (scanning the QR code) and connecting the API (Facebook sign-in
 **"The QR code wasn't scanned in time. Click Scan QR to try again."** Click **Scan QR** and scan within a few minutes.
 
 **"Not available yet: the WhatsApp worker server isn't set up for this app."** WhatsApp (QR) isn't set up on your platform. Ask your agency.
+
+**Someone wrote to a QR number but isn't in Conversations.** They aren't a contact yet. Add them as a contact with that phone number (their next message appears), or turn on **Create contacts from unknown numbers** on the number's card.
 
 **A QR number keeps showing "Disconnected" or "Not linked".** Open WhatsApp on the phone, make sure it's online, and click **Reconnect**.

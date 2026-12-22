@@ -10,6 +10,7 @@ import {
   retrySubAccountRegistration,
   saveWhatsAppGroups,
   setDefaultWhatsAppQr,
+  setWhatsAppQrCreateContacts,
   setWhatsAppQrOwner,
   turnOffWhatsAppGroup,
   UserFacingError,
@@ -39,12 +40,12 @@ export function channelTools(tool: ToolFn, ctx: McpCtx, deps: { worker?: () => P
     requireModuleAccess(a, "conversations", { admin: "Only admins can connect and change channels." });
     return a;
   };
-  /** A WhatsApp (QR) number this person may remove (their own; admins: any), as on the number's card. */
-  const ownNumber = async (sub: string | undefined, channelId: string) => {
+  /** A WhatsApp (QR) number this person may manage (their own; admins: any), as on the number's card. */
+  const ownNumber = async (sub: string | undefined, channelId: string, verb = "remove") => {
     const a = await member(sub);
     const n = await ctx.as((tx) => getWhatsAppQrNumber(tx, a.scope.subAccountId, channelId));
     if (!n) throw new UserFacingError("That WhatsApp number isn't on this account any more.");
-    if (!canManageQrNumber(n, { userId: ctx.userId, admin: canManage(a.level) })) throw new UserFacingError("You can remove only your own WhatsApp number. Ask an admin to change this one.");
+    if (!canManageQrNumber(n, { userId: ctx.userId, admin: canManage(a.level) })) throw new UserFacingError(`You can ${verb} only your own WhatsApp number. Ask an admin to change this one.`);
     return { a, n };
   };
   const scopeOf = (a: Awaited<ReturnType<typeof member>>) => ({ ...a.scope, userId: ctx.userId });
@@ -107,6 +108,17 @@ export function channelTools(tool: ToolFn, ctx: McpCtx, deps: { worker?: () => P
       const a = await admin(sub_account_id);
       await ctx.as((tx) => setWhatsAppQrOwner(tx, a.scope.subAccountId, whatsapp_number_id, owner_user_id));
       return { ok: true };
+    },
+  );
+
+  tool(
+    "set_whatsapp_number_create_contacts",
+    "Whether messages to a WhatsApp (QR) number (list_whatsapp_numbers) from people who aren't contacts yet create a contact and a conversation: its own owner or an admin. false (the default): only messages from existing contacts are saved, the rest are dropped here and stay on the phone. WhatsApp groups that are on and the official WhatsApp API aren't affected.",
+    { ...subArg, whatsapp_number_id: z.uuid(), create_contacts: z.boolean() },
+    async ({ sub_account_id, whatsapp_number_id, create_contacts }) => {
+      const { n } = await ownNumber(sub_account_id, whatsapp_number_id, "change");
+      await ctx.as((tx) => setWhatsAppQrCreateContacts(tx, n.id, create_contacts));
+      return { ok: true, create_contacts };
     },
   );
 

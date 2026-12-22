@@ -1,4 +1,4 @@
-import { appointments, conversations, messages, subAccountMembers, teamNotifications, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { appointments, contacts, conversations, messages, messagingChannels, subAccountMembers, teamNotifications, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -32,6 +32,7 @@ import {
   setContactOwner,
   setDefaultWhatsAppQr,
   setWhatsAppQrCountry,
+  setWhatsAppQrCreateContacts,
   setWhatsAppQrOwner,
   setWorkflowStatus,
   updateCalendar,
@@ -220,6 +221,63 @@ describe("several WhatsApp (QR) numbers", () => {
     const again = (await as(owner, (tx) => getConversation(tx, subAccountId, meera.conv)))!;
     expect(again.whatsappQrChannelId).toBe(shared);
     expect(again.assignedUserId).toBe(sam);
+  });
+
+  describe("unknown senders", () => {
+    const inbound = (channel: string, from: string, id: string) =>
+      run(async (tx) => (await tx.execute<{ id: string | null }>(sql`select app.record_inbound_message(${channel}::uuid, ${from}, 'Unknown Person', 'Hello', ${id}) as id`))[0]!.id);
+    const counts = async () =>
+      (await t.admin.execute<{ c: number; v: number; m: number }>(sql`select (select count(*)::int from public.contacts) as c, (select count(*)::int from public.conversations) as v, (select count(*)::int from public.messages) as m`))[0]!;
+    const settingsOf = async (id: string) => (await t.admin.select().from(messagingChannels).where(eq(messagingChannels.id, id)))[0]!.settings;
+
+    it("are dropped by default: no contact, conversation or message", async () => {
+      expect((await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).map((n) => n.createContacts)).toEqual([false, false]);
+      const before = await counts();
+      expect(await inbound(samQr, "919811100099", "unk-1")).toBeNull();
+      // The worker then reports a file for it: nothing to put it on.
+      await run((tx) => tx.execute(sql`select app.set_inbound_media(${samQr}::uuid, 'unk-1', '{"kind":"audio","mimeType":"audio/ogg","raw":"x"}'::jsonb)`));
+      expect(await counts()).toEqual(before);
+    });
+
+    it("a contact saved with 10 digits and an email still gets their message, unchanged; an exact number wins", async () => {
+      const saved = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Tara", email: "tara@example.com", phone: "+919811100077" }))).id;
+      await t.admin.update(contacts).set({ phone: "9811100077" }).where(eq(contacts.id, saved));
+      const before = await counts();
+      expect(await inbound(samQr, "+919811100077", "known-1")).not.toBeNull();
+      expect(await counts()).toEqual({ c: before.c, v: before.v + 1, m: before.m + 1 });
+      expect((await t.admin.select().from(conversations).where(eq(conversations.contactId, saved)))[0]).toMatchObject({ whatsappQrChannelId: samQr });
+      expect((await t.admin.select().from(contacts).where(eq(contacts.id, saved)))[0]).toMatchObject({ firstName: "Tara", email: "tara@example.com", phone: "9811100077" });
+
+      const [exact] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Exact", phone: "+91 98111 00077" }).returning();
+      expect(await inbound(samQr, "919811100077", "known-2")).not.toBeNull();
+      expect(await t.admin.select().from(conversations).where(eq(conversations.contactId, exact!.id))).toHaveLength(1);
+    });
+
+    it("the number's owner or an admin turns it on; new senders become contacts and the worker's state stays", async () => {
+      await expect(as(priya, (tx) => setWhatsAppQrCreateContacts(tx, samQr, true))).rejects.toThrow("owner or an admin");
+      await expect(as(sam, (tx) => setWhatsAppQrCreateContacts(tx, shared, true))).rejects.toThrow("owner or an admin");
+      const before = await settingsOf(samQr);
+      await as(sam, (tx) => setWhatsAppQrCreateContacts(tx, samQr, true));
+      expect(await settingsOf(samQr)).toEqual({ ...before, createContacts: true });
+      await link(samQr, "+919000000002");
+      expect(await settingsOf(samQr)).toMatchObject({ status: "connected", createContacts: true });
+
+      expect(await inbound(samQr, "919811100099", "unk-2")).not.toBeNull();
+      const [made] = await t.admin.select().from(contacts).where(eq(contacts.phone, "+919811100099"));
+      expect(made).toMatchObject({ firstName: "Unknown", lastName: "Person", source: "WhatsApp" });
+      expect(await t.admin.select().from(conversations).where(eq(conversations.contactId, made!.id))).toHaveLength(1);
+      // Per number: the shared line still drops them.
+      expect(await inbound(shared, "919811100098", "unk-3")).toBeNull();
+      await as(owner, (tx) => setWhatsAppQrCreateContacts(tx, samQr, false));
+      expect(await inbound(samQr, "919811100098", "unk-4")).toBeNull();
+    });
+
+    it("the official WhatsApp API still adds new senders", async () => {
+      const [api] = await t.admin.insert(messagingChannels).values({ agencyId, subAccountId, kind: "whatsapp", address: "+919000000050", encryptedSecret: "x" }).returning();
+      expect(await inbound(api!.id, "919811100097", "api-1")).not.toBeNull();
+      expect(await t.admin.select().from(contacts).where(eq(contacts.phone, "+919811100097"))).toHaveLength(1);
+      await t.admin.delete(messagingChannels).where(eq(messagingChannels.id, api!.id));
+    });
   });
 
   it("falls back to the default when the chosen number is down or the send fails", async () => {

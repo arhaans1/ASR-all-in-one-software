@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dnsRecordsFor, isApexDomain, normalizeHostname, registrableDomain } from "../src/domains";
+import { dnsRecordsFor, isApexDomain, normalizeHostname, pageLiveUrl, primarySiteDomain, registrableDomain, siteDomains } from "../src/domains";
 
 describe("domains", () => {
   it("normalises what people paste", () => {
@@ -16,5 +16,45 @@ describe("domains", () => {
     expect(isApexDomain("offers.drmehta.com")).toBe(false);
     expect(dnsRecordsFor("drmehta.com")).toEqual([{ type: "A", name: "@", value: "76.76.21.21" }]);
     expect(dnsRecordsFor("go.offers.drmehta.com")).toEqual([{ type: "CNAME", name: "go.offers", value: "cname.vercel-dns.com" }]);
+  });
+});
+
+describe("site domains (never a member portal's)", () => {
+  const d = (hostname: string, purpose: "site" | "portal", day: number, more: { status?: "pending" | "active" | "error"; homePageId?: string | null } = {}) => ({
+    hostname,
+    purpose,
+    status: more.status ?? ("active" as const),
+    homePageId: more.homePageId ?? null,
+    createdAt: new Date(Date.UTC(2026, 0, day)),
+  });
+  const portal = d("community.example.in", "portal", 1);
+  const site = d("example.in", "site", 2, { homePageId: "home" });
+  const page = { origin: "https://app.test", subAccountId: "acc", pageId: "p1", slug: "offer" };
+
+  it("skips an active portal domain that sorts (and was added) first", () => {
+    const list = [portal, site];
+    expect(siteDomains(list)).toEqual([site]);
+    const domain = primarySiteDomain(list, ["p1", "home"]);
+    expect(domain).toBe(site);
+    expect(pageLiveUrl(domain, page)).toBe("https://example.in/offer");
+    expect(pageLiveUrl(domain, { ...page, pageId: "home" })).toBe("https://example.in/");
+  });
+
+  it("falls back to the app's address with only a portal domain, or no active site domain", () => {
+    for (const list of [[], [portal], [portal, d("example.in", "site", 2, { status: "pending", homePageId: "p1" })]]) {
+      expect(primarySiteDomain(list, ["p1"])).toBeNull();
+      expect(pageLiveUrl(primarySiteDomain(list, ["p1"]), page)).toBe("https://app.test/p/acc/offer");
+    }
+  });
+
+  it("prefers the domain whose home page is one of the pages, then the oldest, then by hostname", () => {
+    const old = d("z.example.in", "site", 1);
+    const list = [d("a.example.in", "site", 3), site, old];
+    expect(primarySiteDomain(list)).toBe(old);
+    expect(primarySiteDomain(list, ["other", null])).toBe(old);
+    expect(primarySiteDomain(list, ["home"])).toBe(site);
+    expect(primarySiteDomain([old, d("b.example.in", "site", 1)])!.hostname).toBe("b.example.in");
+    // The list itself keeps its order.
+    expect(list.map((x) => x.hostname)).toEqual(["a.example.in", "example.in", "z.example.in"]);
   });
 });

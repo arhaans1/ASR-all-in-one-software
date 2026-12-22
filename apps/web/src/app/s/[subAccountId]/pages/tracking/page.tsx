@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getGaLink, getSiteGa4MeasurementId, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog, metaTrackingHealth } from "@asr/core";
+import { canEditCustomCode, canManage, getGaLink, getSiteGa4MeasurementId, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog, metaTrackingHealth, primarySiteDomain } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -41,7 +41,7 @@ export default async function TrackingPage({ params }: { params: Promise<{ subAc
         <TrackingAlerts alerts={health.alerts} />
         <TrackingHealthCard health={health} />
         <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} health={health} />
-        <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />
+        <TrackingDomainNote subAccountId={subAccountId} hasDomain={!!primarySiteDomain(domains)} />
         {datasets.length ? (
           <Card>
             <CardHeader title="Recent events" description="Conversions API events (automatic, from automations and from page events): sent, skipped or failed, and why. Kept for 90 days." />
