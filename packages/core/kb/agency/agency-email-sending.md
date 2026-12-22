@@ -43,8 +43,8 @@ A subdomain such as `mail.youragency.com` is best, so it doesn't affect your mai
 1. Go to **Email sending**.
 2. Under **Your sending domains**, type the domain in **Add a domain** and click **Add domain**.
    "Domain added. Now add the DNS records below."
-3. The domain shows with **Waiting for DNS** and a table of DNS records: **For**, **Type**, **Name / host** and
-   **Value**, each with a copy button. Records marked "recommended" are optional but help delivery.
+3. The domain shows with **Waiting for DNS** and a table of DNS records: **For**, **Type**, **Name / host**,
+   **Priority** (MX records only) and **Value**, with copy buttons. Records marked "recommended" are optional but help delivery.
 4. Add each record at your domain's DNS provider. Some providers add your domain to the name automatically: then enter
    only the part before `.<your domain>`. If you already have an SPF or DMARC record, keep it and don't add a second
    one.
