@@ -16,7 +16,7 @@ test("agency roles: a client role with its own permissions, pushed to every clie
 
   const row = page.getByRole("listitem").filter({ hasText: "Front desk lead" });
   await expect(row).toContainText("Custom");
-  await expect(row).toContainText("1 permission · 0 people");
+  await expect(row).toContainText("2 permissions · 0 people"); // the dashboard and custom code on pages, from Team member
   await row.getByRole("button", { name: "Edit" }).click();
   const sheet = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Front desk lead" }) });
   await sheet.getByRole("checkbox", { name: "Open contacts" }).check();
@@ -37,7 +37,7 @@ test("agency roles: a client role with its own permissions, pushed to every clie
   await expect(page.getByText("Pushed: 1 new, 0 updated. New client accounts get it too.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(row).toContainText("In every client account");
-  await expect(row).toContainText("3 permissions");
+  await expect(row).toContainText("4 permissions");
 
   await page.goto(`/s/${subAccountId}/team/roles`);
   const copy = page.getByRole("listitem").filter({ hasText: "Front desk lead" });
@@ -48,7 +48,7 @@ test("agency roles: a client role with its own permissions, pushed to every clie
   const perms = await db<{ permission_key: string }[]>`
     select rp.permission_key from role_permissions rp join roles r on r.id = rp.role_id
     where r.sub_account_id = ${second} and r.name = 'Front desk lead' order by 1`;
-  expect(perms.map((p) => p.permission_key)).toEqual(["contacts.create", "contacts.view", "dashboard.view"]);
+  expect(perms.map((p) => p.permission_key)).toEqual(["contacts.create", "contacts.view", "dashboard.view", "funnels.custom_code"]);
 
   // Rename and delete the agency's role (nobody holds it); the accounts keep their copies.
   await page.goto(`/agency/${agencyId}/roles`);
