@@ -37,6 +37,7 @@ import {
   listSubscriptions,
   listPaymentFailures,
   listPipelinesWithStages,
+  listWhatsAppQrNumbers,
   oneByOne,
   CALL_DIRECTIONS,
   CALL_OUTCOMES,
@@ -50,7 +51,7 @@ import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { formatDate } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { sendableChannels } from "@/lib/sendable-channels";
+import { qrUsable, sendableChannels } from "@/lib/sendable-channels";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
@@ -68,7 +69,7 @@ import { FilesCard } from "./files-card";
 import { AppointmentsCard, DealsCard, RecordsCard, TasksCard } from "./linked-cards";
 import { GlanceSkeleton, GlanceStrip, RecordHeader, StatusChip, WhatsAppGroupChip, type GlanceData } from "./record-header";
 import { MoreMenu, QuickActions, TagEditor, UnblockButton } from "./record-header-actions";
-import { sendBlocker, type SendBlockers } from "./send-blockers";
+import { contactWhatsAppChannel, sendBlocker, type SendBlockers, type WhatsAppGroupTarget } from "./send-blockers";
 import { RecordNav } from "./record-nav";
 import type { RecordTab } from "./record-events";
 import { CopyButton, MobileActionBar, RecordZones } from "./record-shell";
@@ -112,7 +113,7 @@ export default async function ContactPage({
       : asUser(async (tx) => {
           const contact = await getContact(tx, subAccountId, contactId);
           if (!contact) return null;
-          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates] = await oneByOne(
+          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers] = await oneByOne(
             () => listNotes(tx, subAccountId, contactId),
             () => listContactTasks(tx, subAccountId, contactId),
             () => listCustomFields(tx, subAccountId),
@@ -123,8 +124,10 @@ export default async function ContactPage({
             () => contactActivity(tx, subAccountId, contactId, { kinds: timelineKinds(asked), limit: TIMELINE_PAGE + 1 }),
             () => contactActivity(tx, subAccountId, contactId, { kinds: ["message", "call"], limit: 1 }),
             () => contactTouchDates(tx, subAccountId, contactId),
+            // A WhatsApp group that's on: the linked number it's sent from.
+            () => (contact.waGroupChannelId ? listWhatsAppQrNumbers(tx, subAccountId) : Promise.resolve([])),
           );
-          return { contact, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates };
+          return { contact, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers };
         }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
@@ -192,7 +195,7 @@ export default async function ContactPage({
     ),
   ]);
   if (!base) notFound();
-  const { contact: c, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates } = base;
+  const { contact: c, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers } = base;
   const [people, channels, history, metaEvents] = extra;
   const filter = parseTimelineFilter(activityParam, isAdmin);
   const name = contactDisplayName(c);
@@ -205,7 +208,17 @@ export default async function ContactPage({
   // A teammate's own portal contact can be messaged, but not blocked (docs/CONVERSATIONS.md).
   const canMessage = canSend;
   const canBlock = canSend && !isTeamMember;
-  const whatsapp = channels.includes("whatsapp") ? "whatsapp" : channels.includes("whatsapp_qr") ? "whatsapp_qr" : null;
+  // A WhatsApp group has no phone: it's sent to only from the linked (QR) number in it (docs/CONVERSATIONS.md "WhatsApp groups").
+  const groupNumber = qrNumbers.find((n) => n.id === c.waGroupChannelId);
+  const whatsappGroup: WhatsAppGroupTarget | null = c.waGroupJid
+    ? {
+        waGroupJid: c.waGroupJid,
+        waGroupChannelId: c.waGroupChannelId,
+        number: groupNumber?.phone ?? null,
+        linked: groupNumber ? qrUsable({ address: groupNumber.phone ?? "", settings: { status: groupNumber.status } }) : false,
+      }
+    : null;
+  const whatsapp = contactWhatsAppChannel(channels, Boolean(whatsappGroup));
   // First and latest touch in plain words (Lead & source, Tracking details); the first visit falls back to when they were added.
   const firstTouch = touchSummary(values, "first");
   const latestTouch = touchSummary(values, "latest");
@@ -216,7 +229,7 @@ export default async function ContactPage({
   };
   const sendBlockers: SendBlockers = {
     email: sendBlocker("email", { can: canMessage, channel: channels.includes("email"), to: c.email, dnd: c.dndChannels, blocked: Boolean(c.messagesBlockedAt) }),
-    whatsapp: sendBlocker("whatsapp", { can: canMessage, channel: Boolean(whatsapp), to: c.phone, dnd: c.dndChannels, blocked: Boolean(c.messagesBlockedAt) }),
+    whatsapp: sendBlocker("whatsapp", { can: canMessage, channel: Boolean(whatsapp), to: c.phone, dnd: c.dndChannels, blocked: Boolean(c.messagesBlockedAt), group: whatsappGroup }),
   };
   const pinned = notes
     .filter((n) => n.pinnedAt)
@@ -346,6 +359,7 @@ export default async function ContactPage({
         people={personOpts}
         userId={ctx.userId}
         whatsapp={whatsapp}
+        whatsappGroup={whatsappGroup}
         canEmail={channels.includes("email")}
         canMessage={canMessage}
         canBook={canBook}
@@ -405,7 +419,7 @@ export default async function ContactPage({
 
   return (
     <div data-wide className="mx-auto w-full max-w-[1600px] pb-28 lg:pb-0">
-      <RecordNav subAccountId={subAccountId} contactId={contactId} name={name} messageTab={whatsapp && c.phone ? "whatsapp" : "email"} />
+      <RecordNav subAccountId={subAccountId} contactId={contactId} name={name} messageTab={whatsappGroup || (whatsapp && c.phone) ? "whatsapp" : "email"} />
       <RecordHeader
         name={name}
         subline={

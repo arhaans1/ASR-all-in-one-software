@@ -156,8 +156,8 @@ middle, and everything linked to them on the right.
   Opened any other way (a link, a bookmark, a new tab, a contact that isn't in that list), there are no arrows and
   ‹ Contacts is the whole list.
 - **Keyboard** (desktop; never while typing in a field, nor with a dialog open): **J** / **K** next / previous contact,
-  **N** note, **T** task, **C** log a call, **M** message (WhatsApp when it's connected and they have a phone, else
-  email), **/** search fields, **G** then **L** back to the list, **Esc** leaves the composer or a field (dialogs close
+  **N** note, **T** task, **C** log a call, **M** message (WhatsApp when it's connected and they have a phone, or for a
+  WhatsApp group, else email), **/** search fields, **G** then **L** back to the list, **Esc** leaves the composer or a field (dialogs close
   on Esc themselves), **?** lists the shortcuts (also the keyboard button in the top bar).
 - **Header**: avatar, name, the automatic **lifecycle stage** pill (see "Lifecycle stage"; its tooltip says why), the
   lead score, a line with job title, company and city (only what the contact gave: a city or town custom field, typed in,
@@ -172,7 +172,9 @@ middle, and everything linked to them on the right.
   there; when they can't be used they're faded (`aria-disabled`, so they still take focus) and the tooltip, also shown
   as a toast on a click, says why, first match wins: no Conversations → Send permission, messages blocked, no channel
   connected ("No WhatsApp number is connected. Connect one under Conversations → Channels."), no email or phone on the
-  contact, or Do not disturb on that channel (`sendBlocker` in `send-blockers.ts`). A teammate's own portal contact can
+  contact, or Do not disturb on that channel (`sendBlocker` in `send-blockers.ts`). A **WhatsApp group** needs no phone:
+  WhatsApp works while the group is on and its number is linked, always on WhatsApp (QR) even when the API is connected
+  too; otherwise it says the group is turned off or its number isn't connected. A teammate's own portal contact can
   be messaged like anyone else; only blocking is hidden for them.
 - **At a glance** strip: lifetime value (paid orders less refunds), open deals (count and value), the next appointment,
   open tasks (overdue in red), average course progress and payments (amber with the number of failed charges). A cell
