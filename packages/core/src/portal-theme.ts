@@ -324,5 +324,11 @@ export function themeCssVars(theme: PortalThemeSpec): Record<string, string> {
   return vars;
 }
 
+/**
+ * The page around the portal's wrapper: the page's own scrollbar is drawn on <html>, outside the wrapper, so it gets the
+ * theme's text colour here (globals.css makes the thumb from it), on the theme's background instead of the app's.
+ */
+export const portalPageCss = (theme: PortalThemeSpec) => `:root:root{--scrollbar-ink:${theme.colors.text}}html body{background:${theme.colors.bg}}`;
+
 /** Whether the theme reads as dark (its surface): the dark logo is used, and the browser's own controls go dark. */
 export const isDarkTheme = (theme: PortalThemeSpec) => isDarkColor(theme.colors.surface);

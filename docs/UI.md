@@ -39,6 +39,27 @@ Contrast (WCAG AA, checked by the test): text on primary is 16.9:1 (12.8:1 on ho
 border are at least 3:1 against every dark background (`--canvas`, `--surface`, `--surface-muted`; the border is 4.7:1
 on `--surface`).
 
+## Scrollbars
+
+Every scrollbar in the app and the member portal, up-down and sideways, is 6px, rounded and on a clear track, from
+`globals.css`; nothing to add on a scrolling box. Don't use `[scrollbar-width:thin]` or `scrollbar-color` on one: Chrome
+then draws its own grey bar instead.
+
+| Variable | Default |
+|---|---|
+| `--scrollbar-ink` | the colour the bar is made from: `--ink` in the app, the theme's text colour in the portal |
+| `--scrollbar-thumb` | 18% of the ink |
+| `--scrollbar-thumb-hover` | 38% of the ink |
+| `--scrollbar-track` | `transparent` |
+| `--scrollbar-size` | `6px` |
+
+- **Hidden**: `no-scrollbar` (or `[scrollbar-width:none]`) on tab strips and pill rows.
+- **A panel that's always dark** (the webinar room): `data-scrollbar-on-dark` makes the bars inside it white-based.
+- **The portal's page scrollbar** is on `<html>`, outside the theme's wrapper, so the portal's layout sets its colour and
+  the page's background there (`portalPageCss` in `@asr/core/portal-theme`).
+- **Booking calendar**: its own look (`BOOKING_BASE_CSS`, and the block's `look`) wins over these.
+- **Visitors' pages** (`data-light-page`) and touch screens keep the browser's own scrollbars.
+
 ## Member portal
 
 The portal (`/learn/...`) draws its own colours (`[data-portal-theme]` in `globals.css`). Its buttons filled with the

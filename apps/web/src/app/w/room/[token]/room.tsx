@@ -200,7 +200,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#1a1a1a] text-white">
+    <div data-scrollbar-on-dark="" className="flex h-dvh flex-col overflow-hidden bg-[#1a1a1a] text-white">
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-white/5 bg-[#1f1f1f] px-3 text-sm sm:px-4">
         {w.branding?.logoUrl ? <img src={w.branding.logoUrl} alt="" className="h-6 max-w-[100px] object-contain" /> : <span className="font-semibold">{w.business_name}</span>}

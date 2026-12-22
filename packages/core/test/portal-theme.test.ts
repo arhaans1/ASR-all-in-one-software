@@ -9,6 +9,7 @@ import {
   PORTAL_PRESETS,
   PORTAL_THEME_PRESETS,
   recolor,
+  portalPageCss,
   themeCssVars,
 } from "../src/portal-theme";
 
@@ -63,5 +64,9 @@ describe("portal theme", () => {
     expect(vars).toMatchObject({ "--bg": "#08090d", "--surface-alt": "#171a22", "--primary-fg": "#ffffff", "--color-white": "#111319", "--color-black": "#f1f3f8", "--brand": "#7c5cff", "--radius-card": "14px" });
     expect(vars["--pattern"]).toMatch(/linear-gradient/);
     expect(vars["--font-portal"]).toMatch(/"Inter", "Noto Sans Devanagari", sans-serif/);
+  });
+
+  it("gives the page's own scrollbar the theme's text colour on the theme's background", () => {
+    expect(portalPageCss(PORTAL_PRESETS["futuristic-dark"])).toBe(":root:root{--scrollbar-ink:#f1f3f8}html body{background:#08090d}");
   });
 });

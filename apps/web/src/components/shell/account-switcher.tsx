@@ -390,7 +390,7 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
               </div>
             ) : null}
 
-            <div ref={scroller} role="none" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [scrollbar-width:thin]">
+            <div ref={scroller} role="none" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
               {agencyRows.length ? (
                 <div role="group" aria-labelledby={`${uid}-agencies`}>
                   {heading("agencies", "Agencies")}

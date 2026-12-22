@@ -173,7 +173,7 @@ export async function PortalShell({
                 {children}
               </main>
               {showRail ? (
-                <aside aria-label="More from the community" data-portal-rail className="space-y-4 px-4 pb-6 sm:px-6 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-4rem)] lg:self-start lg:overflow-y-auto lg:px-0 lg:pt-6">
+                <aside aria-label="More from the community" data-portal-rail className="space-y-4 px-4 pb-6 sm:px-6 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-4rem)] lg:-mr-2.5 lg:self-start lg:overflow-y-auto lg:pr-2.5 lg:pl-0 lg:pt-6">
                   {(looks?.rail ?? []).map((box) =>
                     !box.show ? null : box.key === "leaderboard" ? (
                       <Suspense key={box.key} fallback={<RailSkeleton />}>
