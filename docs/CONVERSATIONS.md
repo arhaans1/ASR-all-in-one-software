@@ -220,6 +220,9 @@ A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited
 - **Fallback:** if that number is down, or the worker can't send, the message goes from the default (WAGHL's "Include all failures"). If the default can't send it either, the message fails with "scan its QR code again under Conversations → Channels".
   - The number used is saved on the message (`messages.messaging_channel_id`) and shown under it in the thread.
 - **Incoming:** replies still land on the contact's one thread. The thread sticks to the number they came in on and is assigned to that number's owner. The contact's owner doesn't change. Messages to the shared line keep the current assignee.
+- **Unknown senders** (migration 1498): by default a number records messages only from people who are already contacts (`app.record_inbound_message` returns NULL otherwise: no contact, conversation or message), like the connected mailbox. The sender is matched by the last 10 digits (`app.phone_key`; the exact number first), so a contact saved as `9876543210` matches `+919876543210`, with or without an email.
+  - **Create contacts from unknown numbers** on the number's card (`settings.createContacts`, off by default) adds new people. Its owner or an admin changes it (`app.set_whatsapp_qr_create_contacts`, merged into `settings`); MCP: `set_whatsapp_number_create_contacts`.
+  - The official WhatsApp API still adds new senders, and groups that are on still record everyone's messages.
 - **Unlinked or down:** the number's owner and the account's admins get an alert at the top of the app, with a **Reconnect** link to Channels, and an email (`team_notifications`, emailed once by the tick: `runTeamAlerts`). Alerts go out when:
   - someone unlinks a linked number in the app (not to the person who did it);
   - the phone unlinks it (WhatsApp → Linked devices → Log out): straight away;

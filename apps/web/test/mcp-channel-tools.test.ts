@@ -40,6 +40,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     removeWhatsAppQrChannel: async (_tx: unknown, sub: string, id: string) => log("remove", sub, id),
     setDefaultWhatsAppQr: async (_tx: unknown, sub: string, id: string) => log("default", sub, id),
     setWhatsAppQrOwner: async (_tx: unknown, sub: string, id: string, owner: string | null) => log("owner", sub, id, owner),
+    setWhatsAppQrCreateContacts: async (_tx: unknown, id: string, on: boolean) => log("create-contacts", id, on),
     listWhatsAppGroups: async (_tx: unknown, scope: unknown, id: string) => (log("groups", scope, id), [{ jid: "1@g.us", name: "Batch 1", size: 30, contactId: null, on: false }]),
     saveWhatsAppGroups: async (_tx: unknown, _scope: unknown, id: string, picks: unknown) => (log("save-groups", id, picks), { on: 1, off: 0 }),
     turnOffWhatsAppGroup: async (_tx: unknown, _scope: unknown, id: string) => log("group-off", id),
@@ -124,6 +125,17 @@ describe("MCP channel tools", () => {
     calls.length = 0;
     await setup()("remove_whatsapp_number")({ whatsapp_number_id: NUM });
     expect(calls).toEqual([["logout", NUM], ["remove", SUB, NUM]]);
+  });
+
+  it("a WhatsApp (QR) number's owner or an admin chooses whether unknown senders become contacts", async () => {
+    const args = { whatsapp_number_id: NUM, create_contacts: true };
+    await expect(setup("user")("set_whatsapp_number_create_contacts")(args)).rejects.toThrow(/change only your own/);
+    expect(calls).toEqual([]);
+    numberOwner = "me";
+    expect(await setup("user")("set_whatsapp_number_create_contacts")(args)).toEqual({ ok: true, create_contacts: true });
+    numberOwner = "someone-else";
+    await setup()("set_whatsapp_number_create_contacts")({ ...args, create_contacts: false });
+    expect(calls).toEqual([["create-contacts", NUM, true], ["create-contacts", NUM, false]]);
   });
 
   it("default number, owner and registration retry are for admins", async () => {

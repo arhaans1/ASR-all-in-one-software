@@ -475,6 +475,7 @@ needs a password, an API token or a phone scan, so it stays in the app; these to
 | `remove_whatsapp_number` | `whatsapp_number_id` (`list_whatsapp_numbers`): the number's owner or an admin. Logs the phone out and removes the number; past messages stay. |
 | `set_default_whatsapp_number` | Admins. `whatsapp_number_id`: the number messages and automations send from when none is picked. |
 | `set_whatsapp_number_owner` | Admins. `whatsapp_number_id`, `owner_user_id` (`list_account_people`) or null for a shared number. |
+| `set_whatsapp_number_create_contacts` | `whatsapp_number_id`, `create_contacts`: the number's owner or an admin. `false` (the default): only messages from existing contacts are saved; `true`: unknown senders become contacts. |
 | `list_whatsapp_groups` | `whatsapp_number_id`: the groups that linked number is in, fresh from WhatsApp, with `on` (for this number) and the group's contact. |
 | `save_whatsapp_groups` | `whatsapp_number_id`, `groups` (`jid`, `name`): exactly these groups are on; the number's others are turned off. Returns `on` and `off`. |
 | `turn_off_whatsapp_group` | `contact_id` of the group: nothing more is sent to it or recorded from it. |

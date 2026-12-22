@@ -1,11 +1,11 @@
 import { canManageQrNumber, flag, formatPhone, phoneCountry, QR_NUMBER_LIMIT, WA_GROUPS_PER_NUMBER, whatsappQrConfigured, type CountryCode, type QrNumber } from "@asr/core";
 import { MessageCircle, QrCode, ScanLine, Smartphone, Star } from "lucide-react";
-import { ActionForm } from "@/components/action-form";
+import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, cn, Label, Select } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
-import { setDefaultWhatsAppQrAction, setWhatsAppQrOwnerAction, unlinkWhatsAppQrAction } from "../actions";
+import { setDefaultWhatsAppQrAction, setWhatsAppQrCreateContactsAction, setWhatsAppQrOwnerAction, unlinkWhatsAppQrAction } from "../actions";
 import { WhatsAppGroupsButton } from "./whatsapp-groups";
 import { ConnectWhatsAppQr } from "./whatsapp-qr";
 
@@ -143,6 +143,23 @@ export function QrNumbersCard({
                   </div>
 
                   {n.lastError ? <p className={cn("text-xs", n.status === "connected" ? "text-warning" : "text-danger")}>{n.lastError}</p> : null}
+
+                  <div className="flex items-start gap-3 rounded-lg bg-surface-muted/60 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-ink">Create contacts from unknown numbers</p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        <span className="font-medium">{n.createContacts ? "On: new senders become contacts." : "Off: existing CRM contacts only."}</span>{" "}
+                        {n.createContacts ? "Anyone who writes to this number appears in Conversations." : "Messages from anyone else aren't saved here; they stay on the phone."}
+                      </p>
+                    </div>
+                    {mine ? (
+                      <ActionForm action={setWhatsAppQrCreateContactsAction.bind(null, subAccountId, n.id, !n.createContacts)}>
+                        <SubmitButton variant="secondary" size="sm" aria-label={`Turn ${n.createContacts ? "off" : "on"} creating contacts from unknown numbers`}>
+                          {n.createContacts ? "Turn off" : "Turn on"}
+                        </SubmitButton>
+                      </ActionForm>
+                    ) : null}
+                  </div>
 
                   {mine || me.admin ? (
                     <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3">
