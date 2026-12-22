@@ -23,7 +23,6 @@ import {
   deleteCommunityTeam,
   EVENT_JOIN_TYPES,
   POINTS_RULE_KEYS,
-  railItems,
   revokeBadge,
   saveBadge,
   saveChallenge,
@@ -43,6 +42,7 @@ import {
   type EventJoinType,
   type LevelInput,
   type PointsRuleInput,
+  type FeedWidgetsInput,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -457,7 +457,7 @@ export async function railAction(sub: string, _: ActionState, form: FormData): P
       /* not JSON: refused below */
     }
     if (!Array.isArray(rail)) throw new UserFacingError("Reload the page and try again.");
-    await asUser((tx) => setEngagementSettings(tx, s, { widgets: { rail: railItems(rail) } }));
+    await asUser((tx) => setEngagementSettings(tx, s, { widgets: { rail: rail as FeedWidgetsInput["rail"] } }));
     revalidatePath(page(sub));
     return { message: "Right rail saved." };
   });
