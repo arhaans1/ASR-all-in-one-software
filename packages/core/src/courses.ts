@@ -550,6 +550,48 @@ export async function sendStudentLink(
   return (await deliverMessage(tx, q, deps)) === "sent" ? "sent" : "failed";
 }
 
+/**
+ * Emails a member their 6-digit sign-in code (docs/COURSES.md "Signing in"; run withService, after issuePortalCode): from
+ * the account's own email, with the portal's name, logo and colour, never the platform's. Without a `code` (the email isn't
+ * a member of this portal), someone in the account gets the same "no access yet" email as with a sign-in link, and anyone
+ * else nothing. The sign-in form ignores the result, so it never says which.
+ */
+export async function sendStudentCode(
+  tx: UserTx,
+  scope: { subAccountId: string; portalId: string },
+  input: { email: string; code: string | null; origin: string },
+  deps: { transport?: TransportFactory } = {},
+): Promise<PortalLinkResult> {
+  const { subAccountId, portalId } = scope;
+  const { email, code } = input;
+  await setPortalScope(tx, portalId);
+  if (!code) return sendNoAccess(tx, subAccountId, email, input.origin, portalId, deps);
+  const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${email})`);
+  if (!student) return "no_access";
+  const name = (await portalName(tx, subAccountId)) ?? student.business_name;
+  const heading = `Your ${name} sign-in code`.slice(0, 180);
+  const hi = `Hi ${student.first_name || "there"},`;
+  const lead = `${hi} enter this code on the sign-in page to open ${name}. It works once and expires in 10 minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without the code.`;
+  const text = (shown: string) => `${hi}\n\nYour sign-in code for ${name}:\n\n${shown}\n\nEnter it on the sign-in page. It works once and expires in 10 minutes.\n\nIf you didn't ask for it, you can ignore this email: nobody can sign in without the code.`;
+  // Like the sign-in link: the copy kept in Conversations hides the code (subject and text), or anyone who can read the
+  // inbox could sign in as this member.
+  const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${heading}, ${text("[sign-in code, only in the email]")}) as id`);
+  if (!row?.id) return "failed";
+  const q: QueuedMessage = {
+    messageId: row.id,
+    subAccountId,
+    channel: "email",
+    to: email,
+    subject: `${heading}: ${code}`,
+    body: text(code),
+    presentation: { heading, intro: lead, code, button: null, secondaryLink: null },
+    // They asked for it just now, so it goes out even with Do not disturb on.
+    requested: true,
+    portal: true,
+  };
+  return (await deliverMessage(tx, q, deps)) === "sent" ? "sent" : "failed";
+}
+
 /** The portal's own name (its Branding, then the brand kit, then the account), for the portal named in this transaction. */
 async function portalName(tx: UserTx, subAccountId: string): Promise<string | null> {
   const [r] = await tx.execute<{ name: string | null }>(sql`select app.portal_look(${subAccountId}::uuid) ->> 'name' as name`);

@@ -32,6 +32,7 @@ test("two communities in one account: own address, look, courses and sign-in", a
     const visitor = await browser.newPage();
     await visitor.goto(path);
     const before = (await sentTo("ses")).length;
+    await visitor.getByRole("button", { name: "Send a sign-in link" }).click();
     await visitor.getByLabel("Email").fill(email);
     await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
     await expect(visitor.getByText(/a sign-in link is on its way/)).toBeVisible();
@@ -74,7 +75,7 @@ test("two communities in one account: own address, look, courses and sign-in", a
   // The same browser on the main community: not signed in there.
   await member.goto(`/learn/${subAccountId}`);
   await expect(member.getByLabel("Email")).toBeVisible();
-  await expect(member.getByRole("button", { name: "Email me a sign-in link" })).toBeVisible();
+  await expect(member.getByRole("button", { name: "Email me a code" })).toBeVisible();
   await ctx.close();
 
   // The main community's member signs in there and sees only its course.

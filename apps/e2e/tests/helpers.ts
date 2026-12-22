@@ -155,6 +155,7 @@ export async function studentSignIn(page: Page, subAccountId: string, email: str
   await closeCelebrations(page);
   await page.goto(`/learn/${subAccountId}`);
   const before = (await sentTo("ses")).length;
+  await page.getByRole("button", { name: "Send a sign-in link" }).click();
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
   const link = await eventually(async () => {
