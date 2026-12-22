@@ -65,7 +65,7 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
 /** What a domain serves: the account's pages and websites, or its member portal (docs/COURSES.md "Portal domain"). */
 export type DomainPurpose = "site" | "portal";
 
-type ListedDomain = Pick<Awaited<ReturnType<typeof listDomains>>[number], "hostname" | "status" | "homePageId" | "purpose" | "createdAt">;
+type ListedDomain = Pick<Awaited<ReturnType<typeof listDomains>>[number], "id" | "hostname" | "status" | "homePageId" | "purpose" | "createdAt">;
 
 /** The domains that serve pages and websites: a portal domain only serves the member portal (a page's address there goes to its sign-in). */
 export function siteDomains<T extends { purpose: string }>(list: readonly T[]): T[] {
@@ -73,12 +73,15 @@ export function siteDomains<T extends { purpose: string }>(list: readonly T[]): 
 }
 
 /**
- * The domain to show pages' live addresses on: an active site domain whose home page is one of `pageIds` (e.g. a funnel's
- * pages), else the oldest active site domain (then by hostname), in the order of app.page_live_host. Null: none.
+ * The domain to show pages' live addresses on: the one picked for them (`chosenId`, a funnel's domainId) while it's an
+ * active site domain, else one whose home page is one of `pageIds` (e.g. a funnel's pages), else the oldest active site
+ * domain (then by hostname), in the order of app.page_live_host. Null: none.
  */
-export function primarySiteDomain<T extends ListedDomain>(list: readonly T[], pageIds: readonly (string | null | undefined)[] = []): T | null {
+export function primarySiteDomain<T extends ListedDomain>(list: readonly T[], pageIds: readonly (string | null | undefined)[] = [], chosenId: string | null = null): T | null {
   const home = (d: T) => (d.homePageId && pageIds.includes(d.homePageId) ? 0 : 1);
   const active = siteDomains(list).filter((d) => d.status === "active");
+  const chosen = chosenId ? active.find((d) => d.id === chosenId) : undefined;
+  if (chosen) return chosen;
   active.sort((a, b) => home(a) - home(b) || a.createdAt.getTime() - b.createdAt.getTime() || (a.hostname < b.hostname ? -1 : 1));
   return active[0] ?? null;
 }

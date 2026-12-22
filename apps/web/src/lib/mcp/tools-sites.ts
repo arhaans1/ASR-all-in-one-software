@@ -432,7 +432,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
         const [details, stats, domains] = [await funnelStepDetails(tx, sub, funnel_id), await funnelStats(tx, sub, funnel_id, 30), await listDomains(tx, sub).catch(() => [])];
         const d = details.find((x) => x.stepId === step_id)!;
         const st = stats.steps.find((x) => x.stepId === step_id);
-        const domain = primarySiteDomain(domains, f.steps.map((x) => x.pageId));
+        const domain = primarySiteDomain(domains, f.steps.map((x) => x.pageId), f.domainId);
         const appUrl = s.slug ? `${ctx.origin}/p/${sub}/${s.slug}` : null;
         return {
           id: s.id,

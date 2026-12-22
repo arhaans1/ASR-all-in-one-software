@@ -652,6 +652,23 @@ A funnel's checkout looks and lives like the rest of the funnel:
   app's address. `/pay/<product>` works on both, so old links keep working; the checkout's back / cancel address stays
   on the domain it was opened on.
 
+## A funnel's domain
+
+A funnel's links are on one of the account's active **site** domains (never a portal domain). Settings → **Domain** picks it
+(admins; `funnels.domain_id`, migration 1499; MCP `domain_id` on `create_funnel_from_template` and `update_funnel`,
+returned by `get_funnel` and `list_funnels`):
+
+- **Automatic** (null, the default): the domain whose home page is in the funnel, else the oldest (`primarySiteDomain`).
+- **A picked domain:** the steps' links (Steps tab, `get_funnel_step`, first in `list_funnel_steps`), the checkout link and
+  where people go after paying or booking (`app.page_live_host`) use it. It can be a website's domain too.
+- A picked domain that isn't active is skipped until it is; a removed one puts the funnel back on Automatic. Portal
+  domains, ones that aren't live yet and other accounts' are refused (the foreign key includes `sub_account_id`).
+- Duplicating keeps it; copying to another client account starts on Automatic.
+- It only chooses links: published pages still open on every site domain of the account.
+
+`update_funnel` changes only what's passed (`updateFunnelSettings`, `funnelSettingsPatchSchema`). Don't use
+`funnelSettingsSchema.partial()` for a change: Zod 4 fills the defaults of left-out fields, which resets saved settings.
+
 ## Preview links
 
 `get_preview_link` (MCP) gives a signed link to a page's saved draft that opens without signing in or paying:
