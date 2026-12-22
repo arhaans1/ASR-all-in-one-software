@@ -50,7 +50,7 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
   expect(root.status()).toBe(307);
   expect(root.headers().location).toBe("/login");
   expect((await visit("/calendar")).headers().location).toBe("/login");
-  expect(await (await visit("/login")).text()).toContain("Email me a sign-in link");
+  expect(await (await visit("/login")).text()).toContain("Email me a code");
   await visitor.dispose();
 
   // A member asks for a sign-in link (on the app's address here: a test browser can't send the domain's own Origin with
@@ -58,6 +58,7 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
   const asker = await browser.newPage();
   await asker.goto(`/learn/${subAccountId}`);
   const before = (await sentTo("ses")).length;
+  await asker.getByRole("button", { name: "Send a sign-in link" }).click();
   await asker.getByLabel("Email").fill(email);
   await asker.getByRole("button", { name: "Email me a sign-in link" }).click();
   const link = await eventually(async () => {

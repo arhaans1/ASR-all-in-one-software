@@ -248,6 +248,7 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   account (admin `generate_link` type `magiclink` with `SUPABASE_SECRET_KEY`; nothing is sent) and verifies it at once
   with the person's own server client (`verifyOtp`), which sets the session cookies. People with two-step sign-in then
   go to `/auth/mfa`, as after a password. Without `SUPABASE_SECRET_KEY` the code tabs say to sign in with a password.
+- The member portal has its own sign-in codes for members, apart from these (docs/COURSES.md "Signing in").
 - Code: `packages/core/src/login-otp.ts`, `apps/web/src/lib/login-codes.ts`, `apps/web/src/app/login/code-actions.ts`
   and `code-sign-in.tsx`, `apps/web/src/app/account/security/login-phone.tsx`.
 

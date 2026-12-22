@@ -158,6 +158,7 @@ export * from "./email-design";
 export * from "./email-html";
 export * from "./email-templates";
 export * from "./student-google";
+export * from "./portal-login";
 export * from "./course-video";
 export * from "./lesson-videos";
 export * from "./lesson-files";

@@ -1,7 +1,7 @@
-import { SESSION_TTL, safePortalNext, signStudentToken, studentSignedIn, verifyStudentToken } from "@asr/core";
+import { safePortalNext, studentSignedIn, verifyStudentToken } from "@asr/core";
 import { NextResponse } from "next/server";
-import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE, portalService } from "@/lib/learn";
-import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
+import { openStudentSession, portalService } from "@/lib/learn";
+import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +23,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   // "Signed in to the student portal" automations; a failure here never blocks the sign-in.
   await portalService((tx) => studentSignedIn(tx, subAccountId, contactId)).catch((e) => console.error("student sign-in automations", e));
   const res = NextResponse.redirect(landing);
-  res.cookies.set(LEARN_COOKIE, signStudentToken(portalId, contactId, SESSION_TTL), {
-    httpOnly: true,
-    secure: home.protocol === "https:",
-    sameSite: "lax",
-    path: base || "/",
-    maxAge: SESSION_TTL / 1000,
-  });
-  // Signing in for real ends a team member's preview in this browser.
-  for (const path of portalCookiePaths(portalId, base)) {
-    res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
-    res.cookies.delete({ name: LEARN_SIGNED_OUT_COOKIE, path });
-  }
+  openStudentSession(res.cookies, { portalId, base, contactId, secure: home.protocol === "https:" });
   return res;
 }

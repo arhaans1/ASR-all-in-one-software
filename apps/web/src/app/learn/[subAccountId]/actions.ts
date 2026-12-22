@@ -50,7 +50,17 @@ import {
   sendChatNotice,
   sendReplyNotice,
   sendStudentChat,
+  sendStudentCode,
   sendStudentLink,
+  checkPortalCode,
+  clientIp,
+  issuePortalCode,
+  portalIssueMessage,
+  portalLoginCode,
+  portalLoginEmail,
+  portalVerifyMessage,
+  safePortalNext,
+  studentSignedIn,
   saveVideoPosition,
   setLessonDone,
   submitAssignment,
@@ -71,13 +81,14 @@ import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { after } from "next/server";
+import { requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { readBoardCard } from "./_ui/board-data";
 import { nameBadgesFor } from "./_ui/name-badges";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 import { cleanUpPostFiles, storedPostFiles } from "./_ui/feed/cleanup";
 import { appUserId } from "@/lib/team-portal";
-import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE, portalService, portalTx, portalViewer } from "@/lib/learn";
+import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE, openStudentSession, portalService, portalTx, portalViewer } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
 
@@ -99,6 +110,54 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
     console.error("student link failed", error);
   }
   return { ok: true, message: "If that email has access, a sign-in link is on its way. Check your inbox (and spam)." };
+}
+
+/**
+ * Sends a 6-digit sign-in code (docs/COURSES.md "Signing in"), the portal's counterpart of /login's codes. The answer never
+ * says whether the email is a member's: a code is recorded either way (same limits), and the email goes out after the
+ * reply, so timing doesn't tell either.
+ */
+export async function sendPortalCodeAction(subAccountId: string, input: { email: string }): Promise<DataResult<{ email: string }>> {
+  return runDataAction(async () => {
+    const email = portalLoginEmail(String(input?.email ?? ""));
+    const scope = { subAccountId, portalId: await portalIdOf(subAccountId) };
+    const ip = clientIp(await headers());
+    const issued = await withService(getDatabase(), (tx) => issuePortalCode(tx, scope, { email, ip }));
+    const refused = portalIssueMessage(issued);
+    if (refused) throw new UserFacingError(refused);
+    const origin = await requestOrigin();
+    after(async () => {
+      try {
+        const sent = await withService(getDatabase(), (tx) => sendStudentCode(tx, scope, { email, code: issued.code, origin }));
+        if (sent === "failed") console.error("portal sign-in code not sent", subAccountId);
+      } catch (error) {
+        console.error("portal sign-in code not sent", error instanceof Error ? error.message.slice(0, 300) : error);
+      }
+    });
+    return { email };
+  }, "sendPortalCode");
+}
+
+/**
+ * Checks the code and, when it's right, opens the same 30-day session as a sign-in link, for this portal only. `next`: the
+ * share link they opened signed out (a path inside the portal, checked again here).
+ */
+export async function verifyPortalCodeAction(subAccountId: string, input: { email: string; code: string; next?: string | null }): Promise<DataResult<{ next: string }>> {
+  return runDataAction(async () => {
+    const email = portalLoginEmail(String(input?.email ?? ""));
+    const code = portalLoginCode(String(input?.code ?? ""));
+    const portalId = await portalIdOf(subAccountId);
+    // Thrown only after the transaction, so a wrong try is counted.
+    const r = await withService(getDatabase(), (tx) => checkPortalCode(tx, { subAccountId, portalId }, { email, code }));
+    const contactId = r.contactId;
+    if (r.status !== "ok" || !contactId) throw new UserFacingError(portalVerifyMessage(r));
+    // "Signed in to the student portal" automations; a failure here never blocks the sign-in.
+    await portalService((tx) => studentSignedIn(tx, subAccountId, contactId)).catch((e) => console.error("student sign-in automations", e));
+    const base = await portalBase(subAccountId);
+    openStudentSession(await cookies(), { portalId, base, contactId, secure: (await requestOrigin()).startsWith("https:") });
+    const next = safePortalNext(input?.next);
+    return { next: next ? `${base}${next}` : portalHome(base) };
+  }, "verifyPortalCode");
 }
 
 /**

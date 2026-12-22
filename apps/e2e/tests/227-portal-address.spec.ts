@@ -39,6 +39,7 @@ test("portal address: /learn/<name> instead of the account's id, old links still
   await asker.goto(`/learn/${subAccountId}`);
   await asker.waitForURL((u) => u.pathname === `/learn/${name}`);
   const before = (await sentTo("ses")).length;
+  await asker.getByRole("button", { name: "Send a sign-in link" }).click();
   await asker.getByLabel("Email").fill(email);
   await asker.getByRole("button", { name: "Email me a sign-in link" }).click();
   const link = await eventually(async () => {

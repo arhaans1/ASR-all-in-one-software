@@ -20,7 +20,7 @@ test("about page: a signed-out visitor sees it and joins an open community with 
   const [main] = await db<{ id: string }[]>`select id from communities where sub_account_id = ${subAccountId} and kind = 'general'`;
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto(`/learn/${subAccountId}`);
-  await expect(visitor.getByRole("button", { name: "Email me a sign-in link" })).toBeVisible();
+  await expect(visitor.getByRole("button", { name: "Email me a code" })).toBeVisible();
   await expect(visitor.getByTestId("portal-about")).toHaveCount(0);
 
   // The team turns it on and opens joining.

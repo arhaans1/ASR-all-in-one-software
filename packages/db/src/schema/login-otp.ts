@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { profiles } from "./tenancy";
+import { check, foreignKey, index, pgTable, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { portals } from "./courses";
+import { contacts } from "./crm";
+import { profiles, subAccounts } from "./tenancy";
 
 /**
  * Passwordless sign-in with a one-time code by email or WhatsApp (docs/ARCHITECTURE.md "Sign-in codes"). Not tenant
@@ -62,4 +64,45 @@ export const loginPhones = pgTable(
     verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("login_phones_phone_key").on(t.phone), check("login_phones_phone_check", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`)],
+);
+
+/**
+ * Sign-in codes for the member portal (docs/COURSES.md "Signing in"): the members' own counterpart of login_otps.
+ * Members aren't app users, so a code belongs to one portal and one contact, never to a profile, and the two kinds never
+ * mix: a portal's code can't open the app, and codes asked for here don't use up the limits on /login.
+ *
+ * An auth record like login_otps, not something the team reads: anon and authenticated have no rights on it, only
+ * app_service's app.portal_login_otp_* functions write it, and it isn't audited (that would copy the hashes). A row is
+ * written for every send, also for an email that isn't a member's (contact_id null, a hash nothing matches).
+ */
+export const portalLoginOtps = pgTable(
+  "portal_login_otps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    portalId: uuid("portal_id").notNull(),
+    /** Lower-case email, as typed. */
+    email: text("email").notNull(),
+    /** The member the code signs in; null when no member of this portal has that email. */
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    salt: text("salt").notNull(),
+    /** Wrong codes entered; 5 locks the code. */
+    attempts: smallint("attempts").notNull().default(0),
+    /** HMAC of the requester's IP (the address itself isn't kept), for the per-IP limit. */
+    ipHash: text("ip_hash"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** Used, replaced by a newer code, or locked. */
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "portal_login_otps_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "portal_login_otps_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),
+    index("portal_login_otps_email_idx").on(t.portalId, t.email, t.createdAt),
+    index("portal_login_otps_ip_idx").on(t.ipHash, t.createdAt),
+    index("portal_login_otps_created_idx").on(t.createdAt),
+    index("portal_login_otps_contact_idx").on(t.contactId),
+  ],
 );

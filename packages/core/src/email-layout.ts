@@ -26,6 +26,8 @@ export type EmailPresentation = {
   details?: EmailDetail[];
   button?: EmailLink | null;
   secondaryLink?: EmailLink | null;
+  /** A one-time code, shown large on its own line. */
+  code?: string | null;
   /** "Thanks," or "See you soon,". The business name follows on the next line. */
   signoff?: string | null;
 };
@@ -217,6 +219,7 @@ export function layoutFromPlain(opts: {
     details: preset?.details,
     button: preset?.button === undefined ? split.button : preset.button,
     secondaryLink: preset?.secondaryLink === undefined ? split.secondaryLink : preset.secondaryLink,
+    code: preset?.code,
     brandName: opts.brandName,
     logoUrl: opts.logoUrl,
     logoDarkUrl: opts.logoDarkUrl,
