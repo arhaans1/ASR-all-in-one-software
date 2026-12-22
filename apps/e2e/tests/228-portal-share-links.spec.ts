@@ -43,6 +43,7 @@ test("share links: copy + QR on Overview, and a signed-out visitor lands on the 
   await visitor.goto(`/learn/${subAccountId}/c/${courseId}`);
   await visitor.waitForURL((u) => u.pathname === `/learn/${subAccountId}` && u.searchParams.get("next") === `/c/${courseId}`);
   const before = (await sentTo("ses")).length;
+  await visitor.getByRole("button", { name: "Send a sign-in link" }).click();
   await visitor.getByLabel("Email").fill(email);
   await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
   const link = await eventually(async () => {

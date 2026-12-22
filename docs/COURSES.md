@@ -10,6 +10,37 @@ dialog says both.
   access" step, or the team adding a student by email. Revoking it closes the course.
 - **Progress**: students mark lessons complete; the team sees each student's progress on the course's Students tab.
 
+## Signing in
+
+The portal's sign-in box, top to bottom, the same on the sign-in page and the About page, at `/learn/…` and on portal
+domains:
+
+1. **Continue with Google** (`packages/core/src/student-google.ts`).
+2. **Email me a code**: the member types their email, gets a 6-digit code and types it right there; the sixth digit sends
+   it. Resend after a minute, or **Different email**.
+3. **Send a sign-in link**, small underneath: swaps the form for the sign-in link by email (24 hours), as before, and
+   **Use a 6-digit code instead** goes back. The email typed is kept.
+
+Codes follow the security model of `/login`'s (docs/ARCHITECTURE.md "Sign-in codes") with the same code and hash helpers
+(`login-otp.ts`), but apart from it: members aren't app users, so they have their own table, `portal_login_otps` (migration
+1503), and a portal's code can never open the app.
+
+- Only an HMAC of the code is stored (a salt per code, a server-side secret). It lasts 10 minutes, works once, is
+  replaced by the next one and locks after 5 wrong tries. Limits: one a minute and 5 per 15 minutes per email and portal,
+  20 per 15 minutes per IP.
+- `app.portal_login_otp_issue`, `_pending` and `_verify` are `app_service` only and need the portal named in the transaction
+  (`setPortalScope`). A code is for one portal (docs/MULTI-PORTAL.md) and its members (`app.student_lookup`, as for the link
+  and Google); access is checked again when the code is typed.
+- The page never says whether an email is a member's: a row is written either way, limits, words and wrong-try counts
+  are the same, and the email goes out after the reply. As with the link, a contact without access to this portal gets the
+  "no access yet" email, and a stranger nothing.
+- The email comes from the account's own email with the portal's name, logo and colour (never the platform's), the code in
+  large digits and in the subject. The copy kept in Conversations hides the code, as it hides sign-in links.
+- A right code opens the same 30-day session as a link (`openStudentSession` in `apps/web/src/lib/learn.ts`), starts the "Signed
+  in to the student portal" automations, and lands on the share link they came with (`safePortalNext`) or the portal's home.
+- Code: `packages/core/src/portal-login.ts`, `sendStudentCode` in `courses.ts`, `sendPortalCodeAction` / `verifyPortalCodeAction` in
+  `apps/web/src/app/learn/[subAccountId]/actions.ts`, `_ui/email-sign-in.tsx`. e2e: `312-portal-sign-in-codes.spec.ts`.
+
 ## Inviting students
 
 Adding a student on the course's Students tab (or a member on a community's Members tab, or with the MCP tools

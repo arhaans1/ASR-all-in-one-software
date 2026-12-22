@@ -1,10 +1,11 @@
 import "server-only";
-import { isSampleMember, setPortalScope, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
+import { isSampleMember, SESSION_TTL, setPortalScope, signStudentToken, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
 import { getDatabase, StandInFailed, withService, withServiceRolledBack, withStandInRolledBack, type UserTx } from "@asr/db";
 import { cookies, headers } from "next/headers";
+import type { NextResponse } from "next/server";
 import { cache } from "react";
 import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_ID_HEADER } from "@/lib/edge-routes";
-import { portalIdOf } from "@/lib/portal-base";
+import { portalCookiePaths, portalIdOf } from "@/lib/portal-base";
 import { appUrl } from "@/lib/app-url";
 import { sampleStandIn } from "@/lib/sample-member";
 import { appUserId } from "@/lib/team-portal";
@@ -22,6 +23,25 @@ export { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE };
  * signed out ("1" when none), so a different person signing in to the app on this browser isn't held back.
  */
 export const LEARN_SIGNED_OUT_COOKIE = "asr_learn_out";
+
+/**
+ * Opens the 30-day student session for one portal (docs/MULTI-PORTAL.md) in this browser, after a sign-in link or a right
+ * code: for the whole domain on a portal domain (`base` ""), else for the visit's own /learn/<…> path. Signing in for real
+ * also ends a team member's preview here and forgets an earlier Sign out.
+ */
+export function openStudentSession(jar: Pick<NextResponse["cookies"], "set" | "delete">, s: { portalId: string; base: string; contactId: string; secure: boolean }) {
+  jar.set(LEARN_COOKIE, signStudentToken(s.portalId, s.contactId, SESSION_TTL), {
+    httpOnly: true,
+    secure: s.secure,
+    sameSite: "lax",
+    path: s.base || "/",
+    maxAge: SESSION_TTL / 1000,
+  });
+  for (const path of portalCookiePaths(s.portalId, s.base)) {
+    jar.delete({ name: LEARN_PREVIEW_COOKIE, path });
+    jar.delete({ name: LEARN_SIGNED_OUT_COOKIE, path });
+  }
+}
 
 const validSub = (sub: string) => /^[0-9a-f-]{36}$/i.test(sub);
 
