@@ -24,7 +24,7 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   // The sign-in ahead only answers the app's own pages (not a form or script on another site).
   expect((await portal.request.post(`/s/${subAccountId}/open-portal`)).status()).toBe(403);
   await expect(portal.getByRole("button", { name: "Account menu" })).toBeVisible();
-  await expect(portal.getByRole("button", { name: "Email me a sign-in link" })).toHaveCount(0);
+  await expect(portal.getByRole("button", { name: "Email me a code" })).toHaveCount(0);
 
   // Their portal profile is a contact tagged Team, but not a student.
   await page.goto(`/s/${subAccountId}/courses`);

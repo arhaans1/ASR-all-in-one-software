@@ -55,7 +55,7 @@ test("Portal: the team member's own identity; a new login on the same browser; t
   await page.waitForURL((url) => !url.pathname.startsWith("/login"));
   // Without Courses or Community she has no portal profile: the owner's old session doesn't let her in as the owner.
   await page.goto(`/learn/${subAccountId}`);
-  await expect(page.getByRole("button", { name: "Email me a sign-in link" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Email me a code" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Account menu" })).toHaveCount(0);
   // With them, the portal opens as her.
   await db`update sub_account_members set modules = '{courses,community}' where sub_account_id = ${subAccountId} and user_id = (select id from profiles where email = ${priya!.email})`;

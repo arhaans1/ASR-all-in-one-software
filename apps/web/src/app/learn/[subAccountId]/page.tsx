@@ -5,7 +5,6 @@ import { Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { ActionForm, SubmitButton } from "@/components/action-form";
 import { LEARN_SIGNED_OUT_COOKIE, portalTx, portalViewer, portalService } from "@/lib/learn";
 import { appUserId, teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
@@ -18,8 +17,8 @@ import { WelcomeCard } from "./_ui/welcome";
 import { EngagementFeedWidgets } from "./_ui/engagement/feed-widgets";
 import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
+import { EmailSignIn } from "./_ui/email-sign-in";
 import { EmptyState } from "./_ui/ui";
-import { requestLinkAction } from "./actions";
 import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
@@ -35,10 +34,10 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
 
 const GOOGLE_MESSAGES: Record<string, string> = {
   noaccess: "isn't enrolled here. Sign in with the Google account (or email) you used to sign up, or contact the business.",
-  unverified: "Google didn't confirm that email address. Try another account or use the email link below.",
+  unverified: "Google didn't confirm that email address. Try another account or use your email below.",
   cancelled: "Google sign-in was cancelled.",
-  failed: "Google sign-in didn't work. Please try again, or use the email link below.",
-  off: "Google sign-in isn't available right now. Use the email link below.",
+  failed: "Google sign-in didn't work. Please try again, or use your email below.",
+  off: "Google sign-in isn't available right now. Use your email below.",
 };
 
 export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; c?: string; compose?: string; signedout?: string; next?: string; sort?: string; page?: string; tag?: string; type?: string; saved?: string }> }) {
@@ -90,7 +89,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     );
     const signIn = (
       <>
-          {sp.expired ? <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">That link has expired. Request a new one below.</p> : null}
+          {sp.expired ? <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">That link has expired. Sign in with a code by email, or ask for a new link below.</p> : null}
           {sp.google && GOOGLE_MESSAGES[sp.google] ? (
             <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
               {sp.google === "noaccess" ? `${sp.email && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(sp.email) ? sp.email : "That Google account"} ${GOOGLE_MESSAGES.noaccess}` : GOOGLE_MESSAGES[sp.google]}
@@ -110,12 +109,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             </svg>
             Continue with Google
           </a>
-          <div className="mt-5 flex items-center gap-3 text-xs text-black/40"><span className="h-px flex-1 bg-black/10" /> or get an email link <span className="h-px flex-1 bg-black/10" /></div>
-          <ActionForm action={requestLinkAction.bind(null, subAccountId)} className="mt-5 space-y-3">
-            {next ? <input type="hidden" name="next" value={next} /> : null}
-            <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-base outline-none focus:border-black/40" /></label>
-            <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
-          </ActionForm>
+          <EmailSignIn sub={subAccountId} next={next} />
       </>
     );
     const background = brand.loginBackgroundUrl ? (
