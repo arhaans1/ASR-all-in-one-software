@@ -41,8 +41,10 @@ export type FunnelListItem = {
   firstPageId: string | null;
   firstSlug: string | null;
   firstIsHtml: boolean;
-  /** A connected domain whose home page is one of the funnel's pages. */
+  /** The live site domain picked for it, else a connected domain whose home page is one of the funnel's pages. */
   domain: string | null;
+  /** The site domain picked for it; null = automatic. */
+  domainId: string | null;
   visitors: number;
   optIns: number;
   sales: number;
@@ -72,6 +74,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     first_slug: string | null;
     first_html: boolean | null;
     domain: string | null;
+    domain_id: string | null;
     pages: { title: string; slug: string }[] | null;
     visitors: number;
     opt_ins: number;
@@ -113,7 +116,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     select f.id, f.name, f.type, f.status, f.folder_id, f.created_at, f.updated_at, f.published_at,
       (select count(*)::int from st where st.funnel_id = f.id) as steps,
       first.page_id as first_page_id, first.slug as first_slug, first.is_html as first_html,
-      (select d.hostname from public.domains d join st on st.page_id = d.home_page_id where st.funnel_id = f.id and d.sub_account_id = ${subAccountId} order by d.status = 'active' desc limit 1) as domain,
+      coalesce((select d.hostname from public.domains d where d.id = f.domain_id and d.sub_account_id = ${subAccountId} and d.status = 'active' and d.purpose = 'site'), (select d.hostname from public.domains d join st on st.page_id = d.home_page_id where st.funnel_id = f.id and d.sub_account_id = ${subAccountId} order by d.status = 'active' desc limit 1)) as domain, f.domain_id,
       (select jsonb_agg(jsonb_build_object('title', pg.title, 'slug', pg.slug) order by st.position) from st join pg on pg.id = st.page_id where st.funnel_id = f.id) as pages,
       coalesce((select count(*)::int from fv where fv.funnel_id = f.id), 0) as visitors,
       coalesce(opt.n, 0) as opt_ins,
@@ -140,6 +143,7 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     firstSlug: r.first_slug,
     firstIsHtml: !!r.first_html,
     domain: r.domain,
+    domainId: r.domain_id,
     pages: r.pages ?? [],
     visitors: Number(r.visitors ?? 0),
     optIns: Number(r.opt_ins ?? 0),

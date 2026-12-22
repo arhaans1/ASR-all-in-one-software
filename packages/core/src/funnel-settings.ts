@@ -72,6 +72,20 @@ export const funnelSettingsSchema = z.object({
 });
 export type FunnelSettings = z.infer<typeof funnelSettingsSchema>;
 
+/** The settings' fields without their defaults, all optional. */
+type PatchShape<S extends z.ZodRawShape> = { [K in keyof S]: z.ZodOptional<S[K] extends z.ZodDefault<infer I> ? I : S[K]> };
+const patchShape = <S extends z.ZodRawShape>(shape: S) =>
+  Object.fromEntries(Object.entries(shape).map(([k, f]) => [k, (f instanceof z.ZodDefault ? (f.unwrap() as z.ZodType) : (f as z.ZodType)).optional()])) as unknown as PatchShape<S>;
+const { autoEvents: _autoEvents, ...plainSettings } = funnelSettingsSchema.shape;
+
+/**
+ * Some of the settings, for a change or a new funnel: a field left out stays out. `funnelSettingsSchema.partial()` can't
+ * do this: in Zod 4 a field with a default is filled in even when it's optional, so saving the result would reset every
+ * setting that wasn't passed. (autoEvents has its default inside, so it's checked when the settings are saved.)
+ */
+export const funnelSettingsPatchSchema = z.object({ ...patchShape(plainSettings), autoEvents: z.record(z.string(), z.unknown()).optional() });
+export type FunnelSettingsPatch = z.input<typeof funnelSettingsPatchSchema>;
+
 export function parseFunnelSettings(raw: unknown): FunnelSettings {
   const r = funnelSettingsSchema.safeParse(raw ?? {});
   if (r.success) return r.data;

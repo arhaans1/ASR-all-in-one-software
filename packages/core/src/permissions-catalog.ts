@@ -116,7 +116,7 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("funnels", "edit", "Edit pages, funnels and forms"),
   sub("funnels", "publish", "Publish pages and funnels"),
   sub("funnels", "delete", "Delete pages, funnels and forms", { sensitive: true }),
-  // Every agency and client role has it (migration 1499); it runs on the client's own domain, so a role can have it turned off.
+  // Every agency and client role has it (migration 1500); it runs on the client's own domain, so a role can have it turned off.
   sub("funnels", "custom_code", "Custom code on pages (head/body scripts)", { sensitive: true }),
   sub("funnels", "domains", "Connect custom domains", { superadminOnly: true }),
   sub("automations", "view", "Open automations"),

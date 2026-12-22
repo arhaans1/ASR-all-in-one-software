@@ -80,11 +80,11 @@ describe("client account sending domains", () => {
     expect(o.sendingFrom).toBe(o.fallbackAddress);
     const [d] = o.domains;
     expect(d).toMatchObject({ id, domain: "email.getpaid.in", status: "pending", inUse: false, nextStep: expect.stringContaining("DNS records") });
-    expect(d!.dnsRecords.map((r) => [r.purpose, r.type, r.name, r.value])).toEqual([
+    expect(d!.dnsRecords.map((r) => [r.purpose, r.type, r.name, r.value, ...(r.priority != null ? [r.priority] : [])])).toEqual([
       ["DKIM", "CNAME", "k1._domainkey.email.getpaid.in", "k1.dkim.amazonses.com"],
       ["DKIM", "CNAME", "k2._domainkey.email.getpaid.in", "k2.dkim.amazonses.com"],
       ["DKIM", "CNAME", "k3._domainkey.email.getpaid.in", "k3.dkim.amazonses.com"],
-      ["MAIL FROM", "MX", "bounce.email.getpaid.in", "10 feedback-smtp.ap-south-1.amazonses.com"],
+      ["MAIL FROM", "MX", "bounce.email.getpaid.in", "feedback-smtp.ap-south-1.amazonses.com", 10],
       ["SPF", "TXT", "bounce.email.getpaid.in", "v=spf1 include:amazonses.com ~all"],
       ["DMARC", "TXT", "_dmarc.email.getpaid.in", "v=DMARC1; p=none;"],
     ]);

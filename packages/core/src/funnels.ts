@@ -1,4 +1,4 @@
-import { customValues, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, products, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
+import { customValues, domains, forms, subAccounts, funnelSteps, funnels, pages, pipelineStages, pipelines, products, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { brandPageTheme } from "./brand-kit";
@@ -19,11 +19,13 @@ import {
   FUNNEL_CUSTOM_VALUES,
   FUNNEL_KINDS,
   funnelMergeFields,
+  funnelSettingsPatchSchema,
   funnelSettingsSchema,
   isFunnelKind,
   parseFunnelSettings,
   PLACEHOLDER_LEAD,
   type FunnelSettings,
+  type FunnelSettingsPatch,
   type FunnelKind,
 } from "./funnel-settings";
 import type { PageContent } from "./page-schema";
@@ -91,6 +93,8 @@ export async function getFunnel(tx: UserTx, subAccountId: string, funnelId: stri
     status: f.status as "draft" | "published",
     publishedAt: f.publishedAt,
     settings,
+    /** The site domain picked for its links; null = automatic (primarySiteDomain). */
+    domainId: f.domainId,
     assets,
     steps,
     forms: formRows,
@@ -186,10 +190,15 @@ function templateFor(type: string): FunnelTemplate {
   return t;
 }
 
+/** What was passed: keys without a value are dropped, so they can't replace a saved setting. */
+const definedOnly = (o: object) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
 export const createFunnelInput = z.object({
   type: z.string().refine(isFunnelKind, "Pick a funnel type"),
   name: z.string().trim().min(1, "Name the funnel").max(80),
-  settings: funnelSettingsSchema.partial().default({}),
+  settings: funnelSettingsPatchSchema.default({}),
+  /** The site domain its links use (setFunnelDomain); none: automatic. */
+  domainId: z.string().uuid().nullish(),
 });
 
 /**
@@ -208,14 +217,13 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       if (n >= limit) throw new UserFacingError(`Your plan allows ${limit} funnels per client account. Ask your platform admin to upgrade.`);
     }
     const name = await uniqueFunnelName(tx, scope.subAccountId, d.name);
-    // Only the settings the caller passed replace the template's defaults (the parsed partial fills every other key
-    // with an empty default, which would wipe e.g. a paid funnel's default price).
-    const given = Object.keys((input.settings ?? {}) as object);
-    const settings = parseFunnelSettings({ ...template.defaults(now), ...Object.fromEntries(Object.entries(d.settings).filter(([k]) => given.includes(k))) });
+    // Only the settings the caller passed replace the template's defaults (e.g. a paid funnel's price).
+    const settings = parseFunnelSettings({ ...template.defaults(now), ...definedOnly(d.settings) });
     assertNoNewDriveVideo(settings.videoUrl);
+    if (d.domainId) await liveSiteDomain(tx, scope.subAccountId, d.domainId);
     const [row] = await tx
       .insert(funnels)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name, type: template.type, settings, createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name, type: template.type, settings, domainId: d.domainId ?? null, createdBy: scope.userId })
       .returning({ id: funnels.id });
     const funnelId = row!.id;
     const base = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };
@@ -593,6 +601,18 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
 }
 
 /**
+ * Changes only the settings that are passed; every other saved setting (tracking and automatic events included) stays as
+ * it is. For callers that don't send the whole settings form (MCP `update_funnel`).
+ */
+export async function updateFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, changes: FunnelSettingsPatch, opts: { confirmAutomationChanges?: boolean } = {}): Promise<{ automations: AutomationsReport }> {
+  const patch = definedOnly(funnelSettingsPatchSchema.parse(changes));
+  const [f] = await tx.select({ settings: funnels.settings }).from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  if (!Object.keys(patch).length) return { automations: emptyAutomationsReport() };
+  return saveFunnelSettings(tx, scope, funnelId, { ...parseFunnelSettings(f.settings), ...patch }, opts);
+}
+
+/**
  * The funnel's booking pages show the booking calendar picked in its settings: booking sections that showed the
  * previous one (or none yet, as the template makes them) switch to the new one, live pages included. A section
  * someone pointed at another calendar in the page editor keeps it.
@@ -813,6 +833,32 @@ async function offerLinkOnLiveDomain(tx: UserTx, subAccountId: string, funnelId:
   await writeCustomValues(tx, { agencyId: f.agencyId, subAccountId }, f.name, next, f.assets?.webinarId);
 }
 
+/** An active site domain of the account, for a funnel to use; else says why not. */
+async function liveSiteDomain(tx: UserTx, subAccountId: string, domainId: string) {
+  const [d] = await tx.select({ hostname: domains.hostname, status: domains.status, purpose: domains.purpose }).from(domains).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+  if (!d) throw new UserFacingError("That domain isn't connected to this client account (add it under Domains first).");
+  if (d.purpose === "portal") throw new UserFacingError(`${d.hostname} opens your member portal, so a funnel can't use it. Choose another domain.`);
+  if (d.status !== "active") throw new UserFacingError(`${d.hostname} isn't live yet. Finish connecting it under Domains, then choose it here.`);
+}
+
+/**
+ * The site domain a funnel's links use (docs/FUNNELS.md "A funnel's domain"); null: automatic. Its own checkout link moves
+ * along. If the domain is removed or stops being active, the funnel's links are picked automatically again.
+ */
+export async function setFunnelDomain(tx: UserTx, subAccountId: string, funnelId: string, domainId: string | null): Promise<void> {
+  const [f] = await tx.select({ domainId: funnels.domainId }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  if (f.domainId === domainId) return;
+  if (domainId) await liveSiteDomain(tx, subAccountId, domainId);
+  try {
+    const rows = await tx.update(funnels).set({ domainId }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    if (!rows.length) throw new UserFacingError(ADMIN_ONLY);
+    await offerLinkOnLiveDomain(tx, subAccountId, funnelId);
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */
 export async function unpublishFunnel(tx: UserTx, subAccountId: string, funnelId: string) {
   const f = await getFunnel(tx, subAccountId, funnelId);
@@ -1026,7 +1072,7 @@ async function cloneFunnel(tx: UserTx, scope: Scope, funnelId: string, targetSub
     const { productId: _ownProduct, ...assets }: FunnelAssets = f.assets ?? {};
     const ids = new Map<string, string>();
 
-    const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: storedSettings, createdBy: scope.userId }).returning({ id: funnels.id });
+    const [row] = await tx.insert(funnels).values({ ...base, name, type: f.type, settings: storedSettings, domainId: elsewhere ? null : f.domainId, createdBy: scope.userId }).returning({ id: funnels.id });
     const newId = row!.id;
     ids.set(f.id, newId);
 

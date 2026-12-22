@@ -652,6 +652,23 @@ A funnel's checkout looks and lives like the rest of the funnel:
   app's address. `/pay/<product>` works on both, so old links keep working; the checkout's back / cancel address stays
   on the domain it was opened on.
 
+## A funnel's domain
+
+A funnel's links are on one of the account's active **site** domains (never a portal domain). Settings → **Domain** picks it
+(admins; `funnels.domain_id`, migration 1499; MCP `domain_id` on `create_funnel_from_template` and `update_funnel`,
+returned by `get_funnel` and `list_funnels`):
+
+- **Automatic** (null, the default): the domain whose home page is in the funnel, else the oldest (`primarySiteDomain`).
+- **A picked domain:** the steps' links (Steps tab, `get_funnel_step`, first in `list_funnel_steps`), the checkout link and
+  where people go after paying or booking (`app.page_live_host`) use it. It can be a website's domain too.
+- A picked domain that isn't active is skipped until it is; a removed one puts the funnel back on Automatic. Portal
+  domains, ones that aren't live yet and other accounts' are refused (the foreign key includes `sub_account_id`).
+- Duplicating keeps it; copying to another client account starts on Automatic.
+- It only chooses links: published pages still open on every site domain of the account.
+
+`update_funnel` changes only what's passed (`updateFunnelSettings`, `funnelSettingsPatchSchema`). Don't use
+`funnelSettingsSchema.partial()` for a change: Zod 4 fills the defaults of left-out fields, which resets saved settings.
+
 ## Preview links
 
 `get_preview_link` (MCP) gives a signed link to a page's saved draft that opens without signing in or paying:
@@ -1584,7 +1601,7 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `.asr-bk-day` (`aria-pressed="true"` when chosen), `.asr-bk-times` (the scrolling list), `.asr-bk-slot`,
   `.asr-bk-form`, `.asr-bk-input`, `.asr-bk-btn`, `.asr-bk-done`, `.asr-bk-tz`.
 - **What the custom code permission covers:** `funnels.custom_code` ("Custom code on pages (head/body scripts)",
-  on by default in every agency and client role since migration 1499; a role or person can have it turned off) is needed only to add or change **head / body code**: the site's, a funnel's and a page's
+  on by default in every agency and client role since migration 1500; a role or person can have it turned off) is needed only to add or change **head / body code**: the site's, a funnel's and a page's
   tracking code (`headCode` / `bodyCode`; builder ⋯ → Tracking code, the funnel and website Tracking tabs, MCP
   `set_page_code` and `set_tracking`), because that code runs on the client's own domain. The database enforces it
   (`app.guard_custom_code`) and nothing else checks it. **Plain CSS never needs it**, in the builder, on save, through

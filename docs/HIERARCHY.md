@@ -63,7 +63,7 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | `sub_accounts.transfer` | Cross-agency transfer |
 | `tenant.export`, `tenant.hard_delete` | Export or permanently delete tenant data |
 
-`funnels.custom_code` ("Custom code on pages (head/body scripts)") was one of these until migration 1499. It's now on in
+`funnels.custom_code` ("Custom code on pages (head/body scripts)") was one of these until migration 1500. It's now on in
 every agency and client role but Client reviewer (it does nothing without the Pages module), and any role or person can
 have it turned off. Still marked sensitive, so giving someone a module doesn't add it by itself; their role does.
 

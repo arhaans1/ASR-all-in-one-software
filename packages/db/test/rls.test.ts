@@ -8287,7 +8287,7 @@ describe("editing system roles per agency (docs/HIERARCHY.md \"Editing system ro
   });
 });
 
-describe("custom code on pages is open by default (funnels.custom_code, migration 1499)", () => {
+describe("custom code on pages is open by default (funnels.custom_code, migration 1500)", () => {
   const KEY = "funnels.custom_code";
   const K = {} as Record<"owner" | "staff" | "member" | "noPages" | "agency" | "sub", string>;
   const roleIdOf = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key} and is_system`))[0]!.id;
@@ -8361,7 +8361,7 @@ describe("custom code on pages is open by default (funnels.custom_code, migratio
     await edit("agency_manager", ["funnels.edit", "funnels.view"], [KEY, "funnels.edit", "funnels.view"]); // left it out
 
     const { readFileSync } = await import("node:fs");
-    const statements = readFileSync(new URL("../migrations/1499_custom_code_open.sql", import.meta.url), "utf8").split("--> statement-breakpoint");
+    const statements = readFileSync(new URL("../migrations/1500_custom_code_open.sql", import.meta.url), "utf8").split("--> statement-breakpoint");
     for (let run = 0; run < 2; run++) for (const q of statements) await t.admin.execute(sql.raw(q)); // twice: safe to run again
 
     expect(await roleKeys(editor)).toContain(KEY);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// update_funnel and publish_funnel with the core functions replaced: settings are merged with what's stored (tracking
-// left to set_tracking), checklist items ticked, publish / unpublish with the placeholder guard passed through, admin-only.
+// update_funnel and publish_funnel with the core functions replaced: only the settings passed go to updateFunnelSettings,
+// which merges them with what's stored (core's funnel-domain.test.ts, on a real database; tracking is left to set_tracking), checklist items ticked, publish / unpublish with the placeholder guard passed through, admin-only.
 vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
 const FUNNEL = "22222222-2222-4333-8444-555555555555";
@@ -13,7 +13,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     getFunnel: async (_tx: unknown, _s: string, id: string) => (id === FUNNEL ? funnel : null),
-    saveFunnelSettings: async (_tx: unknown, _scope: unknown, id: string, input: Record<string, unknown>) => (calls.push(["settings", id, input]), (funnel = { ...funnel, settings: input })),
+    updateFunnelSettings: async (_tx: unknown, _scope: unknown, id: string, input: Record<string, unknown>) => (calls.push(["settings", id, input]), (funnel = { ...funnel, settings: { ...funnel.settings, ...input } }), { automations: {} }),
     setFunnelChecklistItem: async (_tx: unknown, _s: string, _id: string, key: string, done: boolean) => {
       calls.push(["check", key, done]);
       funnel = { ...funnel, checklist: funnel.checklist.map((c) => (c.key === key ? { ...c, done } : c)) };
@@ -51,13 +51,13 @@ describe("MCP update_funnel / publish_funnel", () => {
     };
   });
 
-  it("merges the settings that are passed with the stored ones and ticks checklist items", async () => {
+  it("saves only the settings that are passed and ticks checklist items", async () => {
     const out = (await setup("admin")("update_funnel")({ sub_account_id: SUB, funnel_id: FUNNEL, settings: { offerProductId: PRODUCT, price: "999" }, checklist: [{ key: "ads", done: true }] })) as Record<string, unknown>;
     expect(calls).toEqual([
-      ["settings", FUNNEL, { timezone: "Asia/Kolkata", price: "999", metaDatasetId: "", headCode: "<!-- c -->", offerProductId: PRODUCT }],
+      ["settings", FUNNEL, { price: "999", offerProductId: PRODUCT }],
       ["check", "ads", true],
     ]);
-    expect(out).toMatchObject({ status: "draft", checklist: [{ key: "ads", done: true }], url: `https://crm.example.test/s/${SUB}/funnels/${FUNNEL}` });
+    expect(out).toMatchObject({ status: "draft", settings: { timezone: "Asia/Kolkata", price: "999", headCode: "<!-- c -->" }, checklist: [{ key: "ads", done: true }], url: `https://crm.example.test/s/${SUB}/funnels/${FUNNEL}` });
   });
 
   it("publishes (placeholder guard passed through) and returns the live addresses, then takes it offline", async () => {
