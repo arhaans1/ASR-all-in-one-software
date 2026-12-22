@@ -78,9 +78,10 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
   };
   // Sent as a URL with the bytes, not as the signed Request: Next.js's fetch rebuilds a Request from its body stream,
   // which goes out chunked with no Content-Length, and R2 refuses a PUT without one (411 Length Required).
-  const send = async (url: string, init: Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer>; timeout?: number }) => {
+  const send = async (url: string, init: Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer>; timeout?: number; stop?: AbortSignal }) => {
     const signed = await aws.sign(url, { method: init.method, headers: init.headers, body: init.body });
-    return f(signed.url, { method: signed.method, headers: signed.headers, body: init.body, signal: AbortSignal.timeout(init.timeout ?? 30_000) });
+    const timeout = AbortSignal.timeout(init.timeout ?? 30_000);
+    return f(signed.url, { method: signed.method, headers: signed.headers, body: init.body, signal: init.stop ? AbortSignal.any([init.stop, timeout]) : timeout });
   };
   const presign = async (url: string, method: "GET" | "PUT", seconds: number, headers?: Record<string, string>) => {
     const u = new URL(url);
@@ -216,12 +217,12 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
     },
 
     /** Sends one part the server has (imports from a link or from Drive). Returns its ETag. */
-    async uploadPart(kind: R2Kind, key: string, uploadId: string, partNumber: number, data: Uint8Array): Promise<string> {
+    async uploadPart(kind: R2Kind, key: string, uploadId: string, partNumber: number, data: Uint8Array, stop?: AbortSignal): Promise<string> {
       if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) throw new Error("Bad part number");
       const u = new URL(objectUrl(kind, key));
       u.searchParams.set("partNumber", String(partNumber));
       u.searchParams.set("uploadId", uploadId);
-      const res = await send(u.toString(), { method: "PUT", body: data as Uint8Array<ArrayBuffer>, timeout: 180_000 });
+      const res = await send(u.toString(), { method: "PUT", body: data as Uint8Array<ArrayBuffer>, timeout: 180_000, stop });
       await res.body?.cancel().catch(() => undefined);
       const etag = res.headers.get("etag");
       if (!res.ok || !etag) throw new Error(`R2 part upload failed (${res.status})`);

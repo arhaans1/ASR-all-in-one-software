@@ -194,7 +194,10 @@ export async function emptyStorageTrash(run: <T>(fn: (tx: UserTx) => Promise<T>)
   if (!r2) return 0;
   const paths = (await run((tx) => tx.execute<{ path: string }>(sql`select t as path from app.storage_trash_due(${limit}) t`))).map((r) => r.path);
   if (!paths.length) return 0;
-  await r2.remove("library", paths);
+  // Pictures and videos of a Drive import are under "<account>/other/" in the public bucket; everything else is private.
+  const isPublic = (p: string) => p.split("/")[1] === "other";
+  await r2.remove("media", paths.filter(isPublic));
+  await r2.remove("library", paths.filter((p) => !isPublic(p)));
   await run((tx) => tx.execute(sql`select app.storage_trash_done(array(select jsonb_array_elements_text(${JSON.stringify(paths)}::jsonb)))`));
   return paths.length;
 }

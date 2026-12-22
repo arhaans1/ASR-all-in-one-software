@@ -50,6 +50,8 @@ export const driveImportJobs = pgTable(
     /** The worker holding it, until when: a worker that stops loses it and another carries on. */
     worker: text("worker"),
     leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    /** When a worker last took it: accounts take turns, the one served longest ago first. */
+    turnAt: timestamp("turn_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -108,7 +110,8 @@ export const driveImportItems = pgTable(
 );
 
 /**
- * Files in R2 whose row is gone (contact files deleted with their contact), waiting for the jobs tick to remove them.
+ * Files in R2 that no row lists (contact files deleted with their contact, a Drive import's second copy of a file the
+ * account already has), waiting for the jobs tick to remove them.
  * Written by triggers and read by app_service only.
  */
 export const storageTrash = pgTable(
