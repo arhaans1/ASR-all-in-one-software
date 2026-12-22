@@ -1,9 +1,10 @@
-import { savedPosts, studentPolls, studentTierBadges, type TierBadge as TierBadgeData } from "@asr/core";
+import { savedPosts, studentMemberLevels, studentPolls, studentTierBadges, type TierBadge as TierBadgeData } from "@asr/core";
 import { Bookmark, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { requirePortal } from "../_ui/load";
+import { levelLooksFor, requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { EmptyState } from "../_ui/ui";
+import { MemberLevel } from "../_ui/level-badge";
 import { TierBadge } from "../_ui/tier-badge";
 import { PostCard } from "../_ui/feed/post-card";
 import { portalTx } from "@/lib/learn";
@@ -27,9 +28,11 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
   const { home, color } = portal;
   const saved = await portalTx((tx) => savedPosts(tx, sub, portal.contactId, page, PAGE));
   const posts = saved?.posts ?? [];
-  const [polls, tiers] = await portalTx(async (tx) => [
+  const { levels: looks } = await levelLooksFor(sub);
+  const [polls, tiers, levels] = await portalTx(async (tx) => [
     await studentPolls(tx, sub, portal.contactId, posts.filter((p) => p.has_poll).map((p) => p.id)),
     await studentTierBadges(tx, sub, posts.map((p) => p.author.contact_id)).catch(() => ({}) as Record<string, TierBadgeData>),
+    await studentMemberLevels(tx, sub, posts.map((p) => p.author.contact_id)).catch(() => ({}) as Record<string, number>),
   ] as const);
 
   const nav = (n: number) => (n > 1 ? `${base}/saved?page=${n}` : `${base}/saved`);
@@ -70,7 +73,12 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
               color={color}
               poll={polls.get(p.id) ?? null}
               communityId={p.community_id}
-              badges={<TierBadge badge={p.author.contact_id ? tiers[p.author.contact_id] : null} />}
+              badges={
+                <>
+                  <MemberLevel level={p.author.contact_id ? levels[p.author.contact_id] : null} looks={looks} />
+                  <TierBadge badge={p.author.contact_id ? tiers[p.author.contact_id] : null} />
+                </>
+              }
               meta={p.community ? <> · <span className="font-medium">{p.community}</span></> : null}
             />
           ))

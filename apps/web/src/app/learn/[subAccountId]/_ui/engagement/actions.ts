@@ -32,7 +32,7 @@ export async function engagementPulseAction(sub: string) {
   const viewer = await portalViewer(sub);
   if (!viewer || !uuid.test(sub)) return null;
   const e = await portalTx((tx) => studentEngagement(tx, sub, viewer.contactId)).catch(() => null);
-  return e ? { points: e.points, level: e.level, levelName: e.level_name, celebrate: e.celebrate, preview: viewer.preview } : null;
+  return e ? { points: e.points, level: e.level, levelName: e.level_name, levelsTotal: e.levels_total ?? 1, celebrate: e.celebrate, preview: viewer.preview } : null;
 }
 
 /** The celebration was shown: it isn't shown again. */

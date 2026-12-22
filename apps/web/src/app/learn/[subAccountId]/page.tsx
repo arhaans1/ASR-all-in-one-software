@@ -12,7 +12,8 @@ import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
 import { CommunityAboutCard } from "./_ui/community-about-card";
 import { brandFor, businessAddressFor, portalFor } from "./_ui/load";
-import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
+import { PhoneLeaderboard } from "./_ui/phone-leaderboard";
+import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell, type RailCards } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
 import { EngagementFeedWidgets } from "./_ui/engagement/feed-widgets";
 import { OnboardingChecklist } from "./_ui/onboarding";
@@ -180,10 +181,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const nextLesson = new Map(portal.home.courses.map((c) => [c.id, c.next_lesson ?? null]));
   const firstName = portal.home.student.first_name;
   const me = (firstName ?? portal.home.student.email ?? "You").trim() || "You";
-  const rail = (
-    <>
-          {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
-          {feed ? (
+  // The rail's cards by box; the shell puts them in the team's order (docs/COMMUNITY.md "Right rail").
+  const rail: RailCards = {
+    checklist: portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null,
+    about: feed ? (
             <CommunityAboutCard
               community={feed.community}
               title={portal.home.business_name}
@@ -196,8 +197,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               ]}
               action={{ href: `${base}/members`, label: "See members" }}
             />
-          ) : null}
-          {myCourses.length ? (
+          ) : null,
+    learning: myCourses.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               <div className="flex items-center justify-between">
                 <h2 className="text-[15px] font-semibold">Continue learning</h2>
@@ -231,8 +232,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                 })}
               </ul>
             </section>
-          ) : null}
-          {myGroups.length ? (
+          ) : null,
+    groups: myGroups.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               <h2 className="text-[15px] font-semibold">Your groups</h2>
               <ul className="mt-2 space-y-0.5">
@@ -253,15 +254,20 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                 ))}
               </ul>
             </section>
-          ) : null}
-    </>
-  );
+          ) : null,
+  };
   return (
-    <PortalShell sub={subAccountId} tab="community" home={portal.home} active={{ community: general?.id ?? null, channel: ch }} rail={<>{rail}</>}>
+    <PortalShell sub={subAccountId} tab="community" home={portal.home} active={{ community: general?.id ?? null, channel: ch }} rail={rail}>
       <div className="mx-auto max-w-[680px] px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <div className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1"} what="your purchase" />
           <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
+          {/* Below 1024px the rail sits under the feed, so its leaderboard shows here, short. */}
+          {feed && !ch && feedView(sp.sort, sp.page).page === 1 ? (
+            <Suspense fallback={null}>
+              <PhoneLeaderboard sub={subAccountId} href={`${base}/leaderboard`} color={color} />
+            </Suspense>
+          ) : null}
           {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
           {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {/* Engagement → Widgets (hero banner, live countdown, events row): the main feed's first page only. */}

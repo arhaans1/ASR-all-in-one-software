@@ -1,14 +1,17 @@
-import { studentEvents, studentLeaderboard, studentTierBadges, type StudentHome, type StudentSpace } from "@asr/core";
+import { studentEvents, type RailBox, type StudentHome, type StudentSpace } from "@asr/core";
 import { portalWords } from "@asr/core/portal-words";
 import { AppWindow, Bell, BookOpen, Bookmark, CalendarDays, ChevronDown, Clapperboard, Ellipsis, ExternalLink, Gift, Hash, Lock, MessageCircle, MessagesSquare, Plus, Route, Rss, Search, Target, Trophy, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { Suspense, type ReactNode } from "react";
+import { Fragment, Suspense, type ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { OnboardingDialog } from "./onboarding";
 import { AccountMenu } from "./account-menu";
-import { appsOnFor, growthNavFor, portalFor, recordingsOnFor, shellFor } from "./load";
+import { weekBoard } from "./board-data";
+import { EngagementPulse } from "./engagement/pulse";
+import { appsOnFor, growthNavFor, levelLooksFor, portalFor, recordingsOnFor, shellFor } from "./load";
+import { PreviewAs } from "./preview-as";
 import { NamedIcon } from "./icon";
 import { Drawer, DrawerButton, MoreTab, ShellProvider, SidebarFrame } from "./shell-client";
 import { LeaderboardWidget } from "./leaderboard-widget";
@@ -52,10 +55,11 @@ export async function PortalShell({
   /** Pages that use the full width (a course, the Members tab). */
   wide?: boolean;
   /**
-   * The right rail: the page's own cards, then the leaderboard and upcoming events. Left out on pages without a rail
-   * (`false`); `true` shows only the leaderboard and events.
+   * The right rail, in the team's order (docs/COMMUNITY.md "Right rail"): the feed gives its own cards by box; the
+   * leaderboard and upcoming events are the shell's. Left out on pages without a rail (`false`); `true` shows only the
+   * shell's two.
    */
-  rail?: ReactNode | boolean;
+  rail?: RailCards | boolean;
   /** The community and channel open in the middle, highlighted in the sidebar. */
   active?: { community?: string | null; channel?: string | null };
 }) {
@@ -64,12 +68,14 @@ export async function PortalShell({
   const color = brandColor(home);
   const words = portalWords(home.branding);
   const viewer = await portalViewer(sub);
-  const [{ shell, unread }, portal, recordings, apps, growth] = await Promise.all([
+  const showRail = rail !== undefined && rail !== false;
+  const [{ shell, unread }, portal, recordings, apps, growth, looks] = await Promise.all([
     shellFor(sub),
     viewer ? portalFor(sub, viewer.contactId, viewer.preview) : Promise.resolve(null),
     recordingsOnFor(sub),
     appsOnFor(sub),
     growthNavFor(sub),
+    showRail ? levelLooksFor(sub) : null,
   ]);
   const space: StudentSpace = portal?.space ?? { general: null, groups: [], courses: [] };
   const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";
@@ -89,7 +95,6 @@ export async function PortalShell({
   const iconButton = "relative flex size-11 items-center justify-center rounded-full text-black/60 transition duration-200 hover:bg-black/[0.05] hover:text-black";
 
   const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} recordings={recordings} apps={apps} growth={growth} />;
-  const showRail = rail !== undefined && rail !== false;
 
   return (
     <ShellProvider>
@@ -140,6 +145,9 @@ export async function PortalShell({
               ) : null}
             </nav>
             <div className="ml-auto flex shrink-0 items-center lg:ml-0">
+              <Suspense fallback={null}>
+                <PreviewAs sub={sub} path={tab === "leaderboard" ? "/leaderboard" : ""} className={iconButton} />
+              </Suspense>
               <Link href={`${base}/search`} prefetch={false} aria-label="Search" className={`${iconButton} ${tab === "search" ? "text-black" : ""}`}>
                 <Search className="size-[22px]" aria-hidden="true" />
               </Link>
@@ -165,10 +173,24 @@ export async function PortalShell({
               </main>
               {showRail ? (
                 <aside aria-label="More from the community" data-portal-rail className="space-y-4 px-4 pb-6 sm:px-6 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-4rem)] lg:self-start lg:overflow-y-auto lg:px-0 lg:pt-6">
-                  {rail === true ? null : rail}
-                  <Suspense fallback={<RailSkeleton />}>
-                    <RailWidgets sub={sub} base={base} />
-                  </Suspense>
+                  {(looks?.rail ?? []).map((box) =>
+                    !box.show ? null : box.key === "leaderboard" ? (
+                      <Suspense key={box.key} fallback={<RailSkeleton />}>
+                        {/* The feed has the short card at its top on phones (phone-leaderboard.tsx). */}
+                        <div className={rail === true ? undefined : "hidden lg:block"}>
+                          <RailLeaderboard sub={sub} base={base} color={color} />
+                        </div>
+                      </Suspense>
+                    ) : box.key === "events" ? (
+                      <Suspense key={box.key} fallback={<RailSkeleton />}>
+                        <RailEvents sub={sub} base={base} />
+                      </Suspense>
+                    ) : rail === true ? null : (
+                      <Fragment key={box.key}>{rail?.[box.key]}</Fragment>
+                    ),
+                  )}
+                  {/* "+N points" toasts and celebrations, whether or not the leaderboard box shows. */}
+                  <EngagementPulse sub={sub} shareUrl={`${base}/leaderboard`} />
                 </aside>
               ) : null}
             </div>
@@ -202,6 +224,8 @@ export async function PortalShell({
 }
 
 type ShellData = Awaited<ReturnType<typeof shellFor>>;
+/** The feed page's own rail cards, by box. */
+export type RailCards = Partial<Record<RailBox, ReactNode>>;
 
 /** The sidebar (desktop) and the drawer (phones): where to go, the groups and their channels, the team's links and promo. */
 function SidebarNav({
@@ -474,68 +498,61 @@ function CollapsedNav({
   );
 }
 
-/** The right rail's own widgets: the leaderboard (top 10) and the next few events. Streamed after the page. */
-async function RailWidgets({ sub, base }: { sub: string; base: string }) {
+/** The right rail's leaderboard (top 10 and the member's own rank). Streamed after the page. */
+async function RailLeaderboard({ sub, base, color }: { sub: string; base: string; color: string }) {
+  const [card, { levels }] = await Promise.all([weekBoard(sub), levelLooksFor(sub)]);
+  return card ? <LeaderboardWidget sub={sub} initial={card} href={`${base}/leaderboard`} levels={levels} color={color} /> : null;
+}
+
+/** The right rail's next few events. Streamed after the page. */
+async function RailEvents({ sub, base }: { sub: string; base: string }) {
   const viewer = await portalViewer(sub);
   if (!viewer) return null;
-  const data = await portalTx(async (tx) => {
-    const board = await studentLeaderboard(tx, sub, viewer.contactId, "7d");
-    const top = (board?.top ?? []).slice(0, 10);
-    const badges = await studentTierBadges(tx, sub, top.map((t) => t.contact_id));
-    const events = await studentEvents(tx, sub, viewer.contactId).catch(() => ({ timezone: "Asia/Kolkata", events: [] }));
-    return { top: top.map((t) => ({ ...t, badge: badges[t.contact_id] ?? null })), events };
-  }).catch((error) => {
-    console.error("portal rail failed", error);
+  const events = await portalTx((tx) => studentEvents(tx, sub, viewer.contactId)).catch((error) => {
+    console.error("portal rail events failed", error);
     return null;
   });
-  if (!data) return null;
+  if (!events) return null;
   const now = Date.now();
-  const upcoming = data.events.events.filter((e) => new Date(e.starts_at).getTime() + e.duration_minutes * 60_000 > now).slice(0, 5);
-  const when = new Intl.DateTimeFormat("en-IN", { timeZone: data.events.timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const upcoming = events.events.filter((e) => new Date(e.starts_at).getTime() + e.duration_minutes * 60_000 > now).slice(0, 5);
+  const when = new Intl.DateTimeFormat("en-IN", { timeZone: events.timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   return (
-    <>
-      <LeaderboardWidget sub={sub} initial={data.top} href={`${base}/leaderboard`} />
-      <section aria-labelledby="rail-events" data-rail-events className={`${card} p-4`}>
-        <h2 id="rail-events" className="flex items-center gap-2 text-[15px] font-semibold">
-          <CalendarDays className="size-4 text-[var(--primary)]" aria-hidden="true" /> Upcoming events
-        </h2>
-        {upcoming.length ? (
-          <ul className="mt-2 space-y-1">
-            {upcoming.map((e) => (
-              <li key={`${e.id}-${e.starts_at}`}>
-                <Link href={`${base}/calendar/${e.id}?at=${encodeURIComponent(new Date(e.starts_at).toISOString())}`} className="-mx-1.5 flex min-h-11 flex-col justify-center rounded-lg px-1.5 py-1.5 hover:bg-black/[0.03]">
-                  <span className="truncate text-sm font-medium">{e.title}</span>
-                  <span className="text-xs text-black/55">
-                    {when.format(new Date(e.starts_at))}
-                    {e.kind === "group" ? ` · ${e.community_name}` : ""}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-black/55">No events coming up.</p>
-        )}
-        <Link href={`${base}/calendar`} className="mt-1 -mb-1 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-[13px] font-medium text-[var(--link,#4f46e5)] hover:bg-black/[0.03]">
-          See the calendar
-        </Link>
-      </section>
-    </>
+    <section aria-labelledby="rail-events" data-rail-events className={`${card} p-4`}>
+      <h2 id="rail-events" className="flex items-center gap-2 text-[15px] font-semibold">
+        <CalendarDays className="size-4 text-[var(--primary)]" aria-hidden="true" /> Upcoming events
+      </h2>
+      {upcoming.length ? (
+        <ul className="mt-2 space-y-1">
+          {upcoming.map((e) => (
+            <li key={`${e.id}-${e.starts_at}`}>
+              <Link href={`${base}/calendar/${e.id}?at=${encodeURIComponent(new Date(e.starts_at).toISOString())}`} className="-mx-1.5 flex min-h-11 flex-col justify-center rounded-lg px-1.5 py-1.5 hover:bg-black/[0.03]">
+                <span className="truncate text-sm font-medium">{e.title}</span>
+                <span className="text-xs text-black/55">
+                  {when.format(new Date(e.starts_at))}
+                  {e.kind === "group" ? ` · ${e.community_name}` : ""}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-black/55">No events coming up.</p>
+      )}
+      <Link href={`${base}/calendar`} className="mt-1 -mb-1 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-[13px] font-medium text-[var(--link,#4f46e5)] hover:bg-black/[0.03]">
+        See the calendar
+      </Link>
+    </section>
   );
 }
 
 function RailSkeleton() {
   return (
-    <>
-      {[0, 1].map((i) => (
-        <div key={i} className={`${card} space-y-2.5 p-4`} aria-hidden="true">
-          <div className="h-4 w-32 animate-pulse rounded bg-black/[0.07]" />
-          {[0, 1, 2, 3].map((j) => (
-            <div key={j} className="h-8 animate-pulse rounded-lg bg-black/[0.05]" />
-          ))}
-        </div>
+    <div className={`${card} space-y-2.5 p-4`} aria-hidden="true">
+      <div className="h-4 w-32 animate-pulse rounded bg-black/[0.07]" />
+      {[0, 1, 2, 3].map((j) => (
+        <div key={j} className="h-8 animate-pulse rounded-lg bg-black/[0.05]" />
       ))}
-    </>
+    </div>
   );
 }
 

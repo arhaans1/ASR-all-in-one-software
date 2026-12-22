@@ -170,6 +170,19 @@ export const PORTAL_MEMBERS_MAX = 2000;
 export const PORTAL_MEMBERS_EXPORT_MAX = 10_000;
 
 /**
+ * An everyday member to preview the portal as (docs/COURSES.md "Preview as member"): not the team, not blocked and with no
+ * community role; someone with points first, then the most recently active. Null when there's none.
+ */
+export async function normalPortalMember(tx: UserTx, subAccountId: string): Promise<string | null> {
+  const { members } = await listPortalMembers(tx, subAccountId);
+  const seen = (m: PortalMember) => m.lastActive?.getTime() ?? 0;
+  const [first] = members
+    .filter((m) => !m.team && !m.blocked && !m.roles.length)
+    .sort((a, b) => Number(b.stats.points > 0) - Number(a.stats.points > 0) || seen(b) - seen(a));
+  return first?.contactId ?? null;
+}
+
+/**
  * Everyone in the portal: each contact with active course access or an active group membership, with their courses
  * (and lessons done), groups, progress and when they were last active. Team contacts are included with `team` (the
  * role filter tells them apart). Filters run here; `total` is before them.

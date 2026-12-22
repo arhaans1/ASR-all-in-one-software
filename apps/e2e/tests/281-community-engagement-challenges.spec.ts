@@ -76,7 +76,9 @@ test("engagement: points rules, a challenge with daily tasks, check-ins and the 
   await expect(member.locator("[data-my-points]")).toContainText("Finish a challenge task");
   await expect(member.getByRole("button", { name: "Checked in today" })).toBeVisible();
   // "How to earn" shows the portal's own amounts.
-  await expect(member.getByText("Finish a challenge task").first()).toBeVisible();
+  await member.getByText("Points log").click();
+  await expect(member.locator("[data-my-points]").getByText("Finish a challenge task").first()).toBeVisible();
+  await expect(member.locator("[data-how-to-earn]")).toContainText("Finish a challenge task");
 
   // The team sees the progress and the engagement numbers.
   await page.reload();

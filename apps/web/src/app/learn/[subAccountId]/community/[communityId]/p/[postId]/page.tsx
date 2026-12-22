@@ -1,9 +1,9 @@
-import { communityPost, portalWords, studentCommunityRoles, studentPolls, studentTierBadges, type CommunityPost, type PostExtras, type ReactionSummary, type TierBadge as TierBadgeData } from "@asr/core";
+import { communityPost, portalWords, studentCommunityRoles, studentMemberLevels, studentPolls, studentTierBadges, type CommunityPost, type PostExtras, type ReactionSummary, type TierBadge as TierBadgeData } from "@asr/core";
 import { ArrowLeft, Bell, BellOff, EyeOff, Lock } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { requirePortal } from "../../../../_ui/load";
+import { levelLooksFor, requirePortal } from "../../../../_ui/load";
 import { PortalShell } from "../../../../_ui/shell";
 import { ConfirmSubmit } from "../../../../_ui/confirm-submit";
 import { PortalPoll } from "../../../../_ui/poll";
@@ -11,6 +11,7 @@ import { PersonAvatar } from "../../../../_ui/level";
 import { ModDeleteComment, ModHideComment, ModPostMenu } from "../../../../_ui/moderation";
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
 import { TierBadge } from "../../../../_ui/tier-badge";
+import { MemberLevel } from "../../../../_ui/level-badge";
 import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
 import { ReplyButton, ReplyThread } from "../../../../_ui/reply-thread";
 import { deleteOwnAction, editOwnCommentAction, editOwnPostAction, followPostAction, memberCommentAction, memberReplyAction } from "../../../../actions";
@@ -66,17 +67,20 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
   const { contactId, home, space, color } = await requirePortal(subAccountId);
   const post = (await portalTx((tx) => communityPost(tx, subAccountId, contactId, postId))) as RichPost | null;
   if (!post || post.community_id !== communityId) notFound();
-  const [poll, roles, tiers] = await portalTx(async (tx) => [
+  const { levels: looks } = await levelLooksFor(subAccountId);
+  const [poll, roles, tiers, levels] = await portalTx(async (tx) => [
     (await studentPolls(tx, subAccountId, contactId, [post.id])).get(post.id),
     await studentCommunityRoles(tx, subAccountId, contactId, communityId),
     // Tier badges next to names (docs/COMMUNITY.md "Tiers").
     await studentTierBadges(tx, subAccountId, [post.author.contact_id, ...post.comments.map((c) => c.author.contact_id)]).catch(() => ({}) as Record<string, TierBadgeData>),
+    await studentMemberLevels(tx, subAccountId, [post.author.contact_id, ...post.comments.map((c) => c.author.contact_id)]).catch(() => ({}) as Record<string, number>),
   ] as const);
   const general = space.general?.id === communityId;
   const back = general ? portalHome(base) : `${base}/groups/${communityId}`;
   const badge = (author: { team: boolean; contact_id?: string }) => (
     <>
       <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={portalWords(home.branding).TeamBadge} />
+      <MemberLevel level={author.contact_id ? levels[author.contact_id] : null} looks={looks} />
       <TierBadge badge={author.contact_id ? tiers[author.contact_id] : null} />
     </>
   );

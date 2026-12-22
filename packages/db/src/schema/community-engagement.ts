@@ -176,6 +176,14 @@ export const communityLevels = pgTable(
     unlockMode: text("unlock_mode").notNull().default("points"),
     /** A paid-programme level: only members holding this tier (or a higher one) reach it. Same portal (a trigger). */
     requiredTierId: uuid("required_tier_id").references(() => communityTiers.id, { onDelete: "set null" }),
+    /** A ready-made badge's key (LEVEL_BADGES in core); none: picked by the level's place among the levels. */
+    badge: text("badge"),
+    /** The team's own badge image, shown instead of the ready-made one. */
+    badgeImageUrl: text("badge_image_url"),
+    /** One or two sentences members read on the level's card. */
+    description: text("description"),
+    /** What reaching the level gives ("A free 1:1 call"). */
+    reward: text("reward"),
     ...timestamps,
   },
   (t) => [
@@ -189,6 +197,10 @@ export const communityLevels = pgTable(
     check("community_levels_name_check", sql`char_length(btrim(${t.name})) between 1 and 40`),
     check("community_levels_icon_check", sql`${t.icon} is null or char_length(${t.icon}) between 1 and 40`),
     check("community_levels_points_check", sql`${t.minPoints} between 0 and 100000000 and (${t.level} > 1 or ${t.minPoints} = 0)`),
+    check("community_levels_badge_check", sql`${t.badge} is null or ${t.badge} ~ '^[a-z0-9_]{1,30}$'`),
+    check("community_levels_badge_image_check", sql`${t.badgeImageUrl} is null or (${t.badgeImageUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.badgeImageUrl}) <= 1000)`),
+    check("community_levels_description_check", sql`${t.description} is null or char_length(${t.description}) <= 200`),
+    check("community_levels_reward_check", sql`${t.reward} is null or char_length(${t.reward}) <= 120`),
   ],
 );
 

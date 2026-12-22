@@ -1,12 +1,13 @@
 "use client";
 
-import type { StudentBadge } from "@asr/core";
-import { Award, Share2, Sparkles, X } from "lucide-react";
+import type { StudentEngagement } from "@asr/core";
+import { Award, Gift, Share2, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LevelBadge } from "../level-badge";
 import { celebratedAction, engagementPulseAction } from "./actions";
 import { eCard, eMuted, ePrimary, eSecondary } from "./styles";
 
-type Celebration = { level: { level: number; name: string; icon: string | null } | null; badges: StudentBadge[] };
+type Celebration = StudentEngagement["celebrate"];
 type Toast = { id: number; text: string };
 
 /** A level's or badge's icon when it's an emoji (Lucide names would pull every icon into the page). */
@@ -24,6 +25,7 @@ const CONFETTI = ["var(--primary)", "var(--secondary)", "var(--medal-gold, #d4a0
 export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: string }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [celebration, setCelebration] = useState<Celebration | null>(null);
+  const [levelsTotal, setLevelsTotal] = useState(1);
   const [confetti, setConfetti] = useState(false);
   const [copied, setCopied] = useState(false);
   const owner = useRef(false);
@@ -59,6 +61,7 @@ export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: stri
       if (prev !== null && Number.isFinite(prev) && r.points > prev) toast(`+${r.points - prev} ${r.points - prev === 1 ? "point" : "points"}`);
       const c = r.celebrate;
       if (c && (c.level || c.badges.length)) {
+        setLevelsTotal(r.levelsTotal);
         setCelebration(c);
         const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         if (!still) {
@@ -148,19 +151,34 @@ export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: stri
               <button type="button" aria-label="Close" onClick={() => setCelebration(null)} className="absolute top-2 right-2 flex size-11 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-alt)]">
                 <X className="size-5" aria-hidden="true" />
               </button>
-              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
-                {celebration.level ? (
-                  <span aria-hidden="true" className="text-2xl font-bold">{emoji(celebration.level.icon) ?? celebration.level.level}</span>
-                ) : emoji(celebration.badges[0]?.icon) ? (
-                  <span aria-hidden="true" className="text-3xl">{emoji(celebration.badges[0]?.icon)}</span>
-                ) : (
-                  <Award className="size-8" aria-hidden="true" />
-                )}
-              </span>
+              {celebration.level ? (
+                <span className="mx-auto flex size-40 items-center justify-center rounded-full motion-safe:animate-[asr-badge_500ms_cubic-bezier(.2,1.4,.4,1)]" style={{ background: "radial-gradient(circle, var(--primary-soft) 0%, transparent 72%)" }}>
+                  <LevelBadge
+                    level={celebration.level.level}
+                    look={{ name: celebration.level.name, badge: celebration.level.badge ?? null, badge_image_url: celebration.level.badge_image_url ?? null }}
+                    total={Math.max(levelsTotal, celebration.level.level)}
+                    size={136}
+                    decorative
+                  />
+                </span>
+              ) : (
+                <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
+                  {emoji(celebration.badges[0]?.icon) ? (
+                    <span aria-hidden="true" className="text-3xl">{emoji(celebration.badges[0]?.icon)}</span>
+                  ) : (
+                    <Award className="size-8" aria-hidden="true" />
+                  )}
+                </span>
+              )}
               <h2 id="celebration-title" className="mt-4 text-xl font-bold leading-snug">
                 {celebration.level ? "You levelled up!" : "You earned a badge!"}
               </h2>
               <p className="mt-1 font-semibold text-[var(--primary)]">{title}</p>
+              {celebration.level?.reward ? (
+                <p className="mx-auto mt-3 flex w-fit max-w-full items-start gap-2 rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] px-3 py-2 text-left text-sm font-medium">
+                  <Gift className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> <span className="min-w-0 break-words">You unlocked: {celebration.level.reward}</span>
+                </p>
+              ) : null}
               {celebration.badges.length > (celebration.level ? 0 : 1) ? (
                 <ul className="mt-3 flex flex-wrap justify-center gap-1.5">
                   {celebration.badges.slice(celebration.level ? 0 : 1).map((b) => (
@@ -183,7 +201,7 @@ export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: stri
           )}
         </div>
       ) : null}
-      <style>{`@keyframes asr-confetti{to{transform:translateY(105vh) rotate(540deg);opacity:.9}}@keyframes asr-toast{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){[data-points-toast],[data-celebration]{animation:none!important}}`}</style>
+      <style>{`@keyframes asr-confetti{to{transform:translateY(105vh) rotate(540deg);opacity:.9}}@keyframes asr-toast{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@keyframes asr-badge{from{opacity:0;transform:scale(.6) rotate(-8deg)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){[data-points-toast],[data-celebration]{animation:none!important}}`}</style>
     </>
   );
 }

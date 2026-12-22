@@ -29,6 +29,7 @@ import {
   listCommunityTeamMembers,
   listCommunityTeams,
   moderationQueue,
+  railItems,
 } from "@asr/core";
 import { Award, Flag, Inbox, Trophy, Users } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -62,13 +63,17 @@ import {
   eventLiveAction,
   levelsAction,
   pointsRulesAction,
+  railAction,
   resetLevelsAction,
   revokeBadgeAction,
   teamAction,
   teamMembersAction,
   widgetsAction,
 } from "./actions";
+import { LevelBadge } from "@/app/learn/[subAccountId]/_ui/level-badge";
+import { LevelBadgeField } from "./level-look";
 import { LevelStepForm } from "./level-step-form";
+import { RailOrder } from "./rail-order";
 
 export const metadata = { title: "Engagement · Courses & Community" };
 
@@ -470,42 +475,55 @@ function LevelsTab({
         />
         <CardBody>
           <ActionForm action={levelsAction.bind(null, sub)} className="space-y-3">
-            <div className="grid gap-2" data-testid="levels">
-              <div className="hidden grid-cols-[3rem_1fr_7rem_9rem_10rem] gap-2 text-xs font-medium text-muted sm:grid">
-                <span />
-                <span>Name</span>
-                <span>Points</span>
-                <span>Unlocks by</span>
-                <span>Only for tier</span>
-              </div>
-              {rows.map((l, i) => (
-                <div key={i} className="grid grid-cols-[3rem_1fr_7rem] items-center gap-2 sm:grid-cols-[3rem_1fr_7rem_9rem_10rem]">
-                  <span className="text-sm text-muted">#{i + 1}</span>
-                  <Input name={`name_${i + 1}`} defaultValue={l?.name ?? ""} placeholder={i === 0 ? "Newcomer" : "Leave empty to skip"} maxLength={40} aria-label={`Level ${i + 1} name`} />
-                  <Input type="number" name={`min_${i + 1}`} defaultValue={l ? l.minPoints : ""} min={0} readOnly={i === 0} placeholder="Points" aria-label={`Level ${i + 1} points`} />
-                  {i === 0 ? (
-                    <span className="hidden text-xs text-muted sm:block">Everyone starts here</span>
-                  ) : (
-                    <Select name={`mode_${i + 1}`} defaultValue={l?.unlockMode ?? "points"} aria-label={`Level ${i + 1} unlocks by`}>
-                      {LEVEL_UNLOCK_MODES.map((m) => (
-                        <option key={m} value={m}>
-                          {LEVEL_UNLOCK_MODE_LABELS[m]}
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                  {i === 0 ? null : (
-                    <Select name={`tier_${i + 1}`} defaultValue={l?.requiredTierId ?? ""} aria-label={`Level ${i + 1} only for tier`}>
-                      <option value="">Anyone</option>
-                      {stepPickers.tiers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </div>
-              ))}
+            <div className="grid gap-3" data-testid="levels">
+              {rows.map((l, i) => {
+                const n = i + 1;
+                return (
+                  <div key={i} data-level-row={n} className="rounded-lg border border-line p-3">
+                    <div className="grid grid-cols-[3rem_1fr_7rem] items-center gap-2 sm:grid-cols-[3rem_1fr_7rem_9rem_10rem]">
+                      <span className="flex items-center gap-1 text-sm text-muted">
+                        {l ? <LevelBadge level={n} look={{ name: l.name, badge: l.badge, badge_image_url: l.badgeImageUrl }} total={levels.levels.length} size={40} decorative /> : `#${n}`}
+                      </span>
+                      <Input name={`name_${n}`} defaultValue={l?.name ?? ""} placeholder={i === 0 ? "Newcomer" : "Leave empty to skip"} maxLength={40} aria-label={`Level ${n} name`} />
+                      <Input type="number" name={`min_${n}`} defaultValue={l ? l.minPoints : ""} min={0} readOnly={i === 0} placeholder="Points" aria-label={`Level ${n} points`} />
+                      {i === 0 ? (
+                        <span className="hidden text-xs text-muted sm:block">Everyone starts here</span>
+                      ) : (
+                        <Select name={`mode_${n}`} defaultValue={l?.unlockMode ?? "points"} aria-label={`Level ${n} unlocks by`}>
+                          {LEVEL_UNLOCK_MODES.map((m) => (
+                            <option key={m} value={m}>
+                              {LEVEL_UNLOCK_MODE_LABELS[m]}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                      {i === 0 ? null : (
+                        <Select name={`tier_${n}`} defaultValue={l?.requiredTierId ?? ""} aria-label={`Level ${n} only for tier`}>
+                          <option value="">Anyone</option>
+                          {stepPickers.tiers.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </div>
+                    {l ? (
+                      <details className="mt-2">
+                        <summary className="cursor-pointer text-sm font-medium text-ink">Badge, icon, description and reward</summary>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          <Field label="Icon" name={`icon_${n}`} id={`level-icon-${n}`} maxLength={60} defaultValue={l.icon ?? ""} placeholder="An emoji, or a Lucide name like rocket" />
+                          <Field label="Reward" name={`reward_${n}`} id={`level-reward-${n}`} maxLength={120} defaultValue={l.reward ?? ""} placeholder="A free 1:1 call" />
+                          <div className="sm:col-span-2">
+                            <Field label="Description" name={`description_${n}`} id={`level-description-${n}`} maxLength={200} defaultValue={l.description ?? ""} placeholder="What this level is about, in a line" />
+                          </div>
+                          <LevelBadgeField level={n} total={levels.levels.length} look={{ level: n, name: l.name, icon: l.icon, badge: l.badge, badge_image_url: l.badgeImageUrl }} />
+                        </div>
+                      </details>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
             <SubmitButton>Save levels</SubmitButton>
           </ActionForm>
@@ -1068,29 +1086,40 @@ function AttendancePanel({
 function WidgetsTab({ sub, widgets }: { sub: string; widgets: Awaited<ReturnType<typeof getEngagementSettings>>["widgets"] }) {
   const hero = widgets.hero ?? {};
   return (
-    <Card>
-      <CardHeader title="Feed widgets" description="Blocks shown above the community feed: a banner, a countdown to the next live session and the next events." />
-      <CardBody>
-        <ActionForm action={widgetsAction.bind(null, sub)} className="grid gap-3 sm:grid-cols-2">
-          <Checkbox name="heroEnabled" defaultChecked={!!hero.enabled} label="Show a banner" className="sm:col-span-2" />
-          <Field label="Banner title" name="heroTitle" maxLength={80} defaultValue={hero.title ?? ""} />
-          <Field label="Banner image link" name="heroImageUrl" type="url" defaultValue={hero.imageUrl ?? ""} placeholder="https://…" />
-          <div className="sm:col-span-2">
-            <label htmlFor="heroBody" className="mb-1.5 block text-sm font-medium text-ink">
-              Banner text
-            </label>
-            <Textarea id="heroBody" name="heroBody" rows={2} maxLength={300} defaultValue={hero.body ?? ""} />
-          </div>
-          <Field label="Button text" name="heroCtaLabel" maxLength={40} defaultValue={hero.ctaLabel ?? ""} placeholder="Join the challenge" />
-          <Field label="Button link" name="heroCtaUrl" defaultValue={hero.ctaUrl ?? ""} placeholder="/challenges or https://…" />
-          <Checkbox name="countdownEnabled" defaultChecked={!!widgets.countdown?.enabled} label="Count down to the next YouTube live session" className="sm:col-span-2" />
-          <Checkbox name="eventsEnabled" defaultChecked={!!widgets.events?.enabled} label="Show the next events as a row of cards" className="sm:col-span-2" />
-          <div className="sm:col-span-2">
-            <SubmitButton>Save widgets</SubmitButton>
-          </div>
-        </ActionForm>
-      </CardBody>
-    </Card>
+    <div className="grid gap-6">
+      <Card>
+        <CardHeader title="Right rail" description="The boxes beside the community feed (under it on phones), top to bottom. Untick one to hide it for everyone." />
+        <CardBody>
+          <ActionForm action={railAction.bind(null, sub)} className="space-y-3">
+            <RailOrder initial={railItems(widgets.rail)} />
+            <SubmitButton>Save right rail</SubmitButton>
+          </ActionForm>
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader title="Feed widgets" description="Blocks shown above the community feed: a banner, a countdown to the next live session and the next events." />
+        <CardBody>
+          <ActionForm action={widgetsAction.bind(null, sub)} className="grid gap-3 sm:grid-cols-2">
+            <Checkbox name="heroEnabled" defaultChecked={!!hero.enabled} label="Show a banner" className="sm:col-span-2" />
+            <Field label="Banner title" name="heroTitle" maxLength={80} defaultValue={hero.title ?? ""} />
+            <Field label="Banner image link" name="heroImageUrl" type="url" defaultValue={hero.imageUrl ?? ""} placeholder="https://…" />
+            <div className="sm:col-span-2">
+              <label htmlFor="heroBody" className="mb-1.5 block text-sm font-medium text-ink">
+                Banner text
+              </label>
+              <Textarea id="heroBody" name="heroBody" rows={2} maxLength={300} defaultValue={hero.body ?? ""} />
+            </div>
+            <Field label="Button text" name="heroCtaLabel" maxLength={40} defaultValue={hero.ctaLabel ?? ""} placeholder="Join the challenge" />
+            <Field label="Button link" name="heroCtaUrl" defaultValue={hero.ctaUrl ?? ""} placeholder="/challenges or https://…" />
+            <Checkbox name="countdownEnabled" defaultChecked={!!widgets.countdown?.enabled} label="Count down to the next YouTube live session" className="sm:col-span-2" />
+            <Checkbox name="eventsEnabled" defaultChecked={!!widgets.events?.enabled} label="Show the next events as a row of cards" className="sm:col-span-2" />
+            <div className="sm:col-span-2">
+              <SubmitButton>Save widgets</SubmitButton>
+            </div>
+          </ActionForm>
+        </CardBody>
+      </Card>
+    </div>
   );
 }
 

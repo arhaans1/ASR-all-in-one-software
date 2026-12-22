@@ -161,7 +161,7 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Calendar**: upcoming events.
 - **Members**: everyone in the main community, your team too, like Skool's directory (see "The Members tab" below).
 - **Chats** (when member chat is on).
-- **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
+- **Leaderboard**: their progress and what to do next, every level with how to unlock it and who is on it, and all members ranked for all time, this month or this week, with a search.
 
 At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (photo, headline, bio, location, links and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
 
@@ -193,6 +193,12 @@ Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **He
 | A finished lesson | 1 |
 
 Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time points. Your team's posts and comments don't score. Deleting a post or unliking takes its points away. Courses can unlock for free at a level (see [Courses](/help/courses)).
+
+In **Engagement → Levels & badges** you can give each level its own name, icon, badge (pick a ready-made one or use your own image), a short description and a reward. Members see the badge next to people's names and a big one when they level up.
+
+The boxes to the right of the feed (about, leaderboard, continue learning, groups, events) are yours to arrange: open **Engagement → Feed widgets → Right rail**, move them up or down, or untick one to hide it.
+
+To see the community as a member does, open your portal and click the **eye** at the top (**Preview as member**). Nothing you do there is saved. **Exit preview** at the bottom brings you back.
 
 ### Notifications and emails
 

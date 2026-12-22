@@ -1,5 +1,5 @@
 import "server-only";
-import { accountMergeDetails, studentApps, ensurePortalCommunity, portalShell, studentGrowthNav, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, portalLevelLooks, railItems, type LevelLook, type RailItem, studentApps, ensurePortalCommunity, portalShell, studentGrowthNav, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
@@ -154,4 +154,15 @@ export const growthNavFor = cache(async function growthNavFor(sub: string): Prom
   const viewer = await portalViewer(sub);
   if (!viewer) return off;
   return portalTx((tx) => studentGrowthNav(tx, sub, viewer.contactId)).catch(() => off);
+});
+
+/**
+ * The portal's levels as they look (names, icons, badges) and its right rail's boxes, for badges beside names and the
+ * feed's rail. Once per request; never blocks a page (no badges, the rail in its default order, on failure).
+ */
+export const levelLooksFor = cache(async function levelLooksFor(sub: string): Promise<{ levels: LevelLook[]; rail: RailItem[] }> {
+  return portalTx((tx) => portalLevelLooks(tx, sub)).catch((error) => {
+    console.error("portal levels failed", error);
+    return { levels: [], rail: railItems(null) };
+  });
 });
