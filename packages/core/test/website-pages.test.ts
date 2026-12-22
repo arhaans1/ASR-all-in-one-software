@@ -2,7 +2,7 @@ import { withUser, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, createWebsite, createWebsitePage, getWebsite, publishPage, savePageQuickSettings, websiteStats } from "../src";
+import { addDomain, createAgency, createSubAccount, createWebsite, createWebsitePage, getWebsite, listDomains, primarySiteDomain, publishPage, savePageQuickSettings, setDomainStatus, updateWebsite, websiteStats } from "../src";
 
 let t: TestDb;
 let owner: string;
@@ -57,5 +57,19 @@ describe("website pages", () => {
     expect(s.visitors).toBe(2);
     expect(s.byDay).toHaveLength(30);
     expect(s.byPage[0]).toMatchObject({ pageId: home.id, views: 3 });
+  });
+
+  it("goes on a site domain, never on the member portal's domain", async () => {
+    const portal = await as((tx) => addDomain(tx, scope(), "community.example.in", null, "portal"));
+    const domain = await as((tx) => addDomain(tx, scope(), "example.in"));
+    for (const d of [portal, domain]) await as((tx) => setDomainStatus(tx, sub, d.id, { status: "active", detail: null, records: [] }));
+    const list = await as((tx) => listDomains(tx, sub));
+    expect(list.map((d) => d.hostname)).toEqual(["community.example.in", "example.in"]);
+    expect(primarySiteDomain(list)!.id).toBe(domain.id);
+
+    await expect(as((tx) => createWebsite(tx, scope(), { name: "On the portal", domainId: portal.id }))).rejects.toThrow(/member portal/);
+    const site = await as((tx) => createWebsite(tx, scope(), { name: "Main site", domainId: domain.id }));
+    await expect(as((tx) => updateWebsite(tx, sub, site, { domainId: portal.id }))).rejects.toThrow(/member portal/);
+    expect((await as((tx) => getWebsite(tx, sub, site)))!.domain).toBe("example.in");
   });
 });

@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, checkoutLinkOn, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, checkoutLinkOn, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -483,7 +483,7 @@ async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subA
   );
   return (
     <div className="max-w-3xl space-y-6">
-      <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />
+      <TrackingDomainNote subAccountId={subAccountId} hasDomain={!!primarySiteDomain(domains)} />
       <Card>
         <CardHeader
           title="Funnel tracking"
@@ -593,7 +593,8 @@ async function StepsTab({ data, subAccountId, funnel: f, origin, admin, editorSt
   const { stats, details, others, domains, datasets, site, canCode } = await data;
   const statBy = new Map(stats.steps.map((s) => [s.stepId, s]));
   const infoBy = new Map(details.map((d) => [d.stepId, d]));
-  const domain = domains.find((d) => d.status === "active") ?? null;
+  // Never a portal domain: page addresses there open the member portal's sign-in.
+  const domain = primarySiteDomain(domains, editorSteps.map((s) => s.pageId));
   // The funnel's own dataset, else the site's; a switch nobody touched is on when there's a dataset.
   const ownDataset = !!f.settings.metaDatasetId;
   const datasetId = f.settings.metaDatasetId || site?.metaDatasetId || "";
@@ -604,7 +605,7 @@ async function StepsTab({ data, subAccountId, funnel: f, origin, admin, editorSt
     const d = infoBy.get(s.id);
     return {
       ...s,
-      liveUrl: s.slug ? (domain ? `https://${domain.hostname}/${domain.homePageId && domain.homePageId === s.pageId ? "" : s.slug}` : `${origin}/p/${subAccountId}/${s.slug}`) : null,
+      liveUrl: s.slug ? pageLiveUrl(domain, { origin, subAccountId, pageId: s.pageId, slug: s.slug }) : null,
       views: st?.views ?? null,
       uniques: st?.uniques ?? null,
       optIns: st?.optIns ?? null,

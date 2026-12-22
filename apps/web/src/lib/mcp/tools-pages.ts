@@ -66,6 +66,7 @@ import {
   savePageContent,
   setPageSeo,
   setPageFonts,
+  siteDomains,
   getFunnelLook,
   setFunnelLook,
   storedThemeSchema,
@@ -98,9 +99,9 @@ const pageBody = aiPageSchema.omit({ title: true }).extend({ theme: storedThemeS
 /** Pages & funnels: build pages from typed sections, then publish. */
 export function pageTools(tool: ToolFn, ctx: McpCtx) {
   const urls = (sub: string) => ({ editor: (id: string) => `${ctx.origin}/s/${sub}/pages/${id}`, live: (slug: string) => `${ctx.origin}/p/${sub}/${slug}` });
-  /** The page's addresses on the account's connected domains that are live (the domain's home page at /). */
+  /** The page's addresses on the account's connected site domains that are live (never a portal domain's; the domain's home page at /). */
   const domainUrls = async (tx: Parameters<Parameters<McpCtx["as"]>[0]>[0], sub: string, pageId: string, slug: string) =>
-    (await listDomains(tx, sub)).filter((d) => d.status === "active").map((d) => `https://${d.hostname}/${d.homePageId === pageId ? "" : slug}`);
+    siteDomains(await listDomains(tx, sub)).filter((d) => d.status === "active").map((d) => `https://${d.hostname}/${d.homePageId === pageId ? "" : slug}`);
 
   tool(
     "get_brand_kit",
@@ -992,7 +993,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     ctx.as(async (tx) => {
       const f = await getFunnel(tx, sub, funnelId);
       if (!f) throw new UserFacingError("No funnel with that id.");
-      const live = await listDomains(tx, sub).then((ds) => ds.filter((d) => d.status === "active"));
+      const live = await listDomains(tx, sub).then((ds) => siteDomains(ds).filter((d) => d.status === "active"));
       return {
         funnel: { id: f.id, name: f.name, status: f.status },
         steps: f.steps.map((s, i) => ({

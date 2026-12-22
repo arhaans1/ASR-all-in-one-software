@@ -30,6 +30,8 @@ import {
   listFolders,
   listWebsites,
   moveToFolder,
+  pageLiveUrl,
+  primarySiteDomain,
   publishWebsite,
   removePageFromWebsite,
   renameFolder,
@@ -430,7 +432,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
         const [details, stats, domains] = [await funnelStepDetails(tx, sub, funnel_id), await funnelStats(tx, sub, funnel_id, 30), await listDomains(tx, sub).catch(() => [])];
         const d = details.find((x) => x.stepId === step_id)!;
         const st = stats.steps.find((x) => x.stepId === step_id);
-        const domain = domains.find((x) => x.status === "active");
+        const domain = primarySiteDomain(domains, f.steps.map((x) => x.pageId));
         const appUrl = s.slug ? `${ctx.origin}/p/${sub}/${s.slug}` : null;
         return {
           id: s.id,
@@ -441,7 +443,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
           pageId: s.pageId,
           slug: s.slug,
           status: s.kind !== "page" ? null : !s.publishedAt ? "draft" : d.changed ? "unpublished_changes" : "published",
-          liveUrl: s.slug ? (domain ? `https://${domain.hostname}/${domain.homePageId === s.pageId ? "" : s.slug}` : appUrl) : (s.url ?? null),
+          liveUrl: s.slug ? pageLiveUrl(domain, { origin: ctx.origin, subAccountId: sub, pageId: s.pageId, slug: s.slug }) : (s.url ?? null),
           appUrl,
           previewUrl: s.pageId ? `${ctx.origin}/preview/${sub}/${s.pageId}` : null,
           editUrl: s.pageId ? `${ctx.origin}/s/${sub}/pages/${s.pageId}` : null,

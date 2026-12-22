@@ -322,8 +322,9 @@ async function websiteRow(tx: UserTx, subAccountId: string, websiteId: string) {
 }
 
 async function domainIn(tx: UserTx, subAccountId: string, domainId: string) {
-  const [d] = await tx.select({ id: domains.id, hostname: domains.hostname }).from(domains).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+  const [d] = await tx.select({ id: domains.id, hostname: domains.hostname, purpose: domains.purpose }).from(domains).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
   if (!d) throw new UserFacingError("That domain isn't connected to this client account (add it under Domains first).");
+  if (d.purpose === "portal") throw new UserFacingError(`${d.hostname} opens your member portal, so a website can't use it. Choose another domain.`);
   return d;
 }
 

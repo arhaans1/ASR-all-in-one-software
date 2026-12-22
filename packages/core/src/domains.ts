@@ -54,6 +54,7 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
       purpose: domains.purpose,
       /** A portal domain's portal (docs/MULTI-PORTAL.md); null for site domains. */
       portalId: domains.portalId,
+      createdAt: domains.createdAt,
     })
     .from(domains)
     .leftJoin(pages, eq(pages.id, domains.homePageId))
@@ -63,6 +64,30 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
 
 /** What a domain serves: the account's pages and websites, or its member portal (docs/COURSES.md "Portal domain"). */
 export type DomainPurpose = "site" | "portal";
+
+type ListedDomain = Pick<Awaited<ReturnType<typeof listDomains>>[number], "hostname" | "status" | "homePageId" | "purpose" | "createdAt">;
+
+/** The domains that serve pages and websites: a portal domain only serves the member portal (a page's address there goes to its sign-in). */
+export function siteDomains<T extends { purpose: string }>(list: readonly T[]): T[] {
+  return list.filter((d) => d.purpose !== "portal");
+}
+
+/**
+ * The domain to show pages' live addresses on: an active site domain whose home page is one of `pageIds` (e.g. a funnel's
+ * pages), else the oldest active site domain (then by hostname), in the order of app.page_live_host. Null: none.
+ */
+export function primarySiteDomain<T extends ListedDomain>(list: readonly T[], pageIds: readonly (string | null | undefined)[] = []): T | null {
+  const home = (d: T) => (d.homePageId && pageIds.includes(d.homePageId) ? 0 : 1);
+  const active = siteDomains(list).filter((d) => d.status === "active");
+  active.sort((a, b) => home(a) - home(b) || a.createdAt.getTime() - b.createdAt.getTime() || (a.hostname < b.hostname ? -1 : 1));
+  return active[0] ?? null;
+}
+
+/** A page's live address: on the domain (its home page at /), else on the app's address (/p/<account>/<slug>). */
+export function pageLiveUrl(domain: Pick<ListedDomain, "hostname" | "homePageId"> | null, page: { origin: string; subAccountId: string; pageId: string | null; slug: string }): string {
+  if (!domain) return `${page.origin}/p/${page.subAccountId}/${page.slug}`;
+  return `https://${domain.hostname}/${domain.homePageId && domain.homePageId === page.pageId ? "" : page.slug}`;
+}
 
 function rethrow(error: unknown): never {
   if (isUniqueViolation(error)) {

@@ -1,4 +1,4 @@
-import { canManage, listDomains, listFolders, listFunnelCopyTargets, listWebsites } from "@asr/core";
+import { canManage, listDomains, listFolders, listFunnelCopyTargets, listWebsites, siteDomains } from "@asr/core";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { WebsitesBrowser } from "./websites-browser";
@@ -30,7 +30,7 @@ export default async function WebsitesPage({ params }: { params: Promise<{ subAc
         edit={canManage(ctx.level)}
         websites={sites.map((s) => ({ ...s, updatedAt: s.updatedAt.toISOString() }))}
         folders={folders.map((f) => ({ id: f.id, name: f.name, count: f.count }))}
-        domains={domains.filter((d) => !used.has(d.hostname)).map((d) => ({ id: d.id, hostname: d.hostname }))}
+        domains={siteDomains(domains).filter((d) => !used.has(d.hostname)).map((d) => ({ id: d.id, hostname: d.hostname }))}
         copyTargets={copyTargets}
       />
     </>

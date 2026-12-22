@@ -1763,6 +1763,8 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
 - **Portal domains** (docs/COURSES.md "Portal domain"): a domain with `purpose = 'portal'` serves the member portal. Its
   cached copy is a 307 to `/login` (signed-out visitors); members carry `asr_learn` (path `/` there), which sends their
   visits through the proxy, and `/api/site-route` answers `portal: true` so the proxy rewrites them to `/learn/<account>/…`.
+  Pages' addresses are never shown on one: `siteDomains` leaves them out and `primarySiteDomain` picks the domain for a
+  funnel's Steps tab and `get_funnel_step` (`packages/core/src/domains.ts`); a website can't be put on one.
 - **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), signed-in members on a
   portal domain (cookie `asr_learn`), a thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
   posts (`next-action`), anyone signed in to the app, every other path (`/f/…`, `/pay/…`, `/robots.txt`…) and slugs that
