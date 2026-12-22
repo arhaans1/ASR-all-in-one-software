@@ -38,7 +38,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { portalBase, portalHome } from "@/lib/portal-base";
-import { currentStudent, portalService } from "@/lib/learn";
+import { currentStudent, portalService, portalTx, portalViewer } from "@/lib/learn";
 
 /**
  * The member portal's Community Phase 2 actions (docs/COMMUNITY.md "Rich posts"): rich posts with several images and
@@ -50,6 +50,12 @@ async function member(subAccountId: string) {
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   return contactId;
+}
+/** For actions that only read: a team member's preview too (portalTx rolls back whatever a read records). */
+async function reader(subAccountId: string) {
+  const viewer = await portalViewer(subAccountId);
+  if (!viewer) redirect(portalHome(await portalBase(subAccountId)));
+  return viewer.contactId;
 }
 const refresh = (subAccountId: string) => revalidatePath(`/learn/${subAccountId}`, "layout");
 const fail = (error: unknown, what: string) => {
@@ -192,8 +198,8 @@ export async function reactAction(subAccountId: string, target: { type: "post" |
 }
 
 export async function reactorsAction(subAccountId: string, target: { type: "post" | "comment"; id: string }): Promise<Reactor[]> {
-  const contactId = await member(subAccountId);
-  return portalService((tx) => reactors(tx, subAccountId, contactId, { type: target?.type === "comment" ? "comment" : "post", id: String(target?.id ?? "") }));
+  const contactId = await reader(subAccountId);
+  return portalTx((tx) => reactors(tx, subAccountId, contactId, { type: target?.type === "comment" ? "comment" : "post", id: String(target?.id ?? "") }));
 }
 
 export async function savePostAction(subAccountId: string, postId: string, saved: boolean): Promise<{ saved: boolean } | { error: string }> {
@@ -263,9 +269,9 @@ export async function modResolveReportAction(subAccountId: string, reportId: str
 
 /** A 10-minute link to a post's file, only after the member's own read of the post showed it to them. */
 export async function postFileLinkAction(subAccountId: string, mediaId: string): Promise<{ url: string } | { error: string }> {
-  const contactId = await member(subAccountId);
+  const contactId = await reader(subAccountId);
   try {
-    const file = await portalService((tx) => postFile(tx, subAccountId, contactId, mediaId));
+    const file = await portalTx((tx) => postFile(tx, subAccountId, contactId, mediaId));
     if (!file) throw new UserFacingError("That file is gone, or you can't open it.");
     return { url: await communityFileStore().signedUrl(file.path, 600, file.name) };
   } catch (error) {

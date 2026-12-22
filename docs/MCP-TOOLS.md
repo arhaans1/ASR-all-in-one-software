@@ -1638,7 +1638,7 @@ managing the account, and are recorded in the activity log.
 | `publish_community_app` / `set_community_app_status` | Publish (needs HTML or JS), archive or back to draft. |
 | `set_community_app_tiers` | Which tiers open the app (a tier or higher; none: everyone with access). |
 | `list_community_app_state` / `list_community_app_events` | Members' saved state, and events with totals (filter by member, event, dates). Read-only. |
-| `get_community_feed_widgets` / `set_community_feed_widgets` | Hero banner, live countdown, events carousel, the right rail's boxes in order with show or hide (`rail`), the replay channel, the Recordings page and daily check-ins. |
+| `get_community_feed_widgets` / `set_community_feed_widgets` | The boxes on the right side of the feed, always listed in order as `right_rail` (`about`, `leaderboard`, `learning`, `groups`, `events`, `checklist`); set with `right_rail: { show: [], hide: [], order: [] }`, which leaves boxes you don't name as they are. Also the hero banner, live countdown, events carousel, the replay channel, the Recordings page and daily check-ins. The older `widgets.rail` (the whole list) still works. |
 | `get_community_engagement_analytics` / `get_upgrade_funnel_analytics` | Engagement over the last days, and the upgrade funnel (locked content → Upgrade page → checkout → bought) by tier. |
 | `list_community_moderation_queue` | Posts waiting for approval and open reports, oldest first. |
 

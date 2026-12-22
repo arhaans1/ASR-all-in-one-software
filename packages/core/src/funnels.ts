@@ -606,7 +606,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
  */
 export async function updateFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, changes: FunnelSettingsPatch, opts: { confirmAutomationChanges?: boolean } = {}): Promise<{ automations: AutomationsReport }> {
   const patch = definedOnly(funnelSettingsPatchSchema.parse(changes));
-  const [f] = await tx.select({ settings: funnels.settings }).from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
+  // Locked while it changes, so two changes at once both keep what the other saved.
+  const [f] = await tx.select({ settings: funnels.settings }).from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId))).for("update");
   if (!f) throw new UserFacingError("No funnel with that id.");
   if (!Object.keys(patch).length) return { automations: emptyAutomationsReport() };
   return saveFunnelSettings(tx, scope, funnelId, { ...parseFunnelSettings(f.settings), ...patch }, opts);

@@ -20,8 +20,7 @@ import {
 
 // The sample member (docs/COURSES.md "Preview as member"): what "A normal member" shows before a portal has any, so the
 // team can check My progress, levels, badges and points before launch. Made in memory from the portal's own levels,
-// badges and rules (read as the team member, RLS). There's no contact behind it: nothing here writes, and no list,
-// count or ranking can hold it.
+// badges and rules (read as the team member, RLS). Nothing here writes; what it can open is community-sample-access.ts.
 
 export type SampleSetup = {
   portalId: string;
