@@ -173,6 +173,25 @@ export function driveIdOf(input: string): { id: string; resourceKey?: string } |
 
 export type DriveApi = ReturnType<typeof driveApi>;
 
+/** Ends a download when nothing arrives for a while, however long the whole of it takes. */
+function idleTimer(ms: number) {
+  let stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop.abort(new Error("nothing arrived")), ms);
+  };
+  return {
+    start() {
+      stop = new AbortController();
+      arm();
+      return stop.signal;
+    },
+    arm,
+    end: () => clearTimeout(timer),
+  };
+}
+
 /** Drive with one person's connection. Busy answers (429, 5xx, "rate limit") are tried again with growing pauses. */
 export function driveApi(getToken: (fresh: boolean) => Promise<string>, deps: { fetch?: Fetch; sleep?: (ms: number) => Promise<void>; tries?: number } = {}) {
   const f = deps.fetch ?? fetch;
@@ -187,7 +206,7 @@ export function driveApi(getToken: (fresh: boolean) => Promise<string>, deps: { 
     return file;
   };
 
-  async function call(url: string, opts: { id?: string; range?: string; timeout?: number; signal?: AbortSignal } = {}): Promise<Response> {
+  async function call(url: string, opts: { id?: string; range?: string; timeout?: number; idle?: ReturnType<typeof idleTimer>; signal?: AbortSignal } = {}): Promise<Response> {
     let fresh = false;
     for (let attempt = 1; ; attempt++) {
       opts.signal?.throwIfAborted();
@@ -197,7 +216,7 @@ export function driveApi(getToken: (fresh: boolean) => Promise<string>, deps: { 
         const key = opts.id && keys.get(opts.id);
         if (key) headers["x-goog-drive-resource-keys"] = `${opts.id}/${key}`;
         if (opts.range) headers.range = opts.range;
-        const timeout = AbortSignal.timeout(opts.timeout ?? 60_000);
+        const timeout = opts.idle ? opts.idle.start() : AbortSignal.timeout(opts.timeout ?? 60_000);
         res = await f(url, { headers, signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout });
       } catch (error) {
         if (error instanceof DriveError && error.code !== "busy") throw error;
@@ -254,28 +273,43 @@ export function driveApi(getToken: (fresh: boolean) => Promise<string>, deps: { 
       const data = (await (await call(`${API}/drives?${p}`)).json()) as { drives?: { id: string; name: string }[]; nextPageToken?: string };
       return { drives: data.drives ?? [], next: data.nextPageToken ?? null };
     },
-    async get(id: string, resourceKey?: string): Promise<DriveFile> {
+    async get(id: string, resourceKey?: string, signal?: AbortSignal): Promise<DriveFile> {
       if (!isDriveId(id)) throw new DriveError("That isn't a Drive file.", "missing");
       if (resourceKey) keys.set(id, resourceKey);
-      return remember((await (await call(`${API}/files/${id}?${shared}&fields=${encodeURIComponent(FILE_FIELDS)}`, { id })).json()) as DriveFile);
+      return remember((await (await call(`${API}/files/${id}?${shared}&fields=${encodeURIComponent(FILE_FIELDS)}`, { id, signal })).json()) as DriveFile);
     },
-    /** Bytes `start` to `end` (not included) of a file. */
-    async range(id: string, start: number, end: number, signal?: AbortSignal): Promise<Uint8Array> {
-      const res = await call(`${API}/files/${id}?${shared}&alt=media`, { id, range: `bytes=${start}-${end - 1}`, timeout: 180_000, signal });
-      const all = Number(res.headers.get("content-length") ?? 0);
-      // Google may answer a range over the whole of a small file with 200; anything else must be the part asked for.
-      if (res.status !== 206 && !(res.status === 200 && start === 0 && all <= end)) {
-        await res.body?.cancel().catch(() => undefined);
-        throw new DriveError("Google Drive sent the wrong part of the file.", "busy");
-      }
-      let bytes: Uint8Array;
+    /**
+     * Bytes `start` to `end` (not included) of a file, read straight into one buffer. It may take as long as it needs
+     * while bytes keep coming (`onBytes`); a minute without any ends it.
+     */
+    async range(id: string, start: number, end: number, signal?: AbortSignal, onBytes?: (n: number) => void): Promise<Uint8Array> {
+      const idle = idleTimer(60_000);
       try {
-        bytes = new Uint8Array(await res.arrayBuffer());
-      } catch {
-        throw new DriveError("The connection to Google Drive dropped.", "busy");
+        const res = await call(`${API}/files/${id}?${shared}&alt=media`, { id, range: `bytes=${start}-${end - 1}`, idle, signal });
+        const all = Number(res.headers.get("content-length") ?? 0);
+        // Google may answer a range over the whole of a small file with 200; anything else must be the part asked for.
+        if (res.status !== 206 && !(res.status === 200 && start === 0 && all <= end)) {
+          await res.body?.cancel().catch(() => undefined);
+          throw new DriveError("Google Drive sent the wrong part of the file.", "busy");
+        }
+        const bytes = new Uint8Array(end - start);
+        let at = 0;
+        try {
+          for await (const chunk of (res.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+            if (at + chunk.length > bytes.length) throw new Error("too long");
+            bytes.set(chunk, at);
+            at += chunk.length;
+            idle.arm();
+            onBytes?.(chunk.length);
+          }
+        } catch {
+          throw new DriveError("The connection to Google Drive dropped.", "busy");
+        }
+        if (at !== bytes.length) throw new DriveError("Google Drive sent only part of the file.", "busy");
+        return bytes;
+      } finally {
+        idle.end();
       }
-      if (bytes.length !== end - start) throw new DriveError("Google Drive sent only part of the file.", "busy");
-      return bytes;
     },
     /** A Google Doc, Sheet or Slides as an Office file. Exports over 10 MB go through the link Google makes for browsers. */
     async export(id: string, mime: string, signal?: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
@@ -284,7 +318,7 @@ export function driveApi(getToken: (fresh: boolean) => Promise<string>, deps: { 
         res = await call(`${API}/files/${id}/export?mimeType=${encodeURIComponent(mime)}`, { id, timeout: 600_000, signal });
       } catch (error) {
         if (!(error instanceof DriveError) || error.code !== "too_big") throw error;
-        const { exportLinks } = (await (await call(`${API}/files/${id}?${shared}&fields=exportLinks`, { id })).json()) as DriveFile;
+        const { exportLinks } = (await (await call(`${API}/files/${id}?${shared}&fields=exportLinks`, { id, signal })).json()) as DriveFile;
         const link = exportLinks?.[mime];
         // The person's token goes to Google only.
         if (!link || !/^https:\/\/([a-z0-9-]+\.)*google\.com\//.test(link)) throw new DriveError("Google can't export this file: it's too big. Download it from Google yourself and upload it here", "blocked");

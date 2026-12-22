@@ -6394,6 +6394,8 @@ describe("library storage and Google Drive imports", () => {
       sql`select app.drive_item_copied(${job!.id}::uuid, 'me', 'p', 'n', 'a/b', 'library', 1, null, null)`,
       sql`select app.drive_item_stop(${job!.id}::uuid, 'me', 'failed', 'x')`,
       sql`select app.drive_finish_job(${job!.id}::uuid, 'me')`,
+      sql`select app.drive_others_waiting(${job!.id}::uuid)`,
+      sql`select app.drive_release_job(${job!.id}::uuid, 'me')`,
       sql`select app.drive_connection_error(${ids.ownerB}::uuid, 'x')`,
       sql`select app.drive_user_can_add(${ids.subA1}::uuid, ${ids.ownerA}::uuid)`,
     ]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
@@ -6418,7 +6420,10 @@ describe("library storage and Google Drive imports", () => {
     expect(await add(job!.id, "w1", [file("a", "v1", { folder_id: made.id }), file("b"), file("c", "v1", { skip: "A Google Form can't be copied" }), file("d")])).toBe(4);
     expect(await add(job!.id, "w1", [file("a")])).toBe(0);
     await service((tx) => tx.execute(sql`select app.drive_scan_done(${job!.id}::uuid, 'w1')`));
+    // Files of one list have the same time, and then any of them comes first.
+    await t.admin.execute(sql`update public.drive_import_items set created_at = created_at - interval '1 second' where job_id = ${job!.id}::uuid and drive_file_id = 'a'`);
     const a = (await next(job!.id, "w1"))!;
+    expect(a.drive_file_id).toBe("a");
     await service((tx) => tx.execute(sql`select app.drive_item_progress(${a.id}::uuid, 'w1', ${`${ids.subA1}/drive/a.zip`}, 'up-1', 50)`));
     // The worker died: another takes over once the hold ran out, with what arrived.
     await t.admin.update(driveImportJobs).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(driveImportJobs.id, job!.id));
@@ -6431,7 +6436,23 @@ describe("library storage and Google Drive imports", () => {
     const byId = (id: string) => items.find((i) => i.drive_file_id === id)!;
     // Only inside the account's own files.
     expect(await pgError(copied(byId("a").id, "w2", `${ids.subB1}/drive/a.zip`))).toBe("22023");
-    await copied(byId("a").id, "w2", `${ids.subA1}/drive/a.zip`);
+    // The path the upload was recorded at, and no other (a late answer from an earlier try).
+    expect(await pgError(copied(byId("a").id, "w2", `${ids.subA1}/drive/elsewhere.zip`))).toBe("55000");
+    // Sent several times, at once or after a lost answer: one Library row, and the same answer.
+    const same3 = await Promise.all([1, 2, 3].map(() => copied(byId("a").id, "w2", `${ids.subA1}/drive/a.zip`)));
+    const ids3 = [...same3, await copied(byId("a").id, "w2", `${ids.subA1}/drive/a.zip`)].map((r) => Object.values(r[0]!)[0]);
+    expect(new Set(ids3).size).toBe(1);
+    expect(await t.admin.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.path, `${ids.subA1}/drive/a.zip`))).toEqual([{ id: ids3[0] }]);
+    // Steps of one import and its heartbeat don't wait for each other.
+    await service(async (tx) => {
+      await tx.execute(sql`select app.drive_add_items(${job!.id}::uuid, 'w2', '[]'::jsonb)`);
+      const beat = await service(async (other) => {
+        await other.execute(sql`select set_config('lock_timeout', '500', true)`);
+        await other.execute(sql`select app.drive_add_items(${job!.id}::uuid, 'w2', '[]'::jsonb)`);
+        return one(other.execute<{ ok: boolean }>(sql`select app.drive_heartbeat(${job!.id}::uuid, 'w2') as ok`));
+      });
+      expect(beat.ok).toBe(true);
+    });
     const [row] = await t.admin.select().from(mediaAssets).where(eq(mediaAssets.path, `${ids.subA1}/drive/a.zip`));
     expect(row).toMatchObject({ folderId: made.id, createdBy: ids.ownerA, bucket: "library", storage: "r2" });
     // Over the account's limit: said before copying, and refused at the end.
@@ -6471,6 +6492,24 @@ describe("library storage and Google Drive imports", () => {
     expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.drive_cancel_import(${back.id}::uuid)`)))).toBe("42501");
     const [audited] = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "drive_import_jobs"), eq(auditLog.entityId, back.id), eq(auditLog.action, "insert")));
     expect(audited).toBeTruthy();
+
+    // The same file twice (another import recorded it while this one was copying): no second Library row, and this
+    // copy's bytes go to the trash.
+    const [twin] = await insert(ids.ownerA, ids.subA1);
+    await claim("w5");
+    await add(twin!.id, "w5", [file("twin")]);
+    const mine = (await next(twin!.id, "w5"))!;
+    const [earlier] = await t.admin.insert(mediaAssets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "twin.zip", bucket: "library", storage: "r2", path: `${ids.subA1}/drive/twin-1.zip`, mime: "application/zip", sizeBytes: 100 }).returning();
+    await t.admin.execute(sql`update public.drive_import_items set drive_file_id = 'twin', version = 'v1', status = 'copied', media_asset_id = ${earlier!.id}::uuid where id = ${byId("d").id}::uuid`);
+    const twice = [await copied(mine.id, "w5", `${ids.subA1}/drive/twin-2.zip`), await copied(mine.id, "w5", `${ids.subA1}/drive/twin-2.zip`)];
+    expect(twice.map((r) => Object.values(r[0]!)[0])).toEqual([earlier!.id, earlier!.id]);
+    const trash = () => service((tx) => tx.execute<{ p: string }>(sql`select p from app.storage_trash_due(100) p`));
+    expect([...(await trash())].map((r) => r.p)).toContain(`${ids.subA1}/drive/twin-2.zip`);
+    // Never a file the Library lists.
+    await t.admin.execute(sql`insert into public.storage_trash (path) values (${`${ids.subA1}/drive/twin-1.zip`})`);
+    expect([...(await trash())].map((r) => r.p)).not.toContain(`${ids.subA1}/drive/twin-1.zip`);
+    await t.admin.execute(sql`delete from public.storage_trash`);
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.drive_cancel_import(${twin!.id}::uuid)`));
 
     // Someone who left the agency: their import adds nothing more.
     const left = await t.createUser("drive-left@example.com");

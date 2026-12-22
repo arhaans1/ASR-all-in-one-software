@@ -14,7 +14,8 @@ opens no ports and needs no domain.
 
 ## Before you start
 
-1. The migrations `1501_library_storage` and `1502_library_storage_fns` are applied to production.
+1. The migrations `1501_library_storage`, `1502_library_storage_fns` and `1504_drive_import_hardening` are applied to
+   production. 1504 must be there before the worker is updated to the code that uses it.
 2. Cloudflare R2 is on (docs/R2.md).
 3. The Google OAuth client exists and its id and secret are in Vercel (docs/DRIVE-IMPORT.md "Google setup").
 
@@ -55,4 +56,7 @@ ssh root@SERVER 'cd /opt/asr/deploy/drive-worker && docker compose logs --tail 1
 - Restarting is safe at any time. An import in progress carries on by itself, and a big file from the parts that already
   arrived.
 - Two workers can run at once: each import is held by one of them.
+- It ends itself and Docker starts it again when the database doesn't answer for 3 minutes or an import stands still for 8
+  ("starting over" in the logs; docs/DRIVE-IMPORT.md "When something goes wrong"). Now and then is fine; again and again
+  means the database can't be reached: check `DATABASE_URL` and Supabase.
 - Logs hold import ids and error texts, never tokens or file contents.
