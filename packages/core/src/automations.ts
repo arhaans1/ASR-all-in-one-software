@@ -19,6 +19,7 @@ import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, modelOrDefault, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, notifyRecipients, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
+import { findStep, replaceStep } from "./workflow-check";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -254,6 +255,27 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
     })
     .where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
   return { warning: await metaStepProblem(tx, subAccountId, workflowId, d.steps, true) };
+}
+
+/**
+ * Changes one step of a workflow (docs/AUTOMATIONS-MCP.md): `change` gets the step as it is and returns it changed; every
+ * other step, the trigger, exit goals and settings are saved as they were. Read and saved in one go with the workflow
+ * locked, so two changes to different steps at the same moment both stay. Null when there's no such workflow here.
+ */
+export async function updateWorkflowStep(
+  tx: UserTx,
+  subAccountId: string,
+  workflowId: string,
+  stepId: string,
+  change: (step: WorkflowStep) => Record<string, unknown> | Promise<Record<string, unknown>>,
+): Promise<{ workflow: WorkflowRecord; step: WorkflowStep; warning: string | null } | null> {
+  await tx.select({ id: workflows.id }).from(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId))).for("update");
+  const wf = await getWorkflow(tx, subAccountId, workflowId);
+  if (!wf) return null;
+  const found = findStep(wf.steps, stepId);
+  const steps = replaceStep(wf.steps, stepId, found ? await change(found.step) : {});
+  const { warning } = await saveWorkflow(tx, subAccountId, workflowId, { name: wf.name, trigger: wf.trigger, steps, exitOn: wf.exitOn });
+  return { workflow: { ...wf, steps }, step: findStep(steps, stepId)!.step, warning };
 }
 
 /** Puts automations in the top-level folder of this name, made if missing (null: no folder). Returns how many moved (RLS: admins). */

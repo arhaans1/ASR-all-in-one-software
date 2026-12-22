@@ -16,6 +16,7 @@ import {
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { portalTx, portalViewer } from "@/lib/learn";
+import { sampleFor } from "@/lib/sample-member";
 
 // The member's own engagement actions (docs/COMMUNITY.md "Points", "Event RSVPs and live rooms", "Challenges"): each
 // checks the signed student session, then calls the portal's own functions (withService), which check membership again.
@@ -31,7 +32,8 @@ const problem = (error: unknown) => (error instanceof UserFacingError ? error.me
 export async function engagementPulseAction(sub: string) {
   const viewer = await portalViewer(sub);
   if (!viewer || !uuid.test(sub)) return null;
-  const e = await portalTx((tx) => studentEngagement(tx, sub, viewer.contactId)).catch(() => null);
+  const sample = await sampleFor(sub, viewer);
+  const e = sample ? sample.engagement : await portalTx((tx) => studentEngagement(tx, sub, viewer.contactId)).catch(() => null);
   return e ? { points: e.points, level: e.level, levelName: e.level_name, levelsTotal: e.levels_total ?? 1, celebrate: e.celebrate, preview: viewer.preview } : null;
 }
 
@@ -46,6 +48,9 @@ export async function celebratedAction(sub: string, level: number | null, badgeI
 export async function checkinAction(sub: string) {
   const viewer = await portalViewer(sub);
   if (!viewer) return { error: "Sign in again to check in." };
+  // The sample member's button answers like a real one's; nothing is recorded.
+  const sample = await sampleFor(sub, viewer);
+  if (sample) return { points: sample.engagement.rules.find((x) => x.key === "daily_check_in")?.points ?? 0, streak: (sample.engagement.streaks.checkin?.current ?? 0) + 1, new: true };
   const r = await portalTx((tx) => studentCheckin(tx, sub, viewer.contactId)).catch(() => null);
   if (!r) return { error: "That didn't work. Try again." };
   if (!r.ok) return { error: "Check-ins are off in this community." };
@@ -55,12 +60,15 @@ export async function checkinAction(sub: string) {
 export async function pointsLogAction(sub: string, before: number | null) {
   const viewer = await portalViewer(sub);
   if (!viewer) return [];
+  const sample = await sampleFor(sub, viewer);
+  if (sample) return before ? [] : sample.log;
   return portalTx((tx) => studentPointsLog(tx, sub, viewer.contactId, before && Number.isInteger(before) ? before : null, 25)).catch(() => []);
 }
 
 export async function hideNameAction(sub: string, hide: boolean) {
   const viewer = await portalViewer(sub);
   if (!viewer) return { error: "Sign in again." };
+  if (await sampleFor(sub, viewer)) return { ok: true };
   await portalTx((tx) => studentSetBoardPrefs(tx, sub, viewer.contactId, !!hide));
   revalidatePath(`/learn/${sub}/leaderboard`);
   return { ok: true };

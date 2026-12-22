@@ -282,6 +282,7 @@ Each rule is saved as an automation in the "Lead scoring" folder and turned on. 
 - `list_workflows`, `get_workflow`: list workflows and read one's trigger and steps.
 - `create_workflow`: builds a workflow in one call (trigger, steps, exit goals, re-entry and time window), saved as a draft.
 - `update_workflow`: changes the name, trigger, steps or exit goals.
+- `update_workflow_step`: changes one step (an email's subject, a wait's length, a tag) and leaves every other step as it is.
 - `set_workflow_status`: turns a workflow on or pauses it.
 - `regenerate_workflow_webhook`: a new Inbound webhook URL (the old one stops at once).
 - `test_workflow`: runs it for one contact, skipping waits.

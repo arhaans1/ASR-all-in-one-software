@@ -1,5 +1,5 @@
 import "server-only";
-import { accountMergeDetails, portalLevelLooks, railItems, type LevelLook, type RailItem, studentApps, ensurePortalCommunity, portalShell, studentGrowthNav, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, portalLevelLooks, railItems, type LevelLook, type RailItem, studentApps, ensurePortalCommunity, portalShell, studentGrowthNav, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, isPreviewStandIn, PREVIEW_SAMPLE_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
@@ -55,8 +55,9 @@ export type Portal = {
 export const portalFor = cache(async function portalFor(sub: string, contactId: string, preview = false): Promise<Portal | null> {
   const data = await portalTx(async (tx) => {
     const found = await studentHome(tx, sub, contactId);
-    // "Preview as a new member who has nothing": no contact, so an empty profile (docs/COURSES.md "Preview as member").
-    const home = preview && contactId === PREVIEW_NEW_MEMBER && found ? { ...found, student: { first_name: null, email: null } } : found;
+    // "Preview as a new member who has nothing": no contact, so an empty profile (docs/COURSES.md "Preview as member"); the
+    // sample member has a first name and nothing else here.
+    const home = preview && isPreviewStandIn(contactId) && found ? { ...found, student: { first_name: contactId === PREVIEW_SAMPLE_MEMBER ? "Sample" : null, email: null } } : found;
     if (!home?.student) return null;
     // Last active, active days and visits for the team's Analytics (docs/COURSES.md "Portal visits"); never in a preview.
     if (!preview) await recordPortalVisit(tx, sub, contactId);
@@ -70,8 +71,8 @@ export const portalFor = cache(async function portalFor(sub: string, contactId: 
     const unread = await studentNotifications(tx, sub, contactId).then((n) => n.unread).catch(() => 0);
     // Member chat: the Chats tab and its badge (null: chat is off).
     const unreadChats = await studentChatUnread(tx, sub, contactId).catch(() => null);
-    // Welcome pop-up, guidelines and first-week checklist (docs/COURSES.md "Onboarding"); never for the blank preview.
-    const onboarding = contactId === PREVIEW_NEW_MEMBER ? null : await studentOnboarding(tx, sub, contactId).catch(() => null);
+    // Welcome pop-up, guidelines and first-week checklist (docs/COURSES.md "Onboarding"); never for the made-up previews.
+    const onboarding = isPreviewStandIn(contactId) ? null : await studentOnboarding(tx, sub, contactId).catch(() => null);
     return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats, onboarding } as Portal["home"], space };
   });
   if (!data) return null;

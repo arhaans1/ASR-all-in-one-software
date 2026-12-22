@@ -141,8 +141,10 @@ export async function badgeAction(sub: string, _: ActionState, form: FormData): 
         ...(uuid.test(id) ? { id } : {}),
         name: formText(form, "name"),
         description: formText(form, "description") || null,
-        icon: formText(form, "icon") || null,
         color: formText(form, "color") || null,
+        // Only what the form has: a badge's icon isn't in it, so saving must not wipe it (saveBadge keeps what's left out).
+        ...(form.has("icon") ? { icon: formText(form, "icon") || null } : {}),
+        ...(form.has("imageUrl") ? { imageUrl: formText(form, "imageUrl") || null } : {}),
         criteria,
         threshold: criteria === "manual" ? null : num(form, "threshold"),
         enabled: id ? on(form, "enabled") : true,

@@ -26,10 +26,12 @@ import {
   stepReference,
   TRIGGER_EXAMPLES,
   UserFacingError,
+  updateWorkflowStep,
   visibleModules,
   workflowInboundInfo,
   type EmailDesign,
   type ScoreEvent,
+  type WorkflowStep,
 } from "@asr/core";
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -76,6 +78,33 @@ const stepArg = z
 
 type StepIn = z.infer<typeof stepArg>;
 
+/** A plain-text email with preview text: a simple text design, so the preview shows. */
+const textDesign = (text: string, preheader: string): EmailDesign => ({
+  version: 1,
+  brandColor: "#4f46e5",
+  background: "#ffffff",
+  preheader,
+  blocks: text.split(/\n{2,}/).map((p, i) => ({ id: `t${i + 1}`, type: "text" as const, text: p.trim(), align: "left" as const })),
+});
+
+/** A "Send email" step with only what was passed changed: its content (one of template, html, blocks or text), preview text or subject. */
+function mergeEmailStep(step: Extract<WorkflowStep, { type: "send_email" }>, changes: Record<string, unknown>, template: { id: string; design: EmailDesign } | null): Record<string, unknown> {
+  const { template_id: _t, html, blocks, text: plain, body, preheader, design: raw, ...rest } = changes as Partial<StepIn> & { body?: unknown; design?: unknown };
+  if (raw !== undefined) throw new UserFacingError("Pass the email's new content as html, blocks, text or template_id, not design.");
+  const text = plain ?? (typeof body === "string" ? body : undefined);
+  if ([template, html, blocks, text].filter((x) => x !== undefined && x !== null).length > 1) throw new UserFacingError("Pass one of template_id, html, blocks or text.");
+  if (text !== undefined && !text.trim()) throw new UserFacingError("The email's text can't be empty.");
+  const preview = preheader ?? step.design?.preheader ?? "";
+  let design = step.design ?? null;
+  if (template) design = preheader === undefined ? template.design : { ...template.design, preheader };
+  else if (html !== undefined) design = { version: 1, kind: "html", html, preheader: preview };
+  else if (blocks) design = { ...blocks, preheader: preheader ?? (blocks.preheader || preview) };
+  else if (text !== undefined) design = preview ? textDesign(text, preview) : null;
+  else if (preheader !== undefined) design = design ? { ...design, preheader } : preheader ? textDesign(step.body, preheader) : null;
+  const content = template || html !== undefined || blocks || text !== undefined || preheader !== undefined;
+  return { ...step, ...rest, ...(content ? { design, body: design ? designBody(design) : (text ?? step.body) } : {}), ...(template ? { templateId: template.id } : {}) };
+}
+
 /**
  * Turns the simple step shape (send_email from template_id / html / blocks / text with an optional
  * preheader; If / else branches the same) into stored steps, then checks every step (checkWorkflowSteps):
@@ -102,7 +131,7 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
         design = blocks;
       } else if (text?.trim() && preheader) {
         // A plain-text email with preview text: sent as a simple text design so the preview shows.
-        design = { version: 1, brandColor: "#4f46e5", background: "#ffffff", preheader, blocks: text.split(/\n{2,}/).map((p, i) => ({ id: `t${i + 1}`, type: "text" as const, text: p.trim(), align: "left" as const })) };
+        design = textDesign(text, preheader);
       }
       if (design && preheader !== undefined) design = { ...design, preheader };
       if (!design && !text?.trim()) throw new UserFacingError(`Step ${n} (send_email): pass template_id, html, blocks or text.`);
@@ -299,12 +328,59 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}`, ...(await webhookUrl(sub, workflow_id, t.type)) };
   };
 
+  /** Changes one step; the rest of the automation is saved as it was (updateWorkflowStep). */
+  const updateStepRun = async ({ sub_account_id, workflow_id, step_id, changes }: { sub_account_id?: string; workflow_id: string; step_id: string; changes: Partial<StepIn> }) => {
+    const a = await editor(sub_account_id);
+    const sub = a.scope.subAccountId;
+    const given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) as Partial<StepIn> & Record<string, unknown>;
+    if (given.id !== undefined && given.id !== step_id) throw new UserFacingError("A step's id can't change: other steps and triggers point at it.");
+    delete given.id;
+    if (!Object.keys(given).length) throw new UserFacingError("Pass the fields to change in changes, e.g. { \"subject\": \"New subject\" }.");
+    let template: { id: string; design: EmailDesign } | null = null;
+    if (given.template_id) {
+      const t = await ctx.as((tx) => getEmailTemplate(tx, sub, given.template_id!));
+      if (!t) throw new UserFacingError(`No email template with id ${given.template_id}.`);
+      template = { id: t.id, design: t.design };
+    }
+    // New steps for an If / else branch come in the same simple shape as create_workflow's.
+    const lists = ["yes", "no", "branches"].filter((k) => given[k] !== undefined);
+    if (lists.length) {
+      const [built] = await toSteps(ctx, sub, [{ condition: "booked", ...Object.fromEntries(lists.map((k) => [k, given[k]])), id: step_id, type: "if_else" } as StepIn]);
+      for (const k of lists) given[k] = (built as unknown as Record<string, unknown>)[k];
+    }
+    const saved = await ctx.as((tx) =>
+      updateWorkflowStep(tx, sub, workflow_id, step_id, (step) => {
+        if (step.type === "send_email") return mergeEmailStep(step, given, template);
+        return { ...step, ...given };
+      }),
+    );
+    if (!saved) throw new UserFacingError("No workflow with that id.");
+    const { workflow, step, warning } = saved;
+    return { ok: true, id: workflow_id, status: workflow.status, steps: workflow.steps.length, step: { id: step.id, type: step.type }, changed: Object.keys(given), ...(warning ? { warning } : {}), url: `${ctx.origin}/s/${sub}/automations/${workflow_id}` };
+  };
+
   const createDescription =
     "Create an automation (workflow) in one go: name, trigger, steps (emails from a template, custom HTML, blocks or plain text with a preheader; WhatsApp through QR or the Cloud API with templates; tags, waits, If / else, deals, webhooks, Meta events…) and exit goals. Every step is checked and errors name the step and field. It's saved as a draft; turn it on with set_workflow_status after the user agrees.";
   const updateDescription =
-    "Change an automation's name, trigger, steps (replaces all of them) exit goals, allow_reentry or send_window; only what you pass changes. Read it first with get_workflow. Changes to an active workflow apply to contacts as they reach each step.";
+    "Change an automation's name, trigger, steps (replaces all of them), exit goals, allow_reentry or send_window; only what you pass changes. Read it first with get_workflow; to change just one step use update_workflow_step. Changes to an active workflow apply to contacts as they reach each step.";
   tool("create_workflow", createDescription, { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs }, createRun);
   tool("update_workflow", updateDescription, { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs }, updateRun);
+  tool(
+    "update_workflow_step",
+    "Change one step of an automation (also inside an If / else) without sending the others: only the fields in changes are changed, and every other step, the trigger and the settings stay exactly as they are. Get step ids from get_workflow. Safer than update_workflow for a small edit, e.g. one email's subject or one wait. The step's type and id can't change. Changes to an active workflow apply to contacts as they reach the step.",
+    {
+      ...subArg,
+      workflow_id: z.uuid(),
+      step_id: z.string().min(1).max(40).describe("The step's id (get_workflow)"),
+      changes: stepArg
+        .partial()
+        .passthrough()
+        .describe(
+          'Only the fields to change, named as in create_workflow\'s steps, e.g. { "subject": "New subject" }, { "amount": 3, "unit": "days" } or { "tag": "vip" }. send_email: one of template_id, html, blocks or text replaces the content (the subject and preview text stay unless passed); preheader alone changes only the preview text. if_else: yes, no or branches replaces that whole list; to change one step inside it, pass that step\'s own id as step_id instead.',
+        ),
+    },
+    updateStepRun,
+  );
   // Earlier names, kept for apps that use them.
   tool("create_email_sequence", `${createDescription} (Same as create_workflow.)`, { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs }, createRun);
   tool("update_email_sequence", `${updateDescription} (Same as update_workflow.)`, { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs }, updateRun);
