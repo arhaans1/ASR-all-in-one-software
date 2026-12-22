@@ -196,6 +196,7 @@ export * from "./portal-words";
 export * from "./portals";
 export * from "./module-unlocks";
 export * from "./community-scheduled";
+export * from "./community-authors";
 export * from "./community-approval";
 export * from "./community-structure";
 export * from "./upgrade-page";

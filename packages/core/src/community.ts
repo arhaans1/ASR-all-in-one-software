@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { postAsError, resolvePostAs } from "./community-authors";
 import { parsePollOptions } from "./community-polls";
 import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl, portalOf } from "./portal-address";
@@ -256,6 +257,8 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
       pollCounts: sql<number[] | null>`case when ${communityPosts.pollOptions} is null then null else (select array_agg((select count(*)::int from ${communityPollVotes} v where v.post_id = ${communityPosts.id} and v.choice = i - 1) order by i) from generate_series(1, cardinality(${communityPosts.pollOptions})) i) end`,
       createdAt: communityPosts.createdAt,
       authorContactId: communityPosts.authorContactId,
+      /** The team member who wrote it (for "Change author"), null for a member's post. */
+      authorUserId: communityPosts.authorUserId,
       authorIsTeam: sql<boolean>`${communityPosts.authorUserId} is not null`,
       authorName,
       /** The latest post or comment time. */
@@ -279,6 +282,7 @@ export async function listComments(tx: UserTx, postId: string) {
       /** Members' likes and when the author last edited it (1152, 1151). */
       likeCount: communityComments.likeCount,
       editedAt: communityComments.editedAt,
+      authorUserId: communityComments.authorUserId,
       authorIsTeam: sql<boolean>`${communityComments.authorUserId} is not null`,
       authorName: sql<string>`case when ${communityComments.authorUserId} is not null then coalesce((select full_name from ${profiles} where id = ${communityComments.authorUserId}), 'Team')
         else coalesce((select nullif(trim(concat_ws(' ', first_name, last_name)), '') from ${contacts} where id = ${communityComments.authorContactId}), 'Member') end`,
@@ -296,14 +300,23 @@ export function postImageUrl(value: string | null | undefined): string | null {
   return url;
 }
 
-export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null; pollOptions?: string | null }) {
+/**
+ * A team post. `postAs` (owners and admins only) writes it as someone else on the account's team
+ * (docs/COMMUNITY.md "Post as and changing authors"); empty means the person themselves.
+ */
+export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null; pollOptions?: string | null; postAs?: string | null }) {
   const imageUrl = postImageUrl(input.imageUrl);
   const pollOptions = parsePollOptions(input.pollOptions);
-  const [row] = await tx
-    .insert(communityPosts)
-    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body), imageUrl, pollOptions })
-    .returning({ id: communityPosts.id });
-  return row!.id;
+  const author = await resolvePostAs(tx, scope, input.postAs);
+  try {
+    const [row] = await tx
+      .insert(communityPosts)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: author, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body), imageUrl, pollOptions })
+      .returning({ id: communityPosts.id });
+    return row!.id;
+  } catch (error) {
+    postAsError(error, author, scope.userId);
+  }
 }
 
 /**
@@ -364,17 +377,21 @@ export async function recentCommunityActivity(tx: UserTx, subAccountId: string, 
     .slice(0, limit);
 }
 
-/** Returns the new comment's id (for the reply email). `parentId` makes it a reply under that comment (same post). */
-export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, body: string, parentId?: string | null) {
+/**
+ * Returns the new comment's id (for the reply email). `parentId` makes it a reply under that comment (same post).
+ * `postAs` (owners and admins only) writes it as someone else on the account's team.
+ */
+export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, body: string, parentId?: string | null, postAs?: string | null) {
   if (parentId && !uuid(parentId)) throw new UserFacingError("That comment isn't there any more.");
-  const values = { agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId, parentId: parentId || null, authorUserId: scope.userId, body: text(5000).parse(body) };
+  const author = await resolvePostAs(tx, scope, postAs);
+  const values = { agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId, parentId: parentId || null, authorUserId: author, body: text(5000).parse(body) };
   try {
     const [row] = await tx.insert(communityComments).values(values).returning({ id: communityComments.id });
     return row!.id;
   } catch (error) {
     // The comment answered is gone, or on another post (the database's own check).
     if (parentId && (hasPgCode(error, "22023") || isForeignKeyViolation(error))) throw new UserFacingError("That comment isn't there any more.");
-    throw error;
+    postAsError(error, author, scope.userId);
   }
 }
 

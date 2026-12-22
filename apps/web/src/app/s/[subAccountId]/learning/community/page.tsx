@@ -1,4 +1,4 @@
-import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActivity } from "@asr/core";
+import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActivity, recentNewOwners } from "@asr/core";
 import { BookOpen, Globe, Hash, MessageSquare, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
@@ -10,6 +10,7 @@ import { asPortalUser, learningPortals } from "@/lib/learning-portal";
 import { requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { createCommunityAction, moderateAction } from "./actions";
+import { NewOwnerPrompt } from "./new-owner-prompt";
 
 
 export const metadata = { title: "Community · Courses & Community" };
@@ -23,14 +24,19 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
   const recent = startLoading(asPortalUser(portal.id, (tx) => recentCommunityActivity(tx, subAccountId, 15)));
   const manager = canManage(ctx.level);
   const moderator = manager || ctx.permissions.includes("community.moderate");
-  const [list, activity] = await Promise.all([
+  const [loaded, activity] = await Promise.all([
     asPortalUser(portal.id, async (tx) => {
       // The main community (the portal's Community tab) is made the first time an admin opens this page.
       if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId, portalId: portal.id });
-      return listCommunities(tx, subAccountId);
+      const communities = await listCommunities(tx, subAccountId);
+      // A new owner in the last 30 days: offer to move the team's posts to them (docs/COMMUNITY.md "Post as and changing authors").
+      const newOwners = manager ? await recentNewOwners(tx, subAccountId).catch(() => []) : [];
+      return { communities, newOwners };
     }),
     recent(),
   ]);
+  const list = loaded.communities;
+  const main = list.find((c) => c.kind === "general") ?? list[0];
   const create = manager ? (
     <FormDialog trigger="New group" title="New group" description="A discussion group in your community. Starts with Announcements (team only), General and Wins channels. Each course gets its own group automatically." action={createCommunityAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name" name="name" required autoFocus placeholder="e.g. Conceive Naturally Circle" />
@@ -39,6 +45,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
   return (
     <>
       {/* The Community tab (docs/COURSES.md "Courses & Community area"): the main community and groups. */}
+      {main && loaded.newOwners.length ? <NewOwnerPrompt owners={loaded.newOwners.map((o) => ({ key: o.membershipId, userId: o.userId, name: o.name }))} settingsHref={`/s/${subAccountId}/learning/community/${main.id}?tab=settings`} /> : null}
       {create && list.length ? <div className="mb-4 flex justify-end">{create}</div> : null}
       {list.length === 0 ? (
         <EmptyState icon={Users} title="No community yet" action={create}>Give members a place to share progress, ask questions and celebrate wins.</EmptyState>

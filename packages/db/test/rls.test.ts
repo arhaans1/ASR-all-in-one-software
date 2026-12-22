@@ -1930,7 +1930,7 @@ describe("community", () => {
     expect(audit!.n).toBe(1);
   });
 
-  it("scheduled community posts: the team's own account only, posted as yourself, only the jobs runner posts them", async () => {
+  it("scheduled community posts: the team's own account only, posted as yourself or a teammate, only the jobs runner posts them", async () => {
     const { communities, communityChannels, communityScheduledPosts, subAccountMembers } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
@@ -1940,8 +1940,9 @@ describe("community", () => {
     const publishAt = new Date(Date.now() + 3_600_000);
     const row = { ...base, communityId: cm!.id, channelId: ch!.id, body: "Soon", publishAt };
     const [sp] = await as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientAdmin }).returning());
-    // Only as yourself, only in your account, only with the Community module.
-    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.ownerA })))).toBe("42501");
+    // Only as yourself (owners and admins also as someone on the team: 1496, community-post-as.test.ts), only in your
+    // account, only with the Community module.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.ownerB })))).toBe("42501");
     expect(await pgError(as(ids.clientUser, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientUser })))).toBe("42501");
     expect(await as(ids.clientUser, (tx) => tx.select().from(communityScheduledPosts))).toEqual([]);
     expect(await as(ids.ownerB, (tx) => tx.select().from(communityScheduledPosts))).toEqual([]);

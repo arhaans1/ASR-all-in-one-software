@@ -4,6 +4,7 @@ import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
 import { createTeamPost, postImageUrl } from "./community";
 import { accountTimeZone } from "./community-events";
+import { postAsError, resolvePostAs } from "./community-authors";
 import { parsePollOptions } from "./community-polls";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
@@ -13,7 +14,8 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-export type ScheduledPostInput = { channelId: string; title: string; body: string; imageUrl?: string | null; pollOptions?: string | null; publishAt: string };
+/** `postAs` (owners and admins only): someone else on the account's team, who becomes its author. */
+export type ScheduledPostInput = { channelId: string; title: string; body: string; imageUrl?: string | null; pollOptions?: string | null; publishAt: string; postAs?: string | null };
 
 /** "YYYY-MM-DDTHH:MM" on the account's clock → the instant, which must be at least a minute ahead and within a year. */
 export async function schedulePublishAt(tx: UserTx, subAccountId: string, value: string, now = new Date()) {
@@ -29,15 +31,19 @@ export async function schedulePublishAt(tx: UserTx, subAccountId: string, value:
 
 const body = z.string().trim().min(1, "Write something").max(10_000);
 
-/** Saves a team post for later. Anyone on the team with the Community module (they become its author). */
+/**
+ * Saves a team post for later. Anyone on the team with the Community module (they become its author), or, for owners
+ * and admins, as someone else on the team (`postAs`).
+ */
 export async function scheduleTeamPost(tx: UserTx, scope: Scope, communityId: string, input: ScheduledPostInput) {
   const publishAt = await schedulePublishAt(tx, scope.subAccountId, input.publishAt);
+  const author = await resolvePostAs(tx, scope, input.postAs);
   const values = {
     agencyId: scope.agencyId,
     subAccountId: scope.subAccountId,
     communityId,
     channelId: input.channelId,
-    authorUserId: scope.userId,
+    authorUserId: author,
     title: input.title.trim().slice(0, 200) || null,
     body: body.parse(input.body),
     imageUrl: postImageUrl(input.imageUrl),
@@ -48,12 +54,13 @@ export async function scheduleTeamPost(tx: UserTx, scope: Scope, communityId: st
     const [row] = await tx.insert(communityScheduledPosts).values(values).returning({ id: communityScheduledPosts.id });
     return { id: row!.id, publishAt };
   } catch (error) {
+    if (author !== scope.userId) postAsError(error, author, scope.userId);
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to the community.");
     throw error;
   }
 }
 
-export type ScheduledPost = { id: string; channelId: string; title: string | null; body: string; imageUrl: string | null; pollOptions: string[] | null; publishAt: Date; authorName: string };
+export type ScheduledPost = { id: string; channelId: string; title: string | null; body: string; imageUrl: string | null; pollOptions: string[] | null; publishAt: Date; authorUserId: string; authorName: string };
 
 /** A community's scheduled posts, soonest first (the team; RLS). */
 export async function listScheduledPosts(tx: UserTx, subAccountId: string, communityId: string): Promise<ScheduledPost[]> {
@@ -66,6 +73,7 @@ export async function listScheduledPosts(tx: UserTx, subAccountId: string, commu
       imageUrl: communityScheduledPosts.imageUrl,
       pollOptions: communityScheduledPosts.pollOptions,
       publishAt: communityScheduledPosts.publishAt,
+      authorUserId: communityScheduledPosts.authorUserId,
       fullName: profiles.fullName,
     })
     .from(communityScheduledPosts)
@@ -96,14 +104,23 @@ export async function deleteScheduledPost(tx: UserTx, subAccountId: string, id: 
   if (!rows.length) throw new UserFacingError("That scheduled post is gone (it may have been posted already), or it isn't yours to delete.");
 }
 
-/** Posts a scheduled post right away, as the person clicking (they become the author). Returns the new post's id. */
+/**
+ * Posts a scheduled post right away. It keeps its author when the person clicking may post as them (owners and
+ * admins, the author still on the team); otherwise the person clicking becomes the author. Returns the new post's id.
+ */
 export async function postScheduledNow(tx: UserTx, scope: Scope, id: string) {
   const [row] = await tx
     .delete(communityScheduledPosts)
     .where(and(eq(communityScheduledPosts.subAccountId, scope.subAccountId), eq(communityScheduledPosts.id, id)))
     .returning();
   if (!row) throw new UserFacingError("That scheduled post is gone (it may have been posted already), or it isn't yours to post.");
+  let postAs: string | null = null;
+  if (row.authorUserId !== scope.userId) {
+    const [ok] = await tx.execute<{ ok: boolean }>(sql`select app.community_can_post_as(${scope.agencyId}::uuid, ${scope.subAccountId}::uuid, ${row.authorUserId}::uuid) as ok`);
+    if (ok?.ok) postAs = row.authorUserId;
+  }
   return createTeamPost(tx, scope, row.communityId, {
+    postAs,
     channelId: row.channelId,
     title: row.title ?? "",
     body: row.body,

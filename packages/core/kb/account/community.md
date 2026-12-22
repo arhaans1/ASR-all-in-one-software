@@ -55,6 +55,14 @@ To post later, open **Post later**, pick the date and time (on the account's clo
 
 On each post you can **Pin** or **Unpin** it (admins), **Delete** it (moderators), and, on the team's own posts, **Email members**. Posts that went out by email show "Emailed".
 
+### Post as someone else on your team
+
+Owners and admins see a **Post as** picker next to **Post as team**, and under comments and replies on a post's page. Pick anyone on the account's team (it starts on you) and the post or comment shows their name, avatar and Team badge, as if they wrote it. It works for scheduled posts, posts with images or polls, comments and replies. Everyone else always posts as themselves.
+
+**Change author** on a team post, comment or scheduled post (owners and admins) moves it to someone else on the team. Only the name changes: the text, images, date, pin, likes, comments and schedule stay, nobody is notified and no points change.
+
+To move everything one person wrote, open **Settings** → **Transfer posts**: pick **From** and **To**, the whole account or one community or group, click **Preview** to see how many posts, comments and replies, and scheduled posts will move, then **Transfer posts**. When the account gets a new owner, owners and admins see "Move posts written by your team to …?", which opens Transfer posts with the new owner filled in. Every change is in the account's activity log.
+
 ### Links and videos
 
 Web addresses in posts, comments, lesson comments, member chat and event descriptions become links that open in a new tab (for example `https://example.com` or `www.example.com`). Paste a **YouTube**, **Vimeo**, **Loom** or **Bunny** video link into a post and it plays right under the post; in the feed, members see the video's thumbnail with a play button. Only the first video link in a post plays. Video files and Google Drive links stay as links.
@@ -248,6 +256,7 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `get_portal_member`: one person's portal profile: their card, groups, courses, recent posts and post, comment and like counts.
 - `list_community_roles`, `set_community_role`: see who moderates a community or group, and make contacts moderators (or take it away).
 - `create_community_post`, `reschedule_community_post`, `post_scheduled_community_post_now`, `delete_scheduled_community_post`: post as the team now or later, move a scheduled post, post it now or delete it.
+- `list_community_team_members`, `change_community_post_author`, `transfer_community_posts`: see who posts can be written as (`post_as_user_id` on the post and comment tools), change who a post, comment or scheduled post is by, and move everything one person wrote (preview first). Owners and admins.
 - `email_community_post`: **Email members** for a live post (admins, once per post).
 - `remove_community_post_image`, `pin_community_post`, `delete_community_post`: moderate posts.
 - `add_people_to_portal`: **Add people** by email (up to 500), given a group and / or course, with sign-in links if you ask.
@@ -263,6 +272,8 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - **"The member can't post there any more (they left, or the channel is team only now). Decline it instead."**
 - **"No members to email yet (they need an email address and announcement emails switched on)."**
 - **"Pick a time in the future."** / **"Pick a time within the next year."** for scheduled posts.
+- **"Only owners and admins can post as someone else."** / **"Only owners and admins can change who a post is by."** Ask an owner or admin of the account.
+- **"Only posts and comments written by the team can change author; a member's stays theirs."**
 - **Members don't get event reminders**: they need an email address and announcement emails on in their profile, and the space must be live.
 - **A repeating event is missing a date**: check **Next dates** on the Events tab for a skipped date, and the **Until** day.
 - **A member says "You can't rejoin this group here."** Your team removed them; add them back by hand from the **Members** tab.

@@ -289,13 +289,47 @@ instead of posting.
   poll (`app.community_publish_due`, for the jobs runner only). Bells, mentions and feeds pick it up from then.
 - While the account's Community feature is locked or hidden, scheduled posts wait, and post once it's back on
   (docs/HIERARCHY.md). Event reminders wait too.
-- The Feed lists them under **Scheduled**, soonest first, with **Move** (a new time), **Post now** (posts it at once,
-  as you) and **Delete**. Authors manage their own; admins and moderators manage anyone's.
+- The Feed lists them under **Scheduled**, soonest first, with **Move** (a new time), **Post now** (posts it at once:
+  owners and admins keep its author, anyone else becomes it) and **Delete**. Authors manage their own; admins and
+  moderators manage anyone's. Only owners and admins can change who it's by (see "Post as and changing authors").
 - A time has to be at least a minute ahead and within a year.
 - Scheduling doesn't email anyone. To email it, use **Email members** on the post once it's live.
 
 Since 0603, posts, comments, likes and poll votes must belong to the same account as their community (or post). Before
 that, the database only checked the account written on the row.
+
+## Post as and changing authors
+
+Owners and admins of a client account (`app.can_manage_sub_account`: the account's owners and admins, the agency's
+owners, admins and managers, and support access) with the Community module can write as anyone on the account's team,
+and change who team posts are by (migration 1496). Moderators and the rest of the team always post as themselves;
+members never can.
+
+- **Post as**: the Feed's post box, comments and replies on a post's page, and scheduled posts get a **Post as**
+  picker (default: you). The post shows that team member's name, avatar and Team badge in the portal, as if they had
+  written it (the same avatar and badge as any team post); posts with images or polls, scheduled posts, comments and replies all work. Everything else (bells,
+  emails, mentions) is as for any team post. The database's extra insert policies (`community_posts_insert_as`,
+  `community_comments_insert_as`, `community_scheduled_posts_insert_as`) allow another author only through
+  `app.community_can_post_as` (the person can manage the account, has Community, and the author is on its team:
+  `app.is_account_person`). A scheduled post's author changes only the same way (`author_guard` trigger).
+- **Change author**: a team post's or comment's menu (and each scheduled post) has **Change author**
+  (`app.community_change_author`). Only the author changes: text, images, date, pin and its channel, likes, comments
+  and replies, and the schedule stay. Members' own posts and comments can't change author.
+- **Transfer posts** (community Settings → Transfer posts; `app.community_transfer_posts`): pick **From** (anyone who
+  wrote something, people who left the team included) and **To** (on the team), the whole account or one community or
+  group, and **Preview** for the exact number of posts, comments and replies, and scheduled posts; **Transfer posts**
+  then moves them all in one go.
+- **New owner prompt**: when the account gets a new owner (in the last 30 days, and someone else on the team has
+  written something), owners and admins see "Move posts written by your team to <name>?" on the Community pages. It
+  opens Transfer posts with them as **To**; **Not now** hides it on that device.
+- An author change never notifies anyone, posts nothing again, and gives or takes no points or level progress (team
+  authors earn no points; points and notifications only follow new posts and comments).
+- Every change is in the account's activity log: one entry per post, comment or scheduled post ("Author: A → B"),
+  and one per transfer ("A → B: 3 posts, 2 comments and replies, 1 scheduled post (whole account)"), with who did it
+  and when.
+- MCP: `post_as_user_id` on `create_community_post`, `create_rich_community_post` and `comment_on_community_post`;
+  `list_community_team_members`, `change_community_post_author` and `transfer_community_posts` (preview by default)
+  (docs/MCP-TOOLS.md "Post as and changing authors").
 
 ## Joining groups
 

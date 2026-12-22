@@ -22,6 +22,8 @@ export type RichTeamPostInput = {
   tagIds?: string[];
   poll?: { options: string[]; multiple?: boolean; closesAt?: Date | null } | null;
   link?: LinkPreview | null;
+  /** Owners and admins: someone else on the account's team to post as (docs/COMMUNITY.md "Post as and changing authors"). */
+  postAs?: string | null;
 };
 
 /** A team post with several images, tags, a link card and a poll with settings. Returns the post's id. */
@@ -37,6 +39,7 @@ export async function createRichTeamPost(tx: UserTx, scope: Scope, communityId: 
     body: input.body,
     imageUrl: images[0] ?? null,
     pollOptions: input.poll ? input.poll.options.join("\n") : null,
+    postAs: input.postAs,
   });
   const base = { agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId: id };
   try {

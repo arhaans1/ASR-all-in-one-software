@@ -172,14 +172,12 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 
 | Tool | What it does |
 |---|---|
-| `list_community_posts` | `community_id` (optionally `channel_id`, `sort`: new / active / top, `offset` for older pages): up to 100 posts with likes, comments, latest activity and poll results, `hasMore`, the scheduled team posts and the channels. |
-| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (`email_community_post` does that). |
-
-| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `list_community_posts` | `community_id` (optionally `channel_id`, `sort`: new / active / top, `offset` for older pages): up to 100 posts with likes, comments, latest activity, poll results and the author (`authorUserId` for a team post), `hasMore`, the scheduled team posts (with `authorUserId`) and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. `post_as_user_id` (owners and admins; `list_community_team_members`) writes it, or the scheduled post, as that team member. Members aren't emailed (`email_community_post` does that). |
 | `update_community_post` | Edits a post (moderators, account admins, or the team member who wrote it): `title` (`""` removes it), `body`, `image_url` (`""` removes it) or `channel` (id or name, same community). Only what's passed changes; a member's uploaded image that's replaced is removed from storage. Members aren't notified. |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
 | `reschedule_community_post` | Moves a scheduled post: `scheduled_id`, `publish_at` (YYYY-MM-DDTHH:MM on the account's clock). |
-| `post_scheduled_community_post_now` | Posts a scheduled post right away; the connected person becomes its author. |
+| `post_scheduled_community_post_now` | Posts a scheduled post right away. It keeps its author when the connected person is an owner or admin (and the author is still on the team); otherwise the connected person becomes its author. |
 | `email_community_post` | "Email members": emails a live post to members with announcement emails on, as a broadcast (admins; once per post). Returns `recipients`. |
 | `remove_community_post_image` | Removes a post's image and keeps the post (moderators); the uploaded file goes too. |
 | `add_contacts_to_group` | Adds existing contacts (`contact_ids`, up to 500) to the main community or a group. No email. |
@@ -199,10 +197,24 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `remove_member` | `contact_id`, `block` (default false). Removes them from every course and community in the account whatever the source, no refund; `block` keeps purchases, automations and join requests from giving access back (docs/COURSES.md "Remove a member"). Destructive. |
 | `unblock_member` | `contact_id`. Unblocks; nothing is given back by itself. |
 | `list_blocked_members` | Who is blocked (name, email, when, by whom). Read-only. |
-| `get_community_post` | A post with its comments (replies, likes, edits) and how many members follow it. |
-| `comment_on_community_post` | Comments as the team, or with `reply_to_comment_id` replies under a comment; the post's author (or the comment's, for a reply) gets the usual reply email if they want it. |
+| `get_community_post` | A post with its author (`authorUserId` for a team post) and its comments (replies, likes, edits, `authorUserId` for the team's) and how many members follow it. |
+| `comment_on_community_post` | Comments as the team, or with `reply_to_comment_id` replies under a comment; `post_as_user_id` (owners and admins) writes it as that team member. The post's author (or the comment's, for a reply) gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |
 | `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. Approving a request to the main community (from the About page) also emails them a sign-in link. |
+
+### Post as and changing authors
+
+Owners and admins of the account (with the Community module) write team posts, scheduled posts, comments and replies
+as anyone on its team, and change who team-written items are by (docs/COMMUNITY.md "Post as and changing authors").
+Everyone else posts only as themselves, and members' own posts never change author. The database enforces it. Only
+the author changes (text, images, dates, pins, likes, comments and schedules stay); nobody is notified, nothing is
+posted again and no points move. Every change is in the account's activity log (`get_activity_log`).
+
+| Tool | What it does |
+|---|---|
+| `list_community_team_members` | Who posts can be written as: `members` (the account's own team and agency-wide staff: `userId`, `name`, `isMe`), `canPostAs` (whether the connected person may), and `writers` (everyone who has written team posts, comments or scheduled posts here, with `count` and `onTeam`). Read-only. |
+| `change_community_post_author` | `kind` (`post`, `comment` for a comment or reply, `scheduled`), `id`, `to_user_id` (on the team). Returns `changed` (false when it was already theirs), `fromUserId`, `toUserId`. |
+| `transfer_community_posts` | `from_user_id` (may have left the team), `to_user_id`, optional `community_id` (default: the whole account), `preview` (default true: only counts). Returns `posts`, `replies`, `scheduled`, `moved` and a `summary`; run it again with `preview: false` once the user agrees. |
 
 ## Products and checkout links
 
@@ -1543,7 +1555,7 @@ reads; account admins or staff with "Moderate the community" change tags, postin
 | `delete_community_tag` | Deletes a tag; it comes off every post. Destructive. |
 | `reorder_community_tags` | Puts tags in the order of `tag_ids`. |
 | `set_post_tags` | Replaces a post's tags (up to 3, of its own community). |
-| `create_rich_community_post` | A team post with up to 10 `images` (https), `tags` (ids or names), a `poll` (`answers`, `multiple`, `closes_at`) and a link card for the first non-video link (`link_preview: false` skips it). |
+| `create_rich_community_post` | A team post with up to 10 `images` (https), `tags` (ids or names), a `poll` (`answers`, `multiple`, `closes_at`) and a link card for the first non-video link (`link_preview: false` skips it). `post_as_user_id` (owners and admins; `list_community_team_members`) writes it as that team member. |
 | `get_post_reactions` | Counts of each reaction and the total. Read-only. |
 | `list_post_media` | A post's images (links) and files (name, type, size, storage path). Read-only. |
 | `list_community_reports` | Reports (`status`: open, resolved, dismissed, all) with reason, note, reporter, target and whether it's hidden. Read-only. |
