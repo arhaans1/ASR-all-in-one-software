@@ -1,34 +1,42 @@
-import { boardPeriod, BOARD_FILTERS, studentBoard, studentEngagement, studentPointsLog, studentTierBadges, type BoardFilter, type TierBadge as TierBadgeData } from "@asr/core";
-import { ChevronDown, Filter, Flag, Trophy } from "lucide-react";
+import { boardPeriod, BOARD_FILTERS, BOARD_PAGE_SIZE, studentBoardPage, studentEngagement, studentLevelBoard, studentPointsLog, studentTierBadges, type BoardFilter, type TierBadge as TierBadgeData } from "@asr/core";
+import { levelLabel } from "@asr/core/level-badges";
+import { ChevronDown, ChevronLeft, ChevronRight, Filter, Flag, Trophy } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { HowToEarn } from "../_ui/engagement/how-to-earn";
+import { LevelsGrid } from "../_ui/engagement/levels-grid";
 import { MyPoints } from "../_ui/engagement/my-points";
+import { nextStep, ruleHref } from "../_ui/engagement/next-step";
 import { EngagementPulse } from "../_ui/engagement/pulse";
-import { eCard, eMuted, eSegment, eSegments, MEDALS } from "../_ui/engagement/styles";
+import { eCard, eMuted, eSecondary, eSegment, eSegments } from "../_ui/engagement/styles";
 import { Avatar } from "../_ui/level";
-import { requirePortal } from "../_ui/load";
+import { levelLooksFor, requirePortal } from "../_ui/load";
+import { Coin, RankMark } from "../_ui/medal";
 import { PortalShell } from "../_ui/shell";
 import { TierBadge } from "../_ui/tier-badge";
-import { EmptyState, PageTitle } from "../_ui/ui";
+import { PageTitle } from "../_ui/ui";
+import { MemberSearch } from "../members/search";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Leaderboard", robots: { index: false } };
 
 const PERIODS = [
-  { key: "week", label: "This week", mine: "this week" },
-  { key: "month", label: "This month", mine: "this month" },
-  { key: "all", label: "All time", mine: "of all time" },
+  { key: "all", label: "All time", mine: "of all time", none: "yet" },
+  { key: "month", label: "Month", mine: "this month", none: "this month yet" },
+  { key: "week", label: "Week", mine: "this week", none: "this week yet" },
 ] as const;
 const FILTER_LABELS: Record<BoardFilter, string> = { group: "Group", tier: "Tier", badge: "Badge", team: "Team" };
+const num = (n: number) => n.toLocaleString("en-IN");
+const pointsWord = (n: number) => `${num(n)} ${n === 1 ? "point" : "points"}`;
 
 /**
- * Leaderboard tab (docs/COMMUNITY.md "Leaderboard"): a podium and the ranked table for this week (from Monday), this
- * month or all time on the account's clock, narrowed to a group, tier, badge or team; my rank, my points and how to
- * earn them, and the levels. The old ?p=7d / 30d links open this week / this month.
+ * Leaderboard tab (docs/COMMUNITY.md "Leaderboard page"), top to bottom: my progress and the one next thing to do, every
+ * level with its real unlock rule and who's on it, the whole member list ranked for all time, this month or this week
+ * (from Monday, on the account's clock; the period changes the ranking only, never anyone's level), and how to earn
+ * points. The old ?p=7d / 30d links open this week / this month.
  */
-export default async function Leaderboard({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ p?: string; f?: string }> }) {
+export default async function Leaderboard({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ p?: string; f?: string; q?: string; page?: string }> }) {
   const { subAccountId: sub } = await params;
   const sp = await searchParams;
   const base = await portalBase(sub);
@@ -36,22 +44,31 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const period = boardPeriod(sp.p);
   const [fk, fid] = typeof sp.f === "string" ? sp.f.split(":") : [];
   const filter = (BOARD_FILTERS as readonly string[]).includes(fk ?? "") && /^[0-9a-f-]{36}$/i.test(fid ?? "") ? (fk as BoardFilter) : null;
-  const [board, engagement, log, tiers] = await portalTx(async (tx) => {
-    const [b, e, l] = await Promise.all([
-      studentBoard(tx, sub, portal.contactId, { period, filter, filterId: filter ? fid : null, limit: 50 }),
-      studentEngagement(tx, sub, portal.contactId),
-      studentPointsLog(tx, sub, portal.contactId, null, 25),
-    ]);
-    const ids = (b?.rows ?? []).map((r) => r.contact_id).filter((x): x is string => !!x);
-    const t = ids.length ? await studentTierBadges(tx, sub, ids).catch(() => ({}) as Record<string, TierBadgeData>) : ({} as Record<string, TierBadgeData>);
-    return [b, e, l, t] as const;
-  });
+  const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 60);
+  const page = Math.min(Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1), 10_000);
+  const [[board, levelBoard, engagement, log, tiers], { levels }] = await Promise.all([
+    portalTx(async (tx) => {
+      const [b, l, e, g] = await Promise.all([
+        studentBoardPage(tx, sub, portal.contactId, { period, filter, filterId: filter ? fid : null, q, page }),
+        studentLevelBoard(tx, sub, portal.contactId),
+        studentEngagement(tx, sub, portal.contactId),
+        studentPointsLog(tx, sub, portal.contactId, null, 25),
+      ]);
+      const ids = (b?.rows ?? []).map((r) => r.contact_id).filter((x): x is string => !!x);
+      const t = ids.length ? await studentTierBadges(tx, sub, ids).catch(() => ({}) as Record<string, TierBadgeData>) : ({} as Record<string, TierBadgeData>);
+      return [b, l, e, g, t] as const;
+    }),
+    levelLooksFor(sub),
+  ]);
   const { color, home } = portal;
   const timeZone = engagement?.timezone ?? "Asia/Kolkata";
-  const me = board?.me ?? { points: 0, rank: null, in_board: true, total: 0, level: 1, hide_name: false };
+  const earns = engagement ? engagement.earns !== false : false;
+  const me = board?.me ?? null;
   const p = PERIODS.find((x) => x.key === period)!;
   const rows = board?.rows ?? [];
-  const podium = rows.filter((r) => r.rank <= 3).slice(0, 3);
+  const nobody = !levelBoard?.any_points;
+  const pages = Math.max(1, Math.ceil((board?.total ?? 0) / BOARD_PAGE_SIZE));
+  const myPage = me?.position && !q ? Math.ceil(me.position / BOARD_PAGE_SIZE) : null;
   const options = board
     ? (
         [
@@ -63,146 +80,177 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
       ).flatMap(([k, list]) => list.map((o) => ({ key: `${k}:${o.id}`, label: `${FILTER_LABELS[k]}: ${o.name}` })))
     : [];
   const current = filter ? (options.find((o) => o.key === `${filter}:${fid}`)?.label ?? "Everyone") : "Everyone";
-  const href = (next: { p?: string; f?: string | null }) => {
-    const q = new URLSearchParams();
-    q.set("p", next.p ?? period);
+  const href = (next: { p?: string; f?: string | null; page?: number }) => {
+    const s = new URLSearchParams();
+    s.set("p", next.p ?? period);
     const f = next.f === undefined ? (filter ? `${filter}:${fid}` : null) : next.f;
-    if (f) q.set("f", f);
-    return `${base}/leaderboard?${q}`;
+    if (f) s.set("f", f);
+    if (q) s.set("q", q);
+    if (next.page && next.page > 1) s.set("page", String(next.page));
+    return `${base}/leaderboard?${s}`;
   };
-  const pointsWord = (n: number) => `${n} ${n === 1 ? "point" : "points"}`;
-  const total = Math.max(board?.members ?? 0, 1);
-  // "Level 2 · Explorer": the portal's own level names (docs/COMMUNITY.md "Levels").
-  const levelName = new Map((board?.levels ?? []).map((l) => [l.level, l.name]));
-  const levelLabel = (n: number) => {
-    const name = levelName.get(n);
-    return name && name !== `Level ${n}` ? `Level ${n} · ${name}` : `Level ${n}`;
-  };
+  const nameOf = new Map(levels.map((l) => [l.level, l.name]));
+  const easy = (engagement?.rules ?? []).filter((r) => r.key !== "daily_check_in" && ruleHref(r.key, base)).slice(0, 3);
+  const rank = me ? (
+    <p data-my-rank className="mt-2 text-sm font-semibold">
+      {pointsWord(me.points)}
+      {me.rank ? ` · #${num(me.rank)} ${p.mine}` : ` ${p.mine}`}
+      {me.hide_name ? <span className={`ml-1.5 font-normal ${eMuted}`}>(shown to others as Anonymous)</span> : null}
+    </p>
+  ) : null;
 
   return (
     <PortalShell sub={sub} tab="leaderboard" home={home}>
-      <div className="mx-auto grid max-w-6xl items-start gap-5 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="min-w-0 space-y-4" aria-label="Rankings">
-          <PageTitle title="Leaderboard" sub={filter ? current : "Everyone in the community"}>
+      <div className="mx-auto max-w-5xl space-y-6 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+        <PageTitle title="Leaderboard" sub="Your progress, every level and where everyone stands" />
+
+        {engagement ? (
+          <MyPoints
+            sub={sub}
+            e={engagement}
+            log={log ?? []}
+            timeZone={timeZone}
+            me={{ name: me?.name ?? home.student.first_name ?? "You", avatar: me?.avatar_url ?? null }}
+            levels={levels}
+            next={nextStep(engagement, base, home.courses)}
+            color={color}
+            rank={rank}
+          />
+        ) : null}
+
+        {levelBoard ? <LevelsGrid board={levelBoard} base={base} color={color} earns={earns} /> : null}
+
+        <section aria-labelledby="everyone" className="scroll-mt-20">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 id="everyone" className="text-lg font-bold tracking-tight">Members</h2>
+              <p className={`mt-0.5 text-sm ${eMuted}`}>{board ? `${num(board.members)} ${board.members === 1 ? "member" : "members"}${filter ? ` · ${current}` : ""}` : "Nobody here yet"}</p>
+            </div>
             <nav aria-label="Period" className={`${eSegments} grid grid-cols-3 sm:flex`}>
               {PERIODS.map((x) => (
-                <Link key={x.key} href={href({ p: x.key })} aria-current={x.key === period ? "page" : undefined} className={eSegment(x.key === period)}>
+                <Link key={x.key} href={href({ p: x.key })} scroll={false} aria-current={x.key === period ? "page" : undefined} className={eSegment(x.key === period)}>
                   {x.label}
                 </Link>
               ))}
             </nav>
-          </PageTitle>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {engagement?.earns === false ? (
-              <p data-my-rank className={`text-sm ${eMuted}`}>Team accounts don't earn points, so you're not ranked here.</p>
-            ) : (
-              <p data-my-rank className="text-sm font-semibold">
-                {pointsWord(me.points)}
-                {me.rank ? ` · #${me.rank} ${p.mine}` : ` ${p.mine}`}
-                {me.hide_name ? <span className={`ml-1.5 font-normal ${eMuted}`}>(shown to others as Anonymous)</span> : null}
-              </p>
-            )}
-            {options.length ? (
-              <details className="group relative">
-                <summary className={`${eSegment(!!filter)} cursor-pointer list-none border border-[var(--border)] [&::-webkit-details-marker]:hidden`}>
-                  <Filter className="mr-1.5 size-4" aria-hidden="true" /> {current} <ChevronDown className="ml-1 size-4 transition group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
-                </summary>
-                <ul className={`${eCard} absolute right-0 z-20 mt-1 max-h-80 w-64 max-w-[calc(100vw-32px)] overflow-y-auto p-1 shadow-sm`}>
-                  {[{ key: "", label: "Everyone" }, ...options].map((o) => (
-                    <li key={o.key || "all"}>
-                      <Link href={href({ f: o.key || null })} aria-current={(o.key || null) === (filter ? `${filter}:${fid}` : null) ? "true" : undefined} className="flex min-h-11 items-center rounded-[var(--radius-control,12px)] px-3 text-sm hover:bg-[var(--surface-alt)] aria-[current]:font-semibold aria-[current]:text-[var(--primary)]">
-                        {o.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
           </div>
 
-          {!rows.length ? (
-            <EmptyState icon={Trophy} title="No points yet in this period" color={color}>
-              Post, comment or finish a lesson to get on the board.
-            </EmptyState>
+          {nobody ? (
+            <div data-board-empty className={`${eCard} mt-3 p-5`}>
+              <p className="flex items-center gap-2 font-semibold">
+                <Trophy className="size-5 text-[var(--medal-gold,#d4a017)]" aria-hidden="true" /> Be the first on the board
+              </p>
+              <p className={`mt-1 text-sm ${eMuted}`}>{earns && easy.length ? "Nobody has points yet. Any of these puts you at number one today:" : "Nobody has points yet."}</p>
+              {earns && easy.length ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {easy.map((r) => (
+                    <Link key={r.key} href={ruleHref(r.key, base)!} className={eSecondary}>
+                      {r.label} <span className="text-[var(--primary)] tabular-nums">+{r.points}</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : (
             <>
-              <div data-podium className="grid grid-cols-3 items-end gap-2 sm:gap-3">
-                {[podium[1], podium[0], podium[2]].map((r, i) =>
-                  r ? (
-                    <div key={`${r.rank}-${r.contact_id ?? r.name}`} className={`${eCard} flex flex-col items-center px-2 pt-4 pb-3 text-center ${r.rank === 1 ? "sm:pb-6" : ""} ${r.me ? "ring-2 ring-[var(--primary)]" : ""}`}>
-                      <span className="mb-2 flex size-7 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: MEDALS[r.rank - 1] }} aria-label={`Rank ${r.rank}`}>
-                        {r.rank}
-                      </span>
-                      <Avatar name={r.name} level={r.level} color={color} size={r.rank === 1 ? "lg" : "md"} src={r.avatar_url} />
-                      <p className="mt-2 w-full truncate text-sm font-semibold">{r.name}</p>
-                      <p className="text-xs font-semibold text-[var(--primary)] tabular-nums">{pointsWord(r.points)}</p>
-                    </div>
-                  ) : (
-                    <div key={`empty-${i}`} aria-hidden="true" />
-                  ),
-                )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <MemberSearch value={q} placeholder="Search by name" />
+                {options.length ? (
+                  <details className="group relative">
+                    <summary className={`${eSegment(!!filter)} cursor-pointer list-none border border-[var(--border)] [&::-webkit-details-marker]:hidden`}>
+                      <Filter className="mr-1.5 size-4" aria-hidden="true" /> <span className="max-w-40 truncate">{current}</span> <ChevronDown className="ml-1 size-4 transition group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+                    </summary>
+                    <ul className={`${eCard} absolute right-0 z-20 mt-1 max-h-80 w-64 max-w-[calc(100vw-32px)] overflow-y-auto p-1 shadow-sm`}>
+                      {[{ key: "", label: "Everyone" }, ...options].map((o) => (
+                        <li key={o.key || "all"}>
+                          <Link href={href({ f: o.key || null })} scroll={false} aria-current={(o.key || null) === (filter ? `${filter}:${fid}` : null) ? "true" : undefined} className="flex min-h-11 items-center rounded-[var(--radius-control,12px)] px-3 text-sm hover:bg-[var(--surface-alt)] aria-[current]:font-semibold aria-[current]:text-[var(--primary)]">
+                            {o.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
               </div>
-              <ol data-board className={`${eCard} overflow-hidden`}>
-                {rows.map((r) => (
-                  <li key={`${r.rank}-${r.contact_id ?? r.name}`} data-board-row className={`flex min-h-14 items-center gap-3 border-b border-[var(--border)] px-4 py-2.5 last:border-0 ${r.me ? "bg-[var(--primary-soft)]" : ""}`}>
-                    <span className="w-7 shrink-0 text-center text-sm font-bold tabular-nums" style={r.rank <= 3 ? { color: MEDALS[r.rank - 1] } : { color: "var(--muted)" }}>
-                      {r.rank}
-                    </span>
-                    {r.hidden ? (
-                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-alt)] text-sm font-semibold text-[var(--muted)]" aria-hidden="true">
-                        ?
-                      </span>
-                    ) : (
-                      <Avatar name={r.name} level={r.level} color={color} src={r.avatar_url} />
-                    )}
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                      {r.name}
-                      {r.contact_id ? (
-                        <span className="ml-1.5 align-middle">
-                          <TierBadge badge={tiers[r.contact_id]} />
+              {board && !board.ranked && !q ? <p className={`mt-3 text-sm ${eMuted}`}>No points {p.none}. The next one takes first place.</p> : null}
+              {rows.length ? (
+                <ol data-board className={`${eCard} mt-3 overflow-hidden`}>
+                  {rows.map((r, i) => (
+                    <li key={r.contact_id ?? `hidden-${page}-${i}`} data-board-row className={`flex min-h-16 items-center gap-3 border-b border-[var(--border)] px-3 py-2.5 last:border-0 sm:px-4 ${r.me ? "bg-[var(--primary-soft)]" : ""}`}>
+                      <RankMark rank={r.rank} />
+                      {r.hidden ? (
+                        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-alt)] text-sm font-semibold text-[var(--muted)]" aria-hidden="true">
+                          ?
                         </span>
-                      ) : null}
-                      {r.me ? <span className={`ml-1.5 text-xs font-normal ${eMuted}`}>(you)</span> : null}
-                      <span className={`block text-xs font-normal ${eMuted}`}>{levelLabel(r.level)}</span>
-                    </span>
-                    <span className="shrink-0 text-sm font-semibold text-[var(--primary)] tabular-nums">+{r.points}</span>
-                  </li>
-                ))}
-              </ol>
-              {me.rank && !rows.some((r) => r.me) ? (
-                <p data-my-row className={`${eCard} flex min-h-14 items-center gap-3 bg-[var(--primary-soft)] px-4 text-sm`}>
-                  <span className="w-7 text-center font-bold tabular-nums">{me.rank}</span>
-                  <span className="flex-1 font-medium">You</span>
-                  <span className="font-semibold text-[var(--primary)] tabular-nums">+{me.points}</span>
+                      ) : (
+                        <Avatar name={r.name} level={r.level} levels={levels} color={color} src={r.avatar_url} />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span className="max-w-full truncate font-medium">{r.name}</span>
+                          {r.contact_id ? <TierBadge badge={tiers[r.contact_id]} /> : null}
+                          {r.me ? <span className={`text-xs ${eMuted}`}>(you)</span> : null}
+                        </span>
+                        <span className={`block truncate text-xs ${eMuted}`}>{levelLabel(r.level, nameOf.get(r.level))}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
+                        {r.points ? `+${num(r.points)}` : "0"} <Coin />
+                        <span className="sr-only">points</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className={`${eCard} mt-3 p-5 text-sm ${eMuted}`}>{q ? `Nobody called "${q}" here.` : "Nobody here yet."}</p>
+              )}
+              {earns && me && !rows.some((r) => r.me) ? (
+                <p data-my-row className={`${eCard} mt-2 flex min-h-16 items-center gap-3 !bg-[var(--primary-soft)] px-3 text-sm sm:px-4`}>
+                  <RankMark rank={me.rank} />
+                  <Avatar name={me.name} level={me.level} levels={levels} color={color} src={me.avatar_url} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">You</span>
+                    {me.in_board && myPage ? (
+                      <Link href={href({ page: myPage })} className="text-xs text-[var(--link)] hover:underline">
+                        Show me in the list
+                      </Link>
+                    ) : filter && !me.in_board ? (
+                      <span className={`text-xs ${eMuted}`}>Not in this list</span>
+                    ) : null}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5 font-semibold tabular-nums">
+                    {me.points ? `+${num(me.points)}` : "0"} <Coin />
+                    <span className="sr-only">points</span>
+                  </span>
                 </p>
+              ) : null}
+              {pages > 1 ? (
+                <nav aria-label="Pages" className="mt-3 flex items-center justify-between gap-3 text-sm">
+                  <span className={`tabular-nums ${eMuted}`}>
+                    Page {num(Math.min(page, pages))} of {num(pages)}
+                  </span>
+                  <span className="flex gap-2">
+                    {page > 1 ? (
+                      <Link href={href({ page: Math.min(page - 1, pages) })} scroll={false} className={eSecondary}>
+                        <ChevronLeft className="size-4" aria-hidden="true" /> Previous
+                      </Link>
+                    ) : null}
+                    {page < pages ? (
+                      <Link href={href({ page: page + 1 })} scroll={false} className={eSecondary}>
+                        Next <ChevronRight className="size-4" aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                  </span>
+                </nav>
               ) : null}
             </>
           )}
         </section>
 
-        <aside className="space-y-4" aria-label="My progress">
-          {engagement ? <MyPoints sub={sub} e={engagement} log={log ?? []} timeZone={timeZone} /> : null}
-          {engagement ? <HowToEarn rules={engagement.rules} /> : null}
-          <section aria-labelledby="levels" className={`${eCard} p-5`}>
-            <h2 id="levels" className="text-[15px] font-semibold">Levels</h2>
-            <ul className="mt-2 space-y-1.5 text-sm">
-              {(board?.levels ?? []).map((l) => (
-                <li key={l.level} className={`flex items-center justify-between gap-2 ${l.level === me.level ? "font-semibold" : ""}`}>
-                  <span className="min-w-0 truncate">
-                    Level {l.level}
-                    {l.name && l.name !== `Level ${l.level}` ? ` · ${l.name}` : ""} <span className={`text-xs font-normal ${eMuted}`}>({l.min_points}+ points)</span>
-                  </span>
-                  <span className={`shrink-0 text-xs ${eMuted}`}>{Math.round((l.members / total) * 100)}% of members</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <Link href={`${base}/challenges`} className={`${eCard} flex min-h-14 items-center gap-3 p-4 text-sm font-semibold hover:bg-[var(--surface-alt)]`}>
-            <Flag className="size-5 text-[var(--primary)]" aria-hidden="true" /> Challenges
-            <span className={`ml-auto text-xs font-normal ${eMuted}`}>Earn more points</span>
-          </Link>
-        </aside>
+        {engagement ? <HowToEarn rules={engagement.rules} base={base} /> : null}
+        <Link href={`${base}/challenges`} className={`${eCard} flex min-h-14 items-center gap-3 p-4 text-sm font-semibold hover:bg-[var(--surface-alt)]`}>
+          <Flag className="size-5 text-[var(--primary)]" aria-hidden="true" /> Challenges
+          <span className={`ml-auto text-xs font-normal ${eMuted}`}>Earn more points</span>
+        </Link>
       </div>
       <EngagementPulse sub={sub} shareUrl={`${base}/leaderboard`} />
     </PortalShell>

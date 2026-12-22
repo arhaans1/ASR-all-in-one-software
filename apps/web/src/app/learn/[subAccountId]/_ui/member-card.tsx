@@ -1,4 +1,5 @@
 import type { DirectoryMember, MemberRole } from "@asr/core";
+import type { LevelLook } from "@asr/core/level-badges";
 import { CalendarDays, Clock, MapPin } from "lucide-react";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { Avatar } from "./level";
@@ -35,16 +36,19 @@ export function RolePill({ role, color, teamLabel }: { role: MemberRole | null; 
 export function MemberAvatar({
   m,
   color,
+  levels,
   size = "md",
 }: {
   m: Pick<DirectoryMember, "name" | "level" | "team" | "online" | "role" | "avatar_url">;
   color: string;
+  /** The portal's levels, for the badge on the photo. */
+  levels?: LevelLook[];
   size?: "md" | "lg" | "xl";
 }) {
   const staff = m.team || m.role === "owner" || m.role === "admin";
   return (
     <span className="relative inline-flex shrink-0">
-      <Avatar name={m.name} level={staff ? undefined : m.level} color={color} team={m.team} size={size} src={m.avatar_url} />
+      <Avatar name={m.name} level={staff ? undefined : m.level} levels={levels} color={color} team={m.team} size={size} src={m.avatar_url} />
       {m.online ? (
         <span
           data-online-dot

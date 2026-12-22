@@ -4,12 +4,13 @@ import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Heart, LayoutGrid, Link2
 import { PostCard } from "../../_ui/feed/post-card";
 import { ReportButton } from "../../_ui/feed/comment-parts";
 import { notFound } from "next/navigation";
-import { requirePortal } from "../../_ui/load";
+import { levelLooksFor, requirePortal } from "../../_ui/load";
 import { ChatButton } from "../../_ui/member-actions";
 import { ProfileAchievements } from "../../_ui/engagement/profile-achievements";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../../_ui/member-card";
 import { PortalShell } from "../../_ui/shell";
 import { TierBadge } from "../../_ui/tier-badge";
+import { MemberLevel } from "../../_ui/level-badge";
 import { card } from "../../_ui/ui";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
@@ -46,6 +47,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
     return [member, badges?.[id] ?? null, e ? { badges: e.badges, streaks: e.streaks, levelName: e.level_name } : null] as const;
   });
   if (!m) notFound();
+  const { levels: looks } = await levelLooksFor(sub);
   const words = portalWords(portal.home.branding);
   const admins = adminWords(portal.home.branding, words.TeamBadge);
   const chatOn = portal.home.unread_chats != null;
@@ -81,7 +83,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
               <div className="px-5 pb-5 sm:px-6 sm:pb-6">
                 <div className="-mt-12 flex flex-wrap items-end justify-between gap-3">
                   <span className="rounded-full bg-white p-1">
-                    <MemberAvatar m={m} color={color} size="xl" />
+                    <MemberAvatar m={m} color={color} size="xl" levels={looks} />
                   </span>
                   <div className="flex w-full gap-2 sm:w-auto sm:min-w-[200px]">
                     {m.me ? (
@@ -149,7 +151,12 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                       color={color}
                       poll={polls?.get(p.id) ?? null}
                       communityId={p.community_id}
-                      badges={<TierBadge badge={tier} />}
+                      badges={
+                        <>
+                          {staff ? null : <MemberLevel level={m.level} looks={looks} />}
+                          <TierBadge badge={tier} />
+                        </>
+                      }
                       meta={p.community ? <> · <span className="font-medium">{p.community}</span></> : null}
                     />
                   ))

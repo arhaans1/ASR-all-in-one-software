@@ -23,6 +23,7 @@ import {
   deleteCommunityTeam,
   EVENT_JOIN_TYPES,
   POINTS_RULE_KEYS,
+  railItems,
   revokeBadge,
   saveBadge,
   saveChallenge,
@@ -103,7 +104,12 @@ export async function levelsAction(sub: string, _: ActionState, form: FormData):
         level: levels.length + 1,
         name,
         minPoints: num(form, `min_${i}`) ?? 0,
-        icon: formText(form, `icon_${i}`) || null,
+        // Only what the form shows is sent, so a level keeps the rest (setLevels).
+        ...(form.has(`icon_${i}`) ? { icon: formText(form, `icon_${i}`) || null } : {}),
+        ...(form.has(`badge_${i}`) ? { badge: formText(form, `badge_${i}`) || null } : {}),
+        ...(form.has(`badgeImage_${i}`) ? { badgeImageUrl: formText(form, `badgeImage_${i}`) || null } : {}),
+        ...(form.has(`description_${i}`) ? { description: formText(form, `description_${i}`) || null } : {}),
+        ...(form.has(`reward_${i}`) ? { reward: formText(form, `reward_${i}`) || null } : {}),
         ...((LEVEL_UNLOCK_MODES as readonly string[]).includes(mode) ? { unlockMode: mode } : {}),
         ...(form.has(`tier_${i}`) ? { requiredTierId: formText(form, `tier_${i}`) || null } : {}),
       });
@@ -437,6 +443,23 @@ export async function unmarkAttendanceAction(sub: string, eventId: string, occur
     await asUser((tx) => unmarkEventAttendance(tx, s, { eventId, occursAt, contactIds: [contactId] }));
     revalidatePath(page(sub));
     return { message: "Taken off the list, with the points." };
+  });
+}
+
+/** The feed's right rail: its boxes' order and which show (docs/COMMUNITY.md "Right rail"). */
+export async function railAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    let rail: unknown = null;
+    try {
+      rail = JSON.parse(formText(form, "rail"));
+    } catch {
+      /* not JSON: refused below */
+    }
+    if (!Array.isArray(rail)) throw new UserFacingError("Reload the page and try again.");
+    await asUser((tx) => setEngagementSettings(tx, s, { widgets: { rail: railItems(rail) } }));
+    revalidatePath(page(sub));
+    return { message: "Right rail saved." };
   });
 }
 

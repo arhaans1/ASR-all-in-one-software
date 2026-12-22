@@ -5258,6 +5258,13 @@
       "when": 1797909424911,
       "tag": "1496_community_post_as",
       "breakpoints": true
+    },
+    {
+      "idx": 753,
+      "version": "7",
+      "when": 1797930000000,
+      "tag": "1497_community_levels_board",
+      "breakpoints": true
     }
   ]
 }

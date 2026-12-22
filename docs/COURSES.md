@@ -315,6 +315,10 @@ or sent" and **Exit preview** (back to the list). It lasts 2 hours.
   all-zero id): every portal read finds nothing, so it shows what someone signed in with nothing bought sees (locked
   courses with prices, groups they can join) and nothing is created; the bar says "Preview as a new member". **Exit
   preview** goes back to Courses & Community.
+- **In the portal's header** (the eye, `_ui/preview-as.tsx`, `preview-actions.ts`): the team opens the feed or the
+  leaderboard as a normal member in one click (`normalPortalMember`: not the team, no role, with points, most recently
+  active), as someone brand new, or as a member they search for. Same cookie, checks and read-only rules; Exit preview
+  comes back to that page. Shown only to people signed in to the app (`teamPortalLogin`), so not on a portal's own domain.
 
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.

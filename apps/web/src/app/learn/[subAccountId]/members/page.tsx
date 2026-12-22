@@ -1,13 +1,14 @@
 import { MEMBER_PAGE_SIZE, directoryFilter, directorySort, portalWords, studentMemberDirectory, studentTierBadges, type DirectoryFilter, type TierBadge as TierBadgeData } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Search, Users, Wifi } from "lucide-react";
-import { businessAddressFor, requirePortal } from "../_ui/load";
+import { businessAddressFor, levelLooksFor, requirePortal } from "../_ui/load";
 import { CommunityAboutCard } from "../_ui/community-about-card";
 import { MemberRowAction } from "../_ui/member-actions";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../_ui/member-card";
 import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
 import { TierBadge } from "../_ui/tier-badge";
+import { MemberLevel } from "../_ui/level-badge";
 import { EmptyState } from "../_ui/ui";
 import { MemberSearch } from "./search";
 import { MemberSort } from "./sort";
@@ -36,6 +37,7 @@ export default async function Members({ params, searchParams }: { params: Promis
   const filter = directoryFilter(sp.f);
   const sort = directorySort(sp.sort);
   const page = Math.min(Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1), 1000);
+  const { levels: looks } = await levelLooksFor(sub);
   const [dir, tiers] = await portalTx(async (tx) => {
     const d = await studentMemberDirectory(tx, sub, portal.contactId, { q, filter, sort, limit: MEMBER_PAGE_SIZE, offset: (page - 1) * MEMBER_PAGE_SIZE });
     const t = d?.members.length
@@ -155,6 +157,7 @@ export default async function Members({ params, searchParams }: { params: Promis
                             {m.name}
                           </Link>
                           <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
+                          {m.team || m.role === "owner" || m.role === "admin" ? null : <MemberLevel level={m.level} looks={looks} />}
                           <TierBadge badge={tiers[m.contact_id]} />
                           {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
                         </p>
