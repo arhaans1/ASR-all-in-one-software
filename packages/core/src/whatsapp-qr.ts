@@ -111,6 +111,8 @@ export type QrNumber = {
   /** When it last linked, and since when it has been down (from the worker's state; ISO strings). */
   connectedAt: string | null;
   downSince: string | null;
+  /** Messages from people who aren't contacts yet add them (off: those messages are dropped). */
+  createContacts: boolean;
   /** Messages sent from it in the last 30 days (those this person can see). */
   sent30d: number;
 };
@@ -159,6 +161,7 @@ export async function listWhatsAppQrNumbers(tx: UserTx, subAccountId: string): P
       country: isCountryCode(r.settings.country) ? (r.settings.country as CountryCode) : null,
       connectedAt: isoOrNull(r.settings.connectedAt),
       downSince: isoOrNull(r.settings.downSince),
+      createContacts: r.settings.createContacts === true,
       sent30d: Number(r.sent30d) || 0,
     };
   });
@@ -229,6 +232,19 @@ export async function setWhatsAppQrCountry(tx: UserTx, subAccountId: string, cha
     .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr"), eq(messagingChannels.id, channelId)))
     .returning({ id: messagingChannels.id });
   return rows.length > 0;
+}
+
+/**
+ * "Create contacts from unknown numbers" on a line (its owner or an admin; the database checks). Off, the default:
+ * messages from people who aren't contacts are dropped (app.record_inbound_message). Other settings stay as they are.
+ */
+export async function setWhatsAppQrCreateContacts(tx: UserTx, channelId: string, on: boolean) {
+  try {
+    await tx.execute(sql`select app.set_whatsapp_qr_create_contacts(${channelId}::uuid, ${on}::boolean)`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only the number's owner or an admin can change this.");
+    throw error;
+  }
 }
 
 /** One of the account's numbers, if this person can see channels (for the QR and status). */

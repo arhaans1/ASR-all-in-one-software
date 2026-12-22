@@ -15,6 +15,7 @@ import {
   listConversations,
   parseWhatsAppWebhook,
   runInboundMedia,
+  setWhatsAppQrCreateContacts,
 } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -137,6 +138,7 @@ describe("incoming WhatsApp files", () => {
     const qrId = await as((tx) => createWhatsAppQrChannel(tx, scope()));
     Object.assign(process.env, { WHATSAPP_WORKER_URL: "http://worker.test", WHATSAPP_WORKER_SECRET: "s".repeat(32) });
     try {
+      await as((tx) => setWhatsAppQrCreateContacts(tx, qrId!, true)); // the sender isn't a contact yet
       const record = async (id: string) => {
         await run((tx) => tx.execute(sql`select app.record_inbound_message(${qrId}::uuid, '+919822233344', 'Kiran', '[Voice message]', ${id})`));
         await run((tx) => tx.execute(sql`select app.set_inbound_media(${qrId}::uuid, ${id}, ${JSON.stringify({ kind: "audio", mimeType: "audio/ogg; codecs=opus", filename: null, raw: "SEALED-" + id })}::jsonb)`));

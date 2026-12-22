@@ -36,6 +36,7 @@ import {
   getWhatsAppQrNumber,
   removeWhatsAppQrChannel,
   setDefaultWhatsAppQr,
+  setWhatsAppQrCreateContacts,
   setWhatsAppQrOwner,
   setWhatsAppQrCountry,
   listWhatsAppGroups,
@@ -380,6 +381,16 @@ export async function setWhatsAppQrOwnerAction(subAccountId: string, channelId: 
     await asUser((tx) => setWhatsAppQrOwner(tx, subAccountId, channelId, owner || null));
     revalidatePath(`${path(subAccountId)}/channels`);
     return { message: "Saved." };
+  });
+}
+
+/** "Create contacts from unknown numbers" on a number's card (its owner or an admin). */
+export async function setWhatsAppQrCreateContactsAction(subAccountId: string, channelId: string, on: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const { n } = await manageableQrNumber(subAccountId, channelId);
+    await asUser((tx) => setWhatsAppQrCreateContacts(tx, n.id, on));
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return { message: on ? "New senders become contacts." : "Only messages from existing contacts are added." };
   });
 }
 
