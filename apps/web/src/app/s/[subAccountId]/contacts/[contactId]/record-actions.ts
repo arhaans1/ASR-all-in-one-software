@@ -10,6 +10,7 @@ import {
   contactSortCookie,
   CONTACT_EDIT_FIELDS,
   deliverMessage,
+  getContact,
   openConversation,
   parseContactSort,
   pinNote,
@@ -85,7 +86,8 @@ export async function composerNoteAction(subAccountId: string, contactId: string
 
 /**
  * The composer's WhatsApp and Email tabs: opens (or reuses) the contact's conversation and sends there, the same as
- * the inbox does (Do not disturb, blocking and the 24-hour WhatsApp window all apply).
+ * the inbox does (Do not disturb, blocking and the 24-hour WhatsApp window all apply). A WhatsApp group always goes on
+ * WhatsApp (QR), from the number in it, even when the account also has the API.
  */
 export async function sendFromContactAction(
   subAccountId: string,
@@ -97,9 +99,11 @@ export async function sendFromContactAction(
     if (!["email", "whatsapp", "whatsapp_qr"].includes(data.channel)) throw new UserFacingError("Pick email or WhatsApp.");
     const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
     const { conversationId, queued } = await asUser(async (tx) => {
+      const isGroup = data.channel === "whatsapp" && Boolean((await getContact(tx, subAccountId, contactId))?.waGroupJid);
+      const channel = isGroup ? "whatsapp_qr" : data.channel;
       const conversationId = await openConversation(tx, scope, contactId);
       const queued = await queueMessage(tx, scope, conversationId, {
-        channel: data.channel,
+        channel,
         subject: data.channel === "email" ? data.subject : undefined,
         body: data.body,
         signature: data.channel === "email",
