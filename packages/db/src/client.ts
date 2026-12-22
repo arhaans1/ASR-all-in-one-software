@@ -141,6 +141,38 @@ export async function withServiceRolledBack<T>(db: Database, fn: (tx: UserTx) =>
   return out!.value;
 }
 
+/** The stand-in couldn't be added (e.g. the person may not add contacts): the caller falls back to a preview without it. */
+export class StandInFailed extends Error {}
+
+/**
+ * A preview of the student portal as someone who doesn't exist: `addStandIn` runs as the signed-in person (row-level
+ * security applies, claims from their verified token, as withUser), then `fn` as app_service (as withService), in one
+ * transaction that is always rolled back. So the portal's own functions find the stand-in, and nobody else ever can:
+ * nothing is committed. A refused or stuck `addStandIn` (its row waits at most 5 s for another preview's) throws StandInFailed.
+ */
+export async function withStandInRolledBack<T>(db: Database, claims: UserClaims, addStandIn: (tx: UserTx) => Promise<unknown>, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  let out: { value: T } | undefined;
+  try {
+    await withUser(db, claims, async (tx) => {
+      try {
+        await tx.execute(sql`select set_config('lock_timeout', '5s', true)`);
+        await addStandIn(tx);
+      } catch (error) {
+        throw new StandInFailed("The preview's stand-in couldn't be added", { cause: error });
+      }
+      // No longer the person: the portal's functions run as they do for a member (request.jwt.claim.sub is auth.uid()).
+      await tx.execute(
+        sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('request.jwt.claim.sub', '', true), set_config('role', 'app_service', true)`,
+      );
+      out = { value: await fn(tx) };
+      throw ROLLED_BACK;
+    });
+  } catch (error) {
+    if (error !== ROLLED_BACK) throw error;
+  }
+  return out!.value;
+}
+
 /** Cheap connectivity check for health endpoints (touches no tables). */
 export async function pingDatabase(db: Database = getDatabase()): Promise<void> {
   await db.execute(sql`select 1`);

@@ -24,3 +24,13 @@ export function railItems(saved: unknown): RailItem[] {
   for (const key of RAIL_BOXES) add(key, true);
   return out;
 }
+
+export type RailChange = { order?: RailBox[]; show?: RailBox[]; hide?: RailBox[] };
+
+/** Some boxes shown, hidden or moved to the top in that order; every other box stays as it is and keeps its place. */
+export function changeRail(saved: unknown, change: RailChange): RailItem[] {
+  const now = railItems(saved);
+  const order = change.order ?? [];
+  const first = railItems(order.map((key) => ({ key, show: now.find((x) => x.key === key)?.show ?? true }))).slice(0, new Set(order).size);
+  return [...first, ...now.filter((x) => !order.includes(x.key))].map((x) => ({ ...x, show: change.show?.includes(x.key) ? true : change.hide?.includes(x.key) ? false : x.show }));
+}

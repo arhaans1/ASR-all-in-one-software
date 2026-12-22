@@ -319,12 +319,21 @@ or sent" and **Exit preview** (back to the list). It lasts 2 hours.
   leaderboard as a normal member in one click (`normalPortalMember`: not the team, no role, with points, most recently
   active), as someone brand new, or as a member they search for. Same cookie, checks and read-only rules; Exit preview
   comes back to that page. Shown only to people signed in to the app (`teamPortalLogin`), so not on a portal's own domain.
-- **Before the first member**, "A normal member" is a **sample member** (`PREVIEW_SAMPLE_MEMBER`, an id no contact has), opened
-  on the leaderboard: made-up points, level, streak and points log, some badges earned and some not, all worked out in
-  memory from the portal's own levels, badges and rules (`packages/core/src/community-sample-member.ts`,
-  `apps/web/src/lib/sample-member.ts`, read as the team member, RLS). The bar says "Preview as a sample member". Nothing is
-  written, and it's in no member list, count or ranking: the page's member list stays the real, empty one. Its check-in
-  button answers without recording.
+- **Before the first member**, "A normal member" is a **sample member** who sees what a buyer of the portal's **lowest paid
+  tier** sees on every page: the feed and its channels, that tier's groups and courses, My journey, Rewards, Apps (mini apps
+  run; what they save is dropped). Which tier: the lowest one an active product sells, else the lowest tier; without tiers,
+  the cheapest product that opens a course or group, else the published courses nothing sells (`readSampleAccess`,
+  `packages/core/src/community-sample-access.ts`). Points, level, streak, badges and points log are made up from the
+  portal's own levels, badges and rules (`community-sample-member.ts`). Drafts stay hidden and higher tiers locked, as for a
+  buyer; the welcome and guidelines pop-ups are left out (closing them isn't saved, so they'd be back on every page).
+  - **Nothing is ever saved.** The id (`sampleMemberId`, one per portal) belongs to no saved contact. For each read,
+    `portalTx` opens a transaction, adds the sample member as the signed-in team member (their verified claims, RLS), reads
+    the page as the portal does and **always rolls back** (`withStandInRolledBack` in `packages/db/src/client.ts`). So it
+    can't reach member lists, counts, leaderboards, automations or messages; inside the preview it sees itself, as a first
+    buyer would.
+  - A team member who may not add contacts, or give a tier or points, sees less of it: without Contacts the pages show what
+    someone without access sees, with the made-up progress.
+  - Buttons that write (post, like, complete) still do nothing, like in every preview.
 
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.

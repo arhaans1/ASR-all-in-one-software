@@ -1,11 +1,12 @@
 import "server-only";
-import { setPortalScope, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
-import { getDatabase, withService, withServiceRolledBack, type UserTx } from "@asr/db";
+import { isSampleMember, setPortalScope, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
+import { getDatabase, StandInFailed, withService, withServiceRolledBack, withStandInRolledBack, type UserTx } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_ID_HEADER } from "@/lib/edge-routes";
 import { portalIdOf } from "@/lib/portal-base";
 import { appUrl } from "@/lib/app-url";
+import { sampleStandIn } from "@/lib/sample-member";
 import { appUserId } from "@/lib/team-portal";
 
 /**
@@ -83,11 +84,25 @@ const scoped =
 /**
  * The portal pages' reads (app.student_*, withService after the signed session), kept to this request's portal. In a
  * preview they run in a transaction that's rolled back, so the team member's look leaves nothing behind (last seen,
- * notifications read).
+ * notifications read). The sample member is added first, inside that same transaction (lib/sample-member.ts), so every page
+ * reads it as a real buyer; if it can't be, the page shows what someone without access sees.
  */
 export async function portalTx<T>(fn: (tx: UserTx) => Promise<T>): Promise<T> {
-  const run = scoped(fn, await requestPortal());
-  return (await cookies()).has(LEARN_PREVIEW_COOKIE) ? withServiceRolledBack(getDatabase(), run) : withService(getDatabase(), run);
+  const portalId = await requestPortal();
+  const run = scoped(fn, portalId);
+  const preview = (await cookies()).get(LEARN_PREVIEW_COOKIE)?.value;
+  if (preview === undefined) return withService(getDatabase(), run);
+  const who = verifyStudentPreviewToken(preview, portalId);
+  const standIn = who && isSampleMember(who) ? await sampleStandIn(portalId) : null;
+  if (standIn) {
+    try {
+      return await withStandInRolledBack(getDatabase(), standIn.claims, standIn.add, run);
+    } catch (error) {
+      if (!(error instanceof StandInFailed)) throw error;
+      console.error("sample member couldn't be added to a preview", error.cause);
+    }
+  }
+  return withServiceRolledBack(getDatabase(), run);
 }
 
 /** The portal's own writes and signed-out reads (withService, never rolled back), kept to this request's portal. */

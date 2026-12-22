@@ -37,24 +37,27 @@ test("a sample member before launch, badge pictures for members, and a mini app'
   await expect(add.getByLabel("Badge picture")).toHaveValue("");
   const [helper] = await db<{ id: string }[]>`select id from community_badges where sub_account_id = ${subAccountId} and name = 'Helper'`;
 
-  // Nobody has joined: "A normal member" is the sample member, with badges earned and not, in no list.
+  // Nobody has joined: "A normal member" is the sample member, with badges earned and not.
   await page.goto(`/learn/${subAccountId}`);
+  await expect(page.getByRole("button", { name: "Preview as member" })).toBeVisible();
+  await page.goto(`/learn/${subAccountId}/leaderboard`);
   await page.getByRole("button", { name: "Preview as member" }).click();
   await page.getByRole("button", { name: "A normal member" }).click();
-  await page.waitForURL(/\/leaderboard$/);
   await expect(page.getByText("Preview as a sample member.")).toBeVisible();
   const shelf = page.locator("[data-badge-shelf]");
   await expect(shelf.locator('[data-earned="true"]').first()).toBeVisible();
   await expect(shelf.locator('[data-earned="false"]').first()).toBeVisible();
   await expect(shelf.locator(`[data-shelf-badge="${helper!.id}"]`)).toContainText("Write 50 comments");
   await expect(page.locator('[data-level-state="current"]')).toHaveCount(1);
-  await expect(page.locator("[data-board-row]")).toHaveCount(0);
+  // Only themselves, as a first buyer would see; it's gone with the preview.
+  await expect(page.locator("[data-board-row]")).toHaveCount(1);
   await noSideScroll(page);
   await shot(page, "sample-leaderboard");
   expect(await db`select 1 from contacts where sub_account_id = ${subAccountId} and team_user_id is null`).toHaveLength(0);
   expect(await db`select 1 from community_points_ledger where sub_account_id = ${subAccountId}`).toHaveLength(0);
   await page.getByRole("button", { name: "Exit preview" }).click();
   await expect(page.getByText("Preview as a sample member.")).toHaveCount(0);
+  await expect(page.locator("[data-board-row]")).toHaveCount(0);
 
   // A real member who's given the badge: the celebration, beside their name, on the leaderboard and in an app.
   const email = `${unique("kavya")}@gmail.com`;

@@ -189,6 +189,7 @@ export * from "./level-badges";
 export * from "./community-rail";
 export * from "./community-badges";
 export * from "./community-badge-view";
+export * from "./community-sample-access";
 export * from "./community-sample-member";
 export * from "./community-rewards";
 export * from "./community-journey";

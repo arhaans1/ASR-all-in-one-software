@@ -139,6 +139,10 @@ describe("changing some of a funnel's settings", () => {
     expect((await funnel()).settings).toEqual({ ...before, hostName: "Ravi" });
     await as((tx) => renameFunnel(tx, sub, funnelId, "Renamed"));
     expect((await funnel()).settings).toEqual({ ...before, hostName: "Ravi" });
+    // Two changes at the same moment both stay.
+    await Promise.all([as((tx) => updateFunnelSettings(tx, scope(), funnelId, { eventTitle: "Class 2" })), as((tx) => updateFunnelSettings(tx, scope(), funnelId, { price: "₹399" })), as((tx) => updateFunnelSettings(tx, scope(), funnelId, { hostName: "Meera" }))]);
+    expect((await funnel()).settings).toEqual({ ...before, eventTitle: "Class 2", price: "₹399", hostName: "Meera" });
+    await as((tx) => updateFunnelSettings(tx, scope(), funnelId, { eventTitle: "Class", price: "₹299", hostName: "Ravi" }));
     // The checkout link follows the domain; nothing else moves.
     await pick("site");
     const { offerLink, ...rest } = (await funnel()).settings;

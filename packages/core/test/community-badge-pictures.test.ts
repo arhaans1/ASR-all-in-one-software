@@ -24,9 +24,9 @@ import {
   listPortalMembers,
   normalPortalMember,
   PREVIEW_NEW_MEMBER,
-  PREVIEW_SAMPLE_MEMBER,
   readSampleSetup,
   sampleMember,
+  sampleMemberId,
   saveBadge,
   saveWorkflow,
   setEngagementSettings,
@@ -194,9 +194,9 @@ describe("the sample member before launch", () => {
     expect(s.levelBoard.levels.every((l) => l.members === 0 && l.top.length === 0)).toBe(true);
     expect(await counts()).toEqual(before);
     expect((await as((tx) => listPortalMembers(tx, id))).members).toEqual([]);
-    // To the portal's own reads it's nobody.
-    expect(await server((tx) => studentEngagement(tx, id, PREVIEW_SAMPLE_MEMBER))).toBeNull();
-    expect(await server((tx) => studentBoardPage(tx, id, PREVIEW_SAMPLE_MEMBER))).toBeNull();
+    // To the portal's own reads it's nobody, outside a preview.
+    expect(await server((tx) => studentEngagement(tx, id, sampleMemberId(id)))).toBeNull();
+    expect(await server((tx) => studentBoardPage(tx, id, sampleMemberId(id)))).toBeNull();
   });
 
   it("works with the defaults alone and with odd setups", () => {
@@ -205,7 +205,7 @@ describe("the sample member before launch", () => {
     expect(d.badges.map((b) => b.earned)).toEqual([true, false, false]);
     const one = sampleMember({ ...DEFAULT_SAMPLE_SETUP, levels: DEFAULT_SAMPLE_SETUP.levels.slice(0, 1), badges: [], rules: [] });
     expect(one.engagement).toMatchObject({ level: 1, next_level: null, badges: [] });
-    expect(isPreviewStandIn(PREVIEW_SAMPLE_MEMBER) && isPreviewStandIn(PREVIEW_NEW_MEMBER)).toBe(true);
+    expect(isPreviewStandIn(sampleMemberId(sub)) && isPreviewStandIn(PREVIEW_NEW_MEMBER)).toBe(true);
   });
 });
 

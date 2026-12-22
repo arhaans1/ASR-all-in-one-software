@@ -14,6 +14,10 @@ import {
   engagementAnalytics,
   EVENT_JOIN_TYPES,
   feedWidgetsInput,
+  changeRail,
+  RAIL_BOX_LABELS,
+  RAIL_BOXES,
+  railItems,
   getChallenge,
   getEngagementSettings,
   getLevels,
@@ -542,30 +546,53 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   // ── Feed widgets ───────────────────────────────────────────────────────────────────────────────────────────────
 
+  const railBox = z.enum(RAIL_BOXES);
+  const BOXES = RAIL_BOXES.map((k) => `${k} (${RAIL_BOX_LABELS[k]})`).join(", ");
+  /** The settings, with the right-side boxes spelled out in the order members see them (also when none were ever saved). */
+  const feedWidgets = async (tx: UserTx, subAccountId: string, portalId: string) => {
+    const s = await getEngagementSettings(tx, subAccountId, portalId);
+    const rail = railItems(s.widgets.rail);
+    return { ...s, widgets: { ...s.widgets, rail }, right_rail: rail.map((x, i) => ({ position: i + 1, box: x.key, label: RAIL_BOX_LABELS[x.key], shown: x.show })) };
+  };
+
   tool(
     "get_community_feed_widgets",
-    "A community's feed widgets (hero banner, live countdown, events carousel, and rail: the right rail's boxes in order with show true or false; none saved: the default order, all shown), its replay channel, the Recordings page and daily check-ins.",
+    `What shows around a community's feed. right_rail: the boxes on the right side of the feed (the right sidebar), top to bottom, each with its position, name and whether it's shown: ${BOXES}. Change them with set_community_feed_widgets (right_rail). Also widgets (hero banner, live countdown, events carousel), the replay channel, the Recordings page and daily check-ins.`,
     { ...subArg, ...portalArg },
-    async ({ sub_account_id, portal_id }) => run(sub_account_id, portal_id, (tx, s) => getEngagementSettings(tx, s.subAccountId, s.portalId)),
+    async ({ sub_account_id, portal_id }) => run(sub_account_id, portal_id, (tx, s) => feedWidgets(tx, s.subAccountId, s.portalId)),
     { readOnly: true },
   );
 
   tool(
     "set_community_feed_widgets",
-    "Changes a community's feed widgets (merged with what's there): hero {enabled, title, body, imageUrl https://, ctaLabel, ctaUrl https:// or /calendar}, countdown {enabled}, events {enabled}, rail (the right rail's boxes beside the feed, top to bottom: [{key, show}] with keys about, leaderboard, learning, groups, events, checklist; boxes left out go to the end, shown); the channel replays are posted to; whether the Recordings page shows; and daily check-ins (once a day, by the button or a check-in channel: set_community_channel_points). Effort-only mode: set_community_effort_only.",
+    `Show, hide or reorder the boxes on the right side of a community's feed (the right sidebar), and change its other feed widgets. right_rail: {show: [boxes], hide: [boxes], order: [boxes, top first]}; boxes: ${BOXES}. Boxes you don't name stay as they are (after the ones in order). E.g. {"right_rail": {"hide": ["leaderboard"], "order": ["events", "about"]}}. widgets (merged with what's there): hero {enabled, title, body, imageUrl https://, ctaLabel, ctaUrl https:// or /calendar}, countdown {enabled}, events {enabled}. widgets.rail is the older way to set the boxes: the whole list [{key, show}], where boxes left out go to the end, shown. Also the channel replays are posted to; whether the Recordings page shows; and daily check-ins (once a day, by the button or a check-in channel: set_community_channel_points). Effort-only mode: set_community_effort_only. Returns everything as get_community_feed_widgets does.`,
     {
       ...subArg,
       ...portalArg,
+      right_rail: z
+        .object({
+          show: z.array(railBox).max(RAIL_BOXES.length).optional().describe("Boxes to show"),
+          hide: z.array(railBox).max(RAIL_BOXES.length).optional().describe("Boxes to hide"),
+          order: z.array(railBox).max(RAIL_BOXES.length).optional().describe("Boxes to put at the top, first one highest; the rest follow in the order they had"),
+        })
+        .strict()
+        .optional()
+        .describe("The boxes on the right side of the feed: show, hide, reorder. Only what's named changes"),
       widgets: feedWidgetsInput.optional(),
       replay_channel_id: z.uuid().nullable().optional(),
       recordings_page: z.boolean().optional(),
       checkins_enabled: z.boolean().optional(),
     },
-    async ({ sub_account_id, portal_id, widgets, replay_channel_id, recordings_page, checkins_enabled }) =>
-      run(sub_account_id, portal_id, async (tx, s) => {
-        await setEngagementSettings(tx, s, { widgets, replayChannelId: replay_channel_id, recordingsPage: recordings_page, checkinsEnabled: checkins_enabled });
-        return getEngagementSettings(tx, s.subAccountId, s.portalId);
-      }),
+    async ({ sub_account_id, portal_id, right_rail, widgets, replay_channel_id, recordings_page, checkins_enabled }) => {
+      if (right_rail && widgets?.rail) throw new UserFacingError("Pass right_rail or widgets.rail, not both.");
+      const both = right_rail?.show?.filter((b) => right_rail.hide?.includes(b)) ?? [];
+      if (both.length) throw new UserFacingError(`${both.join(", ")}: in both show and hide. Pick one.`);
+      return run(sub_account_id, portal_id, async (tx, s) => {
+        const rail = right_rail ? changeRail((await getEngagementSettings(tx, s.subAccountId, s.portalId)).widgets.rail, right_rail) : undefined;
+        await setEngagementSettings(tx, s, { widgets: rail ? { ...widgets, rail } : widgets, replayChannelId: replay_channel_id, recordingsPage: recordings_page, checkinsEnabled: checkins_enabled });
+        return feedWidgets(tx, s.subAccountId, s.portalId);
+      });
+    },
   );
 
   // ── Analytics and moderation ───────────────────────────────────────────────────────────────────────────────────

@@ -198,7 +198,8 @@ Paths: `/learn/<sub>` (Feed, `?c=<channel>` opens a channel; the older `?ch=` st
 
 The boxes, in their default order: `about` (About this community), `leaderboard`, `learning` (Continue learning),
 `groups` (Your groups), `events` (Upcoming events) and `checklist` (Getting started). The team puts them in its own order
-and hides any in **Engagement → Feed widgets → Right rail** (or `set_community_feed_widgets` over MCP); it's saved as
+and hides any in **Engagement → Feed widgets → Right rail** (over MCP: `get_community_feed_widgets` lists them as `right_rail`, and
+`set_community_feed_widgets` takes `right_rail: { show, hide, order }`, changing only the boxes named); it's saved as
 `community_engagement_settings.widgets.rail` (`[{ key, show }]`) and read by `railItems` (`packages/core/src/community-rail.ts`),
 which adds boxes that aren't in the saved list at the end, shown. A box with nothing in it (no groups yet) doesn't show.
 Pages other than the feed have only the leaderboard and events, in the same order. The leaderboard box shows the top 10

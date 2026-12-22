@@ -244,7 +244,7 @@ The boxes to the right of the feed (about, leaderboard, continue learning, group
 
 To see the community as a member does, open your portal and click the **eye** at the top (**Preview as member**). Choose **A normal member**, someone brand new, or search for one person. Nothing you do there is saved. **Exit preview** at the bottom brings you back.
 
-No members yet? **A normal member** then shows a **sample member** on the Leaderboard page, with made-up points, a level, a streak and badges (some earned, some not), so you can check your levels and badges before you launch. The sample member never shows in your member list, counts or leaderboard.
+No members yet? **A normal member** then shows a **sample member** who has bought your lowest paid tier, so you can check everything before you launch: the feed and channels, their courses and groups, My journey, Rewards, Apps and the Leaderboard. Their points, level, streak and badges are made up. Nothing they do is saved, and the sample member never shows in your member list, counts or leaderboard.
 
 ### Notifications and emails
 

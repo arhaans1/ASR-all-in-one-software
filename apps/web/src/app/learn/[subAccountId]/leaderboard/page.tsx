@@ -50,7 +50,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const filter = (BOARD_FILTERS as readonly string[]).includes(fk ?? "") && /^[0-9a-f-]{36}$/i.test(fid ?? "") ? (fk as BoardFilter) : null;
   const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 60);
   const page = Math.min(Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1), 10_000);
-  // A portal without members yet: the made-up sample member's own numbers; the member list below stays the real, empty one.
+  // A portal without members yet: the made-up sample member's own numbers; in the list below it's the only one, as a first buyer would be.
   const sample = await sampleFor(sub, portal);
   const [[board, levelBoard, engagement, log, tiers, badges], { levels }] = await Promise.all([
     portalTx(async (tx) => {
@@ -74,7 +74,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const me = board?.me ?? null;
   const p = PERIODS.find((x) => x.key === period)!;
   const rows = board?.rows ?? [];
-  const nobody = !levelBoard?.any_points;
+  const nobody = sample ? !rows.length : !levelBoard?.any_points;
   const earned = nameBadgesFor(sub, nobody ? [] : rows.map((r) => r.contact_id));
   const pages = Math.max(1, Math.ceil((board?.total ?? 0) / BOARD_PAGE_SIZE));
   const myPage = me?.position && !q ? Math.ceil(me.position / BOARD_PAGE_SIZE) : null;

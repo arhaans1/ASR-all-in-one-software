@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({ redirect: () => undefined, unstable_rethrow:
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/learn", () => ({ portalViewer: async () => state.viewer, portalTx: async (fn: (tx: unknown) => unknown) => fn({}), studentContactId: async () => state.viewer?.contactId ?? null }));
-vi.mock("@/lib/team-portal", () => ({ teamPortalLogin: async () => (state.login ? {} : null) }));
+vi.mock("@/lib/team-portal", () => ({ teamPortalLogin: async () => (state.login ? {} : null), appUserId: async () => (state.login ? "u" : null) }));
 vi.mock("@/lib/portal-base", () => ({ portalIdOf: async () => SUB, portalBase: async () => `/learn/${SUB}` }));
 vi.mock("@/lib/learning-portal", () => ({ learningPortals: async () => ({ portal: { id: SUB } }), asPortalUser: async (_p: string, fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock("@/lib/learn-preview", () => ({ startPortalPreview: async (...a: unknown[]) => (state.started.push(a), "/learn/x") }));
@@ -34,11 +34,12 @@ vi.mock("@asr/core", async (importOriginal) => {
   };
 });
 
-const { PREVIEW_SAMPLE_MEMBER, DEFAULT_SAMPLE_SETUP, sampleMember } = await import("@asr/core");
+const { sampleMemberId, DEFAULT_SAMPLE_SETUP, sampleMember } = await import("@asr/core");
 const { appProgressAction } = await import("../src/app/learn/[subAccountId]/apps/actions");
 const { checkinAction, engagementPulseAction, pointsLogAction } = await import("../src/app/learn/[subAccountId]/_ui/engagement/actions");
 const { badgeAction } = await import("../src/app/s/[subAccountId]/learning/engagement/actions");
 const { previewAsAction } = await import("../src/app/learn/[subAccountId]/preview-actions");
+const PREVIEW_SAMPLE_MEMBER = sampleMemberId(SUB);
 const sample = sampleMember(DEFAULT_SAMPLE_SETUP).engagement;
 
 beforeEach(() => {
@@ -97,10 +98,10 @@ describe("the badge form", () => {
 });
 
 describe('"A normal member" before launch', () => {
-  it("is the sample member until there's a real one", async () => {
+  it("is the sample member until there's a real one, on the page that was open", async () => {
     state.login = true;
     await previewAsAction(SUB, "member", "");
-    expect(state.started[0]!.slice(0, 3)).toEqual([SUB, PREVIEW_SAMPLE_MEMBER, "/leaderboard"]);
+    expect(state.started[0]!.slice(0, 3)).toEqual([SUB, PREVIEW_SAMPLE_MEMBER, ""]);
     state.normal = ME;
     await previewAsAction(SUB, "member", "");
     expect(state.started[1]!.slice(0, 3)).toEqual([SUB, ME, ""]);
