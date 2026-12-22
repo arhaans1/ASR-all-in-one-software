@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Input, Label } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { EmbedFrame } from "@/components/embed-frame";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
 import type { FormSyncResult } from "@asr/core";
 import { applyPreviewImageEdit, applyPreviewTextEdit, mapHtmlSource } from "@asr/core/html-source-map";
@@ -326,11 +327,11 @@ export function HtmlPageEditor({
           </p>
           {forms ? <FieldsDetected subAccountId={subAccountId} forms={forms} /> : null}
         </div>
-        <iframe
-          ref={frame}
+        <EmbedFrame
+          frameRef={frame}
           title="Preview"
           sandbox={SITE_IFRAME_SANDBOX}
-          srcDoc={mapped.doc}
+          html={mapped.doc}
           className={`h-[70vh] w-full rounded-xl border border-line bg-white ${view === "code" ? "hidden" : ""}`}
         />
       </div>

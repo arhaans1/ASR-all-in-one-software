@@ -1,6 +1,7 @@
 import "server-only";
 import { buildPages, getBuildSession, getFunnel, getPage, getWebsite, listBuildCheckpoints, listBuildMessages, pagePreviewToken, type BuildAsset } from "@asr/core";
 import type { UserTx } from "@asr/db";
+import { pagesOrigin } from "../pages-origin";
 
 /** One page or step the preview can show. */
 export type BuildView = { key: string; label: string; pageId: string | null; kind: "html" | "sections" | "checkout" | "link"; src: string | null; editorUrl: string | null };
@@ -10,11 +11,11 @@ export type BuildState = NonNullable<Awaited<ReturnType<typeof loadBuildState>>>
 /** How long a preview address made for the builder works. */
 const PREVIEW_HOURS = 6;
 
-/** The preview address of a page's draft (signed, so the sandboxed page needs no session). */
+/** The preview address of a page's draft (signed, so the sandboxed page needs no session); custom HTML on the pages host when there is one. */
 export function previewSrc(subAccountId: string, pageId: string, kind: "html" | "sections"): string {
   const { token } = pagePreviewToken(pageId, PREVIEW_HOURS);
   const pt = encodeURIComponent(token);
-  return kind === "html" ? `/preview/${subAccountId}/${pageId}/html?pt=${pt}&bridge=1` : `/preview/${subAccountId}/${pageId}?pt=${pt}`;
+  return kind === "html" ? `${pagesOrigin() ?? ""}/preview/${subAccountId}/${pageId}/html?pt=${pt}&bridge=1` : `/preview/${subAccountId}/${pageId}?pt=${pt}`;
 }
 
 /**

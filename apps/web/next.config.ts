@@ -74,11 +74,16 @@ export const SESSION_COOKIE_PATTERN = ".*sb-[^=;]*-auth-token.*";
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The app's own hosts as one anchored pattern (localhost, *.vercel.app, APP_URL's host, APP_HOSTNAMES). */
+/** The isolated pages host (src/lib/pages-origin.ts, PUBLIC_PAGES_ORIGIN), or "". */
+function pagesHostname(env: Record<string, string | undefined>): string {
+  return (env.PUBLIC_PAGES_ORIGIN || env.NEXT_PUBLIC_PAGES_ORIGIN || "").trim().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
+}
+
+/** Hosts that are never a client's domain, as one anchored pattern: localhost, *.vercel.app, APP_URL's host, APP_HOSTNAMES and the pages host. */
 export function appHostPattern(env: Record<string, string | undefined> = process.env): string {
   const main = (env.APP_URL ?? "").replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
   const configured = (env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  const hosts = [...new Set([main, ...configured].filter((h) => /^[a-z0-9.-]+$/.test(h)))].map(escape);
+  const hosts = [...new Set([main, pagesHostname(env), ...configured].filter((h) => /^[a-z0-9.-]+$/.test(h)))].map(escape);
   return `(?:localhost|127\\.0\\.0\\.1|[a-z0-9.-]+\\.vercel\\.app${hosts.map((h) => `|${h}`).join("")})(?::\\d+)?`;
 }
 
@@ -127,6 +132,25 @@ export function clientDomainRewrites(env: Record<string, string | undefined> = p
   return out;
 }
 
+/** The app's sections with something for the pages host (src/lib/pages-host.ts); every other section is blocked there. */
+const PAGES_HOST_SECTIONS = ["api", "book", "cdn", "chat", "f", "p", "pay", "preview", "site"];
+
+/**
+ * The isolated pages host answers 404 to addresses the proxy's matcher leaves out ("/", "/<slug>", and image-like paths
+ * inside the app's sections), as the proxy does for the rest (docs/FUNNELS.md "The pages host").
+ */
+export function pagesHostRewrites(env: Record<string, string | undefined> = process.env): Rewrite[] {
+  const host = pagesHostname(env);
+  // Never the app itself, however the setting is filled in (lib/pages-origin.ts refuses it too).
+  if (!/^[a-z0-9.-]+$/.test(host) || new RegExp(`^${appHostPattern({ ...env, PUBLIC_PAGES_ORIGIN: "", NEXT_PUBLIC_PAGES_ORIGIN: "" })}$`).test(host)) return [];
+  const value = `${escape(host)}(?::\\d+)?`;
+  const sections = RESERVED_PATHS.filter((s) => !PAGES_HOST_SECTIONS.includes(s)).join("|");
+  return ["/", SLUG_SOURCE, `/:section(${sections})/:rest*`].flatMap((source) => [
+    { source, destination: "/api/page-frame/blocked", has: [{ type: "header" as const, key: "x-forwarded-host", value }] },
+    { source, destination: "/api/page-frame/blocked", has: [{ type: "host" as const, value }], missing: [{ type: "header" as const, key: "x-forwarded-host" }] },
+  ]);
+}
+
 /**
  * Stored WebP copies of Library images (packages/core/src/image-variants.ts, docs/FUNNELS.md "Speed"), on every domain
  * the app serves: `/_img/media/<path>.w<width>.webp` goes to /cdn/img/<path>, which passes the media bucket's public file
@@ -158,6 +182,8 @@ const nextConfig: NextConfig = {
   // build values as globals for a server SDK Next doesn't compile).
   serverExternalPackages: ["pdfmake", "pdfkit", "@sentry/nextjs"],
   poweredByHeader: false,
+  // The pages host for the browser too (lib/pages-origin.ts), so one setting, PUBLIC_PAGES_ORIGIN, is enough.
+  env: { NEXT_PUBLIC_PAGES_ORIGIN: process.env.PUBLIC_PAGES_ORIGIN || process.env.NEXT_PUBLIC_PAGES_ORIGIN || "" },
   // Clients' domains: page visits go to the edge-cached /cdn/site/<host>/<slug> without the proxy (clientDomainRewrites above).
   // The light form's script and phone data (scripts/build-form-lite.mjs): their names carry a hash of their content.
   async headers() {
@@ -186,7 +212,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return { beforeFiles: [...imageVariantRewrites(), ...fontRewrites(), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
+    return { beforeFiles: [...imageVariantRewrites(), ...fontRewrites(), ...pagesHostRewrites(process.env), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
   },
   // Vercel's build skips the type check (about half its build time, which is billed): CI's `pnpm typecheck` and its
   // own `next build` check every pull request and every push to main. VERCEL_TYPECHECK=1 turns it back on

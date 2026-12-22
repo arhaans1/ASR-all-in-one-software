@@ -5,6 +5,10 @@ export const MOCK_PORT = Number(process.env.E2E_MOCK_PORT ?? 4010);
 /** The same build with Cloudflare R2 and Google Drive imports set up (docs/R2.md, docs/DRIVE-IMPORT.md); the main app keeps files in Supabase Storage. */
 export const R2_APP_PORT = Number(process.env.E2E_R2_APP_PORT ?? 3110);
 export const R2_PORT = Number(process.env.E2E_R2_PORT ?? 4011);
+/** The same build with the isolated pages host (docs/FUNNELS.md "The pages host"); on the main app custom pages keep the opaque sandbox. */
+export const PAGES_APP_PORT = Number(process.env.E2E_PAGES_APP_PORT ?? 3120);
+export const PAGES_APP_URL = `http://localhost:${PAGES_APP_PORT}`;
+export const PAGES_ORIGIN = `http://pages.localhost:${PAGES_APP_PORT}`;
 export const APP_URL = `http://localhost:${APP_PORT}`;
 export const R2_APP_URL = `http://localhost:${R2_APP_PORT}`;
 export const R2_URL = `http://localhost:${R2_PORT}`;
@@ -39,6 +43,7 @@ export const buildEnv = {
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
   NEXT_TELEMETRY_DISABLED: "1",
   NEXT_PUBLIC_R2_PUBLIC_URL: `${R2_URL}/asr-public`,
+  NEXT_PUBLIC_PAGES_ORIGIN: PAGES_ORIGIN,
 };
 
 /** The Google accounts the Drive import tests sign up and connect with (a retried test takes the next one). */
@@ -60,6 +65,8 @@ export const r2Env = {
 export function runtimeEnv(preloadPath: string): Record<string, string> {
   return {
     ...buildEnv,
+    // The build knows the pages host; only the app on PAGES_APP_PORT serves custom pages from it.
+    PUBLIC_PAGES_ORIGIN: "off",
     NODE_ENV: "production",
     PORT: String(APP_PORT),
     // E2E_APP_DATABASE_URL: the app alone through another address (scripts/perf/latency-proxy.py adds latency).

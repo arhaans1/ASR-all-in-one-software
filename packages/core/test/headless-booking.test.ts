@@ -161,8 +161,9 @@ describe("nextStepMeta (a funnel step's booking forms go on to its next step)", 
     expect(nextStepMeta("https://pay.example.com/o", false)).toBe('<meta name="asr-next-step" content="https://pay.example.com/o">');
     // booking.js's step after a booking in a frame (onward), run on its own.
     const src = /function onward\(next,m,own\)\{[\s\S]*?return u\.href\}/.exec(BOOKING_SCRIPT)![0];
-    const onward = (href: string, tok: string, next: string, own: boolean) =>
-      new Function("location", "tok", `${src}; return onward;`)(new URL(href), tok)(next, { start: "", end: "" }, own) as string;
+    // (A and L: the frame on the isolated pages host and the page's own address, docs/FUNNELS.md "The pages host".)
+    const onward = (href: string, tok: string, next: string, own: boolean, frame: { url: string; out(h: string): string } | null = null) =>
+      new Function("location", "tok", "A", "L", `${src}; return onward;`)(new URL(href), tok, frame, new URL(frame?.url ?? href))(next, { start: "", end: "" }, own) as string;
     const app = "https://crm.example.test/p/s1/book";
     // On the app's address, a next step on the account's domain: there, with the contact link when it's the account's page.
     expect(onward(app, "tok1", "https://lp.example-coach.test/booked", true)).toBe("https://lp.example-coach.test/booked?asr_c=tok1");
@@ -171,5 +172,10 @@ describe("nextStepMeta (a funnel step's booking forms go on to its next step)", 
     // On the domain: the same page, and an app address moved onto the domain.
     expect(onward("https://lp.example-coach.test/book", "tok1", "https://lp.example-coach.test/booked", true)).toBe("https://lp.example-coach.test/booked?asr_c=tok1");
     expect(onward("https://lp.example-coach.test/book", "", "https://crm.example.test/p/00000000-0000-4000-8000-000000000001/booked", true)).toBe("https://lp.example-coach.test/booked");
+    // On the pages host: a page of the app keeps its app address, and still knows the visitor.
+    const frame = { url: app, out: (h: string) => new URL(h, "https://crm.example.test/p/s1/").href };
+    const booked = "https://crm.example.test/p/00000000-0000-4000-8000-000000000001/booked";
+    expect(onward("https://pages.cdn.test/site/s1/book", "tok1", booked, true, frame)).toBe(`${booked}?asr_c=tok1`);
+    expect(onward("https://pages.cdn.test/site/s1/book", "tok1", "https://pay.example.com/o", false, frame)).toBe("https://pay.example.com/o");
   });
 });

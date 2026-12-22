@@ -276,7 +276,7 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
 - The box takes the form's look: background, text colour, font, heading font and corners. On a funnel step, set the
   funnel's look (`set_funnel_look` with theme tokens) and the funnel's forms get colours, fonts, gradient button and
   corners that match the page (docs/FUNNELS.md "Funnel theme").
-- On the app's own addresses HTML pages run sandboxed, so the form frames inside them post their messages with origin
+- On the app's own addresses, without a pages host (docs/FUNNELS.md "The pages host"), HTML pages run sandboxed, so the form frames inside them post their messages with origin
   `"null"`. forms.js accepts those only from a frame it made itself; that's what lets the box fit its height, take the
   form's look and move on to the next step there (before, those messages were dropped).
 - Multi-step forms, lead validation, the one-question-per-screen layout and the form's own CSS all work in the pop-up.
@@ -305,10 +305,26 @@ funnel step the page takes over once they've booked: the Pixel's Schedule event 
 (docs/CALENDARS.md "Booking calendar in a funnel"). A form on the same page only saves their details: it shows its
 thank-you message and never skips the booking.
 
+## Videos
+
+Embed the player, so the video plays right on the page on phones and computers:
+
+```html
+<div style="position:relative;aspect-ratio:16/9">
+  <iframe src="https://player.vimeo.com/video/VIDEO_ID" title="Watch the video" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
+</div>
+```
+
+YouTube: `https://www.youtube-nocookie.com/embed/VIDEO_ID?playsinline=1&rel=0`. An unlisted Vimeo video keeps its `?h=…`
+code. Pages are put right as they're served (`inlineVideos` in `packages/core/src/inline-videos.ts`): a watch or share link as the
+frame's `src` becomes the player's address, and `playsinline`, `allow`, `allowfullscreen` and a referrer policy YouTube accepts
+are added where missing; the saved HTML stays as written. Don't put a `sandbox` attribute on the frame. On the app's own
+addresses players need the pages host (docs/FUNNELS.md "The pages host"); on the client's domain they just work.
+
 ## 4. Custom code sections
 
 On section pages, **Add section → Custom code** takes your own HTML, CSS and JavaScript. It runs in a sandboxed frame
-(its own origin: it can't read the page, the visitor's session or cookies) that is always as wide as the page and as
+(its own origin: it can't read the page, the visitor's session or cookies; code with a video player runs on the pages host, docs/FUNNELS.md) that is always as wide as the page and as
 tall as its content, with no scrollbar of its own and no space left over. The height is measured again whenever it can
 change: the screen's width (a phone, a rotated screen, the builder's phone preview), fonts and images loading, and the
 code changing its own content (`codeDocument` in `apps/web/src/components/page/code-block.tsx`). It's measured from

@@ -32,7 +32,7 @@ process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 const { GET } = await import("../src/app/site/[subAccountId]/[slug]/route");
 const { isAppHost, requestHost } = await import("../src/lib/hosts");
 const { CDN_KEY_HEADER, CLIENT_DOMAIN_HEADER, markClientDomain, onClientDomain } = await import("../src/lib/cdn-internal");
-const { SITE_SANDBOX } = await import("../src/lib/site-html");
+const { SITE_SANDBOX, SITE_SANDBOX_CLIENT_DOMAIN } = await import("../src/lib/site-html");
 // The proxy marks visits on a client's verified domain (lib/cdn-internal.ts); here client.example.com is SUB's domain.
 const proxied = (host: string, extra: Record<string, string> = {}) => {
   const headers = new Headers({ host, ...extra });
@@ -64,7 +64,12 @@ describe("website pages: sandbox and tracking by host", () => {
 
   it("allows the page's own origin on the client's verified domain", async () => {
     const res = await get("client.example.com");
-    expect(res.headers.get("content-security-policy")).toBe(`${SITE_SANDBOX} allow-same-origin`);
+    expect(res.headers.get("content-security-policy")).toBe(SITE_SANDBOX_CLIENT_DOMAIN);
+  });
+
+  it("lets players inside the page run on the client's domain: a real origin and the presentation API", () => {
+    for (const flag of ["allow-same-origin", "allow-presentation", "allow-scripts", "allow-forms"]) expect(SITE_SANDBOX_CLIENT_DOMAIN.split(" ")).toContain(flag);
+    expect(SITE_SANDBOX).not.toMatch(/allow-same-origin|allow-presentation/);
   });
 
   it("keeps the strict sandbox on a domain that belongs to another client account, and on unknown or vercel hosts", async () => {

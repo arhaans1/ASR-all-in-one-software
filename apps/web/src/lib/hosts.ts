@@ -1,6 +1,7 @@
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { resolveDomain } from "@asr/core/domains";
 import { getDatabase, withAnon } from "@asr/db";
+import { configuredAppHosts, isPagesHost } from "./pages-origin";
 
 /** The path and query a visit asked for, set by the proxy on app requests (lib/session.ts sends people back to it). */
 export const REQUEST_PATH_HEADER = "x-asr-path";
@@ -8,9 +9,7 @@ export const REQUEST_PATH_HEADER = "x-asr-path";
 /** Hosts that serve the app itself (everything else may be a client's custom domain). */
 export function isAppHost(host: string) {
   if (!host || host === "localhost" || host === "127.0.0.1" || host.endsWith(".vercel.app")) return true;
-  const configured = (process.env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  const main = (process.env.APP_URL ?? "").replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
-  return configured.includes(host) || (!!main && host === main);
+  return configuredAppHosts().includes(host);
 }
 
 /** The host a request was made to (Vercel passes it on in x-forwarded-host), lower case, without the port. */
@@ -24,7 +23,7 @@ export function requestHost(headers: Headers) {
  */
 const clientDomainCache = new Map<string, { subAccountId: string | null; expires: number }>();
 export async function clientDomainAccount(host: string): Promise<string | null> {
-  if (isAppHost(host)) return null;
+  if (isAppHost(host) || isPagesHost(host)) return null;
   const hit = clientDomainCache.get(host);
   if (hit && hit.expires > Date.now()) return hit.subAccountId;
   const site = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host)).catch(() => null);

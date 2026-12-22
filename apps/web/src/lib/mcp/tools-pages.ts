@@ -473,7 +473,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   const htmlArg = z.string().min(1).max(MAX_PAGE_HTML).describe(
-    "A complete HTML document (<!doctype html> … </html>) with inline <style>; scripts are allowed but run sandboxed. " +
+    "A complete HTML document (<!doctype html> … </html>) with inline <style>; scripts are allowed but never see the app's sign-in. " +
+    'Videos: embed the player so it plays on the page, <iframe src="https://player.vimeo.com/video/ID" (or https://www.youtube-nocookie.com/embed/ID?playsinline=1) allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen>, never a link to youtube.com or vimeo.com and no sandbox attribute. ' +
       'Forms: <form method="post" action="{{form_action}}"> with inputs named name (or first_name/last_name), email and phone; any other fields are saved as a note. ' +
       'Optional hidden inputs: _redirect (a page path such as /thank-you, or an https link, to go to after sending) and _hp (an empty, hidden honeypot). ' +
       'Each lead becomes or updates a contact and gets a deal at "New Lead" in the "Website Leads" pipeline. Link to other pages of the site by their web address alone, e.g. href="about". Use https image URLs. ' +
