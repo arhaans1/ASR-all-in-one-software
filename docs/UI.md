@@ -58,7 +58,10 @@ then draws its own grey bar instead.
 - **The portal's page scrollbar** is on `<html>`, outside the theme's wrapper, so the portal's layout sets its colour and
   the page's background there (`portalPageCss` in `@asr/core/portal-theme`).
 - **Booking calendar**: its own look (`BOOKING_BASE_CSS`, and the block's `look`) wins over these.
-- **Visitors' pages** (`data-light-page`) and touch screens keep the browser's own scrollbars.
+- **Visitors' pages** (`data-light-page`), their pop-ups (`data-own-scrollbars`) and touch screens keep the browser's own
+  scrollbars.
+- **Never write `:has(…) *`** in `globals.css`: Chrome then searches the whole page once per element, which froze `/admin`
+  with 600 agencies. Ask `:has()` of `:root` alone and use a plain ancestor check for the rest.
 
 ## Member portal
 

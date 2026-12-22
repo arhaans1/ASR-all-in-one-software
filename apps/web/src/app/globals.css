@@ -187,35 +187,37 @@ img[data-logo="dark"] {
 }
 /*
  * In the base layer, so .no-scrollbar, [scrollbar-width:none] and the booking calendar's own look (@layer asr-bk) win.
- * Not on visitors' pages (data-light-page), which keep their own look. Chrome ignores ::-webkit-scrollbar on an element
- * whose scrollbar-width or scrollbar-color is set, so those two are set only where ::-webkit-scrollbar isn't supported
- * (Firefox). Phones and tablets keep their own overlay scrollbars, which take no room and fade away.
+ * Not on visitors' pages (data-light-page) or their pop-ups, drawn outside <main> (data-own-scrollbars): those keep
+ * their own look. :has() is asked of <html> alone, never as ":root:not(:has(…)) *": that made Chrome search the whole
+ * page again for every element (30 s on a 14,000-element page, /admin with 600 agencies).
+ * Chrome ignores ::-webkit-scrollbar on an element whose scrollbar-width or scrollbar-color is set, so those two are
+ * set only where ::-webkit-scrollbar isn't supported (Firefox). Phones and tablets keep their own overlay scrollbars, which take no room and fade away.
  */
 @layer base {
   @media (hover: hover) and (pointer: fine) {
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *)::-webkit-scrollbar {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar {
       width: var(--scrollbar-size);
       height: var(--scrollbar-size);
     }
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *)::-webkit-scrollbar-track {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-track {
       background: var(--scrollbar-track);
     }
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *)::-webkit-scrollbar-thumb {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-thumb {
       background-color: var(--scrollbar-thumb);
       border-radius: 999px;
     }
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *)::-webkit-scrollbar-thumb:hover {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-thumb:hover {
       background-color: var(--scrollbar-thumb-hover);
     }
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *)::-webkit-scrollbar-button {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-button {
       display: none;
     }
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *)::-webkit-scrollbar-corner {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-corner {
       background: transparent;
     }
   }
   @supports not selector(::-webkit-scrollbar) {
-    :where(:root:not(:has([data-light-page])), :root:not(:has([data-light-page])) *) {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *)) {
       scrollbar-width: thin;
       scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
@@ -305,7 +307,7 @@ body {
     overflow-y: hidden;
   }
   /* Visitors' pages: the browser's own thin scrollbar (the app's is in the base layer above). */
-  :where(:root:has([data-light-page])) .overflow-x-auto {
+  :where([data-light-page]) .overflow-x-auto {
     scrollbar-width: thin;
   }
   /* Sideways strips that scroll by swipe or wheel with no scrollbar at all (tab rows). */

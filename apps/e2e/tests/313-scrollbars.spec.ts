@@ -55,6 +55,18 @@ test("scrollbars are thin and in the theme's colour, in the app and in the membe
       await shot(page, `app-${scheme}`);
     }
 
+    // A big page stays quick: a rule that searched the whole page once per element took over 30 s here, now well under 1 s.
+    const ms = await page.evaluate(() => {
+      const box = document.body.appendChild(document.createElement("div"));
+      box.innerHTML = "<p><span></span></p>".repeat(6000);
+      const start = performance.now();
+      for (const el of box.querySelectorAll("*")) void getComputedStyle(el, "::before").content;
+      const took = performance.now() - start;
+      box.remove();
+      return took;
+    });
+    expect(ms).toBeLessThan(5000);
+
     // The booking calendar's own look (the block's `look` sets these variables) wins over the app's.
     await page.evaluate((css) => {
       const style = document.head.appendChild(document.createElement("style"));

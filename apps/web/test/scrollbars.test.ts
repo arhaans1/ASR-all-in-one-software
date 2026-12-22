@@ -30,4 +30,9 @@ describe("scrollbars (docs/UI.md)", () => {
   it("stay hidden where they're meant to be", () => {
     expect(css).toMatch(/\.no-scrollbar::-webkit-scrollbar,\s*\[class~="\[scrollbar-width:none\]"\]::-webkit-scrollbar \{\s*display: none;/);
   });
+
+  it("never look for something in the whole page from every element: \":has(…) *\" froze big pages like /admin", () => {
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rules).not.toMatch(/:has\((?:[^()]|\([^()]*\))*\)\)*\s+\*/);
+  });
 });

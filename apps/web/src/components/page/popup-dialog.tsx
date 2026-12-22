@@ -121,6 +121,7 @@ export function PopupDialog({
         <DialogPrimitive.Overlay className={cn("fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] animate-in", corner && "sm:bg-transparent sm:backdrop-blur-none")} />
         <DialogPrimitive.Content
           ref={fitRef}
+          data-own-scrollbars=""
           aria-describedby={popup.subheading ? "popup-sub" : undefined}
           onOpenAutoFocus={(e) => {
             // Desktop: straight into the first field. Phones: don't pop the keyboard over the sheet.
