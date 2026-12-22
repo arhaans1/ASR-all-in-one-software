@@ -182,16 +182,28 @@ its count and the avatar menu (My profile, Install app, Sign out). Under it thre
   main community's channels, Messages (with unread), Members, the **Groups** (the open group expands to its channels with
   unread counts; locked groups shown with a lock that opens their Upgrade page), the sidebar links and the promo card.
 - **Centre** (680 px): the page.
-- **Right rail** (300 px, streamed): the leaderboard widget (top 10, Week / Month / All, medal colours, View all) and
-  the next 3–5 events. Pages that don't pass `rail` use the full width.
+- **Right rail** (300 px, streamed): see "Right rail" below. Pages that don't pass `rail` use the full width.
+- **Preview as member** (the eye, for the team only): docs/COURSES.md "Preview as member".
 
 **Phones and tablets (below 1024 px):** a top bar (menu button, logo 32 px+, bell, avatar), bottom tabs (Feed, Courses,
 Events, Leaderboard, More) above the safe area, and a drawer from the left holding the sidebar (focus trapped, Escape
-closes). The rail's widgets stack under the page. Tap targets are 44 px.
+closes). The rail's widgets stack under the page; on the feed the leaderboard is a short card near the top instead
+(`_ui/phone-leaderboard.tsx`: this week's top three and View all). Tap targets are 44 px.
 
 Paths: `/learn/<sub>` (Feed, `?c=<channel>` opens a channel; the older `?ch=` still works), `/groups/<id>` and
 `/groups/<id>?c=<channel>` or `/groups/<id>/c/<channel>`, `/learning`, `/calendar`, `/members`, `/chats`,
 `/leaderboard`, `/account`, `/search`. Posts open at `/community/<communityId>/p/<postId>`.
+
+### Right rail
+
+The boxes, in their default order: `about` (About this community), `leaderboard`, `learning` (Continue learning),
+`groups` (Your groups), `events` (Upcoming events) and `checklist` (Getting started). The team puts them in its own order
+and hides any in **Engagement → Feed widgets → Right rail** (or `set_community_feed_widgets` over MCP); it's saved as
+`community_engagement_settings.widgets.rail` (`[{ key, show }]`) and read by `railItems` (`packages/core/src/community-rail.ts`),
+which adds boxes that aren't in the saved list at the end, shown. A box with nothing in it (no groups yet) doesn't show.
+Pages other than the feed have only the leaderboard and events, in the same order. The leaderboard box shows the top 10
+for all time, this month or this week with photos, level badges, points and medals, and the member's own place under it
+when they aren't in it.
 
 ## Tiers
 
@@ -1019,11 +1031,45 @@ rule's **daily cap** is the most its net can reach in one day on the account's c
 - **Teams:** houses or cohorts (`community_teams`, `community_team_members`), one team per member; the leaderboard can
   rank within a team.
 
+### Level badges
+
+Each level has a badge, shown beside members' names (posts, comments, lesson comments, the members list, profiles, the
+leaderboard) and big on the Leaderboard page and in the level-up celebration. `packages/core/src/level-badges.ts` has 20
+original designs, from a clay seed to a crowned diamond, drawn as SVG (`level-badge-art.ts`, `_ui/level-badge.tsx`; no
+image files). A level without its own pick gets one by its place among the levels, so the last is always the diamond.
+Under 40 px a badge is its shape with the level's number.
+
+The team sets each level's name, icon, badge (a ready-made one or its own https image), description (200 characters) and
+reward (120) in **Engagement → Levels & badges**, or with `set_community_levels`, `create_community_level` and
+`update_community_level` over MCP (`community_levels.badge`, `badge_image_url`, `description`, `reward`, 1497). A save that
+leaves one out keeps it; an empty one clears it. The reward is a text for members: giving it is up to the team, or
+"Points rewards".
+
 ## Engagement: leaderboard
 
-- Podium (top three) and table. **Week** (calendar week from Monday), **Month** (calendar month, the default) and **All
-  time**, on the account's clock. The old `?p=7d` / `?p=30d` map to week and month.
-- **My rank** ("3 points · #1 this month"), and mini-boards by group, tier, badge or team.
+### Leaderboard page
+
+Top to bottom (1497):
+
+1. **My progress**: the member's photo with their level's badge, how far the next level is (points, steps, both or a paid
+   programme: `_ui/engagement/progress.ts`) and one next thing to do with a button to it (`next-step.ts`: join the
+   programme, else the first step not done, else today's check-in, a lesson or a post). Streaks, "Hide my name" and the
+   points log are here too.
+2. **Levels**: every level's badge, icon, full name, real unlock rule with what's ticked off, reward, and the first five
+   members on it now ("Be the first to get here" when nobody is). A level for a paid programme has a button to that
+   programme's Upgrade page (or its product). `app.student_level_board`.
+3. **Members**: everyone, 25 a page, ranked for **All time**, this **Month** (the default) or this **Week** (from Monday,
+   on the account's clock; the old `?p=7d` / `?p=30d` still work). The period changes the ranking only, never a level.
+   Search by name (ranks stay the whole list's), narrow by group, tier, badge or team, medals for the first three, and the
+   member's own rank always in sight. Members without points in the period come last, without a rank.
+   `app.student_board_page`.
+4. **How to earn points**, then Challenges.
+
+Before anyone has points the list is an invite with easy ways to start.
+
+- **Levels are the real ones** (`app.member_level`) everywhere, steps and paid programmes included: lists use
+  `app.portal_member_levels`, which works them out for many members at once (checked against `app.member_level` for every
+  kind of step in `packages/db/test/community-levels.test.ts`), and the team's board `app.team_member_levels`.
 - **Hide my name** (`community_leaderboard_prefs`): other members see "Anonymous"; the team still sees the name. The
   team never ranks. The rail widget (`_ui/leaderboard-widget.tsx`) reads the same board.
 
@@ -1055,6 +1101,7 @@ portal go through `/learn/<portal>/calendar/<eventId>/replay`, which records the
 
 `_ui/engagement/`: `HeroBanner`, `LiveCountdown` (to the next YouTube live session) and `EventsCarousel`, set in
 **Engagement → Feed widgets** (`community_engagement_settings.widgets`) and read with `app.student_feed_widgets`.
+The right rail's order is saved here too ("Right rail").
 `EngagementFeedWidgets` sits above the main feed's first page (not in a channel, not on later pages); the events row
 uses the account's time zone.
 
@@ -1118,7 +1165,7 @@ portal (foreign keys, or `app.growth_ref_check` / `app.step_config_problem`: 235
   & badges → Level steps**; config is checked by `app.step_config_problem` (22023, e.g. "module not in this portal").
   Saving the levels list keeps steps with their level number; deleting a level moves later levels (and their steps) down
   one. Course, access and automation unlock levels go up to 20 (core, the course page, group courses, the workflow
-  builder and MCP). A member's level is `app.member_level`; the panel's next level is the next level points alone reach.
+  builder and MCP). A member's level is `app.member_level`; the panel's next level is the next one up, however it unlocks (since 1497).
 - **Attendance**: on a Zoom or Meet (`link`) event, a member's Join click from 15 minutes before the start until an hour
   after the end counts as attended (`source = 'join_click'`, `app.student_event_join`) and gives `event_attended` once.
   After a call the team opens **Engagement → Events & replays → Attendance**, picks a past date and ticks members
@@ -1260,5 +1307,6 @@ follow-up (Phase 1 files).
 `student_engagement`, `student_points_log`, `student_checkin`, `student_celebrated`, `student_set_board_prefs`,
 `student_board`, `student_event_list`, `student_event`, `student_event_rsvp`, `student_event_room`, `student_event_post`,
 `student_event_beat`, `student_recordings`, `student_feed_widgets`, `student_challenges`, `student_challenge`,
-`student_challenge_join`, `student_challenge_check`. Each is SECURITY DEFINER (`search_path ''`), granted to `app_service`
+`student_challenge_join`, `student_challenge_check`, and since 1497 `portal_level_looks` (level names, badges and the right
+rail), `student_member_levels` (levels of the people on a page), `student_level_board` and `student_board_page`. Each is SECURITY DEFINER (`search_path ''`), granted to `app_service`
 only, and checks membership itself.

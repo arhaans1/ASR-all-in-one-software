@@ -1614,7 +1614,7 @@ managing the account, and are recorded in the activity log.
 | `list_community_point_actions` / `create_community_point_action` / `update_community_point_action` / `delete_community_point_action` / `award_community_point_action` | Custom point actions ("Shared a win", "Filled the weekly sheet") the team gives to a member, with a daily cap; `effort` marks it as effort (not a result). |
 | `list_community_level_steps` / `create_community_level_step` / `update_community_level_step` / `delete_community_level_step` | Steps a member must finish to reach a level whose unlock mode is steps or both (modules, courses, lessons, channel posts, streaks, events attended, challenges, custom actions, app events). |
 | `get_member_points_log` / `adjust_member_points` | A member's total and dated points log; add or take away points with a note the member sees. |
-| `list_community_levels` / `create_community_level` / `update_community_level` / `delete_community_level` | The portal's levels, up to 20 (the default nine until changed; `levels` replaces them all at once), each with `unlock_mode` (points, steps or both) and an optional `required_tier_id`. Deleting a level moves later levels down one, with their steps. |
+| `list_community_levels` / `create_community_level` / `update_community_level` / `delete_community_level` | The portal's levels, up to 20 (the default nine until changed; `levels` replaces them all at once), each with `unlock_mode` (points, steps or both) and an optional `required_tier_id`, and how it looks: `icon`, `badge` (one of 20 ready-made), `badge_image_url`, `description` and `reward` (left out: kept; null: cleared). Deleting a level moves later levels down one, with their steps. |
 | `list_community_badges` / `create_community_badge` / `update_community_badge` / `delete_community_badge` | Badges with their criteria and threshold, and how many members hold each. |
 | `award_community_badge` / `revoke_community_badge` / `list_member_badges` | Give or take a badge; a member's badges. |
 | `list_community_teams` / `create_community_team` / `update_community_team` / `delete_community_team` / `set_team_members` | Teams (houses, cohorts) and who is on them (one team per member). |
@@ -1629,7 +1629,7 @@ managing the account, and are recorded in the activity log.
 | `publish_community_app` / `set_community_app_status` | Publish (needs HTML or JS), archive or back to draft. |
 | `set_community_app_tiers` | Which tiers open the app (a tier or higher; none: everyone with access). |
 | `list_community_app_state` / `list_community_app_events` | Members' saved state, and events with totals (filter by member, event, dates). Read-only. |
-| `get_community_feed_widgets` / `set_community_feed_widgets` | Hero banner, live countdown, events carousel, the replay channel, the Recordings page and daily check-ins. |
+| `get_community_feed_widgets` / `set_community_feed_widgets` | Hero banner, live countdown, events carousel, the right rail's boxes in order with show or hide (`rail`), the replay channel, the Recordings page and daily check-ins. |
 | `get_community_engagement_analytics` / `get_upgrade_funnel_analytics` | Engagement over the last days, and the upgrade funnel (locked content → Upgrade page → checkout → bought) by tier. |
 | `list_community_moderation_queue` | Posts waiting for approval and open reports, oldest first. |
 

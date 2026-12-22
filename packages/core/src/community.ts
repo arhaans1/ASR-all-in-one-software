@@ -687,7 +687,7 @@ export type LeaderboardPeriod = "7d" | "30d" | "all";
 export type Leaderboard = {
   period: LeaderboardPeriod;
   members: number;
-  top: { contact_id: string; name: string; points: number; level: number; rank: number; me: boolean }[];
+  top: { contact_id: string; name: string; points: number; level: number; rank: number; me: boolean; /** Since 1497. */ avatar_url?: string | null }[];
   me: { points: number; level: number; period_points: number; rank: number | null };
   levels: { level: number; members: number }[];
 };

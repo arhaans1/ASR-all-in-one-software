@@ -3,8 +3,6 @@
 import {
   studentTickJourneyStep,
   muteChannel,
-  studentLeaderboard,
-  studentTierBadges,
   ASSIGNMENT_FILE_MAX_BYTES,
   ASSIGNMENT_MAX_FILES,
   assignmentFilePath,
@@ -74,6 +72,7 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { readBoardCard } from "./_ui/board-data";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 import { cleanUpPostFiles, storedPostFiles } from "./_ui/feed/cleanup";
 import { appUserId } from "@/lib/team-portal";
@@ -368,6 +367,9 @@ export async function exitPreviewAction(subAccountId: string): Promise<void> {
     jar.delete({ name: LEARN_PREVIEW_COOKIE, path });
     jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
   }
+  // Started inside the portal (the header's Preview as member): back to that page, of this portal only.
+  const here = await portalBase(subAccountId);
+  if (here && (back === here || back === `${here}/leaderboard`)) redirect(back);
   redirect(/^\/s\/[0-9a-f-]{36}\/learning(\/(courses|community|members)(\/[0-9a-f-]{36})?)?(\?tab=[a-z]+)?$/i.test(back) && back.startsWith(`/s/${subAccountId}/`) ? back : `/s/${subAccountId}/learning/courses`);
 }
 
@@ -747,18 +749,13 @@ export async function modDecideJoinAction(subAccountId: string, requestId: strin
 }
 
 /**
- * The right rail's leaderboard for another period (Week, Month, All): the top 10 with their tier badges. Signed-in
+ * The right rail's leaderboard for another period (Week, Month, All): the top 10 and the member's own rank. Signed-in
  * members and a team member's preview (read only).
  */
 export async function leaderboardWidgetAction(subAccountId: string, period: "7d" | "30d" | "all") {
   const viewer = await portalViewer(subAccountId);
   if (!viewer || !["7d", "30d", "all"].includes(period)) return null;
-  return portalTx(async (tx) => {
-    const board = await studentLeaderboard(tx, subAccountId, viewer.contactId, period);
-    const top = (board?.top ?? []).slice(0, 10);
-    const badges = await studentTierBadges(tx, subAccountId, top.map((t) => t.contact_id));
-    return top.map((t) => ({ ...t, badge: badges[t.contact_id] ?? null }));
-  });
+  return portalTx((tx) => readBoardCard(tx, subAccountId, viewer.contactId, period));
 }
 
 /** A member mutes a channel (no unread badge) or unmutes it (docs/COMMUNITY.md "Channels"). */

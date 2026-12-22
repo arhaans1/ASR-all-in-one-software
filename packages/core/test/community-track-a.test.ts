@@ -18,6 +18,7 @@ import {
   memberPointsLog,
   POINTS_RULE_KEYS,
   saveChannelPointsRule,
+  portalLevelLooks,
   saveCustomPointAction,
   saveLevel,
   saveLevelStep,
@@ -101,6 +102,15 @@ describe("levels up to 20", () => {
     let now = await as((tx) => getLevels(tx, subAccountId));
     expect(now.levels[4]).toMatchObject({ name: "New 5", unlockMode: "steps" });
     expect(now.levels[6]).toMatchObject({ requiredTierId: tier });
+    // How a level looks is kept by a save that leaves it out, and cleared by an empty one.
+    await as((tx) => saveLevel(tx, scope(), { level: 7, icon: "rocket", badge: "gold_trophy", badgeImageUrl: "https://example.com/b.png", description: "Pros only", reward: "A free call" }));
+    await as((tx) => setLevels(tx, scope(), now.levels.map((l) => ({ level: l.level, name: l.name, minPoints: l.minPoints }))));
+    now = await as((tx) => getLevels(tx, subAccountId));
+    expect(now.levels[6]).toMatchObject({ icon: "rocket", badge: "gold_trophy", badgeImageUrl: "https://example.com/b.png", description: "Pros only", reward: "A free call" });
+    await as((tx) => saveLevel(tx, scope(), { level: 7, icon: null, badgeImageUrl: "", reward: null }));
+    now = await as((tx) => getLevels(tx, subAccountId));
+    expect(now.levels[6]).toMatchObject({ icon: null, badge: "gold_trophy", badgeImageUrl: null, description: "Pros only", reward: null });
+    await expect(as((tx) => saveLevel(tx, scope(), { level: 7, badgeImageUrl: "javascript:alert(1)" }))).rejects.toThrow();
     expect((await as((tx) => listLevelSteps(tx, subAccountId))).map((s) => s.level)).toEqual([5]);
     // Removing level 3: 5 becomes 4, with its step.
     await as((tx) => deleteLevel(tx, scope(), 3));
@@ -112,6 +122,16 @@ describe("levels up to 20", () => {
     await as((tx) => setLevels(tx, scope(), Array.from({ length: 20 }, (_, i) => ({ level: i + 1, name: `L${i + 1}`, minPoints: i * 10 }))));
     expect((await as((tx) => getLevels(tx, subAccountId))).levels).toHaveLength(20);
     await expect(as((tx) => saveLevel(tx, scope(), { name: "Too many" }))).rejects.toThrow("At most 20 levels");
+  });
+});
+
+describe("the feed's right rail", () => {
+  it("saves its order and hidden boxes, and other widget saves keep them", async () => {
+    const rail = [{ key: "leaderboard" as const, show: true }, { key: "groups" as const, show: false }];
+    await as((tx) => setEngagementSettings(tx, scope(), { widgets: { rail } }));
+    await as((tx) => setEngagementSettings(tx, scope(), { widgets: { countdown: { enabled: true } } }));
+    expect((await as((tx) => getEngagementSettings(tx, subAccountId))).widgets.rail!.slice(0, 2)).toEqual(rail);
+    expect((await server((tx) => portalLevelLooks(tx, subAccountId))).rail.slice(0, 3)).toEqual([...rail, { key: "about", show: true }]);
   });
 });
 

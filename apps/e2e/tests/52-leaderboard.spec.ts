@@ -32,9 +32,9 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await studentSignIn(arjun, subAccountId, members[1]!.email);
   const board = (p: Page) => p.locator("ol").filter({ hasText: "(you)" }).first();
 
-  // Nobody has points yet.
+  // Nobody has points yet: an invite, not an empty board.
   await neha.goto(`/learn/${subAccountId}/leaderboard`);
-  await expect(neha.getByText("No points yet in this period")).toBeVisible();
+  await expect(neha.getByText("Be the first on the board")).toBeVisible();
   // The default level names show with the number (docs/COMMUNITY.md "Engagement").
   await expect(neha.getByText("Level 1 · Newcomer", { exact: true })).toBeVisible();
   await expect(neha.getByText("0 points", { exact: true })).toBeVisible();
@@ -90,5 +90,18 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await expect(post(neha)).toHaveCount(0);
   await neha.goto(`/learn/${subAccountId}/leaderboard`);
   await expect(neha.getByText("5 points · #1 this month")).toBeVisible();
-  await expect(board(neha).getByRole("listitem")).toHaveCount(1);
+  // Arjun has none left: still listed, without a rank.
+  await expect(board(neha).getByRole("listitem")).toHaveCount(2);
+  await expect(board(neha).getByRole("listitem").nth(1)).toContainText("Not ranked yet");
+
+  // Every level with its rule and who's on it; the period changes the ranking only.
+  const levels = neha.locator("[data-levels-grid]");
+  await expect(levels.locator('[data-level="2"]')).toHaveAttribute("data-level-state", "current");
+  await expect(levels.locator('[data-level="1"]')).toHaveAttribute("data-level-state", "finished");
+  await expect(levels.locator('[data-level="3"]')).toContainText("Reach 20 points");
+  await expect(levels.locator('[data-level="9"]')).toContainText("Be the first to get here");
+  // Search by name keeps their own rank in sight.
+  await neha.getByPlaceholder("Search by name").fill("Arjun");
+  await expect(neha.locator("[data-board-row]")).toHaveCount(1);
+  await expect(neha.locator("[data-my-row]")).toContainText("You");
 });

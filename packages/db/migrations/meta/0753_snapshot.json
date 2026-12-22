@@ -1,5 +1,5 @@
 {
-  "id": "a4b88d8d-6c33-46d8-ae95-c738e913c13d",
+  "id": "c59fab7d-99cf-4ce1-a6a7-051ef7c5ab43",
   "prevId": "2d7185bf-f1aa-4642-a50b-e7df21fb88d3",
   "version": "7",
   "dialect": "postgresql",
@@ -47272,6 +47272,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "badge": {
+          "name": "badge",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "badge_image_url": {
+          "name": "badge_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reward": {
+          "name": "reward",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -47377,6 +47401,22 @@
         "community_levels_points_check": {
           "name": "community_levels_points_check",
           "value": "\"community_levels\".\"min_points\" between 0 and 100000000 and (\"community_levels\".\"level\" > 1 or \"community_levels\".\"min_points\" = 0)"
+        },
+        "community_levels_badge_check": {
+          "name": "community_levels_badge_check",
+          "value": "\"community_levels\".\"badge\" is null or \"community_levels\".\"badge\" ~ '^[a-z0-9_]{1,30}$'"
+        },
+        "community_levels_badge_image_check": {
+          "name": "community_levels_badge_image_check",
+          "value": "\"community_levels\".\"badge_image_url\" is null or (\"community_levels\".\"badge_image_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"community_levels\".\"badge_image_url\") <= 1000)"
+        },
+        "community_levels_description_check": {
+          "name": "community_levels_description_check",
+          "value": "\"community_levels\".\"description\" is null or char_length(\"community_levels\".\"description\") <= 200"
+        },
+        "community_levels_reward_check": {
+          "name": "community_levels_reward_check",
+          "value": "\"community_levels\".\"reward\" is null or char_length(\"community_levels\".\"reward\") <= 120"
         }
       },
       "isRLSEnabled": false

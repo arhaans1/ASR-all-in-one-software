@@ -185,6 +185,8 @@ export * from "./portal-settings";
 export * from "./community-polls";
 export * from "./community-events";
 export * from "./community-points";
+export * from "./level-badges";
+export * from "./community-rail";
 export * from "./community-badges";
 export * from "./community-rewards";
 export * from "./community-journey";

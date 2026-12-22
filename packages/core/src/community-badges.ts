@@ -20,6 +20,7 @@ import {
   type LevelRow,
 } from "./community-points";
 import { LEVEL_POINTS } from "./community-levels";
+import { LEVEL_BADGE_KEYS } from "./level-badges";
 import { UserFacingError } from "./errors";
 
 // Levels, badges and teams (docs/COMMUNITY.md "Levels and badges", "Teams"): per portal, managed by the team with
@@ -47,6 +48,11 @@ const levelInput = z.object({
   unlockMode: z.enum(LEVEL_UNLOCK_MODES).optional(),
   /** A paid-programme level: only members holding this tier (or a higher one) reach it. null: none; left out: kept. */
   requiredTierId: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
+  /** How it looks and what it gives. Each: null or "" clears it; left out: kept. */
+  badge: z.union([z.enum(LEVEL_BADGE_KEYS, "Pick one of the ready-made badges"), z.literal(""), z.null()]).optional(),
+  badgeImageUrl: z.union([z.string().trim().max(1000).regex(/^https:\/\/[^\s"<>]+$/, "Use an https:// image link"), z.literal(""), z.null()]).optional(),
+  description: z.string().trim().max(200, "Keep descriptions under 200 characters").optional().nullable(),
+  reward: z.string().trim().max(120, "Keep rewards under 120 characters").optional().nullable(),
 });
 export type LevelInput = z.input<typeof levelInput>;
 
@@ -56,6 +62,8 @@ function levelProblem(error: unknown) {
   if (/community_levels_first_check/.test(text)) throw new UserFacingError("Level 1 is where everyone starts: it can't need steps or a tier.");
   engagementDenied(error);
 }
+
+const keep = (next: string | null | undefined, was: string | null | undefined) => (next === undefined ? (was ?? null) : next || null);
 
 /**
  * Sets a portal's levels (1 to 20, level 1 at 0 points; among levels reached by points alone, more points for each
@@ -71,7 +79,12 @@ export async function setLevels(tx: UserTx, scope: EngagementScope, input: Level
     return {
       level: l.level,
       name: l.name,
-      icon: l.icon || null,
+      // Left out: what the level had stays (its look and reward are never wiped by a form that doesn't show them).
+      icon: keep(l.icon, was?.icon),
+      badge: keep(l.badge, was?.badge),
+      badgeImageUrl: keep(l.badgeImageUrl, was?.badgeImageUrl),
+      description: keep(l.description, was?.description),
+      reward: keep(l.reward, was?.reward),
       minPoints: l.minPoints,
       unlockMode: l.level === 1 ? ("points" as const) : (l.unlockMode ?? was?.unlockMode ?? "points"),
       requiredTierId: l.level === 1 ? null : l.requiredTierId === undefined ? (was?.requiredTierId ?? null) : l.requiredTierId || null,
@@ -100,7 +113,17 @@ export async function setLevels(tx: UserTx, scope: EngagementScope, input: Level
           .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId, ...l })
           .onConflictDoUpdate({
             target: [communityLevels.portalId, communityLevels.level],
-            set: { name: l.name, icon: l.icon, minPoints: l.minPoints, unlockMode: l.unlockMode, requiredTierId: l.requiredTierId },
+            set: {
+              name: l.name,
+              icon: l.icon,
+              minPoints: l.minPoints,
+              unlockMode: l.unlockMode,
+              requiredTierId: l.requiredTierId,
+              badge: l.badge,
+              badgeImageUrl: l.badgeImageUrl,
+              description: l.description,
+              reward: l.reward,
+            },
           });
       }
     }
@@ -117,6 +140,10 @@ const toInput = (l: LevelRow): LevelInput => ({
   minPoints: l.minPoints,
   unlockMode: l.unlockMode,
   requiredTierId: l.requiredTierId,
+  badge: l.badge,
+  badgeImageUrl: l.badgeImageUrl,
+  description: l.description,
+  reward: l.reward,
 });
 
 /** One level added (at the end) or changed. */
@@ -133,6 +160,10 @@ export async function saveLevel(tx: UserTx, scope: EngagementScope, input: Parti
       minPoints: input.minPoints === undefined ? was.minPoints : Number(input.minPoints),
       unlockMode: input.unlockMode ?? was.unlockMode,
       requiredTierId: input.requiredTierId === undefined ? was.requiredTierId : input.requiredTierId,
+      badge: input.badge === undefined ? was.badge : input.badge,
+      badgeImageUrl: input.badgeImageUrl === undefined ? was.badgeImageUrl : input.badgeImageUrl,
+      description: input.description === undefined ? was.description : input.description,
+      reward: input.reward === undefined ? was.reward : input.reward,
     };
   } else {
     if (next.length >= 20) throw new UserFacingError("At most 20 levels.");
@@ -145,6 +176,10 @@ export async function saveLevel(tx: UserTx, scope: EngagementScope, input: Parti
       minPoints: input.minPoints === undefined ? lastPoints * 2 + 10 : Number(input.minPoints),
       unlockMode: input.unlockMode ?? "points",
       requiredTierId: input.requiredTierId ?? null,
+      badge: input.badge ?? null,
+      badgeImageUrl: input.badgeImageUrl ?? null,
+      description: input.description ?? null,
+      reward: input.reward ?? null,
     });
   }
   return setLevels(tx, scope, next);
@@ -177,7 +212,7 @@ export async function deleteLevel(tx: UserTx, scope: EngagementScope, level: num
 }
 
 /** The default nine, for "Reset to defaults". */
-export const DEFAULT_LEVELS = LEVEL_POINTS.map((p, i) => ({ level: i + 1, name: DEFAULT_LEVEL_NAMES[i]!, icon: null, minPoints: p, unlockMode: "points" as const, requiredTierId: null }));
+export const DEFAULT_LEVELS = LEVEL_POINTS.map((p, i) => ({ level: i + 1, name: DEFAULT_LEVEL_NAMES[i]!, icon: null, minPoints: p, unlockMode: "points" as const, requiredTierId: null, badge: null, badgeImageUrl: null, description: null, reward: null }));
 
 // ── Badges ──────────────────────────────────────────────────────────────────────────────────────────────────────
 

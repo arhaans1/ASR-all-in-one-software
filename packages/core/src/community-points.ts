@@ -2,6 +2,8 @@ import { communityLevels, communityPointsLedger, communityPointsRules, community
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { LEVEL_POINTS } from "./community-levels";
+import { RAIL_BOXES, railItems, type RailItem } from "./community-rail";
+import type { LevelLook } from "./level-badges";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
 // Community points (docs/COMMUNITY.md "Points"): a ledger per portal. Triggers and the portal's functions award and
@@ -222,6 +224,12 @@ export type LevelRow = {
   minPoints: number;
   unlockMode: LevelUnlockMode;
   requiredTierId: string | null;
+  /** A ready-made badge's key (LEVEL_BADGES); null: picked by the level's place. */
+  badge: string | null;
+  /** The team's own badge image, over the ready-made one. */
+  badgeImageUrl: string | null;
+  description: string | null;
+  reward: string | null;
 };
 export const isGatedLevel = (l: Pick<LevelRow, "unlockMode" | "requiredTierId">) => l.unlockMode !== "points" || !!l.requiredTierId;
 export const DEFAULT_LEVEL_NAMES = ["Newcomer", "Explorer", "Contributor", "Regular", "Insider", "Expert", "Mentor", "Champion", "Legend"] as const;
@@ -243,6 +251,10 @@ export async function getLevels(tx: UserTx, subAccountId: string, portalId: stri
         minPoints: r.minPoints,
         unlockMode: r.unlockMode as LevelUnlockMode,
         requiredTierId: r.requiredTierId,
+        badge: r.badge,
+        badgeImageUrl: r.badgeImageUrl,
+        description: r.description,
+        reward: r.reward,
       })),
     };
   }
@@ -256,6 +268,10 @@ export async function getLevels(tx: UserTx, subAccountId: string, portalId: stri
       minPoints: p,
       unlockMode: "points" as const,
       requiredTierId: null,
+      badge: null,
+      badgeImageUrl: null,
+      description: null,
+      reward: null,
     })),
   };
 }
@@ -287,7 +303,12 @@ export type StudentEngagement = {
   level_name: string | null;
   level_icon: string | null;
   level_from: number | null;
-  next_level: { level: number; name: string; at: number } | null;
+  /** The level's badge (since 1497). */
+  level_badge?: string | null;
+  level_badge_image_url?: string | null;
+  levels_total?: number;
+  /** The very next level, however it unlocks (since 1497 with its rule, steps and tier; before, points levels only). */
+  next_level: (Partial<LevelCard> & { level: number; name: string; at: number }) | null;
   this_week: number;
   /** The portal celebrates effort only (since 1493; missing before: false), with the team's note to members. */
   effort_only?: boolean;
@@ -299,8 +320,61 @@ export type StudentEngagement = {
   badges: StudentBadge[];
   team: { id: string; name: string; color: string | null; icon: string | null } | null;
   hide_name: boolean;
-  celebrate: { level: { level: number; name: string; icon: string | null } | null; badges: StudentBadge[] };
+  celebrate: { level: { level: number; name: string; icon: string | null; badge?: string | null; badge_image_url?: string | null; reward?: string | null } | null; badges: StudentBadge[] };
 };
+/** One step of a level as a member sees it: done or not, what it's about and where it is in the portal. */
+export type LevelCardStep = {
+  kind: string;
+  config: Record<string, unknown>;
+  label: string | null;
+  done: boolean;
+  /** The module, course, lesson, channel, challenge, action or app's name. */
+  name?: string;
+  course_id?: string;
+  lesson_id?: string | null;
+  channel_id?: string;
+  community_id?: string;
+  general?: boolean;
+  challenge_id?: string;
+  app_slug?: string;
+};
+/** A level as one member sees it (app.member_level_card): how it unlocks and what's left. */
+export type LevelCard = LevelLook & {
+  description: string | null;
+  reward: string | null;
+  min_points: number;
+  unlock_mode: LevelUnlockMode;
+  points_ok: boolean;
+  points_left: number;
+  steps_ok: boolean;
+  steps: LevelCardStep[];
+  /** A paid-programme level's tier; `group_id` is the programme's Upgrade page, `product_id` its product otherwise. */
+  tier: { id: string; name: string; color: string | null; held: boolean; group_id: string | null; product_id: string | null } | null;
+  met: boolean;
+};
+export type LevelBoardPerson = { contact_id: string | null; name: string; hidden: boolean; points: number; me: boolean; avatar_url: string | null };
+export type LevelBoardRow = LevelCard & { state: "finished" | "current" | "locked"; members: number; top: LevelBoardPerson[] };
+export type LevelBoard = { level: number; members: number; any_points: boolean; levels: LevelBoardRow[] };
+
+/** Every level for the Leaderboard page: the member's state on each, how many are on it and the first five. */
+export async function studentLevelBoard(tx: UserTx, subAccountId: string, contactId: string): Promise<LevelBoard | null> {
+  const [r] = await tx.execute<{ r: LevelBoard | null }>(sql`select app.student_level_board(${subAccountId}::uuid, ${contactId}::uuid) as r`);
+  return r?.r ?? null;
+}
+
+/** The portal's level names and badges, and its right rail (docs/COMMUNITY.md "Right rail"). */
+export async function portalLevelLooks(tx: UserTx, subAccountId: string): Promise<{ levels: LevelLook[]; rail: RailItem[] }> {
+  const [r] = await tx.execute<{ r: { levels: LevelLook[]; rail: unknown } | null }>(sql`select app.portal_level_looks(${subAccountId}::uuid) as r`);
+  return { levels: r?.r?.levels ?? [], rail: railItems(r?.r?.rail) };
+}
+
+/** The levels of the people on a page ({ contact: level }), for the badge beside their names; the team has none. */
+export async function studentMemberLevels(tx: UserTx, subAccountId: string, contactIds: (string | null | undefined)[]): Promise<Record<string, number>> {
+  const ids = [...new Set(contactIds.filter((c): c is string => !!c && z.uuid().safeParse(c).success))].slice(0, 500);
+  if (!ids.length) return {};
+  const [r] = await tx.execute<{ r: Record<string, number> | null }>(sql`select app.student_member_levels(${subAccountId}::uuid, ${`{${ids.join(",")}}`}::uuid[]) as r`);
+  return r?.r ?? {};
+}
 export type StudentBadge = { id: string; name: string; description: string | null; icon: string | null; color: string | null; image_url: string | null; awarded_at?: string };
 
 export async function studentEngagement(tx: UserTx, subAccountId: string, contactId: string): Promise<StudentEngagement | null> {
@@ -392,6 +466,35 @@ export async function studentBoard(
   return r?.r ?? null;
 }
 
+/** A page of the full member list: everyone, ranked first; `rank` is null for members without points in the period. */
+export type BoardPage = Omit<Board, "rows" | "levels" | "me"> & {
+  q: string | null;
+  limit: number;
+  offset: number;
+  /** How many the search found (everyone without one). */
+  total: number;
+  rows: (Omit<BoardRow, "rank"> & { rank: number | null })[];
+  /** The member's own rank and place in the whole list, however far down. */
+  me: Board["me"] & { name: string; position: number | null; avatar_url: string | null };
+};
+export const BOARD_PAGE_SIZE = 25;
+
+/** The full member list for a member, searched by name and a page at a time (from 1). */
+export async function studentBoardPage(
+  tx: UserTx,
+  subAccountId: string,
+  contactId: string,
+  opts: { period?: BoardPeriod; filter?: BoardFilter | null; filterId?: string | null; q?: string | null; page?: number } = {},
+): Promise<BoardPage | null> {
+  const filter = opts.filter && BOARD_FILTERS.includes(opts.filter) && opts.filterId && z.uuid().safeParse(opts.filterId).success ? opts.filter : null;
+  const page = Math.min(Math.max(Math.floor(opts.page ?? 1) || 1, 1), 10_000);
+  const [r] = await tx.execute<{ r: BoardPage | null }>(
+    sql`select app.student_board_page(${subAccountId}::uuid, ${contactId}::uuid, ${opts.period ?? "all"}::text, ${filter}::text, ${filter ? opts.filterId! : null}::uuid,
+      ${(opts.q ?? "").trim().slice(0, 60)}::text, ${BOARD_PAGE_SIZE}::int, ${(page - 1) * BOARD_PAGE_SIZE}::int) as r`,
+  );
+  return r?.r ?? null;
+}
+
 /**
  * The leaderboard as the team sees it (RLS): the same ranking as members' board (portal members only, never the
  * team), with real names and a `hidden` flag for members who hide their name from other members.
@@ -431,8 +534,14 @@ export async function teamBoard(
     left join public.community_points_totals t on t.portal_id = ${portalId} and t.contact_id = m.contact_id
     left join public.member_profiles mp on mp.contact_id = m.contact_id
     order by m.points desc, m.contact_id limit ${limit}`);
-  const { levels } = await getLevels(tx, subAccountId, portalId);
-  return { period, filter: f, filterId: id, rows: rows.map((r) => ({ ...r, level: levelOf(levels, r.total) })) };
+  // Their real levels (steps and paid-programme levels too), as members see them.
+  const real = rows.length
+    ? await tx.execute<{ contact_id: string; level: number }>(
+        sql`select contact_id, level from app.team_member_levels(${subAccountId}::uuid, ${portalId}::uuid, ${`{${rows.map((r) => r.contact_id).join(",")}}`}::uuid[])`,
+      )
+    : [];
+  const level = new Map([...real].map((r) => [r.contact_id, r.level]));
+  return { period, filter: f, filterId: id, rows: rows.map((r) => ({ ...r, level: level.get(r.contact_id) ?? 1 })) };
 }
 
 // ── The portal's engagement settings ────────────────────────────────────────────────────────────────────────────
@@ -452,6 +561,8 @@ export const feedWidgetsInput = z.object({
     .optional(),
   countdown: z.object({ enabled: z.boolean().optional() }).optional(),
   events: z.object({ enabled: z.boolean().optional() }).optional(),
+  /** The feed's right rail: its boxes in order, each shown or not (boxes left out keep the default order, shown, at the end). */
+  rail: z.array(z.object({ key: z.enum(RAIL_BOXES), show: z.boolean().default(true) })).max(RAIL_BOXES.length, "Each box once").optional(),
 });
 export type FeedWidgetsInput = z.input<typeof feedWidgetsInput>;
 
@@ -516,6 +627,7 @@ export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, 
         hero: { ...now.widgets.hero, ...v.widgets.hero },
         countdown: { ...now.widgets.countdown, ...v.widgets.countdown },
         events: { ...now.widgets.events, ...v.widgets.events },
+        ...(v.widgets.rail ? { rail: railItems(v.widgets.rail) } : now.widgets.rail ? { rail: now.widgets.rail } : {}),
       }
     : now.widgets;
   const next = {

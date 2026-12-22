@@ -1,9 +1,11 @@
-import { channelInfo, FEED_PAGE_SIZE, feedOptions, moderatorQueue, moderatorReports, studentTierBadges, portalWords, studentCommunityRoles, studentPendingPosts, studentPolls, type FeedFilters, type FeedSort, type FeedType, type PortalWords, type RichFeed } from "@asr/core";
+import { channelInfo, FEED_PAGE_SIZE, feedOptions, moderatorQueue, moderatorReports, studentTierBadges, portalWords, studentCommunityRoles, studentMemberLevels, studentPendingPosts, studentPolls, type FeedFilters, type FeedSort, type FeedType, type PortalWords, type RichFeed } from "@asr/core";
 import { BellOff, Bell, Bookmark, ChevronLeft, ChevronRight, Hash, Info, Lock, MessageCircle, Pin, SlidersHorizontal, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { channelMuteAction, deletePendingAction } from "../actions";
 import { NamedIcon } from "./icon";
 import { TierBadge } from "./tier-badge";
+import { MemberLevel } from "./level-badge";
+import { levelLooksFor } from "./load";
 import { ModPostMenu, ModQueue } from "./moderation";
 import { authorRole, canRemove, RoleBadge } from "./role-badge";
 import { PersonAvatar } from "./level";
@@ -57,7 +59,8 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
   const selected = channel ? (feed.channels.find((c) => c.id === channel) ?? null) : null;
   const filters: FeedFilters = feed.filters ?? {};
   const filtered = !!(filters.tag || filters.type || filters.saved);
-  const [polls, pending, roles, badges, info, options] = await portalTx(async (tx) => [
+  const { levels: looks } = await levelLooksFor(sub);
+  const [polls, pending, roles, badges, info, options, levels] = await portalTx(async (tx) => [
     await studentPolls(tx, sub, contactId, feed.posts.map((p) => p.id)),
     await studentPendingPosts(tx, sub, contactId, communityId),
     await studentCommunityRoles(tx, sub, contactId, communityId),
@@ -66,6 +69,8 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
     selected ? await channelInfo(tx, sub, contactId, selected.id).catch(() => null) : null,
     // Tags to filter by and to put on posts, and whether members may add polls (Phase 2).
     await feedOptions(tx, sub, contactId).catch(() => ({ tags: [], member_polls: false })),
+    // Level badges next to names (docs/COMMUNITY.md "Level badges").
+    await studentMemberLevels(tx, sub, [...feed.posts.map((p) => p.author.contact_id), feed.pinned_post?.author.contact_id]).catch(() => ({}) as Record<string, number>),
   ] as const);
   // Owners, admins and moderators (docs/COMMUNITY.md "Roles and moderation") moderate right here, reports included.
   const [queue, reports] = roles.me
@@ -336,6 +341,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
             badges={
               <>
                 <RoleBadge role={role} color={color} teamLabel={words.TeamBadge} />
+                <MemberLevel level={p.author.contact_id ? levels[p.author.contact_id] : null} looks={looks} />
                 <TierBadge badge={p.author.contact_id ? (badges as Record<string, Parameters<typeof TierBadge>[0]["badge"]>)[p.author.contact_id] : null} />
               </>
             }
