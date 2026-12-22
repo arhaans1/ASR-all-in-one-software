@@ -8,6 +8,7 @@ import { cache } from "react";
 import { pageMetadata, PublishedPageBody } from "@/components/page/published-page";
 import { onClientDomain } from "@/lib/cdn-internal";
 import { isAppHost, requestHost } from "@/lib/hosts";
+import { pagesOrigin } from "@/lib/pages-origin";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
 import { vslClient, vslCookies } from "@/lib/vsl-pass";
 import { unlockedContent, unlockedPlayer } from "@/lib/vsl-reveal";
@@ -49,7 +50,8 @@ export default async function PublicPage({ params, searchParams }: { params: Par
     const pass = new URLSearchParams();
     for (const k of [THANK_YOU_PARAM, CONTACT_LINK_PARAM]) if (typeof query[k] === "string") pass.set(k, query[k]);
     const qs = pass.toString();
-    return <iframe src={`/site/${subAccountId}/${slug}${qs ? `?${qs}` : ""}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
+    // With a pages host, /site answers with the shell (its own frame inside); its headers sandbox the page otherwise.
+    return <iframe src={`/site/${subAccountId}/${slug}${qs ? `?${qs}` : ""}`} title={page.title} sandbox={pagesOrigin() ? undefined : SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
   }
   // A paid VSL watch page: the buyer (thank-you reference after paying, 24 hours) or their own watch link (?v=) may play
   // it. With access, the token is swapped for the watch pass at /api/vsl/pass (this page can't set cookies) and the

@@ -114,6 +114,8 @@ const pageDefine = {
   "process.env.NEXT_PUBLIC_SUPABASE_URL": JSON.stringify(process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""),
   // Library files in Cloudflare R2 (docs/R2.md; lib/thumb.ts): "" while it isn't set up.
   "process.env.NEXT_PUBLIC_R2_PUBLIC_URL": JSON.stringify(process.env.NEXT_PUBLIC_R2_PUBLIC_URL ?? ""),
+  // The isolated host for custom pages (docs/FUNNELS.md "The pages host"): "" while it isn't set up.
+  "process.env.NEXT_PUBLIC_PAGES_ORIGIN": JSON.stringify(process.env.PUBLIC_PAGES_ORIGIN || process.env.NEXT_PUBLIC_PAGES_ORIGIN || ""),
 };
 const [pageClient, pageServer] = await Promise.all([
   build({ ...common(false), define: pageDefine, alias: pageAliases(false), plugins: [plugin, pagePlugin], entryPoints: { "page-lite": path.join(src, "page-lite/entry.tsx") }, format: "esm", splitting: true, platform: "browser", outdir: path.join(outPublic, "page"), entryNames: "[name].[hash]", chunkNames: "c.[hash]" }),

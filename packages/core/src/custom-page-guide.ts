@@ -14,8 +14,14 @@ const SECTIONS: Record<CustomPageTopic, string> = {
 - Save it with save_custom_page (or create_website_page / update_website_page). It's a draft until published.
 - To change part of an existing page, use edit_page_html with small exact find / replace edits (get_page_html with
   search finds the exact current text) instead of sending the whole page again.
-- Scripts run sandboxed on the app's own address (no cookies, no top-window access); on the account's own domain the
-  page is served as written.
+- Scripts never see the app's sign-in or cookies. Don't rely on localStorage, cookies or window.top; on the account's
+  own domain the page is served as written.
+- Videos play right on the page: embed the player, never a picture or button linking to youtube.com or vimeo.com.
+  <div style="position:relative;aspect-ratio:16/9"><iframe src="https://player.vimeo.com/video/VIDEO_ID" title="…"
+  style="position:absolute;inset:0;width:100%;height:100%;border:0" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+  allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>. An unlisted Vimeo video keeps its
+  ?h=… code. YouTube: https://www.youtube-nocookie.com/embed/VIDEO_ID?playsinline=1&rel=0. Don't put a sandbox
+  attribute on the frame (the player stays blank). A Library video: <video controls playsinline src="https…">.
 - Don't add the Meta Pixel or other tracking base code: the account's tracking settings add it (set_tracking).
 - Links to the app (checkout, booking) are full addresses on APP, so they work on the account's own domain too.`,
 

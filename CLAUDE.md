@@ -47,6 +47,9 @@ designs where usage (AI, sending) is billed to the client.
   invitation code (`purpose` `invite`, the pending invitation's own email), for GoTrue's admin `POST /admin/users` to make
   that one email's account, confirmed (`ensureInvitedAccount`). A sign-in WhatsApp number
   (`login_phones`) is saved only by a right `verify_phone` code sent to it, for the person signed in.
+- The isolated pages host (`PUBLIC_PAGES_ORIGIN`; docs/FUNNELS.md "The pages host") runs clients' own HTML with a real origin.
+  It's an allowlist of public addresses (`apps/web/src/lib/pages-host.ts`): never add one that reads a session or shows private data,
+  never make it an app host, and never give `allow-same-origin` to a `srcdoc` frame or a frame on the app's address.
 - The member portal's 6-digit sign-in codes (docs/COURSES.md "Signing in") are apart from `/login`'s: `portal_login_otps` has no rights for
   anon or authenticated, and only `app_service` records and checks them (`app.portal_login_otp_issue`, `app.portal_login_otp_pending`,
   `app.portal_login_otp_verify`, with the portal named in the transaction). A right code opens the signed student session for that

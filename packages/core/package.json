@@ -63,6 +63,7 @@
     "./sheet-merge": "./src/sheet-merge.ts",
     "./page-links": "./src/page-links.ts",
     "./html-source-map": "./src/html-source-map.ts",
+    "./inline-videos": "./src/inline-videos.ts",
     "./social-networks": "./src/social-networks.ts",
     "./fonts": "./src/fonts.ts",
     "./portal-look": "./src/portal-look.ts",

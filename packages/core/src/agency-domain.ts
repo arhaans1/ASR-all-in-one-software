@@ -10,10 +10,10 @@ import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors
 export type AppDomainStatus = "pending" | "active" | "error";
 export type AgencyAppDomain = { hostname: string; status: AppDomainStatus; detail: string | null; records: DnsRecord[] };
 
-/** The app's own hostnames (APP_URL and APP_HOSTNAMES): never an agency's domain. */
+/** The app's own hostnames (APP_URL, APP_HOSTNAMES and the isolated pages host): never an agency's domain. */
 function appHostnames() {
-  const main = (process.env.APP_URL ?? "").replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
-  return new Set([main, ...(process.env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase())].filter(Boolean));
+  const host = (v: string | undefined) => (v ?? "").trim().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
+  return new Set([host(process.env.APP_URL), host(process.env.PUBLIC_PAGES_ORIGIN || process.env.NEXT_PUBLIC_PAGES_ORIGIN), ...(process.env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase())].filter(Boolean));
 }
 
 /** The agency's app domain as stored in its branding, with the DNS records to add. */

@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { EmbedFrame } from "@/components/embed-frame";
 
-/** Same freedoms as website pages, but never the page's origin: the code can't reach the visitor's session or cookies. */
+/**
+ * Same freedoms as website pages, but never the page's origin: the code can't reach the visitor's session or cookies.
+ * Code with a video player runs on the isolated pages host, with an origin of its own (EmbedFrame).
+ */
 export const CODE_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
 /** JSON that's safe inside a <script> element. */
@@ -26,7 +30,7 @@ export function codeBaseStyle(theme: CodeTheme = { dark: false, serif: false }) 
   return `html,body{margin:0}html{overflow-x:auto;overflow-y:hidden}body{padding:32px 16px;font-family:${font};line-height:1.6;color:${theme.dark ? "#ffffff" : "#0b0b10"};-webkit-font-smoothing:antialiased}img,video{max-width:100%;height:auto}`;
 }
 
-export function codeDocument(html: string, opts: { origin: string; tracking: Tracking | null; live: boolean; theme?: CodeTheme }): string {
+export function codeDocument(html: string, opts: { origin: string; tracking: Tracking | null; live: boolean; theme?: CodeTheme; }): string {
   const head: string[] = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">', '<base target="_top">', `<style>${codeBaseStyle(opts.theme)}</style>`];
   // The page's custom CSS (already checked: it has no "<", so it can't leave the style element) reaches inside the
   // frame too, before the account's own code, whose CSS still wins (docs/FUNNELS.md "Custom CSS").
@@ -110,14 +114,14 @@ export function CodeBlock({ html, editing, theme }: { html: string; editing: boo
   return (
     <section>
       {doc !== null ? (
-        <iframe
-          ref={ref}
+        <EmbedFrame
+          frameRef={ref}
           data-asr-code=""
           title="Custom section"
           sandbox={CODE_SANDBOX}
-          srcDoc={doc}
+          html={doc}
           style={{ height, width: "100%", maxWidth: "100%" }}
-          className={editing ? "pointer-events-none block w-full border-0" : "block w-full border-0"}
+          className={`block w-full border-0 ${editing ? "pointer-events-none" : ""}`}
         />
       ) : (
         <div style={{ height, width: "100%" }} />

@@ -24,10 +24,12 @@ if(w.asrBooking)return;
 var cur=d.currentScript,O=(function(){try{return cur&&cur.src?new URL(cur.src).origin:location.origin}catch(e){return location.origin}})();
 var Q=(function(){try{return new URLSearchParams(location.search)}catch(e){return{get:function(){return null}}}})();
 var tok=Q.get('asr_c')||'';
+// A custom page in its frame on the isolated pages host (docs/FUNNELS.md "The pages host") acts as at its own address.
+var A=w.asrFrame,L=location;if(A)try{L=new URL(A.url)}catch(e){A=null}
 var tz=(function(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){return ''}})();
 function j(u,o){return fetch(u,o).then(function(r){return r.json().catch(function(){return{}}).then(function(b){if(!r.ok)throw new Error(b&&b.error||'Something went wrong. Please try again.');return b})})}
 function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/slots?tz='+encodeURIComponent(o.timeZone||tz)+(o.days?'&days='+o.days:'')+(o.duration?'&duration='+encodeURIComponent(o.duration):''))}
-function tracking(){var t=w.asrTracking,o={};if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}o.event_source_url=String(location.href).slice(0,1000);if(!o.event_id)o.event_id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);return o}
+function tracking(){var t=w.asrTracking,o={};if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}o.event_source_url=String(L.href).slice(0,1000);if(!o.event_id)o.event_id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);return o}
 function book(id,data){var b={};for(var k in data)b[k]=data[k];if(tok&&!b.contact_token)b.contact_token=tok;if(!b.tracking)b.tracking=tracking();
 return j(O+'/api/book/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){var t=w.asrTracking;if(r&&r.am&&t&&typeof t.identify==='function'){try{t.identify(r.am,r.ak)}catch(e){}}if(w.fbq&&b.tracking.event_id){try{w.fbq('track','Schedule',{},{eventID:b.tracking.event_id})}catch(e){}}return r})}
 var me=null;function contact(){if(!tok)return Promise.resolve(null);if(!me)me=j(O+'/api/forms/contact-link?t='+encodeURIComponent(tok)).catch(function(){return null});return me}
@@ -55,11 +57,11 @@ function values(f){var o={},a={},skip={startsAt:1,name:1,first_name:1,last_name:
 [].forEach.call(f.elements,function(i){if(!i.name||i.disabled||/^(submit|button|reset|file)$/.test(i.type))return;if((i.type==='checkbox'||i.type==='radio')&&!i.checked)return;
 var v=i.value;if(skip[i.name]){o[i.name]=o[i.name]?o[i.name]+', '+v:v}else if(i.name.charAt(0)!=='_'){a[i.name]=a[i.name]?a[i.name]+', '+v:v}});
 if(!o.name&&(o.first_name||o.last_name))o.name=((o.first_name||'')+' '+(o.last_name||'')).trim();delete o.first_name;delete o.last_name;o.answers=a;return o}
-function go(u){try{w.top.location.href=u}catch(e){location.href=u}}
+function go(u){if(A){A.go(u);return}try{w.top.location.href=u}catch(e){location.href=u}}
 function wire(f){if(f.__asrB)return;f.__asrB=1;var id=f.getAttribute('data-asr-booking');picker(f,id);known(f);
 f.addEventListener('change',function(e){if(e.target&&e.target.name==='duration_minutes')picker(f,id)});
 f.addEventListener('submit',function(e){e.preventDefault();if(f.hasAttribute('data-asr-loading'))return;var v=values(f);
-if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]');if(ns)next=ns.getAttribute('content')}if(next){try{v.next=new URL(next,location.href).href}catch(x){}}
+if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]');if(ns)next=ns.getAttribute('content')}if(next){try{v.next=(A&&A.out(next))||new URL(next,location.href).href}catch(x){}}
 err(f,'');f.setAttribute('data-asr-loading','');
 book(id,v).then(function(r){f.removeAttribute('data-asr-loading');
 try{f.dispatchEvent(new CustomEvent('asr:booked',{detail:r}))}catch(x){}
@@ -80,10 +82,10 @@ function carry(){if(!tok)return;[].forEach.call(d.querySelectorAll('a[data-asr-c
 // address an HTML page runs in a sandboxed frame, and the booking page in it inherits the sandbox).
 function bookFrame(e){var fs=d.getElementsByTagName('iframe');for(var i=0;i<fs.length;i++){if(fs[i].contentWindow!==e.source)continue;try{var u=new URL(fs[i].src,location.href);if((u.origin===e.origin||e.origin==='null')&&/\\/book\\/[0-9a-f-]{36}/i.test(u.pathname))return fs[i]}catch(x){}return null}return null}
 function back(e){return e.origin==='null'?'*':e.origin}
-function onward(next,m,own){var u=new URL(next,location.href),p=/^\\/p\\/[0-9a-f-]{36}\\/([a-z0-9-]{1,64})\\/?$/i.exec(u.pathname);
-if(u.origin!==location.origin&&p&&!/^\\/p\\//.test(location.pathname))u=new URL('/'+p[1]+u.search+u.hash,location.origin);
+function onward(next,m,own){var u=new URL((A&&A.out(next))||next,location.href),p=/^\\/p\\/[0-9a-f-]{36}\\/([a-z0-9-]{1,64})\\/?$/i.exec(u.pathname);
+if(u.origin!==location.origin&&p&&!A&&!/^\\/p\\//.test(location.pathname))u=new URL('/'+p[1]+u.search+u.hash,location.origin);
 var s=Date.parse(m.start),en=Date.parse(m.end);if(s&&en&&en>s){u.searchParams.set('asr_booked',Math.floor(s/1000)+'-'+Math.floor(en/1000));var n=typeof m.name==='string'?m.name.trim().slice(0,100):'';if(n)u.searchParams.set('asr_bkn',n)}
-if(tok&&(u.origin===location.origin||(own&&u.protocol==='https:')))u.searchParams.set('asr_c',tok);return u.href}
+if(tok&&(u.origin===L.origin||(own&&u.protocol==='https:')))u.searchParams.set('asr_c',tok);return u.href}
 w.addEventListener('message',function(e){var m=e.data;if(!m||typeof m!=='object'||(m.type!=='asr:book:trk'&&m.type!=='asr:book:done'))return;var f=bookFrame(e);if(!f)return;
 try{if(m.type==='asr:book:trk'){var t=tracking();delete t.event_id;e.source.postMessage({type:'asr:book:trk',trk:t},back(e));return}
 var eid=typeof m.eventId==='string'?m.eventId.slice(0,100):'',a=w.asrTracking,nm='Schedule';try{if(a&&typeof a.name==='function')nm=a.name('Schedule')||nm}catch(x){}
