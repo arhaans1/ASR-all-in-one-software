@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
-import { publishFunnelAction, resetFunnelAutomationsAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
+import { publishFunnelAction, resetFunnelAutomationsAction, saveFunnelSettingsAction, setChecklistItemAction, setFunnelDomainAction, setPaidVslGatewayAction } from "../actions";
 import type { AutomationsReport, PendingAutomationChange } from "@asr/core";
 import type { LibraryPickKind } from "@asr/core/library-client";
 import { MediaPicker } from "@/components/media-picker";
@@ -394,6 +394,63 @@ export function PublishButton({ subAccountId, funnelId, published }: { subAccoun
 }
 
 /** Paid VSL: which payment gateway the funnel's checkout uses. Only connected ones can be picked. */
+/** The site domain the funnel's links use: automatic, or one of the account's active ones (never a member portal's). */
+export function FunnelDomainPicker({ subAccountId, funnelId, domainId, automatic, domains, canEdit }: { subAccountId: string; funnelId: string; domainId: string | null; automatic: string | null; domains: { id: string; hostname: string; active: boolean }[]; canEdit: boolean }) {
+  const [value, setValue] = useState(domainId ?? "");
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const auto = automatic ?? "the app's address";
+  const picked = domains.find((d) => d.id === value);
+  return (
+    <form
+      className="space-y-3"
+      data-funnel-domain
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const res = await setFunnelDomainAction(subAccountId, funnelId, value || null);
+          if (!res.ok) return void toast.error(res.error);
+          toast.success("Funnel domain saved.");
+          router.refresh();
+        });
+      }}
+    >
+      <div>
+        <Label htmlFor="fs-domain">Funnel domain</Label>
+        <Select id="fs-domain" className="w-full min-w-0" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit}>
+          <option value="">Automatic ({auto})</option>
+          {domains.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.hostname}
+              {d.active ? "" : " (not live)"}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-xs break-words text-muted">
+          {picked && !picked.active ? (
+            `${picked.hostname} isn't live right now, so links use ${auto} until it is.`
+          ) : domains.length ? (
+            "Automatic uses the domain whose home page is in this funnel, else your oldest one. Pages keep opening on your other domains too."
+          ) : (
+            <>
+              No live domain yet. Connect one under{" "}
+              <Link className="underline" href={`/s/${subAccountId}/pages/domains`}>
+                Pages → Domains
+              </Link>
+              .
+            </>
+          )}
+        </p>
+      </div>
+      {canEdit ? (
+        <Button type="submit" disabled={busy || value === (domainId ?? "")}>
+          {busy ? <Loader2 className="animate-spin" /> : null} Save domain
+        </Button>
+      ) : null}
+    </form>
+  );
+}
+
 export function GatewayPicker({ subAccountId, funnelId, provider, gateways, canEdit }: { subAccountId: string; funnelId: string; provider: string; gateways: { key: string; name: string; connected: boolean }[]; canEdit: boolean }) {
   const [value, setValue] = useState(provider);
   const [busy, start] = useTransition();

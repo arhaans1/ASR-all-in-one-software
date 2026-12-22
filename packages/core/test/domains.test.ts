@@ -21,6 +21,7 @@ describe("domains", () => {
 
 describe("site domains (never a member portal's)", () => {
   const d = (hostname: string, purpose: "site" | "portal", day: number, more: { status?: "pending" | "active" | "error"; homePageId?: string | null } = {}) => ({
+    id: hostname,
     hostname,
     purpose,
     status: more.status ?? ("active" as const),
@@ -54,6 +55,11 @@ describe("site domains (never a member portal's)", () => {
     expect(primarySiteDomain(list, ["other", null])).toBe(old);
     expect(primarySiteDomain(list, ["home"])).toBe(site);
     expect(primarySiteDomain([old, d("b.example.in", "site", 1)])!.hostname).toBe("b.example.in");
+    // The one picked for the funnel wins while it's an active site domain; else as before.
+    expect(primarySiteDomain(list, ["home"], "a.example.in")!.hostname).toBe("a.example.in");
+    expect(primarySiteDomain([...list, portal], ["home"], portal.id)).toBe(site);
+    expect(primarySiteDomain([...list, d("new.example.in", "site", 9, { status: "pending" })], ["home"], "new.example.in")).toBe(site);
+    expect(primarySiteDomain(list, ["home"], "removed")).toBe(site);
     // The list itself keeps its order.
     expect(list.map((x) => x.hostname)).toEqual(["a.example.in", "example.in", "z.example.in"]);
   });

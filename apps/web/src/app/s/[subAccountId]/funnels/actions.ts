@@ -22,6 +22,7 @@ import {
   instantiateFunnelTemplate,
   publishFunnel,
   saveFunnelSettings,
+  setFunnelDomain,
   resetFunnelAutomations,
   AutomationChangesNeedConfirm,
   type AutomationsReport,
@@ -117,6 +118,17 @@ export async function saveFunnelSettingsAction(subAccountId: string, funnelId: s
       if (error instanceof AutomationChangesNeedConfirm) return { confirm: error.changes };
       throw error;
     }
+  });
+}
+
+/** The site domain the funnel's links use; null: automatic. Published pages link to the next step on it. */
+export async function setFunnelDomainAction(subAccountId: string, funnelId: string, domainId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => setFunnelDomain(tx, subAccountId, funnelId, domainId));
+    purgeAccountPages(subAccountId);
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
   });
 }
 

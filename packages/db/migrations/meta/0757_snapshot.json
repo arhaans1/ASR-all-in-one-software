@@ -1,6 +1,6 @@
 {
-  "id": "3b7ef8e9-5ae8-451a-a572-0dcbf7c8c375",
-  "prevId": "1180287c-8459-4d8a-8b90-abad471cc00a",
+  "id": "27274acd-8f1b-43bc-bf12-730efef10575",
+  "prevId": "43aa7490-0e11-4888-b66d-5081672af24f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -29475,6 +29475,12 @@
         },
         "folder_id": {
           "name": "folder_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "domain_id": {
+          "name": "domain_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

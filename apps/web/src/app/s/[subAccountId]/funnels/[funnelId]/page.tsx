@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, checkoutLinkOn, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, checkoutLinkOn, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, reportDays, siteDomains, type FunnelDetail, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -19,7 +19,7 @@ import { RenameFunnelButton } from "../rename-funnel";
 import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction, setFunnelLookAction } from "../actions";
 import { CopyToAccountButton } from "./copy-to-account";
 import { DuplicateButton } from "@/components/duplicate-button";
-import { Checklist, FunnelSettingsForm, GatewayPicker, PublishButton, ResetAutomationsButton } from "./funnel-panels";
+import { Checklist, FunnelSettingsForm, FunnelDomainPicker, GatewayPicker, PublishButton, ResetAutomationsButton } from "./funnel-panels";
 import { type EditorStep } from "./steps-editor";
 import { StepsWorkspace, type WorkspaceStep } from "./steps-workspace";
 
@@ -76,7 +76,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   // - forms' automations that are off; the funnel look (Settings tab, admins); the checkout's payment gateway (the
   //   funnel's own product: owners are warned until it's connected); other client accounts of the agency this admin
   //   manages (Copy to account). They're extras: if one fails the page still shows, without them.
-  const [[idle, look, gateway, copyTargets, liveHost], [calendars, products, accountPages]] = await Promise.all([
+  const [[idle, look, gateway, copyTargets, liveHost, domains], [calendars, products, accountPages]] = await Promise.all([
     asUser((tx) =>
       oneByOne(
         () => (liveForms.length ? idleFormAutomations(tx, subAccountId, liveForms) : []),
@@ -85,8 +85,10 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         () => (admin ? listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }) : []),
         // The checkout link on the funnel's live domain (docs/FUNNELS.md "Checkout on your domain").
         () => (f.settings.offerProductId ? funnelLiveHost(tx, f.id) : null),
+        // The funnel's domain (Settings tab).
+        () => (tab === "settings" ? listDomains(tx, subAccountId) : null),
       ),
-    ).catch(() => [[] as Awaited<ReturnType<typeof idleFormAutomations>>, null, null, [] as Awaited<ReturnType<typeof listFunnelCopyTargets>>, null] as const),
+    ).catch(() => [[] as Awaited<ReturnType<typeof idleFormAutomations>>, null, null, [] as Awaited<ReturnType<typeof listFunnelCopyTargets>>, null, null] as const),
     lists(),
   ]);
   const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
@@ -204,6 +206,25 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
               />
             </CardBody>
           </Card>
+
+          {domains ? (
+            <Card>
+              <CardHeader title="Domain" description="The address this funnel's links use: its steps, checkout and next steps." />
+              <CardBody>
+                <FunnelDomainPicker
+                  key={f.domainId ?? ""}
+                  subAccountId={subAccountId}
+                  funnelId={f.id}
+                  domainId={f.domainId}
+                  automatic={primarySiteDomain(domains, f.steps.map((s) => s.pageId))?.hostname ?? null}
+                  domains={siteDomains(domains)
+                    .filter((d) => d.status === "active" || d.id === f.domainId)
+                    .map((d) => ({ id: d.id, hostname: d.hostname, active: d.status === "active" }))}
+                  canEdit={admin}
+                />
+              </CardBody>
+            </Card>
+          ) : null}
 
           {(f.type === "paid_vsl_call" || f.type === "paid_long_form_call") && gateway ? (
             <Card>
@@ -594,7 +615,7 @@ async function StepsTab({ data, subAccountId, funnel: f, origin, admin, editorSt
   const statBy = new Map(stats.steps.map((s) => [s.stepId, s]));
   const infoBy = new Map(details.map((d) => [d.stepId, d]));
   // Never a portal domain: page addresses there open the member portal's sign-in.
-  const domain = primarySiteDomain(domains, editorSteps.map((s) => s.pageId));
+  const domain = primarySiteDomain(domains, editorSteps.map((s) => s.pageId), f.domainId);
   // The funnel's own dataset, else the site's; a switch nobody touched is on when there's a dataset.
   const ownDataset = !!f.settings.metaDatasetId;
   const datasetId = f.settings.metaDatasetId || site?.metaDatasetId || "";

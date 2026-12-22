@@ -1,6 +1,6 @@
 -- Library files up to 20 GiB, any safe file type, storage limits and "Import from Google Drive" (docs/R2.md,
 -- docs/DRIVE-IMPORT.md). Additive: sizes widen to bigint, the file type and bucket checks only get looser, new columns
--- are nullable or keep today's meaning ('supabase'), and no row is changed or removed. Functions and policies: 1500.
+-- are nullable or keep today's meaning ('supabase'), and no row is changed or removed. Functions and policies: 1502.
 CREATE TABLE "drive_connections" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
 	"google_email" text NOT NULL,
@@ -87,7 +87,7 @@ ALTER TABLE "contact_files" ADD CONSTRAINT "contact_files_size_check" CHECK ("co
 ALTER TABLE "plans" ADD CONSTRAINT "plans_storage_limit_check" CHECK ("plans"."storage_limit_bytes" is null or "plans"."storage_limit_bytes" > 0);--> statement-breakpoint
 ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_mime_check" CHECK (length("media_assets"."mime") <= 150 and "media_assets"."mime" ~ '^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$');--> statement-breakpoint
 ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_bucket_check" CHECK ("media_assets"."bucket" = 'library' or ("media_assets"."bucket" = 'media' and "media_assets"."mime" in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v')));--> statement-breakpoint
--- Closed until 1500 adds the policies and grants.
+-- Closed until 1502 adds the policies and grants.
 ALTER TABLE public.drive_connections ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE public.drive_import_jobs ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE public.drive_import_items ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

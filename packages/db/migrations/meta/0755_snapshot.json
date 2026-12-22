@@ -1,5 +1,5 @@
 {
-  "id": "1180287c-8459-4d8a-8b90-abad471cc00a",
+  "id": "e95cf042-4515-4086-bbc9-94220185073f",
   "prevId": "8e4bce3e-34ad-4a71-8bbb-a241a788f3d5",
   "version": "7",
   "dialect": "postgresql",
@@ -1458,12 +1458,6 @@
           "notNull": true,
           "default": true
         },
-        "storage_limit_bytes": {
-          "name": "storage_limit_bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -1554,10 +1548,6 @@
         "sub_accounts_billing_pause_reason_check": {
           "name": "sub_accounts_billing_pause_reason_check",
           "value": "\"sub_accounts\".\"billing_pause_reason\" is null or \"sub_accounts\".\"billing_pause_reason\" in ('payment_failed', 'cancelled', 'manual')"
-        },
-        "sub_accounts_storage_limit_check": {
-          "name": "sub_accounts_storage_limit_check",
-          "value": "\"sub_accounts\".\"storage_limit_bytes\" is null or \"sub_accounts\".\"storage_limit_bytes\" > 0"
         },
         "sub_accounts_kind_check": {
           "name": "sub_accounts_kind_check",
@@ -2176,13 +2166,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "storage": {
-          "name": "storage",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'supabase'"
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -2191,7 +2174,7 @@
         },
         "size_bytes": {
           "name": "size_bytes",
-          "type": "bigint",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
@@ -2327,11 +2310,7 @@
         },
         "contact_files_size_check": {
           "name": "contact_files_size_check",
-          "value": "\"contact_files\".\"size_bytes\" between 1 and 21474836480 and (\"contact_files\".\"storage\" = 'r2' or \"contact_files\".\"size_bytes\" <= 26214400)"
-        },
-        "contact_files_storage_check": {
-          "name": "contact_files_storage_check",
-          "value": "\"contact_files\".\"storage\" in ('supabase', 'r2')"
+          "value": "\"contact_files\".\"size_bytes\" between 1 and 26214400"
         },
         "contact_files_type_check": {
           "name": "contact_files_type_check",
@@ -29479,6 +29458,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "domain_id": {
+          "name": "domain_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -31028,12 +31013,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "storage_limit_bytes": {
-          "name": "storage_limit_bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -31104,10 +31083,6 @@
         "plans_interval_check": {
           "name": "plans_interval_check",
           "value": "\"plans\".\"interval\" in ('month', 'year', 'one_time')"
-        },
-        "plans_storage_limit_check": {
-          "name": "plans_storage_limit_check",
-          "value": "\"plans\".\"storage_limit_bytes\" is null or \"plans\".\"storage_limit_bytes\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -34244,7 +34219,7 @@
         },
         "size_bytes": {
           "name": "size_bytes",
-          "type": "bigint",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -34302,12 +34277,6 @@
         "variants": {
           "name": "variants",
           "type": "smallint[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview_at": {
-          "name": "preview_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -34533,7 +34502,7 @@
         },
         "media_assets_mime_check": {
           "name": "media_assets_mime_check",
-          "value": "length(\"media_assets\".\"mime\") <= 150 and \"media_assets\".\"mime\" ~ '^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$'"
+          "value": "\"media_assets\".\"mime\" in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg')"
         },
         "media_assets_storage_check": {
           "name": "media_assets_storage_check",
@@ -34541,7 +34510,7 @@
         },
         "media_assets_bucket_check": {
           "name": "media_assets_bucket_check",
-          "value": "\"media_assets\".\"bucket\" = 'library' or (\"media_assets\".\"bucket\" = 'media' and \"media_assets\".\"mime\" in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'))"
+          "value": "(\"media_assets\".\"bucket\" = 'media' and (\"media_assets\".\"mime\" like 'image/%' or \"media_assets\".\"mime\" like 'video/%')) or (\"media_assets\".\"bucket\" = 'library' and \"media_assets\".\"mime\" not like 'image/%' and \"media_assets\".\"mime\" not like 'video/%')"
         }
       },
       "isRLSEnabled": false
@@ -58581,567 +58550,6 @@
           "value": "jsonb_typeof(\"clarity_snapshots\".\"metrics\") = 'object'"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.drive_connections": {
-      "name": "drive_connections",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "google_email": {
-          "name": "google_email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "refresh_token_encrypted": {
-          "name": "refresh_token_encrypted",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "drive_connections_user_id_profiles_id_fk": {
-          "name": "drive_connections_user_id_profiles_id_fk",
-          "tableFrom": "drive_connections",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.drive_import_items": {
-      "name": "drive_import_items",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "job_id": {
-          "name": "job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "drive_file_id": {
-          "name": "drive_file_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "folder_path": {
-          "name": "folder_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "folder_id": {
-          "name": "folder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "drive_mime": {
-          "name": "drive_mime",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "size_bytes": {
-          "name": "size_bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bytes_done": {
-          "name": "bytes_done",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upload_id": {
-          "name": "upload_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "media_asset_id": {
-          "name": "media_asset_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "drive_import_items_file_key": {
-          "name": "drive_import_items_file_key",
-          "columns": [
-            {
-              "expression": "job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "drive_file_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "folder_path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "drive_import_items_job_idx": {
-          "name": "drive_import_items_job_idx",
-          "columns": [
-            {
-              "expression": "job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "drive_import_items_seen_idx": {
-          "name": "drive_import_items_seen_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "drive_file_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"drive_import_items\".\"status\" = 'copied'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "drive_import_items_job_id_drive_import_jobs_id_fk": {
-          "name": "drive_import_items_job_id_drive_import_jobs_id_fk",
-          "tableFrom": "drive_import_items",
-          "tableTo": "drive_import_jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "drive_import_items_media_asset_id_media_assets_id_fk": {
-          "name": "drive_import_items_media_asset_id_media_assets_id_fk",
-          "tableFrom": "drive_import_items",
-          "tableTo": "media_assets",
-          "columnsFrom": [
-            "media_asset_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "drive_import_items_sub_account_fk": {
-          "name": "drive_import_items_sub_account_fk",
-          "tableFrom": "drive_import_items",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "drive_import_items_status_check": {
-          "name": "drive_import_items_status_check",
-          "value": "\"drive_import_items\".\"status\" in ('pending', 'copying', 'copied', 'skipped', 'failed')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.drive_import_jobs": {
-      "name": "drive_import_jobs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "google_email": {
-          "name": "google_email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "folder_id": {
-          "name": "folder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sources": {
-          "name": "sources",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "worker": {
-          "name": "worker",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "drive_import_jobs_sub_account_idx": {
-          "name": "drive_import_jobs_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "drive_import_jobs_live_idx": {
-          "name": "drive_import_jobs_live_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"drive_import_jobs\".\"status\" in ('queued', 'scanning', 'copying')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "drive_import_jobs_created_by_profiles_id_fk": {
-          "name": "drive_import_jobs_created_by_profiles_id_fk",
-          "tableFrom": "drive_import_jobs",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "drive_import_jobs_sub_account_fk": {
-          "name": "drive_import_jobs_sub_account_fk",
-          "tableFrom": "drive_import_jobs",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "drive_import_jobs_folder_fk": {
-          "name": "drive_import_jobs_folder_fk",
-          "tableFrom": "drive_import_jobs",
-          "tableTo": "media_folders",
-          "columnsFrom": [
-            "folder_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "drive_import_jobs_status_check": {
-          "name": "drive_import_jobs_status_check",
-          "value": "\"drive_import_jobs\".\"status\" in ('queued', 'scanning', 'copying', 'done', 'failed', 'cancelled')"
-        },
-        "drive_import_jobs_sources_check": {
-          "name": "drive_import_jobs_sources_check",
-          "value": "jsonb_typeof(\"drive_import_jobs\".\"sources\") = 'array' and jsonb_array_length(\"drive_import_jobs\".\"sources\") between 1 and 200"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.storage_trash": {
-      "name": "storage_trash",
-      "schema": "",
-      "columns": {
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "storage_trash_created_idx": {
-          "name": "storage_trash_created_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

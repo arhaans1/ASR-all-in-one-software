@@ -1,5 +1,5 @@
 -- Storage used and limits, and "Import from Google Drive" (docs/R2.md, docs/DRIVE-IMPORT.md): the rules and functions
--- for 1499's columns and tables.
+-- for 1501's columns and tables.
 
 -- ── Previews ────────────────────────────────────────────────────────────────────────────────────────────────────
 -- Set by the server once `<path>.preview.webp` is stored. It only says the preview exists; the address always comes from

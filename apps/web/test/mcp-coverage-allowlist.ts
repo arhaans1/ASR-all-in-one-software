@@ -137,6 +137,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "setWhatsAppQrCountry",
   ]),
   ...coveredBy({
+    saveFunnelSettings: "update_funnel (updateFunnelSettings, which saves through it and keeps the settings left out)",
     addContactToCommunity: "add_community_member",
     createForm: "create_form",
     createLibraryFolder: "create_library_folder",

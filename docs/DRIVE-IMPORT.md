@@ -104,5 +104,5 @@ person, with the connection they made in the app (docs/MCP-TOOLS.md "Media and t
 
 `packages/core/src/drive-api.ts` (Google's side), `drive-import.ts` (connecting, browsing, starting, following),
 `drive-copy.ts` (the copying), `apps/web/src/app/drive-actions.ts`, `apps/web/src/components/library/drive-import.tsx`,
-migrations 1499 and 1500. Tests: `packages/core/test/drive-import.test.ts`, `services/drive-worker/test/worker.test.ts`,
+migrations 1501 and 1502. Tests: `packages/core/test/drive-import.test.ts`, `services/drive-worker/test/worker.test.ts`,
 `apps/e2e/tests/311-drive-import.spec.ts` (the app and the real worker with a stand-in Google and R2).

@@ -47,6 +47,8 @@ export const funnels = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
     /** Its folder on the Funnels list (asset_folders, kind 'funnel'); FK ON DELETE SET NULL (folder_id) in migration 0950. */
     folderId: uuid("folder_id"),
+    /** The site domain its pages' links use; null = automatic. FK with sub_account_id, ON DELETE SET NULL (domain_id), in migration 1499. */
+    domainId: uuid("domain_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
