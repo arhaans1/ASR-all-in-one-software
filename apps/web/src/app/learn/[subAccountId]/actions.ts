@@ -73,6 +73,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { readBoardCard } from "./_ui/board-data";
+import { nameBadgesFor } from "./_ui/name-badges";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 import { cleanUpPostFiles, storedPostFiles } from "./_ui/feed/cleanup";
 import { appUserId } from "@/lib/team-portal";
@@ -755,7 +756,10 @@ export async function modDecideJoinAction(subAccountId: string, requestId: strin
 export async function leaderboardWidgetAction(subAccountId: string, period: "7d" | "30d" | "all") {
   const viewer = await portalViewer(subAccountId);
   if (!viewer || !["7d", "30d", "all"].includes(period)) return null;
-  return portalTx((tx) => readBoardCard(tx, subAccountId, viewer.contactId, period));
+  const card = await portalTx((tx) => readBoardCard(tx, subAccountId, viewer.contactId, period));
+  if (!card) return null;
+  const earned = await nameBadgesFor(subAccountId, card.top.map((r) => r.contact_id));
+  return { ...card, top: card.top.map((r) => ({ ...r, badges: r.contact_id ? (earned[r.contact_id] ?? []) : [] })) };
 }
 
 /** A member mutes a channel (no unread badge) or unmutes it (docs/COMMUNITY.md "Channels"). */

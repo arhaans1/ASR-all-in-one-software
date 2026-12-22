@@ -1,5 +1,5 @@
 import "server-only";
-import { getContact, getMemberPortal, portalSlug, PREVIEW_NEW_MEMBER, PREVIEW_TTL, signStudentPreviewToken, UserFacingError } from "@asr/core";
+import { getContact, getMemberPortal, isPreviewStandIn, portalSlug, PREVIEW_TTL, signStudentPreviewToken, UserFacingError } from "@asr/core";
 import { cookies } from "next/headers";
 import { LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 import { asUser } from "@/lib/session";
@@ -10,8 +10,8 @@ import { asUser } from "@/lib/session";
  * can only preview people they can already see in this account.
  */
 export async function startPortalPreview(subAccountId: string, contactId: string, to: string, back: string, secure: boolean, portalId: string = subAccountId): Promise<string> {
-  // PREVIEW_NEW_MEMBER: someone with nothing yet ("View as"), no contact to check.
-  if (contactId !== PREVIEW_NEW_MEMBER && (!/^[0-9a-f-]{36}$/i.test(contactId) || !(await asUser((tx) => getContact(tx, subAccountId, contactId))))) {
+  // Someone with nothing yet ("View as") or the sample member: no contact to check.
+  if (!isPreviewStandIn(contactId) && (!/^[0-9a-f-]{36}$/i.test(contactId) || !(await asUser((tx) => getContact(tx, subAccountId, contactId))))) {
     throw new UserFacingError("That contact wasn't found.");
   }
   // One of the account's portals (docs/MULTI-PORTAL.md), at its address name when it has one (docs/COURSES.md

@@ -19,6 +19,7 @@ import {
   type EngagementScope,
   type LevelRow,
 } from "./community-points";
+import type { BadgeCatalogEntry } from "./community-badge-view";
 import { LEVEL_POINTS } from "./community-levels";
 import { LEVEL_BADGE_KEYS } from "./level-badges";
 import { UserFacingError } from "./errors";
@@ -265,15 +266,55 @@ export async function listBadges(tx: UserTx, subAccountId: string, portalId: str
   return rows.map((r) => ({ ...r.badge, holders: Number(r.holders) }));
 }
 
-/** Adds or changes a badge. Members who already qualify get an automatic one on their next activity. */
+/** How much of the settings row's 20,000 characters the list of badges below may take (the feed's widgets need the rest). */
+const CATALOG_MAX = 12_000;
+
+/**
+ * Members' portal reads (app.student_*) say which badges a portal has, not how they look or how they're earned. So the
+ * team's writes keep a short list of the portal's badges that are on in its engagement settings
+ * (`widgets.badgeCatalog`), which members' reads do return (docs/COMMUNITY.md "Badges"; read by studentAllBadges in
+ * community-badge-view.ts). Written as the person (RLS), only when something changed; someone who can't moderate the
+ * community changes nothing.
+ */
+export async function syncBadgeCatalog(tx: UserTx, scope: { agencyId: string; subAccountId: string; portalId?: string }): Promise<boolean> {
+  const portalId = scope.portalId ?? scope.subAccountId;
+  const [may] = await tx.execute<{ ok: boolean }>(sql`
+    select app.has_module(${scope.subAccountId}::uuid, 'community')
+      and (app.can_manage_sub_account(${scope.subAccountId}::uuid) or app.can(${scope.subAccountId}::uuid, 'community.moderate')) as ok`);
+  if (!may?.ok) return false;
+  const badges = await listBadges(tx, scope.subAccountId, portalId);
+  const catalog: BadgeCatalogEntry[] = [];
+  let left = CATALOG_MAX;
+  for (const b of badges.filter((x) => x.enabled)) {
+    const full: BadgeCatalogEntry = { id: b.id, name: b.name, description: b.description, icon: b.icon, color: b.color, image_url: b.imageUrl, criteria: b.criteria, threshold: b.threshold };
+    // Very many badges: descriptions go first, then the rest of the list (members still see those by name).
+    const entry = [full, { ...full, description: null }].find((e) => JSON.stringify(e).length < left);
+    if (!entry) break;
+    left -= JSON.stringify(entry).length + 1;
+    catalog.push(entry);
+  }
+  const json = JSON.stringify({ badgeCatalog: catalog });
+  const rows = await tx.execute<{ portal_id: string }>(sql`
+    insert into public.community_engagement_settings as s (agency_id, sub_account_id, portal_id, widgets)
+    values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, ${json}::jsonb)
+    on conflict (portal_id) do update set widgets = s.widgets || excluded.widgets
+      where s.widgets -> 'badgeCatalog' is distinct from excluded.widgets -> 'badgeCatalog'
+    returning portal_id`);
+  return rows.length > 0;
+}
+
+/**
+ * Adds or changes a badge. Members who already qualify get an automatic one on their next activity. How it looks
+ * (description, icon, colour, picture): left out keeps what it had, null or "" clears it.
+ */
 export async function saveBadge(tx: UserTx, scope: EngagementScope, input: BadgeInput) {
   const v = badgeInput.parse(input);
   const values = {
     name: v.name,
-    description: v.description || null,
-    icon: v.icon || null,
-    color: v.color || null,
-    imageUrl: v.imageUrl || null,
+    ...(v.description === undefined ? {} : { description: v.description || null }),
+    ...(v.icon === undefined ? {} : { icon: v.icon || null }),
+    ...(v.color === undefined ? {} : { color: v.color || null }),
+    ...(v.imageUrl === undefined ? {} : { imageUrl: v.imageUrl || null }),
     criteria: v.criteria,
     threshold: v.criteria === "manual" ? null : v.threshold!,
     ...(v.enabled === undefined ? {} : { enabled: v.enabled }),
@@ -285,14 +326,16 @@ export async function saveBadge(tx: UserTx, scope: EngagementScope, input: Badge
         .update(communityBadges)
         .set(values)
         .where(and(eq(communityBadges.id, v.id), eq(communityBadges.subAccountId, scope.subAccountId)))
-        .returning({ id: communityBadges.id });
+        .returning({ id: communityBadges.id, portalId: communityBadges.portalId });
       if (!row) throw new UserFacingError("That badge is gone.");
+      await syncBadgeCatalog(tx, { ...scope, portalId: row.portalId });
       return row.id;
     }
     const [row] = await tx
       .insert(communityBadges)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId: portalIdOf(scope), ...values })
       .returning({ id: communityBadges.id });
+    await syncBadgeCatalog(tx, scope);
     return row!.id;
   } catch (error) {
     engagementDenied(error);
@@ -301,8 +344,9 @@ export async function saveBadge(tx: UserTx, scope: EngagementScope, input: Badge
 
 export async function deleteBadge(tx: UserTx, subAccountId: string, badgeId: string) {
   try {
-    const rows = await tx.delete(communityBadges).where(and(eq(communityBadges.id, badgeId), eq(communityBadges.subAccountId, subAccountId))).returning({ id: communityBadges.id });
+    const rows = await tx.delete(communityBadges).where(and(eq(communityBadges.id, badgeId), eq(communityBadges.subAccountId, subAccountId))).returning({ agencyId: communityBadges.agencyId, portalId: communityBadges.portalId });
     if (!rows.length) throw new UserFacingError("That badge is gone, or you need \"Moderate the community\".");
+    await syncBadgeCatalog(tx, { subAccountId, ...rows[0]! });
   } catch (error) {
     engagementDenied(error);
   }

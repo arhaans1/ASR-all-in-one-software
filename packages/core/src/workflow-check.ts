@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { UserFacingError } from "./errors";
-import { exitGoalSchema, simpleStepSchema, STEP_TYPES, stepSchema, triggerSchema, TRIGGER_TYPES, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import { allSteps, exitGoalSchema, simpleStepSchema, STEP_TYPES, stepSchema, triggerSchema, TRIGGER_TYPES, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
 
 /**
  * Checking workflow JSON written by an AI app (MCP create_workflow / update_workflow) step by step,
@@ -260,5 +260,33 @@ export function checkExitGoals(raw: unknown[]): ExitGoal[] {
     const r = exitGoalSchema.safeParse(g);
     if (!r.success) throw new UserFacingError(`Exit goal ${i + 1} (${label(g)}) ${issueText(r.error.issues)}. Goals: appointment_booked, order_paid, replied, tag_added (tag), form_submitted.`);
     return r.data;
+  });
+}
+
+/** A workflow's step by id, also inside If / else branches (null: none). */
+export function findStep(steps: WorkflowStep[], stepId: string): { step: WorkflowStep; nested: boolean } | null {
+  const top = steps.find((s) => s.id === stepId);
+  if (top) return { step: top, nested: false };
+  const inside = allSteps(steps).find((s) => s.id === stepId);
+  return inside ? { step: inside, nested: true } : null;
+}
+
+/**
+ * Puts one changed step (same id) in the place of the old one, checked like any other step; every other step stays the
+ * very same object. The step keeps its id and type: "Go to" steps, email triggers and running contacts point at it.
+ */
+export function replaceStep(steps: WorkflowStep[], stepId: string, next: Record<string, unknown>): WorkflowStep[] {
+  const found = findStep(steps, stepId);
+  if (!found) throw new UserFacingError(`No step with id "${stepId}" in this workflow. Its steps: ${allSteps(steps).map((s) => `${s.id} (${s.type})`).join(", ") || "none"}.`);
+  if (next.type !== found.step.type) throw new UserFacingError(`Step "${stepId}" is a ${found.step.type} step; its type can't change. Use update_workflow to swap it for another kind of step.`);
+  const [checked] = checkWorkflowSteps([{ ...next, id: stepId }]);
+  // A field this kind of step doesn't have is a typo, not something to drop quietly.
+  const unknown = Object.keys(next).filter((k) => next[k] !== undefined && !(k in checked!));
+  if (unknown.length) throw new UserFacingError(`A ${found.step.type} step has no field ${unknown.map((k) => `"${k}"`).join(", ")}. Its fields: ${Object.keys(checked!).filter((k) => k !== "id" && k !== "type").join(", ")}.`);
+  const swap = <T extends { id: string }>(list: T[]): T[] => list.map((s) => (s.id === stepId ? (checked as unknown as T) : s));
+  if (!found.nested) return swap(steps);
+  return steps.map((s) => {
+    if (s.type !== "if_else" || ![...s.yes, ...s.no, ...(s.branches ?? []).flatMap((b) => b.steps)].some((x) => x.id === stepId)) return s;
+    return { ...s, yes: swap(s.yes), no: swap(s.no), ...(s.branches ? { branches: s.branches.map((b) => ({ ...b, steps: swap(b.steps) })) } : {}) };
   });
 }

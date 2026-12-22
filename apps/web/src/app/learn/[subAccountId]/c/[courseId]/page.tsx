@@ -9,6 +9,7 @@ import { LevelUnlock } from "../../_ui/level-unlock";
 import { LOCKED_COURSE, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
+import { nameBadgesFor } from "../../_ui/name-badges";
 import { LessonComments } from "./lesson-comments";
 import { AssignmentCard } from "./assignment-card";
 import { QuizCard } from "./quiz-card";
@@ -333,7 +334,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 </div>
               </div>
             </article>
-            {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments.list} levels={comments.levels} looks={looks.levels} color={color} teamBadge={portalWords(home.branding).TeamBadge} /> : null}
+            {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments.list} levels={comments.levels} earned={nameBadgesFor(subAccountId, comments.list.flatMap((c) => [c, ...c.replies]).map((c) => c.author.contact_id))} looks={looks.levels} color={color} teamBadge={portalWords(home.branding).TeamBadge} /> : null}
             {courseApps.length ? (
               <section aria-labelledby="course-apps" data-course-apps className="space-y-2.5">
                 <h2 id="course-apps" className="font-semibold">Apps for this course</h2>

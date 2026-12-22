@@ -42,7 +42,7 @@ export function ProfileAchievements({ e, me }: { e: Pick<StudentEngagement, "bad
             <li key={b.id} data-badge={b.id} title={b.description ?? undefined} className={`${eChip} text-[var(--text)]`} style={b.color && /^#[0-9a-f]{3,8}$/i.test(b.color) ? { backgroundColor: `color-mix(in srgb, ${b.color} 14%, var(--surface-alt))` } : undefined}>
               {b.image_url?.startsWith("https://") ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={b.image_url} alt="" loading="lazy" decoding="async" className="size-4 rounded-full object-cover" />
+                <img src={b.image_url} alt="" loading="lazy" decoding="async" className="size-5 object-contain" />
               ) : (
                 <NamedIcon name={b.icon} fallback={<Award className="size-3.5 text-[var(--primary)]" aria-hidden="true" />} className="size-3.5" />
               )}

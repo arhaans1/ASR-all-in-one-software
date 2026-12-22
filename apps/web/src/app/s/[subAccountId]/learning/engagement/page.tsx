@@ -30,8 +30,9 @@ import {
   listCommunityTeams,
   moderationQueue,
   railItems,
+  syncBadgeCatalog,
 } from "@asr/core";
-import { Award, Flag, Inbox, Trophy, Users } from "lucide-react";
+import { Flag, Inbox, Trophy, Users } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -39,6 +40,8 @@ import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, 
 import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../access";
 import { AppsTab } from "./apps-tab";
+import { BadgePicture } from "@/app/learn/[subAccountId]/_ui/badge-picture";
+import { BadgeImageField } from "./badge-image";
 import {
   adjustPointsAction,
   attendanceAction,
@@ -104,6 +107,11 @@ export default async function EngagementPage({ params, searchParams }: { params:
   const tab: Tab = (TABS.find((t) => t.key === sp.tab)?.key ?? "points") as Tab;
   const portalId = ctx.portal.id;
   const base = `/s/${sub}/learning/engagement`;
+  // Members' Badges section shows how each badge looks and is earned from a list the team's writes keep; communities from
+  // before that get theirs the first time someone who can change badges opens this tab. Writes only when it differs.
+  if (tab === "levels") {
+    await asPortalUser(portalId, (tx) => syncBadgeCatalog(tx, { agencyId: ctx.agency.id, subAccountId: sub, portalId })).catch((error) => console.error("badge list sync failed", error));
+  }
   const body = await asPortalUser(portalId, async (tx) => {
     switch (tab) {
       case "points": {
@@ -574,7 +582,7 @@ function LevelsTab({
               <li key={b.id} className="px-5 py-4">
                 <details>
                   <summary className="flex cursor-pointer flex-wrap items-center gap-2">
-                    <Award className="size-4" style={{ color: b.color ?? undefined }} aria-hidden="true" />
+                    <BadgePicture badge={{ icon: b.icon, color: b.color, image_url: b.imageUrl }} size={36} />
                     <span className="font-medium text-ink">{b.name}</span>
                     <Badge>{BADGE_CRITERIA_LABELS[b.criteria as keyof typeof BADGE_CRITERIA_LABELS] ?? b.criteria}{b.threshold ? `: ${b.threshold.toLocaleString("en-IN")}` : ""}</Badge>
                     <span className="text-xs text-muted">{b.holders} {b.holders === 1 ? "member" : "members"}</span>
@@ -650,6 +658,7 @@ function BadgeForm({ sub, badge }: { sub: string; badge?: Awaited<ReturnType<typ
       <Field label="How many it takes" name="threshold" type="number" min={1} defaultValue={badge?.threshold ?? ""} placeholder="7" hint="Not used for badges the team gives." id={`badge-threshold-${badge?.id ?? "new"}`} />
       <Field label="Colour" name="color" type="color" defaultValue={badge?.color ?? "#1f7a5c"} id={`badge-color-${badge?.id ?? "new"}`} />
       <Field label="Description" name="description" maxLength={300} defaultValue={badge?.description ?? ""} className="sm:col-span-2" id={`badge-desc-${badge?.id ?? "new"}`} />
+      <BadgeImageField id={badge?.id ?? "new"} badge={badge ? { icon: badge.icon, color: badge.color, image_url: badge.imageUrl } : null} />
       {badge ? <Checkbox name="enabled" defaultChecked={badge.enabled} label="On" /> : null}
       <div className="sm:col-span-2">
         <SubmitButton variant={badge ? "secondary" : "primary"}>{badge ? "Save badge" : "Add badge"}</SubmitButton>

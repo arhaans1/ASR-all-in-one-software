@@ -10,6 +10,7 @@ with the Automations module; WhatsApp templates need an admin.
 |---|---|
 | `create_workflow` | One call: `name`, `trigger`, `steps`, `exit_on`. Saved as a **draft**; turn it on with `set_workflow_status` after the person agrees. |
 | `update_workflow` | Change the name, trigger, steps (replaces all of them) or exit goals; only what's passed changes. |
+| `update_workflow_step` | Change one step by its `step_id` (also inside an If / else): only the fields in `changes` change, every other step is saved as it was (`updateWorkflowStep`, with the workflow locked while it's read and saved). The merged step is checked like any other; its type and id can't change, and a field the step doesn't have is refused. A `send_email` step takes one of `template_id`, `html`, `blocks` or `text` for new content; its subject and preview text stay unless passed. |
 | `create_email_sequence`, `update_email_sequence` | The earlier names; they do exactly the same. |
 | `get_workflow`, `list_workflows`, `set_workflow_status` | Read a workflow (its stored JSON) and turn it on or pause it. |
 | `list_workflow_folders` | The account's folders (they nest): `id`, `name`, `parent_id`, `path` ("Clients / Onboarding") and how many automations each holds. |

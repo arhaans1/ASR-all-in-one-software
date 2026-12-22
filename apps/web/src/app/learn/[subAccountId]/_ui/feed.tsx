@@ -5,6 +5,8 @@ import { channelMuteAction, deletePendingAction } from "../actions";
 import { NamedIcon } from "./icon";
 import { TierBadge } from "./tier-badge";
 import { MemberLevel } from "./level-badge";
+import { NameBadges } from "./member-badges";
+import { nameBadgesFor } from "./name-badges";
 import { levelLooksFor } from "./load";
 import { ModPostMenu, ModQueue } from "./moderation";
 import { authorRole, canRemove, RoleBadge } from "./role-badge";
@@ -72,6 +74,8 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
     // Level badges next to names (docs/COMMUNITY.md "Level badges").
     await studentMemberLevels(tx, sub, [...feed.posts.map((p) => p.author.contact_id), feed.pinned_post?.author.contact_id]).catch(() => ({}) as Record<string, number>),
   ] as const);
+  // Earned badges beside names (docs/COMMUNITY.md "Badges"), read while the page is already on its way.
+  const earned = nameBadgesFor(sub, feed.posts.map((p) => p.author.contact_id));
   // Owners, admins and moderators (docs/COMMUNITY.md "Roles and moderation") moderate right here, reports included.
   const [queue, reports] = roles.me
     ? await portalTx(async (tx) => [await moderatorQueue(tx, sub, contactId, communityId), await moderatorReports(tx, sub, contactId, communityId).catch(() => null)] as const)
@@ -342,6 +346,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
               <>
                 <RoleBadge role={role} color={color} teamLabel={words.TeamBadge} />
                 <MemberLevel level={p.author.contact_id ? levels[p.author.contact_id] : null} looks={looks} />
+                <NameBadges all={earned} id={p.author.contact_id} />
                 <TierBadge badge={p.author.contact_id ? (badges as Record<string, Parameters<typeof TierBadge>[0]["badge"]>)[p.author.contact_id] : null} />
               </>
             }

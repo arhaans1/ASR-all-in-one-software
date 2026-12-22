@@ -3,6 +3,8 @@
 // (`window.asrApp`) it talks to the portal through with postMessage. No database code here: the portal's client
 // component imports it.
 
+import type { StudentEngagement } from "./community-points";
+
 export const APP_STATUSES = ["draft", "published", "archived"] as const;
 export type AppStatus = (typeof APP_STATUSES)[number];
 export const APP_PLACEMENTS = ["community", "courses"] as const;
@@ -41,13 +43,57 @@ export type AppBoot = {
   preview?: boolean;
 };
 
+/** What `asrApp.getProgress()` gives an app: the signed-in member's own numbers, never anyone else's. */
+export type AppProgress = {
+  points: number;
+  thisWeek: number;
+  level: { number: number; name: string; imageUrl: string | null };
+  /** null: they're on the last level. */
+  nextLevel: { number: number; name: string; pointsToGo: number } | null;
+  /** Days in a row: `current` and `longest` for any activity, `checkin` for daily check-ins. */
+  streak: { current: number; longest: number; checkin: number };
+  /** The badges they've earned, newest first. */
+  badges: { id: string; name: string; description: string | null; icon: string | null; color: string | null; image_url: string | null; awarded_at: string | null }[];
+};
+
+/** What the editor's preview answers getProgress() with. */
+export const SAMPLE_PROGRESS: AppProgress = {
+  points: 42,
+  thisWeek: 12,
+  level: { number: 3, name: "Contributor", imageUrl: null },
+  nextLevel: { number: 4, name: "Regular", pointsToGo: 23 },
+  streak: { current: 7, longest: 12, checkin: 5 },
+  badges: [{ id: "sample-streak-7", name: "7-day streak", description: "Active 7 days in a row", icon: "flame", color: null, image_url: null, awarded_at: "2026-01-07T09:00:00.000Z" }],
+};
+
+/** The member's own engagement (app.student_engagement) as an app gets it: only these fields. */
+export function appProgress(e: StudentEngagement): AppProgress {
+  const next = e.next_level;
+  return {
+    points: e.points,
+    thisWeek: e.this_week,
+    level: { number: e.level, name: e.level_name?.trim() || `Level ${e.level}`, imageUrl: e.level_badge_image_url ?? null },
+    nextLevel: next ? { number: next.level, name: next.name, pointsToGo: Math.max(0, next.at - e.points) } : null,
+    streak: {
+      current: e.streaks.activity?.current ?? 0,
+      longest: Math.max(e.streaks.activity?.longest ?? 0, e.streaks.checkin?.longest ?? 0),
+      checkin: e.streaks.checkin?.current ?? 0,
+    },
+    badges: e.badges.map((b) => ({ id: b.id, name: b.name, description: b.description, icon: b.icon, color: b.color, image_url: b.image_url, awarded_at: b.awarded_at ?? null })),
+  };
+}
+
 /** Messages between the app and the portal. */
 export type AppRequest =
+  | { __asrApp: 1; id: number; op: "getProgress" }
   | { __asrApp: 1; id: number; op: "setState"; key: string; value: unknown }
   | { __asrApp: 1; id: number; op: "getState" }
   | { __asrApp: 1; id: number; op: "event"; key: string; payload?: unknown };
 export type AppResize = { __asrApp: 1; op: "resize"; height: number };
 export type AppReply = { __asrApp: 1; id: number; ok: boolean; result?: unknown; error?: string };
+
+/** The portal tells a frame it's listening: apps in the page's own HTML start before the portal's code does. */
+export const APP_HELLO = { __asrApp: 1, op: "hello" } as const;
 
 /** Safe inside a <script> element: no "</script>", "<!--" or line separators can end it early. */
 export function scriptJson(value: unknown): string {
@@ -63,20 +109,22 @@ const inStyle = (code: string) => code.replace(/<\/(style)/gi, "<\\/$1");
 
 /**
  * The bridge, run before the app's own code. `asrApp.getState(key?)` is synchronous (the member's saved state came
- * with the page); `setState(key, value)` (null removes), `reloadState()`, `track(event, payload?)` and
- * `checkin(payload?)` return promises. `asrApp.ready(fn)` runs fn once the page has loaded.
+ * with the page); `setState(key, value)` (null removes), `reloadState()`, `getProgress()` (the member's own points, level,
+ * streak and badges), `track(event, payload?)` and `checkin(payload?)` return promises. `asrApp.ready(fn)` runs fn once the page has loaded.
  */
 const BRIDGE = `(function () {
   var boot = window.__ASR_APP_BOOT__ || {};
   var state = boot.state || {};
-  var seq = 0, waiting = {};
+  // Not from 1: a frame that loads again must not reuse ids the portal already answered.
+  var seq = Math.floor(Math.random() * 1e9), waiting = {};
+  var last = 0;
   var copy = function (v) { return v === undefined ? null : JSON.parse(JSON.stringify(v)); };
   function send(op, data) {
     return new Promise(function (resolve, reject) {
       var id = ++seq;
-      waiting[id] = { resolve: resolve, reject: reject };
       var msg = { __asrApp: 1, id: id, op: op };
       for (var k in data || {}) msg[k] = data[k];
+      waiting[id] = { resolve: resolve, reject: reject, msg: msg };
       parent.postMessage(msg, "*");
       setTimeout(function () { if (waiting[id]) { delete waiting[id]; reject(new Error("The portal didn't answer. Check your connection.")); } }, 20000);
     });
@@ -84,6 +132,12 @@ const BRIDGE = `(function () {
   window.addEventListener("message", function (e) {
     if (e.source !== parent) return;
     var d = e.data;
+    if (d && d.__asrApp === 1 && d.op === "hello") {
+      // The portal just started listening: what the app asked for before that never reached it. It skips repeats by id.
+      for (var id in waiting) parent.postMessage(waiting[id].msg, "*");
+      last = 0; size();
+      return;
+    }
     if (!d || d.__asrApp !== 1 || typeof d.id !== "number" || !waiting[d.id]) return;
     var w = waiting[d.id]; delete waiting[d.id];
     if (d.ok) w.resolve(d.result); else w.reject(new Error(d.error || "That didn't work. Try again."));
@@ -98,12 +152,12 @@ const BRIDGE = `(function () {
     },
     removeState: function (key) { return api.setState(key, null); },
     reloadState: function () { return send("getState").then(function (s) { state = s || {}; return copy(state); }); },
+    getProgress: function () { return send("getProgress"); },
     track: function (eventKey, payload) { return send("event", { key: eventKey, payload: payload || {} }); },
     checkin: function (payload) { return send("event", { key: "${APP_CHECKIN_EVENT}", payload: payload || {} }).then(function (r) { return (r && r.checkin) || null; }); },
     ready: function (fn) { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { fn(api); }); else fn(api); },
   };
   window.asrApp = api;
-  var last = 0;
   function size() {
     var h = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0));
     if (h !== last) { last = h; parent.postMessage({ __asrApp: 1, op: "resize", height: h }, "*"); }
@@ -148,6 +202,8 @@ export function parseAppRequest(data: unknown): AppRequest | AppResize | null {
   if (d.op === "resize") return typeof d.height === "number" && Number.isFinite(d.height) ? { __asrApp: 1, op: "resize", height: d.height } : null;
   if (typeof d.id !== "number" || !Number.isInteger(d.id)) return null;
   if (d.op === "getState") return { __asrApp: 1, id: d.id, op: "getState" };
+  // Always the signed-in member's: anything else the app sends with it (someone's id, say) is dropped here.
+  if (d.op === "getProgress") return { __asrApp: 1, id: d.id, op: "getProgress" };
   if (d.op === "setState" && typeof d.key === "string") return { __asrApp: 1, id: d.id, op: "setState", key: d.key, value: d.value };
   if (d.op === "event" && typeof d.key === "string") return { __asrApp: 1, id: d.id, op: "event", key: d.key, payload: d.payload };
   return null;
@@ -192,6 +248,7 @@ export const APP_BRIDGE_GUIDE = `Your HTML, CSS and JS run in a sandboxed frame 
 - asrApp.getState(key?) → the member's saved value (or all of it), synchronously
 - await asrApp.setState(key, value) → saves JSON for this member (16 KB a key, 100 keys; null removes)
 - await asrApp.reloadState()
+- await asrApp.getProgress() → the signed-in member's own progress, read only: { points, thisWeek, level: { number, name, imageUrl }, nextLevel: { number, name, pointsToGo } or null, streak: { current, longest, checkin }, badges: [{ id, name, description, icon, color, image_url, awarded_at }] } (badges they've earned; image_url is the badge's picture or null). It takes no arguments: an app can't read another member's. Sample numbers in a team preview
 - await asrApp.track(eventKey, details?) → records an allowed event (details: an object, 4,000 characters; 500 events a day)
 - await asrApp.checkin(details?) → the daily check-in (add "checkin" to allowed events); returns { ok, new, points, streak } and counts once a day across apps, check-in posts and the button
 - asrApp.ready(fn) runs fn once the page has loaded. The frame grows with your content; --brand is the portal's colour. https images, fonts and fetches work.`;

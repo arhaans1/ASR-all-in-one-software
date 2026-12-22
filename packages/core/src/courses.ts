@@ -487,6 +487,14 @@ export const PREVIEW_TTL = 2 * 3_600_000;
  * signed in with nothing bought sees: locked courses with their prices and the groups they can join. Nothing is created.
  */
 export const PREVIEW_NEW_MEMBER = "00000000-0000-0000-0000-000000000000";
+/**
+ * "Preview as member" → "A normal member" before the portal has any: a made-up sample member. No contact has this id, so
+ * every portal read for it finds nothing; its points, level, badges and streak are worked out in memory
+ * (community-sample-member.ts) and never saved, listed, counted or ranked.
+ */
+export const PREVIEW_SAMPLE_MEMBER = "00000000-0000-0000-0000-000000000001";
+/** Whether a preview is of someone who doesn't exist (brand new, or the sample member): there's no contact to check. */
+export const isPreviewStandIn = (contactId: string) => contactId === PREVIEW_NEW_MEMBER || contactId === PREVIEW_SAMPLE_MEMBER;
 
 export const LINK_TTL = 24 * 3_600_000;
 export const SESSION_TTL = 30 * 24 * 3_600_000;

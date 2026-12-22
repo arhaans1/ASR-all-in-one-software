@@ -1,11 +1,11 @@
 import "server-only";
-import { studentLeaderboard, studentMemberLevels, studentTierBadges, type TierBadge } from "@asr/core";
+import { studentLeaderboard, studentMemberLevels, studentTierBadges, type NameBadge, type TierBadge } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { cache } from "react";
 import { portalTx, portalViewer } from "@/lib/learn";
 
 export type BoardPeriodKey = "7d" | "30d" | "all";
-export type BoardCardRow = { contact_id: string | null; name: string; points: number; rank: number; me: boolean; level: number; avatar_url: string | null; badge: TierBadge | null };
+export type BoardCardRow = { contact_id: string | null; name: string; points: number; rank: number; me: boolean; level: number; avatar_url: string | null; badge: TierBadge | null; /** Earned badges, when they came with the list (another period picked in the rail). */ badges?: NameBadge[] };
 export type BoardCard = {
   top: BoardCardRow[];
   /** The member's own place, however far down; null for the team, who earn no points. */

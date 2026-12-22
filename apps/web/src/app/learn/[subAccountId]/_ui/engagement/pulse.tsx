@@ -1,17 +1,15 @@
 "use client";
 
 import type { StudentEngagement } from "@asr/core";
-import { Award, Gift, Share2, Sparkles, X } from "lucide-react";
+import { Gift, Share2, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BadgePicture } from "../badge-picture";
 import { LevelBadge } from "../level-badge";
 import { celebratedAction, engagementPulseAction } from "./actions";
 import { eCard, eMuted, ePrimary, eSecondary } from "./styles";
 
 type Celebration = StudentEngagement["celebrate"];
 type Toast = { id: number; text: string };
-
-/** A level's or badge's icon when it's an emoji (Lucide names would pull every icon into the page). */
-const emoji = (icon: string | null | undefined) => (icon && !/^[a-z0-9-]+$/.test(icon) ? icon.trim().slice(0, 8) : null);
 
 /** Only one pulse runs on a page, wherever it's mounted (the rail's leaderboard and the engagement pages). */
 let running = false;
@@ -162,12 +160,8 @@ export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: stri
                   />
                 </span>
               ) : (
-                <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
-                  {emoji(celebration.badges[0]?.icon) ? (
-                    <span aria-hidden="true" className="text-3xl">{emoji(celebration.badges[0]?.icon)}</span>
-                  ) : (
-                    <Award className="size-8" aria-hidden="true" />
-                  )}
+                <span data-celebration-badge className="mx-auto flex w-fit motion-safe:animate-[asr-badge_500ms_cubic-bezier(.2,1.4,.4,1)]">
+                  {celebration.badges[0] ? <BadgePicture badge={celebration.badges[0]} size={celebration.badges[0].image_url ? 128 : 72} /> : null}
                 </span>
               )}
               <h2 id="celebration-title" className="mt-4 text-xl font-bold leading-snug">
@@ -180,10 +174,10 @@ export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: stri
                 </p>
               ) : null}
               {celebration.badges.length > (celebration.level ? 0 : 1) ? (
-                <ul className="mt-3 flex flex-wrap justify-center gap-1.5">
+                <ul aria-label={celebration.level ? "New badges" : "More new badges"} className="mt-3 flex max-h-44 flex-wrap justify-center gap-2 overflow-y-auto">
                   {celebration.badges.slice(celebration.level ? 0 : 1).map((b) => (
-                    <li key={b.id} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium">
-                      <Award className="size-3.5" aria-hidden="true" /> {b.name}
+                    <li key={b.id} className="inline-flex max-w-full items-center gap-2 rounded-full bg-[var(--surface-alt)] py-1 pr-3 pl-1.5 text-xs font-medium">
+                      <BadgePicture badge={b} size={32} /> <span className="min-w-0 break-words">{b.name}</span>
                     </li>
                   ))}
                 </ul>
