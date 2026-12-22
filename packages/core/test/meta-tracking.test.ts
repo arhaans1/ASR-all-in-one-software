@@ -1,4 +1,4 @@
-import { agencySuperadminKeys, funnels, metaDatasets, pages, siteTrackingSettings, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { funnels, membershipOverrides, memberships, metaDatasets, pages, siteTrackingSettings, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -169,8 +169,10 @@ const as = <T>(fn: (tx: UserTx) => Promise<T>, sub = owner) => withUser(t.admin,
 const anon = <T>(fn: (tx: UserTx) => Promise<T>) => withAnon(t.admin, fn);
 const server = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
 const scope = () => ({ agencyId, subAccountId, userId: owner });
-const grantCode = () => t.admin.insert(agencySuperadminKeys).values({ agencyId, permissionKey: "funnels.custom_code" }).onConflictDoNothing();
-const revokeCode = () => t.admin.delete(agencySuperadminKeys).where(and(eq(agencySuperadminKeys.agencyId, agencyId), eq(agencySuperadminKeys.permissionKey, "funnels.custom_code")));
+// Custom code is on by default: turned off for the owner with a "deny" on their membership, and back on without it.
+const ownerMembership = async () => (await t.admin.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.agencyId, agencyId), eq(memberships.userId, owner))))[0]!.id;
+const grantCode = async () => void (await t.admin.delete(membershipOverrides).where(and(eq(membershipOverrides.membershipId, await ownerMembership()), eq(membershipOverrides.permissionKey, "funnels.custom_code"))));
+const revokeCode = async () => void (await t.admin.insert(membershipOverrides).values({ membershipId: await ownerMembership(), permissionKey: "funnels.custom_code", effect: "deny" }).onConflictDoNothing());
 const runners = (sub = owner) => ({ user: <T>(fn: (tx: UserTx) => Promise<T>) => as(fn, sub), service: server });
 const eventIn5Days = () => zonedTimeToUtc(ymdInZone(new Date(Date.now() + 5 * 86_400_000), "Asia/Kolkata"), "19:00", "Asia/Kolkata").toISOString();
 
@@ -249,6 +251,8 @@ describe("site, funnel and page tracking", () => {
   let pageId: string;
 
   it("saves the site's dataset without the code permission, but code needs it", async () => {
+    expect(await as((tx) => canEditCustomCode(tx, subAccountId))).toBe(true); // on by default
+    await revokeCode();
     expect(await as((tx) => canEditCustomCode(tx, subAccountId))).toBe(false);
     await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId }, { metaDatasetId: datasetId }));
     expect(await as((tx) => getSiteTracking(tx, subAccountId))).toEqual({ metaDatasetId: datasetId, headCode: "", bodyCode: "", autoEvents: {} });

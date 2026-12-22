@@ -42,7 +42,7 @@ System roles come with the app and can't be deleted. You can change their permis
 | **Agency owner** | Everything in the agency and all its client accounts, including agency billing, white-label branding and domains, and editing AI skills. |
 | **Agency admin** | Every client account, the agency team, templates, client plans, AI settings and client delivery. Not agency billing, white-label, moving accounts between agencies, exporting or permanently deleting agency data, or editing AI skills. |
 | **Agency manager** | Works as an admin inside the client accounts they're assigned to (including managing that account's team). No billing, and no "log in as". |
-| **Agency staff** | Works in the client accounts they're assigned to, with the non-sensitive rights of each module. No settings, no user management, no sensitive actions (deleting, exporting, refunds, connecting integrations and so on). |
+| **Agency staff** | Works in the client accounts they're assigned to, with the non-sensitive rights of each module. No settings, no user management, no sensitive actions (deleting, exporting, refunds, connecting integrations and so on), except custom code on pages. |
 
 **Client account roles** (used for each client's own team; see [Account team](/help/account-team))
 
@@ -247,7 +247,6 @@ then they show **Off** and do nothing for anyone. Once on, agency owner and admi
 get them one person at a time. They are:
 
 - Use unofficial WhatsApp (QR)
-- Custom code on pages (head/body scripts)
 - Connect custom domains
 - Log in as a team member
 - Generate with AI
@@ -256,6 +255,9 @@ get them one person at a time. They are:
 - MCP and API write tokens
 - Export all agency data
 - Permanently delete agency data
+
+**Custom code on pages (head/body scripts)** isn't one of these: every role that works on pages has it by default. To stop
+a role adding head or body code, untick it under **Pages, funnels and forms** in that role.
 
 ## Records each person sees
 

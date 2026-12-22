@@ -198,7 +198,7 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_agency_superadmin_keys",
-    "Agency → Roles › Super-admin-only permissions: the permission keys only the platform owner can switch on for an agency (unofficial WhatsApp, custom code, custom domains, Log in as, write tokens and so on), and whether each is on. Until one is on, the agency's roles can't include it. Members, or the platform owner for any agency.",
+    "Agency → Roles › Super-admin-only permissions: the permission keys only the platform owner can switch on for an agency (unofficial WhatsApp, custom domains, Log in as, write tokens and so on), and whether each is on. Until one is on, the agency's roles can't include it. Members, or the platform owner for any agency.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       if (!(await ctx.as((tx) => isPlatformOwner(tx)))) await agency(agency_id);

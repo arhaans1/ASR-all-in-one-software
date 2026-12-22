@@ -5,8 +5,7 @@ const mark = (name: string) => `<script>(window.__marks = window.__marks || []).
 
 test("tracking code: site, funnel and page code run in that order on the client's own domain, page code once published; never on the app's address; read-only without the permission", async ({ page, browser, baseURL }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "Tracking");
-  // Head / body code needs the super-admin-only permission, switched on for this agency.
-  await db`insert into agency_superadmin_keys (agency_id, permission_key) values (${agencyId}, 'funnels.custom_code')`;
+  // Head / body code needs no switching on: every role has the permission by default.
 
   await page.goto(`/s/${subAccountId}/funnels`);
   await page.getByRole("button", { name: "Create funnel" }).first().click();
@@ -72,8 +71,10 @@ test("tracking code: site, funnel and page code run in that order on the client'
   await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
   await expect.poll(() => marksOn(domain)).toEqual(["site-head", "funnel-head", "page-head", "site-body", "funnel-body", "page-body"]);
 
-  // Without the permission the code can be read but not changed.
-  await db`delete from agency_superadmin_keys where agency_id = ${agencyId} and permission_key = 'funnels.custom_code'`;
+  // With the permission turned off (a custom role without it) the code can be read but not changed.
+  const [role] = await db<{ id: string }[]>`insert into roles (level, agency_id, name, is_system, cloned_from, rank) select 'agency', ${agencyId}, 'No page code', false, id, rank from roles where key = 'agency_owner' returning id`;
+  await db`insert into role_permissions (role_id, permission_key) select ${role!.id}, rp.permission_key from role_permissions rp join roles r on r.id = rp.role_id where r.key = 'agency_owner' and rp.permission_key <> 'funnels.custom_code'`;
+  await db`update memberships set role_id = ${role!.id} where agency_id = ${agencyId} and sub_account_id is null`;
   await page.goto(`/s/${subAccountId}/pages/tracking`);
   await expect(page.getByLabel("Head code")).toHaveValue(mark("site-head"));
   await expect(page.getByLabel("Head code")).toHaveAttribute("readonly", "");

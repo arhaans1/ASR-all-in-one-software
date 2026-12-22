@@ -688,8 +688,8 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
 - **Head / body code** at three levels, in this order after the Pixel: site
   (`site_tracking_settings.head_code/body_code`), funnel (`funnelSettings.headCode/bodyCode`) and page
   (`pages.content.headCode/bodyCode`, edited under the page's ⋯ → Tracking code, live once published).
-  Up to 20,000 characters each. Adding or changing code needs the superadmin-gated permission
-  `funnels.custom_code` ("Custom code on pages (head/body scripts)"), enforced by the `app.guard_custom_code` trigger;
+  Up to 20,000 characters each. Adding or changing code needs the permission
+  `funnels.custom_code` ("Custom code on pages (head/body scripts)"; on by default, a role can have it turned off), enforced by the `app.guard_custom_code` trigger;
   saving other settings that leave the code unchanged doesn't.
 - **Where it runs** (security): the code runs in visitors' browsers, and the app's own addresses carry
   signed-in sessions. So:
@@ -1584,7 +1584,7 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `.asr-bk-day` (`aria-pressed="true"` when chosen), `.asr-bk-times` (the scrolling list), `.asr-bk-slot`,
   `.asr-bk-form`, `.asr-bk-input`, `.asr-bk-btn`, `.asr-bk-done`, `.asr-bk-tz`.
 - **What the custom code permission covers:** `funnels.custom_code` ("Custom code on pages (head/body scripts)",
-  superadmin-gated per agency) is needed only to add or change **head / body code**: the site's, a funnel's and a page's
+  on by default in every agency and client role since migration 1499; a role or person can have it turned off) is needed only to add or change **head / body code**: the site's, a funnel's and a page's
   tracking code (`headCode` / `bodyCode`; builder ⋯ → Tracking code, the funnel and website Tracking tabs, MCP
   `set_page_code` and `set_tracking`), because that code runs on the client's own domain. The database enforces it
   (`app.guard_custom_code`) and nothing else checks it. **Plain CSS never needs it**, in the builder, on save, through

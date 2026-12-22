@@ -22,7 +22,7 @@ There are two kinds of page:
 - The account's plan must include the **Pages & websites** module.
 - You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Editing websites, their menus and page folders needs the edit permission. Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
 - Creating and changing **funnels**, connecting **domains**, editing **Tracking** and the AI connection are for admins: the account's owner and admins, and your agency's team.
-- Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom code on pages (head/body scripts)" permission, which the platform switches on per agency. Custom CSS (the page's, a part's own, and a booking calendar's look) never needs it.
+- Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom code on pages (head/body scripts)" permission. It's on by default; an admin can turn it off for a role or a person. Custom CSS (the page's, a part's own, and a booking calendar's look) never needs it.
 - Writing with AI uses the account's AI connection: its own key, else its agency's (see [AI connection](/help/ai-connection)).
 
 ## Pages
@@ -395,7 +395,7 @@ Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `ge
 - **Domains: "Use your own domain."**, **"Use a domain name, not an IP address."**, **"That domain is already connected to an account."** Check the domain you typed; a domain can only be connected to one account.
 - **Redirects: "The domain's home address can't be redirected; choose its home page instead."**, **"A redirect can't point to itself."**, **"That address already redirects somewhere on this domain."**
 - **My Pixel isn't firing on the page.** Check that the page's funnel, or **Every page**, has a dataset that's switched on, and that the page is published (look at **Tracking health**). Your head and body code runs only on your own connected domain, not on the app's page links.
-- **"Adding or changing code needs the "Custom code on pages (head/body scripts)" permission."** Ask your agency; the platform switches it on per agency.
+- **"Adding or changing code needs the "Custom code on pages (head/body scripts)" permission."** It's on by default, so it was turned off for your role or for you. Ask an admin of the account or your agency to turn it back on.
 - **Changes don't show on the live page.** Click **Update live page** (or publish the funnel). Global section changes reach live pages when those pages are published.
 - **A drafted page shows a 404.** Drafts aren't public. Publish the page first.
 - **The website's menu or footer doesn't show on the live pages.** Click **Save and publish** on the Navigation tab, or **Publish website**. **Save draft** doesn't change the live site.
