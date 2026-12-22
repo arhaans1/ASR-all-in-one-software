@@ -1146,7 +1146,7 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `set_client_feature` | Overrides one feature for one account (null removes the override). |
 | `get_agency_entitlements` | What the agency may use: each feature's state from its ASR plan, the platform owner's override and the result (members, or the platform owner for any agency). |
 | `set_agency_entitlement` | Platform owner only: override one feature for one agency (null goes back to its ASR plan). |
-| `list_agency_superadmin_keys` | The super-admin-only permission keys (unofficial WhatsApp, custom code, custom domains, Log in as, write tokens…) and whether each is on for the agency (members, or the platform owner). |
+| `list_agency_superadmin_keys` | The super-admin-only permission keys (unofficial WhatsApp, custom domains, Log in as, write tokens…) and whether each is on for the agency (members, or the platform owner). |
 | `set_agency_superadmin_key` | Platform owner only: switch one of those `on` or off for an agency. |
 | `request_upgrade` | From a client account: ask the agency for a locked `feature` (the upgrade prompt's button); shows in `list_upgrade_requests`. |
 | `list_upgrade_requests` | Open requests from clients for locked features. |

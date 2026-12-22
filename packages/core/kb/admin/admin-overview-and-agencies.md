@@ -177,7 +177,7 @@ above it are disabled in its client plans. See [Plans and features](/help/plans-
 **Super-admin-only permissions** (Agency menu → **Roles**, card at the bottom). These permissions are off for everyone
 in the agency until you tick them on. Once on, the agency's owner and admin roles carry them, and the agency can give them
 to other people one at a time or put them in custom roles. The list includes: clients generating with AI and editing copy
-in Project Studio, **Log in as a team member**, custom code on pages, custom domains, unofficial WhatsApp (QR), agency
+in Project Studio, **Log in as a team member**, custom domains, unofficial WhatsApp (QR), agency
 MCP/API write tokens, moving a client account to another agency, and exporting or permanently deleting data. The agency
 sees each as **On** or **Off**. See [Agency team and roles](/help/agency-team-and-roles).
 

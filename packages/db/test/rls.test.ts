@@ -3891,8 +3891,14 @@ describe("meta datasets and site tracking (T2)", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.update(siteTrackingSettings).set({ metaDatasetId: other!.id }).where(eq(siteTrackingSettings.subAccountId, ids.subA1))))).toBe("23503");
     expect(await as(ids.ownerB, (tx) => tx.select().from(siteTrackingSettings))).toEqual([]);
     expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(siteTrackingSettings)))).toBe("42501");
-    // Code needs the superadmin-gated funnels.custom_code permission (no agency has it here).
-    expect(await pgError(as(ids.ownerA, (tx) => tx.update(siteTrackingSettings).set({ headCode: "<script>x()</script>" }).where(eq(siteTrackingSettings.subAccountId, ids.subA1))))).toBe("42501");
+    // Head / body code needs funnels.custom_code: on by default for admins, refused once it's turned off for someone.
+    const setHead = (user: string, headCode: string) => as(user, (tx) => tx.update(siteTrackingSettings).set({ headCode }).where(eq(siteTrackingSettings.subAccountId, ids.subA1)).returning({ id: siteTrackingSettings.subAccountId }));
+    for (const who of [ids.ownerA, ids.clientAdmin]) expect(await setHead(who, `<script>x("${who}")</script>`)).toHaveLength(1);
+    expect(await setHead(ids.ownerB, "<script>hack()</script>")).toEqual([]);
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect) select id, 'funnels.custom_code', 'deny' from public.memberships where user_id = ${ids.clientAdmin} and sub_account_id = ${ids.subA1}`);
+    expect(await pgError(setHead(ids.clientAdmin, "<script>y()</script>"))).toBe("42501");
+    await t.admin.execute(sql`delete from public.membership_overrides where permission_key = 'funnels.custom_code'`);
+    expect(await setHead(ids.clientAdmin, "")).toHaveLength(1);
 
     // Visitors: only what a published page loads (the pixel id, never the token).
     const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
@@ -8499,6 +8505,97 @@ describe("editing system roles per agency (docs/HIERARCHY.md \"Editing system ro
     // The helpers stay private.
     expect(await pgError(as(R.owner, (tx) => tx.execute(sql`select app.role_keys(${R.subAdmin}::uuid, ${R.agency}::uuid)`)))).toBe("42501");
     await reset(R.owner, R.subAdmin);
+  });
+});
+
+describe("custom code on pages is open by default (funnels.custom_code, migration 1500)", () => {
+  const KEY = "funnels.custom_code";
+  const K = {} as Record<"owner" | "staff" | "member" | "noPages" | "agency" | "sub", string>;
+  const roleIdOf = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key} and is_system`))[0]!.id;
+  const can = (userId: string, key = KEY) => as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can(${K.sub}::uuid, ${key}) as ok`))[0]!.ok);
+  const setRole = (userId: string, roleId: string) => t.admin.execute(sql`update memberships set role_id = ${roleId}::uuid where agency_id = ${K.agency}::uuid and user_id = ${userId}::uuid`);
+  const roleKeys = async (roleId: string) => (await t.admin.execute<{ k: string }>(sql`select permission_key as k from role_permissions where role_id = ${roleId}::uuid`)).map((r) => r.k);
+
+  beforeAll(async () => {
+    for (const who of ["owner", "staff", "member", "noPages"] as const) K[who] = await t.createUser(`custom-code-${who.toLowerCase()}@example.com`);
+    K.agency = await as(K.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Custom code agency', 'custom-code-agency') as id`))[0]!.id);
+    const [s] = await as(K.owner, (tx) => tx.insert(subAccounts).values({ agencyId: K.agency, name: "Custom code client" }).returning({ id: subAccounts.id }));
+    K.sub = s!.id;
+    await t.admin.insert(agencyMembers).values({ agencyId: K.agency, userId: K.staff, role: "staff" });
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: K.sub, agencyId: K.agency, userId: K.member, role: "user", modules: ["funnels"] },
+      { subAccountId: K.sub, agencyId: K.agency, userId: K.noPages, role: "user", modules: ["contacts"] },
+    ]);
+  });
+
+  it("every agency and client role has it with nothing switched on for the agency; the Pages module is still needed", async () => {
+    expect(await t.admin.execute(sql`select 1 from agency_superadmin_keys where agency_id = ${K.agency}::uuid`)).toHaveLength(0);
+    expect(await can(K.owner)).toBe(true);
+    for (const r of ["agency_admin", "agency_manager", "agency_staff"]) {
+      await setRole(K.staff, await roleIdOf(r));
+      expect(await can(K.staff), r).toBe(true);
+    }
+    expect(await can(K.member)).toBe(true);
+    expect(await can(K.noPages)).toBe(false);
+    for (const r of ["sub_owner", "sub_admin"]) {
+      await setRole(K.member, await roleIdOf(r));
+      expect(await can(K.member), r).toBe(true);
+    }
+    await setRole(K.member, await roleIdOf("sub_member"));
+    // Nobody outside the agency, and the other super-admin-only keys stay closed.
+    expect(await can(ids.ownerA)).toBe(false);
+    for (const k of ["project_studio.generate", "funnels.domains", "users.impersonate"]) expect(await can(K.owner, k), k).toBe(false);
+  });
+
+  it("a custom role without it can't add or change head / body code, but can still edit the page", async () => {
+    const id = await as(K.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_role(${K.agency}::uuid, 'No page code', ${await roleIdOf("agency_staff")}::uuid) as id`))[0]!.id);
+    expect(await roleKeys(id)).toContain(KEY);
+    await setRole(K.staff, id);
+    const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
+    const [page] = await as(K.owner, (tx) => tx.insert(pages).values({ agencyId: K.agency, subAccountId: K.sub, title: "Code", slug: "custom-code-page", content }).returning({ id: pages.id }));
+    const save = (extra: object) => as(K.staff, (tx) => tx.update(pages).set({ content: { ...content, ...extra } }).where(eq(pages.id, page!.id)).returning({ id: pages.id }));
+    expect(await save({ headCode: "<!--a-->" })).toHaveLength(1);
+
+    await as(K.owner, (tx) => tx.execute(sql`select app.set_role_permission(${id}::uuid, ${KEY}, false)`));
+    expect(await can(K.staff)).toBe(false);
+    expect(await pgError(save({ headCode: "<!--b-->" }))).toBe("42501");
+    expect(await save({ headCode: "<!--a-->", seo: { title: "New", description: "" } })).toHaveLength(1);
+    // The agency can turn it back on itself.
+    await as(K.owner, (tx) => tx.execute(sql`select app.set_role_permission(${id}::uuid, ${KEY}, true)`));
+    expect(await save({ headCode: "<!--b-->" })).toHaveLength(1);
+  });
+
+  it("the migration gives it to existing custom roles and edited built-in roles that edit pages, and keeps a choice to leave it out", async () => {
+    const custom = async (name: string, keys: string[]) => {
+      const [r] = await t.admin.execute<{ id: string }>(sql`insert into roles (level, agency_id, name, is_system, rank) values ('agency', ${K.agency}::uuid, ${name}, false, 400) returning id`);
+      for (const k of keys) await t.admin.execute(sql`insert into role_permissions (role_id, permission_key) values (${r!.id}::uuid, ${k})`);
+      return r!.id;
+    };
+    const editor = await custom("Editor", ["funnels.view", "funnels.edit"]);
+    const reader = await custom("Reader", ["funnels.view"]);
+    const edit = async (role: string, keys: string[], base: string[]) =>
+      t.admin.execute(sql`insert into agency_role_edits (agency_id, role_id, permissions, base_permissions)
+        values (${K.agency}::uuid, ${await roleIdOf(role)}::uuid, array(select jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb)), array(select jsonb_array_elements_text(${JSON.stringify(base)}::jsonb)))`);
+    await edit("agency_staff", ["funnels.edit", "funnels.view"], ["funnels.edit", "funnels.view"]); // didn't know the key
+    await edit("sub_admin", ["funnels.view"], ["funnels.edit", "funnels.view"]); // doesn't edit pages
+    await edit("sub_member", ["dashboard.view"], ["dashboard.view"]);
+    await edit("agency_manager", ["funnels.edit", "funnels.view"], [KEY, "funnels.edit", "funnels.view"]); // left it out
+
+    const { readFileSync } = await import("node:fs");
+    const statements = readFileSync(new URL("../migrations/1500_custom_code_open.sql", import.meta.url), "utf8").split("--> statement-breakpoint");
+    for (let run = 0; run < 2; run++) for (const q of statements) await t.admin.execute(sql.raw(q)); // twice: safe to run again
+
+    expect(await roleKeys(editor)).toContain(KEY);
+    expect(await roleKeys(reader)).not.toContain(KEY);
+    const rows = await t.admin.execute<{ key: string; on: boolean; known: boolean }>(
+      sql`select r.key, ${KEY} = any(e.permissions) as on, ${KEY} = any(e.base_permissions) as known from agency_role_edits e join roles r on r.id = e.role_id where e.agency_id = ${K.agency}::uuid order by r.key`,
+    );
+    expect([...rows]).toEqual([
+      { key: "agency_manager", on: false, known: true },
+      { key: "agency_staff", on: true, known: true },
+      { key: "sub_admin", on: false, known: true },
+      { key: "sub_member", on: true, known: true },
+    ]);
   });
 });
 

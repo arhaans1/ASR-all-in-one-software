@@ -57,12 +57,15 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | `project_studio.generate` | Clients generate with AI |
 | `project_studio.edit_copy` | Clients edit copy in review |
 | `users.impersonate` | Log in as a team member |
-| `funnels.custom_code` | Custom code on pages (head/body scripts) |
 | `funnels.domains` | Custom domains |
 | `conversations.whatsapp_qr` | Unofficial WhatsApp (QR) |
 | `api.write_tokens` | Agency MCP/API write tokens |
 | `sub_accounts.transfer` | Cross-agency transfer |
 | `tenant.export`, `tenant.hard_delete` | Export or permanently delete tenant data |
+
+`funnels.custom_code` ("Custom code on pages (head/body scripts)") was one of these until migration 1500. It's now on in
+every agency and client role but Client reviewer (it does nothing without the Pages module), and any role or person can
+have it turned off. Still marked sensitive, so giving someone a module doesn't add it by itself; their role does.
 
 ## System roles (seeded; not deletable; agencies can change them for themselves or clone them into custom roles)
 
@@ -74,10 +77,10 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | Agency owner | agency | Everything in the agency and its client accounts (billing, white-label, transfer) |
 | Agency admin | agency | All client accounts, users, templates and plans; not billing, white-label, transfer or tenant export/delete |
 | Agency manager | agency | Admin in the client accounts they're assigned to; impersonation only if granted |
-| Agency staff | agency | Assigned client accounts, non-sensitive module rights |
+| Agency staff | agency | Assigned client accounts, non-sensitive module rights and custom code on pages |
 | Account owner | sub-account | The client's primary login: everything, including billing |
 | Account admin | sub-account | Everything except billing |
-| Team member | sub-account | Dashboard only; modules come one by one (membership overrides) |
+| Team member | sub-account | Dashboard only; modules come one by one (membership overrides). Custom code on pages comes with the Pages module |
 | Client reviewer | sub-account | Project Studio view, comment and approve; reports read-only; no CRM |
 
 Custom roles (phase 2) are `roles` rows with an `agency_id`, cloned from a system role and edited.

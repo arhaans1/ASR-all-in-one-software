@@ -182,13 +182,13 @@ describe("agency defaults", () => {
     const copy = inA.find((r) => r.pushedFrom === buyer)!;
     expect(copy).toMatchObject({ name: "Media buyer", place: "account" });
     expect(inA.some((r) => r.id === buyer)).toBe(false); // the copy stands in for the agency role
-    expect(copy.permissions.sort()).toEqual(["dashboard.view", "meta_ads.launch", "meta_ads.manage", "meta_ads.view"]);
+    expect(copy.permissions.sort()).toEqual(["dashboard.view", "funnels.custom_code", "meta_ads.launch", "meta_ads.manage", "meta_ads.view"]);
     // The client admin adjusts their copy; pushing again keeps it unless the agency overwrites.
     await as(u.clientAdmin, (tx) => saveRole(tx, copy.id, { name: "Ads person", dataScope: null, permissions: ["dashboard.view", "meta_ads.view"] }));
     expect(await as(u.owner, (tx) => setRoleDefault(tx, buyer, true))).toEqual({ created: 0, updated: 0 });
     expect(await keysOf(copy.id)).toEqual(["dashboard.view", "meta_ads.view"]);
     expect(await as(u.owner, (tx) => setRoleDefault(tx, buyer, true, true))).toEqual({ created: 0, updated: 2 });
-    expect(await keysOf(copy.id)).toEqual(["dashboard.view", "meta_ads.launch", "meta_ads.manage", "meta_ads.view"]);
+    expect(await keysOf(copy.id)).toEqual(["dashboard.view", "funnels.custom_code", "meta_ads.launch", "meta_ads.manage", "meta_ads.view"]);
     expect((await t.admin.select().from(roles).where(eq(roles.id, copy.id)))[0]!.name).toBe("Media buyer");
   });
 

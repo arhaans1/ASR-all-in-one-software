@@ -255,7 +255,7 @@ export async function savePageTrackingCode(tx: UserTx, subAccountId: string, pag
 }
 
 /** Shown when someone without funnels.custom_code tries to add or change tracking code. */
-export const CUSTOM_CODE_DENIED = "Adding or changing custom code needs the \"Custom code on pages (head/body scripts)\" permission. Your platform admin can switch it on for your agency.";
+export const CUSTOM_CODE_DENIED = "Adding or changing custom code needs the \"Custom code on pages (head/body scripts)\" permission. Ask an admin to turn it on for your role.";
 
 /**
  * Creates the usual opt-in form (name, phone, email, consent, UTM) as this page's popup, so
