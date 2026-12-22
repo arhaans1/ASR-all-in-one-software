@@ -1,4 +1,4 @@
-import { canEditCustomCode, getPage, listDomains } from "@asr/core";
+import { canEditCustomCode, getPage, listDomains, primarySiteDomain } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -27,7 +27,7 @@ export default async function PageTrackingCode({ params }: { params: Promise<{ s
       </Link>
       <PageHeader title="Tracking code" description="Code for this page only, added after the site-wide and funnel code. Publish the page to put changes live." />
       <div className="max-w-3xl space-y-6">
-        <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />
+        <TrackingDomainNote subAccountId={subAccountId} hasDomain={!!primarySiteDomain(domains)} />
         <Card>
           <CardHeader
             title="This page"

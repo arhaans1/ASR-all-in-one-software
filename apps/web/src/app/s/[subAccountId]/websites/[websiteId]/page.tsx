@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, listWebsites, oneByOne, unassignedPages, websiteStats } from "@asr/core";
+import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, listWebsites, oneByOne, siteDomains, unassignedPages, websiteStats } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -43,7 +43,8 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
     ),
   );
   const ctx = await requireModule(subAccountId, "funnels");
-  const [w, domains] = await data();
+  const [w, allDomains] = await data();
+  const domains = siteDomains(allDomains);
   if (!w) notFound();
   const edit = canManage(ctx.level);
   const origin = await requestOrigin();
