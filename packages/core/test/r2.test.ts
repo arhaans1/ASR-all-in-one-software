@@ -48,9 +48,8 @@ describe("R2 settings", () => {
     expect(mediaFileUrl({ path, storage: "supabase" }, ENV)).toContain("/storage/v1/object/public/media/");
     // R2 settings removed: falls back rather than inventing an address.
     expect(mediaFileUrl({ path, storage: "r2" }, {})).toContain("/storage/v1/object/public/media/");
-    expect(limitLabel(UPLOAD_LIMITS.r2.video)).toBe("2 GB");
-    expect(limitLabel(UPLOAD_LIMITS.supabase.video)).toBe("50 MB");
-    expect(limitLabel(UPLOAD_LIMITS.r2.document)).toBe("100 MB");
+    expect(limitLabel(UPLOAD_LIMITS.r2)).toBe("20 GB");
+    expect(limitLabel(UPLOAD_LIMITS.supabase)).toBe("50 MB");
   });
 });
 
@@ -191,7 +190,7 @@ describe("R2 client", () => {
     expect(partCount(1)).toBe(1);
     expect(partCount(P)).toBe(1);
     expect(partCount(P + 1)).toBe(2);
-    expect(partCount(UPLOAD_LIMITS.r2.video)).toBeLessThanOrEqual(10_000);
+    expect(partCount(UPLOAD_LIMITS.r2)).toBe(1280);
     const size = 2 * P + 5;
     const good = [
       { partNumber: 1, size: P },

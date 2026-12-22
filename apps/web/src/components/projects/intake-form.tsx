@@ -64,6 +64,7 @@ export function IntakeForm({
   onConnectGateway,
   onSubmit,
   files,
+  subAccountId,
   startStep,
   meta,
   form = INTAKE_SECTIONS,
@@ -76,6 +77,7 @@ export function IntakeForm({
   onConnectGateway: (keyId: string, keySecret: string) => Promise<Result<{ status: "connected" | "sent"; ticked: string[] }>>;
   onSubmit: () => Promise<Result<SaveResult>>;
   files: IntakeFileActions;
+  subAccountId: string;
   /** A section to open first (the Onboarding checklist links here with ?step=); "files" is the uploads part. */
   startStep?: string;
   /** The Meta step's partner link and guide: the agency's name and Meta Business ID (Agency settings › Client onboarding). */
@@ -293,6 +295,7 @@ export function IntakeForm({
                     field={f}
                     hint={f.counted ? undefined : "Optional"}
                     files={qFiles.filter((x) => x.section === section.key && x.field === f.key)}
+                    subAccountId={subAccountId}
                     actions={questionFiles.actions}
                     onAdded={(res) => {
                       setQFiles((list) => [...list, res.file]);
@@ -337,7 +340,7 @@ export function IntakeForm({
           </div>
         </Card>
       ) : (
-        <IntakeUploads initial={uploads} actions={files} onChange={setUploads} onTicked={announce} kinds={uploadKinds} />
+        <IntakeUploads subAccountId={subAccountId} initial={uploads} actions={files} onChange={setUploads} onTicked={announce} kinds={uploadKinds} />
       )}
 
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface/95 p-3 shadow-sm backdrop-blur">

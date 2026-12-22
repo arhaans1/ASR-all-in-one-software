@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { CallDock } from "@/components/comm-calls/call-dock";
+import { UploadTray } from "@/components/uploads/upload-tray";
 import type { NavIcon, NavItem, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
 import { AgencyPausedPage, AgencyPauseBanner } from "@/components/agency-billing-pause";
@@ -377,6 +378,7 @@ export default async function SubAccountLayout({
           />
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
           <CallDock me={ctx.userId}>{children}</CallDock>
+          <UploadTray me={ctx.userId} />
           {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
           {/* Points the onboarding client at Team Chat (docs/ONBOARDING-REVAMP.md "Onboarding lock"); gone once it opens. */}
           {ctx.onboardingLocked && teamChatHref ? <TeamChatCoachmark subAccountId={subAccountId} teamChatHref={teamChatHref} /> : null}

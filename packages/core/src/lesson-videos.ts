@@ -1,5 +1,5 @@
 import type { FileStorage } from "./file-storage";
-import { isSafeKey, r2Client, r2Config, r2PublicBase } from "./r2";
+import { isSafeKey, r2Client, r2Config, r2FileHeaders, r2PublicBase } from "./r2";
 
 /**
  * Lesson videos from the Library, for members only (docs/COURSES.md "Private lesson videos").
@@ -18,6 +18,8 @@ import { isSafeKey, r2Client, r2Config, r2PublicBase } from "./r2";
 
 /** How long a lesson video link lasts: a long lesson watched with pauses still plays to the end. */
 export const LESSON_VIDEO_SECONDS = 4 * 60 * 60;
+
+const BIG_COPY_BYTES = 4 * 1024 ** 3;
 
 /** A lesson video that is a Library file in public storage. */
 export type LibraryVideo = { storage: FileStorage; path: string };
@@ -46,7 +48,7 @@ export function libraryVideoOf(raw: string | null | undefined, subAccountId: str
   } catch {
     return null;
   }
-  if (u.protocol !== "https:") return null;
+  if (u.protocol !== "https:" && u.hostname !== "localhost") return null;
   const own = (path: string | null, storage: FileStorage): LibraryVideo | null =>
     path && isSafeKey(path) && VIDEO_PATH.test(path) && path.split("/")[0]!.toLowerCase() === subAccountId.toLowerCase() && path.split("/").length >= 2 ? { storage, path } : null;
   const supabase = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
@@ -103,7 +105,12 @@ export async function lessonVideoLink(subAccountId: string, raw: string | null |
       const r2 = r2Client(cfg, f);
       const key = `r2:${priv}`;
       if (!KNOWN.has(key)) {
-        if (!(await r2.head("library", priv))) await r2.copy("media", file.path, "library", priv);
+        if (!(await r2.head("library", priv))) {
+          const head = await r2.head("media", file.path);
+          // One copy takes at most 5 GB (S3's rule); a bigger video is copied in parts, inside R2.
+          if (head && head.size > BIG_COPY_BYTES) await r2.copyBig("media", file.path, "library", priv, head.size, r2FileHeaders(head.type));
+          else await r2.copy("media", file.path, "library", priv);
+        }
         remember(key);
       }
       return await r2.presignGet("library", priv, LESSON_VIDEO_SECONDS);

@@ -122,6 +122,16 @@ At the bottom of the page, **Built-in email** shows each client account's built-
 opened, bounce rate, complaint rate, its **Monthly limit** and whether sending is **Active** or **Paused**. You can set
 monthly limits, resume paused sending and download a CSV. See [Email sending](/help/agency-email-sending).
 
+## Storage per client account
+
+**Storage** shows how much each client account stores: its Library files and the files on its contacts, and the total for
+your agency. Archived Library files are shown apart and don't count.
+
+There's no limit by default. To set one, type the size in GB next to the client and save; leave it empty for no limit. You
+can also set a limit on a client plan under [Plans and features](/help/plans-and-features): it applies to every client on
+that plan that has no limit of its own. When a client reaches its limit, new files are refused; nothing already stored is
+removed. Setting limits needs the **Client plans** permission.
+
 ## How it connects
 
 - [Client accounts](/help/client-accounts): the client account limit applies when you create or restore an account,
@@ -135,6 +145,7 @@ monthly limits, resume paused sending and download a CSV. See [Email sending](/h
 - `get_agency_usage`: your plan and this month's usage.
 - `get_agency_billing`, `save_agency_billing_details`: your subscription, billing details and invoices. Owners only.
 - `change_agency_plan`, `cancel_agency_plan`: switch or cancel your plan. Subscribing is done in the app.
+- `get_agency_storage`, `set_client_storage_limit`: storage per client account, and its limit.
 - `list_client_email_usage`, `set_client_email_limit`, `resume_client_email`: built-in email per client account.
 
 ## Troubleshooting

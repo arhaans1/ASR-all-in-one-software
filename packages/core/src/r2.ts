@@ -1,4 +1,5 @@
 import { AwsClient } from "aws4fetch";
+import { opensInline, storedContentType } from "./file-types";
 import { encodeKey, normalizeR2Base } from "./r2-public";
 
 export * from "./r2-public";
@@ -55,8 +56,17 @@ export function isSafeKey(key: string): boolean {
 export type R2Client = ReturnType<typeof r2Client>;
 
 /** The headers a browser upload sends (signed, so exactly these): its type, and a year's cache (paths never change). */
-export type R2UploadHeaders = { "content-type": string; "cache-control": string };
+export type R2UploadHeaders = { "content-type": string; "cache-control": string; "content-disposition"?: string };
 export const r2UploadHeaders = (contentType: string): R2UploadHeaders => ({ "content-type": contentType, "cache-control": "public, max-age=31536000, immutable" });
+
+/**
+ * The headers of a file that goes up in parts (the server starts the upload, so it sets them; the browser sends none):
+ * a type browsers don't show in place is kept as plain bytes that only download (packages/core/src/file-types.ts).
+ */
+export const r2FileHeaders = (mime: string): R2UploadHeaders => ({
+  ...r2UploadHeaders(storedContentType(mime)),
+  ...(opensInline(mime) ? {} : { "content-disposition": "attachment" }),
+});
 
 /** The S3 calls the app makes. `f`: fetch (tests pass a fake). */
 export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
@@ -95,7 +105,7 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
 
     /** Stores a file the server has (images through the app, MCP imports, image copies). */
     async put(kind: R2Kind, key: string, data: Uint8Array, contentType: string, cacheControl = "public, max-age=31536000, immutable") {
-      const res = await send(objectUrl(kind, key), { method: "PUT", headers: { "content-type": contentType, "cache-control": cacheControl }, body: data as Uint8Array<ArrayBuffer>, timeout: 120_000 });
+      const res = await send(objectUrl(kind, key), { method: "PUT", headers: { ...r2FileHeaders(contentType), "cache-control": cacheControl }, body: data as Uint8Array<ArrayBuffer>, timeout: 120_000 });
       if (!res.ok) throw new Error(`R2 upload failed (${res.status})`);
       await res.body?.cancel().catch(() => undefined);
     },
@@ -118,6 +128,17 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
       return bytes.byteLength > max ? null : bytes;
     },
 
+    /** Some of a file's bytes (`start` to `end`, both included), for looking inside a big file without reading it all. */
+    async getRange(kind: R2Kind, key: string, start: number, end: number): Promise<Uint8Array> {
+      const res = await send(objectUrl(kind, key), { method: "GET", headers: { range: `bytes=${start}-${end}` } });
+      // Only a 206 is the part asked for: a 200 would be the whole file.
+      if (res.status !== 206) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new Error(`R2 range read failed (${res.status})`);
+      }
+      return new Uint8Array(await res.arrayBuffer());
+    },
+
     /**
      * Copies a file inside R2, from one bucket to the other (S3 CopyObject; the bytes stay in R2). Used for lesson
      * videos' private copies (packages/core/src/lesson-videos.ts). Throws when the source isn't there.
@@ -128,6 +149,40 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
       const xml = await res.text();
       // S3 can answer 200 and still fail, with an <Error> in the body.
       if (!res.ok || /<Error>/.test(xml)) throw new Error(`R2 copy failed (${res.status})`);
+    },
+
+    /**
+     * The same for a file over S3's 5 GB limit for one copy: in 1 GB parts, several at a time (UploadPartCopy; the bytes
+     * still stay in R2). An unfinished copy is dropped.
+     */
+    async copyBig(from: R2Kind, fromKey: string, to: R2Kind, toKey: string, size: number, headers: R2UploadHeaders, partBytes = 1024 ** 3) {
+      if (!isSafeKey(fromKey)) throw new Error("Unsafe storage key");
+      const uploadId = await this.startMultipart(to, toKey, headers);
+      const count = Math.ceil(size / partBytes);
+      const parts: R2Part[] = [];
+      let next = 1;
+      const worker = async () => {
+        while (next <= count) {
+          const n = next++;
+          const start = (n - 1) * partBytes;
+          const end = Math.min(size, start + partBytes) - 1;
+          const u = new URL(objectUrl(to, toKey));
+          u.searchParams.set("partNumber", String(n));
+          u.searchParams.set("uploadId", uploadId);
+          const res = await send(u.toString(), { method: "PUT", headers: { "x-amz-copy-source": `/${bucketOf(from)}/${encodeKey(fromKey)}`, "x-amz-copy-source-range": `bytes=${start}-${end}` }, timeout: 240_000 });
+          const xml = await res.text();
+          const etag = xmlText(/<ETag>([\s\S]*?)<\/ETag>/.exec(xml)?.[1] ?? "");
+          if (!res.ok || !etag) throw new Error(`R2 copy failed (${res.status})`);
+          parts.push({ partNumber: n, etag, size: end - start + 1 });
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: Math.min(8, count) }, worker));
+        await this.completeMultipart(to, toKey, uploadId, parts.sort((a, b) => a.partNumber - b.partNumber));
+      } catch (error) {
+        await this.abortMultipart(to, toKey, uploadId).catch(() => undefined);
+        throw error;
+      }
     },
 
     /** Removes files (missing ones are fine). */
@@ -158,6 +213,19 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
       u.searchParams.set("partNumber", String(partNumber));
       u.searchParams.set("uploadId", uploadId);
       return presign(u.toString(), "PUT", seconds);
+    },
+
+    /** Sends one part the server has (imports from a link or from Drive). Returns its ETag. */
+    async uploadPart(kind: R2Kind, key: string, uploadId: string, partNumber: number, data: Uint8Array): Promise<string> {
+      if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) throw new Error("Bad part number");
+      const u = new URL(objectUrl(kind, key));
+      u.searchParams.set("partNumber", String(partNumber));
+      u.searchParams.set("uploadId", uploadId);
+      const res = await send(u.toString(), { method: "PUT", body: data as Uint8Array<ArrayBuffer>, timeout: 180_000 });
+      await res.body?.cancel().catch(() => undefined);
+      const etag = res.headers.get("etag");
+      if (!res.ok || !etag) throw new Error(`R2 part upload failed (${res.status})`);
+      return etag;
     },
 
     /** The parts that arrived so far (number, ETag, size), in order. Null when the upload isn't there (done or gone). */

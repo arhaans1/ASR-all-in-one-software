@@ -3,20 +3,14 @@ import {
   applyLibraryTemplate,
   archiveMedia,
   canAddMedia,
-  checkLibraryDocument,
-  checkMediaFile,
   countUnfiled,
-  decodeBase64File,
   DELIVERY_STARTERS,
   deleteLibraryFolder,
-  downloadPublicFile,
   ensureLibraryPath,
   findLibraryFolder,
-  findMediaByPath,
   getAgencyAccess,
   getAgencyDelivery,
   getLibraryFile,
-  libraryImportPath,
   libraryPaths,
   listLibraryFilesPage,
   listLibraryFolders,
@@ -25,17 +19,19 @@ import {
   searchLibraryFiles,
   libraryNativeHref,
   MEDIA_IMPORT_MAX_FILES,
-  mediaImportPath,
   fileStore,
-  storedFileUrl,
-  storeStorage,
+  storageStatus,
+  importLibraryFile,
+  isHeic,
+  opensInline,
+  previewPath,
+  r2Client,
+  r2Config,
+  type ImportDeps,
   type FileStorage,
   moveLibraryFiles,
-  registerLibraryDocument,
-  registerMediaUpload,
   renameLibraryFile,
   saveLibraryTemplate,
-  sniffLibraryDocument,
   startAgencyDelivery,
   templateKey,
   updateLibraryFolder,
@@ -50,7 +46,7 @@ import {
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-type Deps = { store?: (bucket: "media" | "library", storage?: FileStorage) => MediaImportStore; download?: typeof downloadPublicFile };
+type Deps = { store?: (bucket: "media" | "library", storage?: FileStorage) => MediaImportStore; r2?: ImportDeps["r2"]; open?: ImportDeps["open"] };
 
 const pathArg = z.string().max(1000).describe('Folder path from the top tab, folders joined with "/", e.g. "05 Strategy and Copy/Landing page copy" (names compare case-insensitively)');
 
@@ -88,7 +84,7 @@ const folderOut = (f: LibraryFolder, paths: Map<string, string>) => ({ id: f.id,
  * agency's Library folder template (Client delivery, §9). Rows are read and written as the person (RLS:
  * app.library_can; the database guards fixed folders). MCP has no Supabase session, so after canAddMedia passes for
  * the person (the buckets' insert rule) files are stored with the server key (CLAUDE.md exception, as upload_media),
- * checked by their bytes first, and removed again if the library row is refused.
+ * checked (a big file by reading parts of it in storage), and removed again if the library row is refused.
  */
 /** Files per list_library call. */
 const MCP_PAGE = 200;
@@ -96,7 +92,9 @@ const MCP_PAGE = 200;
 export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
   // Cloudflare R2 when it's set up, else Supabase Storage (docs/R2.md); reads use the store the file is in.
   const store = deps.store ?? ((bucket, storage) => fileStore(bucket, storage));
-  const download = deps.download ?? downloadPublicFile;
+  const cfg = r2Config();
+  const r2 = deps.r2 !== undefined ? deps.r2 : cfg ? r2Client(cfg) : null;
+  const { open } = deps;
 
   /** The folder a path names (made when `create`), or a clear error. Empty path: no folder (Unfiled). */
   async function folderAt(a: Awaited<ReturnType<McpCtx["account"]>>, path: string | undefined, create: boolean): Promise<LibraryFolder | null> {
@@ -110,7 +108,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "list_library",
-    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) with its id, and how many files, docs and sheets are Unfiled. With path: that folder's sub-folders, its docs and sheets (docsAndSheets: open them with get_doc / get_sheet; make one here with create_doc / create_sheet and folder_id; move with update_doc / update_sheet folder_id), and its files, newest first, 200 at a time (nextCursor: pass it as cursor for the next files). archived: true lists deleted (archived) files, docs and sheets instead. search: finds files by name and docs and sheets by title or text, in every folder (live ones, up to 100 files). Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
+    "A client account's Library (its files, Google Drive style). Without path: every folder as a path (fixed: one of the agency's fixed folders) with its id, how many files, docs and sheets are Unfiled, and the storage used (limitBytes null: no limit). With path: that folder's sub-folders, its docs and sheets (docsAndSheets: open them with get_doc / get_sheet; make one here with create_doc / create_sheet and folder_id; move with update_doc / update_sheet folder_id), and its files, newest first, 200 at a time (nextCursor: pass it as cursor for the next files). archived: true lists deleted (archived) files, docs and sheets instead. search: finds files by name and docs and sheets by title or text, in every folder (live ones, up to 100 files). Images show pageCopies: the widths of the WebP copies published pages load (made automatically within a minute of upload), pending until then, or none.",
     { ...subArg, path: pathArg.optional(), archived: z.boolean().optional(), search: z.string().max(100).optional().describe("Words to look for in every folder (the Library's search box)."), cursor: z.string().max(200).optional().describe("nextCursor from the previous call, for the next files.") },
     async ({ sub_account_id, path, archived, search, cursor }) => {
       const a = await ctx.account(sub_account_id);
@@ -129,7 +127,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       }
       if (!path?.trim()) {
         const unfiled = await ctx.as((tx) => countUnfiled(tx, sub));
-        return { folders: folders.map((f) => folderOut(f, paths)).sort((x, y) => (x.path ?? "").localeCompare(y.path ?? "", undefined, { numeric: true })), unfiledFiles: unfiled, libraryUrl: `${ctx.origin}/s/${sub}/media` };
+        return { folders: folders.map((f) => folderOut(f, paths)).sort((x, y) => (x.path ?? "").localeCompare(y.path ?? "", undefined, { numeric: true })), unfiledFiles: unfiled, storage: await ctx.as((tx) => storageStatus(tx, sub)), libraryUrl: `${ctx.origin}/s/${sub}/media` };
       }
       const folder = path.trim().toLowerCase() === "unfiled" ? null : findLibraryFolder(folders, path);
       if (!folder && path.trim().toLowerCase() !== "unfiled") throw new UserFacingError(`There's no folder "${path}". Call list_library without path to see the folders.`);
@@ -219,7 +217,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "upload_library_file",
-    `Add files to a client account's Library folder from public links (Google Drive / Dropbox share links work) or base64: PDF, Word (DOCX), PowerPoint (PPTX, PPT) and Excel (XLSX) up to 50 MB, images (PNG, JPEG, WebP, GIF, 15 MB) and videos (MP4, MOV, 50 MB). Files are checked by their bytes; macro files are refused. folder_path is made if missing (left out: images are filed by the agency's template, documents go to Unfiled). One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. The same file twice is the same item.`,
+    `Add files to a client account's Library folder from public links (Google Drive / Dropbox share links work) or base64. For files you made or have yourself, use start_file_upload. Any kind of file: documents, images (HEIC and SVG too), videos, audio, design files, ZIP, code, fonts; up to 20 GB from a link (streamed straight to storage; one that takes over about 4 minutes to copy should go through start_drive_import or start_file_upload); base64 only for files under about 3 MB in all (bigger requests never arrive: use start_file_upload). Programs, installers and macro files are refused. Images and MP4 / MOV / WebM videos get a public url; every other file is private (get_library_file gives a link). folder_path is made if missing (left out: images are filed by the agency's template, other files go to Unfiled). One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. The same file twice is the same item.`,
     {
       ...subArg,
       folder_path: pathArg.optional(),
@@ -239,52 +237,12 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       if (!(await ctx.as((tx) => canAddMedia(tx, sub)))) throw new UserFacingError("You can't add files to this client account's Library.");
       const folder = await folderAt(a, folder_path, true);
       const category = await ctx.as((tx) => folderCategory(tx, folder?.id ?? null));
-      const results = [];
+      const results: ({ ok: true; existing: boolean; id: string; url?: string; name: string; type: string; sizeBytes: number; source: string } | { ok: false; source: string; error: string })[] = [];
       for (const item of list) {
         const source = item.url ? item.url.slice(0, 200) : "base64";
         try {
-          if (!!item.url === !!item.base64) throw new UserFacingError("Give each file either url or base64.");
-          const got = item.url ? await download(item.url) : { data: decodeBase64File(item.base64!), name: "" };
-          const fileName = (item.name || got.name || "File").slice(0, 200);
-          const doc = sniffLibraryDocument(got.data, fileName);
-          if (doc) {
-            const problem = checkLibraryDocument(got.data, doc);
-            if (problem) throw new UserFacingError(problem);
-            const path = libraryImportPath(sub, got.data, doc);
-            const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
-            if (found) {
-              results.push({ ok: true, existing: true, id: found.id, name: found.name, source });
-              continue;
-            }
-            const s = store("library");
-            await s.put(path, got.data, doc);
-            try {
-              const id = await ctx.as((tx) => registerLibraryDocument(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: doc, sizeBytes: got.data.length, folderId: folder?.id ?? null }));
-              results.push({ ok: true, existing: false, id, name: fileName, type: doc, sizeBytes: got.data.length, source });
-            } catch (error) {
-              await s.remove(path).catch(() => {});
-              throw error;
-            }
-            continue;
-          }
-          const kind = await checkMediaFile(got.data);
-          const s = store("media");
-          const path = mediaImportPath(sub, category, got.data, kind.ext);
-          const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
-          if (found) {
-            results.push({ ok: true, existing: true, id: found.id, url: storedFileUrl(s, { path, storage: found.storage }), name: found.name, source });
-            continue;
-          }
-          await s.put(path, got.data, kind.mime);
-          try {
-            const id = await ctx.as((tx) =>
-              registerMediaUpload(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: category as "other", folderId: folder?.id ?? null }),
-            );
-            results.push({ ok: true, existing: false, id, url: s.publicUrl(path), name: fileName, type: kind.mime, sizeBytes: got.data.length, source });
-          } catch (error) {
-            await s.remove(path).catch(() => {});
-            throw error;
-          }
+          const f = await importLibraryFile({ as: ctx.as, store, r2, open }, a.scope, item, { category, folderId: folder?.id ?? null });
+          results.push({ ok: true, existing: f.existing, id: f.id, ...(f.url ? { url: f.url } : {}), name: f.name, type: f.mime, sizeBytes: f.sizeBytes, source });
         } catch (error) {
           if (!(error instanceof UserFacingError)) console.error("upload_library_file failed", (error as Error)?.message);
           results.push({ ok: false, source, error: error instanceof UserFacingError ? error.message : "Couldn't add this file. Try again." });
@@ -307,7 +265,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "get_library_file",
-    "One Library file: its details and a link to open it (images and videos: the public address; documents: a private link that works for 10 minutes).",
+    "One Library file: its details and a link to open it (images and videos: the public address; other files: a private link that works for 10 minutes and downloads anything a browser shouldn't open in place, such as HTML, SVG, code and ZIP). iPhone (HEIC) photos also give previewLink, a WebP of it, once one was made.",
     { ...subArg, file_id: z.uuid() },
     async ({ sub_account_id, file_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -316,8 +274,9 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       const file = await ctx.as((tx) => getLibraryFile(tx, sub, file_id));
       if (!file) throw new UserFacingError("That file isn't in this Library.");
       const paths = libraryPaths(await ctx.as((tx) => listLibraryFolders(tx, sub)));
-      const link = file.bucket === "library" ? await store("library", file.storage).signedUrl(file.path, 600) : file.url;
-      return { ...fileOut(file, paths), link };
+      const link = file.bucket === "library" ? await store("library", file.storage).signedUrl(file.path, 600, opensInline(file.mime) ? undefined : file.name) : file.url;
+      const previewLink = isHeic(file.mime) && file.hasPreview ? await store("library", file.storage).signedUrl(previewPath(file.path), 600) : null;
+      return { ...fileOut(file, paths), link, ...(previewLink ? { previewLink } : {}) };
     },
     { readOnly: true },
   );

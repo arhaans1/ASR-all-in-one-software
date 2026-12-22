@@ -71,14 +71,17 @@ function setup(userId: string) {
     publicUrl: (path: string) => `https://proj.supabase.test/storage/v1/object/public/${bucket}/${path}`,
     signedUrl: async (path: string, seconds: number) => `https://proj.supabase.test/sign/${bucket}/${path}?s=${seconds}`,
   });
-  const download = async (url: string) => {
+  const file = (data: Buffer, name: string) => ({ name: name, mime: "", size: null, body: (async function* () {
+      yield new Uint8Array(data);
+    })(), cancel: () => undefined });
+  const open = async (url: string) => {
     calls.push(["download", url]);
-    if (url.endsWith(".docx")) return { data: docx, name: "Brief.docx" };
-    if (url.endsWith(".docm")) return { data: macro, name: "Macro.docx" };
-    if (url.endsWith(".pdf")) return { data: pdf, name: "Plan.pdf" };
-    return { data: png, name: "logo.png" };
+    if (url.endsWith(".docx")) return file(docx, "Brief.docx");
+    if (url.endsWith(".docm")) return file(macro, "Macro.docx");
+    if (url.endsWith(".pdf")) return file(pdf, "Plan.pdf");
+    return file(png, "logo.png");
   };
-  libraryTools(tool, ctx as never, { store, download: download as never });
+  libraryTools(tool, ctx as never, { store, r2: null, open });
   return (name: string) => (args: Record<string, unknown>) => tools.get(name)!(args) as Promise<Record<string, any>>;
 }
 

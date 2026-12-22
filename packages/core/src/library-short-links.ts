@@ -8,6 +8,7 @@
 import { mediaAssets, mediaShortLinks, type UserTx } from "@asr/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
+import { opensInline, withExtension } from "./file-types";
 import { mediaFileUrl, type FileStorage } from "./file-storage";
 import { fileStore } from "./media-import";
 
@@ -74,9 +75,10 @@ export const SHORT_LINK_SIGNED_SECONDS = 600;
 
 /**
  * Where a short link sends its visitor: an image's or video's public address, or a fresh signed link (10 minutes) that
- * opens a private document in the browser. Signed with the server's key, only for a file app.library_short_link found.
+ * opens a private PDF or recording in the browser and downloads anything else. Signed with the server's key, only for a file app.library_short_link found.
  */
-export async function shortLinkTarget(file: ShortLinkFile, store: (kind: "library", storage: FileStorage) => { signedUrl(path: string, seconds: number): Promise<string> } = fileStore): Promise<string> {
+export async function shortLinkTarget(file: ShortLinkFile, store: (kind: "library", storage: FileStorage) => { signedUrl(path: string, seconds: number, download?: string): Promise<string> } = fileStore): Promise<string> {
   if (file.bucket === "media") return mediaFileUrl({ path: file.path, storage: file.storage });
-  return store("library", file.storage).signedUrl(file.path, SHORT_LINK_SIGNED_SECONDS);
+  // Only types a browser may open in place do; anything else (HTML, SVG, code, archives…) downloads.
+  return store("library", file.storage).signedUrl(file.path, SHORT_LINK_SIGNED_SECONDS, opensInline(file.mime) ? undefined : withExtension(file.name, file.mime));
 }

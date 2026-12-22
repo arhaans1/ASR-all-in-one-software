@@ -8,8 +8,9 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { runMigrations } from "../../../packages/db/src/migrate";
-import { APP_PORT, AUTH_PORT, e2eDatabaseUrl, MOCK_PORT, runtimeEnv } from "./env";
+import { APP_PORT, AUTH_PORT, e2eDatabaseUrl, MOCK_PORT, r2Env, R2_APP_PORT, R2_APP_URL, R2_PORT, runtimeEnv } from "./env";
 import { startFakeAuth } from "./fake-auth";
+import { startR2 } from "./fake-r2-server";
 import { startMocks } from "./mocks";
 
 const dbUrl = e2eDatabaseUrl();
@@ -31,13 +32,27 @@ console.log("[e2e] database ready");
 
 const auth = startFakeAuth(AUTH_PORT, dbUrl);
 const mocks = startMocks(MOCK_PORT);
+const r2 = startR2(R2_PORT);
 console.log(`[e2e] fake auth on ${AUTH_PORT}, mocks on ${MOCK_PORT}`);
 
 const preload = fileURLToPath(new URL("./fetch-preload.mjs", import.meta.url));
 const webDir = fileURLToPath(new URL("../../web", import.meta.url));
+const driveWorkerDir = fileURLToPath(new URL("../../../services/drive-worker", import.meta.url));
+const children = [
+  // The same build with R2 and Google Drive on (tests/310-library-r2.spec.ts, 311-drive-import.spec.ts), and the real copy worker.
+  spawn("pnpm", ["exec", "next", "start", "-p", String(R2_APP_PORT)], { cwd: webDir, env: { ...process.env, ...runtimeEnv(preload), ...r2Env, PORT: String(R2_APP_PORT), APP_URL: R2_APP_URL }, stdio: "inherit" }),
+  spawn("pnpm", ["exec", "tsx", "src/main.ts"], { cwd: driveWorkerDir, env: { ...process.env, ...runtimeEnv(preload), ...r2Env, NODE_OPTIONS: `--import=${preload}` }, stdio: "inherit" }),
+];
+// Playwright waits for the main app's health check, so that one starts last.
+for (let i = 0; i < 240; i++) {
+  if (await fetch(`${R2_APP_URL}/api/health`).then((r) => r.ok, () => false)) break;
+  await new Promise((r) => setTimeout(r, 250));
+}
 const app = spawn("pnpm", ["exec", "next", "start", "-p", String(APP_PORT)], { cwd: webDir, env: { ...process.env, ...runtimeEnv(preload) }, stdio: "inherit" });
 const stop = async () => {
   app.kill("SIGTERM");
+  for (const c of children) c.kill("SIGTERM");
+  r2.close();
   mocks.close();
   await auth.close();
   process.exit(0);

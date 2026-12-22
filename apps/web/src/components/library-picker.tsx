@@ -2,13 +2,14 @@
 
 import { childFolders, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "@asr/core/library-client";
 import { lessonFileLabel } from "@asr/core/lesson-images";
-import { FileText, Film, Images, Paperclip, Search } from "lucide-react";
+import { FileText, Film, Images, Paperclip, Search, Upload } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
 import { pickLibraryMediaAction } from "@/app/media-actions";
 import type { MediaFolder } from "@asr/core/media-client";
 import { ImageUploadButton } from "@/components/image-upload-button";
+import { uploadToLibrary } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
 import { Button, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -31,7 +32,7 @@ const KIND_TEXT: Record<LibraryPickKind, { what: string; none: string }> = {
   image: { what: "an image", none: "No images here yet." },
   video: { what: "a video", none: "No videos here yet." },
   media: { what: "an image or video", none: "No images or videos here yet." },
-  download: { what: "a PDF, Word, Excel or PowerPoint file, or an image", none: "No documents or images here yet." },
+  download: { what: "any file (a document, image, video, audio, ZIP and more)", none: "No files here yet." },
 };
 
 /** Folder options, depth-first, indented by level. */
@@ -77,6 +78,8 @@ export function LibraryPicker({
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  const [uploading, setUploading] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
   // Search as they type (after a pause).
   useEffect(() => {
@@ -111,6 +114,23 @@ export function LibraryPicker({
       setNext(res.data.next);
     });
 
+  // Upload here and it's picked once it's in; the upload tray shows how far it is, also with this window closed.
+  const upload = async (file: File) => {
+    setError(null);
+    setUploading(true);
+    const res = await uploadToLibrary(subAccountId, file, "", folder === "all" || folder === "unfiled" ? null : folder);
+    setUploading(false);
+    if (!res.ok) return setError(res.error);
+    const f = res.file;
+    const video = f.mime.startsWith("video/");
+    const image = f.mime.startsWith("image/");
+    if (kind !== "download" && (!f.url || (kind === "image" ? !image : kind === "video" ? !video : !image && !video))) {
+      return setError(`${f.name} is in the Library, but it can't be used here. Pick ${text.what}${video || image ? " in a format browsers can show" : ""}.`);
+    }
+    onPick({ id: f.id, url: f.url ?? "", name: f.name, mime: f.mime, width: f.width, height: f.height });
+    setOpen(false);
+  };
+
   return (
     <Dialog
       open={open}
@@ -134,13 +154,28 @@ export function LibraryPicker({
           <option value="unfiled">Unfiled</option>
           {folders ? folderOptions(folders).map((f) => <option key={f.id} value={f.id}>{f.label}</option>) : null}
         </Select>
+        <input
+          ref={input}
+          type="file"
+          className="hidden"
+          aria-label="File to upload to the Library"
+          accept={kind === "image" ? "image/*" : kind === "video" ? "video/*" : kind === "media" ? "image/*,video/*" : undefined}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) void upload(file);
+          }}
+        />
+        <Button type="button" size="sm" variant="secondary" disabled={uploading} onClick={() => input.current?.click()}>
+          <Upload /> {uploading ? "Uploading…" : "Upload"}
+        </Button>
         <Link href={`/s/${subAccountId}/media`} className="text-xs text-brand hover:underline" target="_blank">
-          Upload to the Library →
+          Open the Library →
         </Link>
       </div>
       {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
       {busy && !files ? <p className="text-sm text-muted">Loading…</p> : null}
-      {files && !files.length && !error ? <p className="text-sm text-muted">{query ? `Nothing called "${query}".` : text.none} Upload files in the Library, then pick them here.</p> : null}
+      {files && !files.length && !error ? <p className="text-sm text-muted">{query ? `Nothing called "${query}".` : text.none} Upload one, or add files in the Library and pick them here.</p> : null}
       <ul className={cn("grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 md:grid-cols-4", busy && files ? "opacity-60" : null)} data-library-picker-files>
         {files?.map((f) => {
           const video = f.mime.startsWith("video/");
@@ -161,7 +196,7 @@ export function LibraryPicker({
                   {doc ? (
                     <span className="flex size-full flex-col items-center justify-center gap-1 text-muted" data-library-doc>
                       <FileText className="size-8" aria-hidden />
-                      <span className="text-xs font-medium">{lessonFileLabel(f.mime)}</span>
+                      <span className="text-xs font-medium">{lessonFileLabel(f.mime, f.name)}</span>
                     </span>
                   ) : video ? (
                     <>

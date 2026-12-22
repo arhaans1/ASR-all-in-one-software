@@ -50,6 +50,8 @@ import { documentExtraTools } from "./tools-document-extras";
 import { editTools } from "./tools-edits";
 import { embedTools } from "./tools-embeds";
 import { mediaTools } from "./tools-media";
+import { uploadTools } from "./tools-uploads";
+import { driveTools } from "./tools-drive";
 import { metaAdsTools } from "./tools-meta-ads";
 import { googleAnalyticsTools } from "./tools-google-analytics";
 import { clarityTools } from "./tools-clarity";
@@ -133,6 +135,8 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   domainTools(tool, ctx);
   siteTools(tool, ctx);
   mediaTools(tool, ctx);
+  uploadTools(tool, ctx);
+  driveTools(tool, ctx);
   libraryTools(tool, ctx);
   funnelTypeTools(tool, ctx);
   lifecycleTools(tool, ctx);

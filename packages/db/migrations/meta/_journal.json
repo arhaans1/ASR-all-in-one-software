@@ -5286,6 +5286,20 @@
       "when": 1797933252051,
       "tag": "1500_custom_code_open",
       "breakpoints": true
+    },
+    {
+      "idx": 757,
+      "version": "7",
+      "when": 1797933352051,
+      "tag": "1501_library_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 758,
+      "version": "7",
+      "when": 1797933452051,
+      "tag": "1502_library_storage_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -166,7 +166,7 @@ The page remembers which sections you opened.
 - **Add** starts an automation for this contact at its first step. Only automations that are switched on, and that the contact isn't already in, are listed. You need permission to edit automations.
 - **Stop** (admins) ends a running automation for this contact. Steps not done yet won't run, and you can add them again later.
 
-**Files** (right column) keeps documents on the contact: contracts, IDs, briefs, photos. Click **Upload**, or drop files on the card, to add up to 10 at a time, 25 MB each (images, PDF, Word, Excel, PowerPoint, text, CSV, zip, audio and MP4). Click a name to open it (images and PDFs open in a new tab, other files download), **Download** to save it, and **Remove** to delete it for good. Everyone with Contacts can see them; adding and removing need permission to edit contacts.
+**Files** (right column) keeps documents on the contact: contracts, IDs, briefs, photos. Click **Upload**, or drop files on the card, to add up to 10 at a time, up to 20 GB each. Almost any kind of file is fine; programs, installers and Office files with macros aren't (see [Library](/help/library)). Click a name to open it (images, PDFs, videos and recordings open in a new tab, other files download), **Download** to save it, and **Remove** to delete it for good. Everyone with Contacts can see them; adding and removing need permission to edit contacts.
 
 **On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More** (**More** has **Send an email**, booking, tasks, logging a call, blocking and deleting).
 

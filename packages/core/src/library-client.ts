@@ -17,8 +17,8 @@ export type LibraryTemplateFolder = {
 /** A folder of an account's Library. */
 /**
  * What a field takes from the Library ("Add from Library"): images, videos, or either; or "download", a lesson's
- * downloads (docs/COURSES.md "Library files as downloads"): images and documents (PDF, Word, Excel, PowerPoint), picked
- * by id rather than by address.
+ * downloads (docs/COURSES.md "Library files as downloads"): any file but the videos lessons play
+ * themselves, picked by id rather than by address.
  */
 export type LibraryPickKind = "image" | "video" | "media" | "download";
 
@@ -54,6 +54,8 @@ export type LibraryFile = {
   archived: boolean;
   createdBy: string | null;
   createdAt: string;
+  /** An iPhone photo's WebP preview is stored (docs/R2.md "Previews"). */
+  hasPreview?: boolean;
   /** Widths of an image's stored WebP copies for published pages (null: not made yet; empty: it has none). */
   copies?: number[] | null;
 };
@@ -89,9 +91,6 @@ export function libraryDocMime(fileName: string, given: string): LibraryDocMime 
   const hit = Object.entries(LIBRARY_DOC_MIMES).find(([, v]) => v.ext === ext);
   return hit ? (hit[0] as LibraryDocMime) : null;
 }
-
-/** The accept list for the Library's file input. */
-export const LIBRARY_ACCEPT = ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/quicktime", ".pdf", ".docx", ".pptx", ".ppt", ".xlsx"].join(",");
 
 /** Folder ids from the top tab down to `id` (inclusive). */
 export function folderTrail(folders: LibraryFolder[], id: string | null): LibraryFolder[] {

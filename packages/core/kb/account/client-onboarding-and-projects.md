@@ -83,7 +83,8 @@ Google Drive.
 - **Your logo**: the best-quality file you have (a PNG with a transparent background is ideal).
 - **Photos of you**: for the "About" and "Meet the founder" parts of your pages.
 - **Testimonials and case studies**: screenshots, before-and-after results, or short videos.
-- Images: PNG, JPEG, WebP or GIF up to 15 MB. Testimonial videos: MP4 or MOV up to 50 MB.
+- Images and videos of any common kind, iPhone photos included, up to 20 GB each. An upload that's interrupted carries on
+  where it stopped: choose the same file again.
 - Files land in the account's [Library](/help/library) (Logos, Coach Images and Testimonials folders). You can remove
   files you added yourself.
 - Already sent your files to the team? Files they put in the Library's Logos, Coach Images, Testimonials or Case
@@ -221,7 +222,6 @@ The agency's own **Projects** page lists every client's project with a table, bo
   their own.
 - **"That GSTIN doesn't look right. It's 15 letters and numbers, like 29ABCDE1234F1ZW."** Check the GSTIN.
 - **"Razorpay Key IDs start with rzp_live_ (or rzp_test_ for test keys)."** Copy the Key ID from Razorpay again.
-- **"Images can be up to 15 MB."** or **"Videos can be up to 50 MB."** Use a smaller file.
 - **"You can only remove files you added yourself."** Ask the team to remove it.
 - **"Only agency owners and admins can see shared logins."** Ask an agency owner or admin.
 - **"The business profile couldn't be saved. Open Settings › Business profile to finish it (an address and an invoice

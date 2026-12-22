@@ -11,6 +11,7 @@ import {
   setAgencyFeatureAction,
   setPlanFeatureAction,
   setPlanSnapshotAction,
+  setPlanStorageLimitAction,
   setSubAccountFeatureAction,
   setSubAccountPlanAction,
 } from "@/app/permission-actions";
@@ -18,7 +19,7 @@ import { Badge, Button, Card, Input, Label, Select, table } from "@/components/u
 import { Dialog, Sheet } from "@/components/ui/overlay";
 
 type Entitlement = { key: string; label: string; planState: FeatureState | null; override: FeatureState | null; state: FeatureState };
-type Plan = { id: string; name: string; price: number; currency: string; interval: string; accounts: number; snapshot_id: string | null; features: Record<string, FeatureState> };
+type Plan = { id: string; name: string; price: number; currency: string; interval: string; accounts: number; snapshot_id: string | null; storageLimitBytes: number | null; features: Record<string, FeatureState> };
 type Account = { id: string; name: string; planId: string | null; features: Record<string, FeatureState> };
 
 const TONE: Record<FeatureState, "success" | "warning" | "neutral"> = { enabled: "success", locked: "warning", hidden: "neutral" };
@@ -165,6 +166,26 @@ function ClientPlans({ agencyId, plans, snapshots, ent, canEdit, busy, run }: { 
                         ))}
                       </Select>
                     ) : null}
+                    {canEdit ? (
+                      <Input
+                        key={p.storageLimitBytes ?? "none"}
+                        aria-label={`Storage limit in GB for ${p.name}`}
+                        className="mt-1 h-7 w-40 py-0 text-xs font-normal"
+                        inputMode="decimal"
+                        placeholder="Storage: no limit (GB)"
+                        defaultValue={p.storageLimitBytes === null ? "" : String(Math.round((p.storageLimitBytes / 1024 ** 3) * 100) / 100)}
+                        disabled={busy}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
+                        onBlur={(e) => {
+                          const { value, defaultValue } = e.currentTarget;
+                          if (value.trim() !== defaultValue) run(() => setPlanStorageLimitAction(agencyId, p.id, value), value.trim() ? "Storage limit saved." : "Storage limit removed.");
+                        }}
+                      />
+                    ) : (
+                      <span className="block text-xs font-normal text-muted">{p.storageLimitBytes === null ? "No storage limit" : `${Math.round((p.storageLimitBytes / 1024 ** 3) * 100) / 100} GB storage`}</span>
+                    )}
                     {canEdit ? (
                       <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-normal text-muted hover:text-danger" disabled={busy} onClick={() => {
                           if (confirm(`Delete the plan “${p.name}”? This can't be undone.`)) run(() => deleteClientPlanAction(agencyId, p.id), "Plan deleted.");

@@ -77,7 +77,8 @@ they go out. Agency members can approve on the client's behalf; that is recorded
    name, tagline, tone and facts, and puts placeholders in square brackets instead of inventing prices or links.
    Nothing is saved until you save the post. Each use counts as one AI request on the plan.
 5. Under **Images or video**, click files from the **Library** or upload new ones. Up to 10 images make a carousel. A
-   video goes on its own. Videos can be MP4 or MOV up to 50 MB; images up to 15 MB. Use **Move earlier** and **Move
+   video goes on its own. Videos can be MP4 or MOV. Facebook and Instagram have their own size
+   limits, so keep them reasonable. Use **Move earlier** and **Move
    later** to change the order.
 6. Pick the **Format**: **Feed post** or **Reel (one video)** for a vertical short video.
 7. Optional: **First comment (optional)**, for hashtags or a link posted as the first comment.

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -248,6 +248,8 @@ export const plans = pgTable(
     interval: text("interval").notNull().default("month"),
     /** Client plans: the snapshot loaded into accounts created on this plan (checkout, onboarding). */
     snapshotId: uuid("snapshot_id"),
+    /** Client plans: the most Library and contact files an account on this plan can keep, in bytes. Null: no limit. Set with app.set_plan_storage_limit. */
+    storageLimitBytes: bigint("storage_limit_bytes", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -255,6 +257,7 @@ export const plans = pgTable(
     check("plans_level_check", sql`${t.level} in ('agency', 'sub_account')`),
     check("plans_owner_check", sql`(${t.level} = 'agency' and ${t.agencyId} is null) or (${t.level} = 'sub_account' and ${t.agencyId} is not null)`),
     check("plans_interval_check", sql`${t.interval} in ('month', 'year', 'one_time')`),
+    check("plans_storage_limit_check", sql`${t.storageLimitBytes} is null or ${t.storageLimitBytes} > 0`),
     index("plans_agency_idx").on(t.agencyId),
   ],
 );

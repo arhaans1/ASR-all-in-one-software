@@ -5,6 +5,7 @@
  * Logins (kind "secret") are never part of the answers: they are sealed into client_intake_secrets.
  */
 import { z } from "zod";
+import { FILE_TYPES, storedFileType, type FileKind } from "./file-types";
 
 export type IntakeSecretKind = "domain_login" | "domain_password" | "gateway_login" | "gateway_password" | "gateway_key_secret";
 
@@ -15,32 +16,26 @@ export const INTAKE_FILE_ACCEPT_LABELS: Record<IntakeFileAccept, string> = {
   images: "Images",
   media: "Images and videos",
   documents: "Documents (PDF, Word, PowerPoint, Excel)",
-  any: "Images, videos or documents",
+  any: "Any file",
 };
-/** The kind of file a MIME type is, for a file question's `accept`. */
-export function intakeFileClass(mime: string): "image" | "video" | "document" | null {
-  if (["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mime)) return "image";
-  if (["video/mp4", "video/quicktime"].includes(mime)) return "video";
-  if (
-    [
-      "application/pdf",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      "application/vnd.ms-powerpoint",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ].includes(mime)
-  )
-    return "document";
-  return null;
+/** What a file is for a file question's `accept`: a picture, a video, a document (Office, PDF, text) or anything else. */
+export type IntakeFileClass = "image" | "video" | "document" | "other";
+export function intakeFileClass(mime: string, name = ""): IntakeFileClass {
+  const { kind } = storedFileType({ mime, name });
+  return kind === "image" || kind === "video" || kind === "document" ? kind : "other";
 }
-export const intakeFileAccepts = (accept: IntakeFileAccept, cls: "image" | "video" | "document"): boolean =>
-  accept === "any" || (accept === "images" && cls === "image") || (accept === "media" && cls !== "document") || (accept === "documents" && cls === "document");
-/** The file input's accept attribute for a file question. */
-export function intakeFileInputAccept(accept: IntakeFileAccept): string {
-  const img = "image/png,image/jpeg,image/webp,image/gif";
-  const vid = "video/mp4,video/quicktime,.mov";
-  const doc = ".pdf,.docx,.pptx,.ppt,.xlsx,application/pdf";
-  return accept === "images" ? img : accept === "media" ? `${img},${vid}` : accept === "documents" ? doc : `${img},${vid},${doc}`;
+export const intakeFileAccepts = (accept: IntakeFileAccept, cls: IntakeFileClass): boolean =>
+  accept === "any" || (accept === "images" && cls === "image") || (accept === "media" && (cls === "image" || cls === "video")) || (accept === "documents" && cls === "document");
+const extensionsOf = (kinds: readonly FileKind[]) =>
+  Object.entries(FILE_TYPES)
+    .filter(([, t]) => kinds.includes(t.kind))
+    .map(([ext]) => `.${ext}`)
+    .join(",");
+/** The file input's accept attribute for a file question (undefined: any file; the server refuses programs). */
+export function intakeFileInputAccept(accept: IntakeFileAccept): string | undefined {
+  if (accept === "any") return undefined;
+  if (accept === "documents") return extensionsOf(["document"]);
+  return accept === "images" ? `image/*,${extensionsOf(["image"])}` : `image/*,video/*,${extensionsOf(["image", "video"])}`;
 }
 
 export type IntakeColumn = { key: string; label: string; placeholder?: string };
@@ -396,10 +391,15 @@ export const INTAKE_STEP_KEYS = ["fill_worksheet", "domain_access", "payment_gat
  * with the kind, and tick their step on the first upload. Testimonials can also be MP4 / MOV videos.
  */
 export const INTAKE_UPLOADS = {
-  logo: { folder: "brand", step: "upload_logo", title: "Your logo", hint: "The best-quality file you have. A PNG with a transparent background is ideal.", video: false },
-  photo: { folder: "coach_images", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well.", video: false },
-  testimonial: { folder: "testimonials", step: "upload_testimonials", title: "Testimonials and case studies", hint: "Screenshots of messages and reviews, before-and-after results, or short videos.", video: true },
+  logo: { folder: "brand", step: "upload_logo", title: "Your logo", hint: "The best-quality file you have. A PNG with a transparent background is ideal; SVG, AI, EPS, PSD and PDF work too.", kinds: ["image", "design", "document"] as FileKind[] },
+  photo: { folder: "coach_images", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well. iPhone photos work as they are.", kinds: ["image"] as FileKind[] },
+  testimonial: { folder: "testimonials", step: "upload_testimonials", title: "Testimonials and case studies", hint: "Screenshots of messages and reviews, before-and-after results, or videos, up to 20 GB each.", kinds: ["image", "video", "audio", "document"] as FileKind[] },
 } as const;
+/** The accept attribute of an onboarding upload. */
+export const intakeUploadAccept = (kind: IntakeUploadKind) => {
+  const { kinds } = INTAKE_UPLOADS[kind];
+  return [...(kinds.includes("image") ? ["image/*"] : []), ...(kinds.includes("video") ? ["video/*"] : []), extensionsOf(kinds)].join(",");
+};
 export type IntakeUploadKind = keyof typeof INTAKE_UPLOADS;
 export const INTAKE_UPLOAD_KINDS = Object.keys(INTAKE_UPLOADS) as IntakeUploadKind[];
 /**

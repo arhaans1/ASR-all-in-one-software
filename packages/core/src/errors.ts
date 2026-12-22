@@ -28,4 +28,11 @@ export const hasPgCode = (error: unknown, code: string) => pgCode(error) === cod
 
 /** Raised when the team gives course or community access to someone who is blocked (docs/COURSES.md "Remove a member"). */
 export const MEMBER_BLOCKED_MESSAGE = "This person is blocked from your courses and community. Unblock them on their contact page first.";
+/** The words for a file refused by the account's storage limit (app.storage_guard, migration 1502), or null. */
+export function storageLimitMessage(error: unknown): string | null {
+  if (pgCode(error) !== "22023") return null;
+  const e = error as { message?: string; cause?: { message?: string } };
+  const m = [e.cause?.message, e.message].find((x) => x?.startsWith("this account's storage limit"));
+  return m ? `${m[0]!.toUpperCase()}${m.slice(1)}.` : null;
+}
 export const isMemberBlocked = (error: unknown) => pgCode(error) === "P0B01";

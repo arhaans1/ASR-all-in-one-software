@@ -7,6 +7,9 @@ One Google OAuth app, owned by ASR Media Pro, is used for:
   "Google Meet". Scopes: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
 - **Sign in with Google** (dashboard and student portal): `openid`, `email`, `profile`.
 
+"Import from Google Drive" uses a **separate** OAuth client (`GOOGLE_DRIVE_OAUTH_CLIENT_ID`; docs/DRIVE-IMPORT.md "Google
+setup"). Don't add its restricted scope, `drive.readonly`, to this app.
+
 **The app is verified and in production (20 Dec 2026), so "Connect Google Calendar" and "Reconnect
 Google Calendar" on My profile → Calendar use it** (`/api/calendar-oauth/google/start?for=me`; the
 older `/api/google-calendar/connect` sends there too) whenever `GOOGLE_OAUTH_CLIENT_ID` and

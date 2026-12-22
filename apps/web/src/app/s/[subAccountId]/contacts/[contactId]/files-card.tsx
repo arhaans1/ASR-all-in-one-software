@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  CONTACT_FILE_ACCEPT,
-  CONTACT_FILES_PER_UPLOAD,
   contactFileKind,
   contactFileOpensInline,
   contactFileProblem,
@@ -15,7 +13,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { zoneTime } from "@/lib/zone-time";
-import { deleteContactFileAction, finishContactFileUploadAction, startContactFileUploadAction } from "./file-actions";
+import { addUploads } from "@/lib/upload-store";
+import { deleteContactFileAction } from "./file-actions";
 import { LinkedCard } from "./record-shell";
 
 export type FileRow = { id: string; name: string; sizeBytes: number; mimeType: string; uploadedByName: string | null; createdAt: Date };
@@ -76,36 +75,28 @@ export function FilesCard({
   async function upload(list: FileList | File[] | null) {
     const picked = Array.from(list ?? []);
     if (!picked.length) return;
-    if (picked.length > CONTACT_FILES_PER_UPLOAD) toast.error(`Add up to ${CONTACT_FILES_PER_UPLOAD} files at a time; the first ${CONTACT_FILES_PER_UPLOAD} are uploading.`);
-    const todo = picked.slice(0, CONTACT_FILES_PER_UPLOAD).filter((f) => {
+    const todo = picked.filter((f) => {
       const problem = contactFileProblem(f);
       if (problem) toast.error(problem);
       return !problem;
     });
     if (!todo.length) return;
-    const rows = todo.map((f, i) => ({ key: `${Date.now()}-${i}`, name: f.name, file: f }));
-    setUploading((u) => [...u, ...rows.map(({ key, name }) => ({ key, name }))]);
+    // Through the upload tray: big files show their progress there and carry on after a dropped connection.
+    const rows = addUploads(subAccountId, todo.map((file) => ({ file, target: { kind: "contact", contactId } })));
+    setUploading((u) => [...u, ...rows.map(({ id, name }) => ({ key: id, name }))]);
     let count = 0;
+    if (input.current) input.current.value = "";
     await Promise.all(
-      rows.map(async ({ key, file }) => {
-        try {
-          const started = await startContactFileUploadAction(subAccountId, contactId, { name: file.name, size: file.size, type: file.type });
-          if (!started.ok) throw new Error(started.error);
-          const put = await fetch(started.data.url, { method: "PUT", headers: { "content-type": started.data.contentType, "x-upsert": "false" }, body: file });
-          if (!put.ok) throw new Error(`“${file.name}” didn't upload. Please try again.`);
-          const done = await finishContactFileUploadAction(subAccountId, contactId, { path: started.data.path, name: file.name });
-          if (!done.ok) throw new Error(done.error);
-          const row: FileRow = { ...done.data, createdAt: new Date(done.data.createdAt) };
-          setAdded((a) => [row, ...a.filter((x) => x.id !== row.id)]);
-          count++;
-        } catch (e) {
-          toast.error(e instanceof Error && e.message ? e.message : `“${file.name}” didn't upload. Please try again.`);
-        } finally {
-          setUploading((u) => u.filter((x) => x.key !== key));
-        }
+      rows.map(async ({ id, name, result }) => {
+        const res = await result;
+        setUploading((u) => u.filter((x) => x.key !== id));
+        if (!res.ok) return void toast.error(`“${name}”: ${res.error}`);
+        if (res.done.kind !== "contact") return;
+        const row: FileRow = { ...res.done.file, createdAt: new Date(res.done.file.createdAt) };
+        setAdded((a) => [row, ...a.filter((x) => x.id !== row.id)]);
+        count++;
       }),
     );
-    if (input.current) input.current.value = "";
     if (count) {
       toast.success(count === 1 ? "File added." : `${count} files added.`);
       refresh(() => router.refresh());
@@ -144,14 +135,13 @@ export function FilesCard({
               ref={input}
               type="file"
               multiple
-              accept={CONTACT_FILE_ACCEPT}
               className="sr-only"
               tabIndex={-1}
               aria-label="Files to add"
               data-testid="contact-file-input"
               onChange={(e) => void upload(e.currentTarget.files)}
             />
-            <Button variant="ghost" size="sm" onClick={() => input.current?.click()} disabled={uploading.length > 0}>
+            <Button variant="ghost" size="sm" onClick={() => input.current?.click()}>
               <Upload className="size-3.5" aria-hidden />
               Upload
             </Button>
@@ -175,7 +165,7 @@ export function FilesCard({
             >
               <Upload className="size-4" aria-hidden />
               <span className="font-medium text-ink">Drop files here or click to upload</span>
-              <span className="text-xs">Contracts, IDs, briefs, photos. Up to 25 MB each.</span>
+              <span className="text-xs">Contracts, IDs, briefs, photos, recordings. Up to 20 GB each.</span>
             </button>
           ) : (
             <p className="px-4 py-3 text-sm text-muted">No files yet.</p>

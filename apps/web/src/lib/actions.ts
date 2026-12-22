@@ -1,5 +1,5 @@
 import "server-only";
-import { isMemberBlocked, MEMBER_BLOCKED_MESSAGE, UserFacingError } from "@asr/core";
+import { isMemberBlocked, MEMBER_BLOCKED_MESSAGE, storageLimitMessage, UserFacingError } from "@asr/core";
 import * as Sentry from "@sentry/nextjs";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
@@ -21,6 +21,8 @@ export async function runAction(fn: () => Promise<void | Partial<NonNullable<Act
       if (error instanceof UserFacingError) return { error: error.message, ...(error.code ? { code: error.code } : {}) };
       if (error instanceof ZodError) return { error: error.issues[0]?.message ?? "Check the form and try again." };
       if (isMemberBlocked(error)) return { error: MEMBER_BLOCKED_MESSAGE };
+      const full = storageLimitMessage(error);
+      if (full) return { error: full };
       console.error(error);
       Sentry.captureException(error, { tags: { kind: "server_action" } });
       return { error: "Something went wrong. Please try again." };

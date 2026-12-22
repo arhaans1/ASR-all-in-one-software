@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "services/*"
 
 # Supply-chain safety: never install a package version published in the last 7 days.
 minimumReleaseAge: 10080
@@ -13,6 +14,6 @@ onlyBuiltDependencies:
 overrides:
   "docx>@types/node": "^22.10.0"
 
-# Local fixes to dependencies, applied by pnpm while installing (apps/worker's Dockerfile copies patches/ too).
+# Local fixes to dependencies, applied by pnpm while installing (the Dockerfiles in apps/worker and services/drive-worker copy patches/ too).
 patchedDependencies:
   postgres@3.4.9: patches/postgres@3.4.9.patch

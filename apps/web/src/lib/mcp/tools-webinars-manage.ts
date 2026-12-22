@@ -40,7 +40,7 @@ const settingsArgs = {
   description: z.string().max(3000).optional(),
   kind: z.enum(["live", "evergreen"]).optional().describe("evergreen: a recorded video on a schedule; live: one session you host from the console"),
   status: z.enum(["draft", "published"]).optional().describe("published opens registration (needs a video or stream link, or a Zoom/Meet link for live)"),
-  video_url: z.string().max(1000).optional().describe('The video (evergreen: a Library video (MP4 or MOV, up to 50 MB), or a YouTube (unlisted) or Vimeo link; Google Drive links are refused) or, for a live webinar, its YouTube live link (youtube.com/watch?v=…, youtube.com/live/… or youtu.be/…; also set_webinar_live_link), https; "" removes it'),
+  video_url: z.string().max(1000).optional().describe('The video (evergreen: a Library video (MP4, MOV or WebM), or a YouTube (unlisted) or Vimeo link; Google Drive links are refused) or, for a live webinar, its YouTube live link (youtube.com/watch?v=…, youtube.com/live/… or youtu.be/…; also set_webinar_live_link), https; "" removes it'),
   join_url: z.string().max(1000).optional().describe('Live on Zoom, Meet or another platform: the link the tracked join link sends people to; "" removes it'),
   duration_minutes: z.number().int().min(5).max(600).optional(),
   timezone: z.string().optional().describe("IANA time zone, e.g. Asia/Kolkata"),

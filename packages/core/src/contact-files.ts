@@ -1,5 +1,7 @@
 /**
- * Files on a contact (docs/CONTACTS.md "Files"). They live in the private Storage bucket "contact-files" under
+ * Files on a contact (docs/CONTACTS.md "Files"). New ones go to Cloudflare R2's private bucket once it's set up
+ * (contact_files.storage = 'r2', up to 20 GB, uploaded in parts: apps/web/src/lib/uploads.ts); files added before stay
+ * where they are, in the private Storage bucket "contact-files". Either way the path is
  * "<sub_account_id>/<contact_id>/<random>/<file name>"; contact_files keeps their path, name, size and type.
  *
  * In the app the team uploads straight from the browser to a one-time address made with their own Supabase session
@@ -16,16 +18,10 @@ import { contactFiles, profiles, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { safeFileName } from "./attachments";
-import {
-  CONTACT_FILE_MAX_BYTES,
-  CONTACT_FILE_TYPES,
-  CONTACT_FILES_BUCKET,
-  contactFileType,
-  type ContactFileType,
-} from "./contact-file-types";
+import { CONTACT_FILE_LIMITS, CONTACT_FILES_BUCKET, contactFileProblem } from "./contact-file-types";
 import { UserFacingError } from "./errors";
-import { checkLibraryDocument, sniffLibraryDocument } from "./library";
-import { sniffMedia } from "./media-import";
+import type { FileStorage } from "./file-storage";
+import { fileStore } from "./media-import";
 
 export * from "./contact-file-types";
 
@@ -36,6 +32,7 @@ export type ContactFile = {
   name: string;
   sizeBytes: number;
   mimeType: string;
+  storage: string;
   uploadedBy: string | null;
   uploadedByName: string | null;
   createdAt: Date;
@@ -75,6 +72,7 @@ export async function listContactFiles(tx: UserTx, subAccountId: string, contact
       name: contactFiles.name,
       sizeBytes: contactFiles.sizeBytes,
       mimeType: contactFiles.mimeType,
+      storage: contactFiles.storage,
       uploadedBy: contactFiles.uploadedBy,
       uploadedByName: profiles.fullName,
       createdAt: contactFiles.createdAt,
@@ -108,11 +106,12 @@ export async function canAddContactFile(tx: UserTx, subAccountId: string, contac
 export async function addContactFile(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
-  input: { contactId: string; path: string; name: string; sizeBytes: number; mimeType: string },
+  input: { contactId: string; path: string; name: string; sizeBytes: number; mimeType: string; storage?: FileStorage },
 ): Promise<ContactFile> {
+  const storage = input.storage ?? "supabase";
   if (!isContactFilePath(scope.subAccountId, input.contactId, input.path)) throw new UserFacingError("That file doesn't belong to this contact.");
-  if (!(CONTACT_FILE_TYPES as readonly string[]).includes(input.mimeType)) throw new UserFacingError("That kind of file can't be added.");
-  if (!(input.sizeBytes > 0 && input.sizeBytes <= CONTACT_FILE_MAX_BYTES)) throw new UserFacingError("Files can be up to 25 MB.");
+  const problem = contactFileProblem({ name: input.name, size: input.sizeBytes }, CONTACT_FILE_LIMITS[storage]);
+  if (problem) throw new UserFacingError(problem);
   const [row] = await tx
     .insert(contactFiles)
     .values({
@@ -123,6 +122,7 @@ export async function addContactFile(
       name: cleanFileName(input.name),
       sizeBytes: input.sizeBytes,
       mimeType: input.mimeType,
+      storage,
       uploadedBy: scope.userId,
     })
     .returning();
@@ -131,49 +131,13 @@ export async function addContactFile(
 }
 
 /** Deletes a file's row (RLS: contacts.edit); returns its Storage path, or null if there was nothing to delete. */
-export async function deleteContactFile(tx: UserTx, subAccountId: string, fileId: string): Promise<{ path: string; contactId: string } | null> {
+export async function deleteContactFile(tx: UserTx, subAccountId: string, fileId: string): Promise<{ path: string; contactId: string; storage: FileStorage } | null> {
   const [row] = await tx
     .delete(contactFiles)
     .where(and(eq(contactFiles.subAccountId, subAccountId), eq(contactFiles.id, fileId)))
-    .returning({ path: contactFiles.path, contactId: contactFiles.contactId });
-  return row ?? null;
+    .returning({ path: contactFiles.path, contactId: contactFiles.contactId, storage: contactFiles.storage });
+  return row ? { ...row, storage: row.storage === "r2" ? "r2" : "supabase" } : null;
 }
-
-/**
- * What a file sent over MCP is, from its bytes (the name and declared type aren't trusted): a PNG, JPEG, WebP or GIF
- * image, an MP4 video, or a PDF / Word / Excel / PowerPoint document without macros. Throws a clear error otherwise.
- */
-export function checkContactFileBytes(data: Buffer, name: string): ContactFileType {
-  if (!data.length) throw new UserFacingError("That file is empty.");
-  if (data.length > CONTACT_FILE_MAX_BYTES) throw new UserFacingError("Files can be up to 25 MB.");
-  const media = sniffMedia(data);
-  if (media) {
-    if (media.mime === "video/quicktime") throw new UserFacingError("MOV videos can't be added here; use MP4.");
-    return media.mime;
-  }
-  const doc = sniffLibraryDocument(data, name);
-  if (doc) {
-    const problem = checkLibraryDocument(data, doc, CONTACT_FILE_MAX_BYTES);
-    if (problem) throw new UserFacingError(problem);
-    return doc;
-  }
-  throw new UserFacingError("Over the connector, add images (PNG, JPEG, WebP, GIF), MP4 videos or PDF, Word, Excel and PowerPoint files.");
-}
-
-/** A tidy name with the right extension for a file whose type came from its bytes. */
-export function contactFileNameFor(name: string, type: ContactFileType) {
-  const clean = cleanFileName(name);
-  return contactFileType({ name: clean, type: "" }) === type ? clean : `${clean.replace(/\.[a-z0-9]{1,5}$/i, "")}.${EXTENSIONS[type]}`;
-}
-
-const EXTENSIONS: Record<ContactFileType, string> = {
-  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic",
-  "application/pdf": "pdf", "text/plain": "txt", "text/csv": "csv",
-  "application/msword": "doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
-  "application/vnd.ms-excel": "xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
-  "application/vnd.ms-powerpoint": "ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
-  "application/zip": "zip", "audio/mpeg": "mp3", "audio/ogg": "ogg", "video/mp4": "mp4",
-};
 
 export type ContactFileStore = {
   put(path: string, data: Buffer, type: string): Promise<void>;
@@ -181,8 +145,18 @@ export type ContactFileStore = {
   remove(paths: string[]): Promise<void>;
 };
 
-/** Storage with the server key, for the MCP tools only (see the top of this file). */
-export function contactFileStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): ContactFileStore {
+/** Storage with the server's keys, for the MCP tools only (see the top of this file): R2's private bucket, or Supabase's. */
+export function contactFileStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch, storage: FileStorage = "supabase"): ContactFileStore {
+  if (storage === "r2") {
+    const s = fileStore("library", "r2", env, f);
+    return {
+      put: (path, data, type) => s.put(path, data, type),
+      signedUrl: (path, seconds, download) => s.signedUrl(path, seconds, download),
+      remove: async (paths) => {
+        for (const p of paths) await s.remove(p);
+      },
+    };
+  }
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   const key = env.SUPABASE_SECRET_KEY ?? "";
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");

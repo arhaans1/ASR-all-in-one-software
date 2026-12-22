@@ -34,7 +34,7 @@ compare with also builds.
 - `docs/**`, Markdown at the repository root, and any `README.md`, `AGENTS.md` or `CLAUDE.md`;
 - tests: `**/test/**`, `*.test.ts(x)`, `*.spec.ts` and the e2e app `apps/e2e/**`;
 - `packages/db/migrations/**`, which are applied to the database separately;
-- the WhatsApp worker `apps/wa-worker/**` and the social publisher `apps/worker/**` (they deploy elsewhere) and `deploy/**`;
+- the WhatsApp worker `apps/wa-worker/**` and the social publisher `apps/worker/**`, the Google Drive import worker `services/**` (they deploy elsewhere) and `deploy/**`;
 - `.github/**`, `.claude/**`, `skill-pack/**`, `scripts/perf/**` and `.env.example`.
 
 `packages/core/kb/*.md` help articles are compiled into the app, so they **do** build. Keep the list narrow: when in

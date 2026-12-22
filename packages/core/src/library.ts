@@ -4,8 +4,8 @@ import { docs, sheets } from "@asr/db/schema";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
-import { UserFacingError } from "./errors";
-import { LESSON_FILE_MIMES } from "./lesson-images";
+import { blockedFileReason, isPublicMime } from "./file-types";
+import { storageLimitMessage, UserFacingError } from "./errors";
 import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "./library-client";
 
 export * from "./library-client";
@@ -26,6 +26,8 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (error) {
+    const full = storageLimitMessage(error);
+    if (full) throw new UserFacingError(full);
     const code = pgCode(error);
     const msg = pgMessage(error);
     if (code === "23505") throw new UserFacingError("There's already a folder with that name here.");
@@ -71,6 +73,7 @@ export function toLibraryFile(r: typeof mediaAssets.$inferSelect): LibraryFile {
     createdBy: r.createdBy,
     createdAt: r.createdAt.toISOString(),
     copies: r.variants ?? null,
+    ...(r.previewAt ? { hasPreview: true } : {}),
   };
 }
 
@@ -144,8 +147,9 @@ export async function pickLibraryMedia(
 ): Promise<LibraryFilesPage> {
   const limit = Math.min(Math.max(opts.limit ?? 60, 1), 200);
   const where = [eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt)];
-  // A lesson's downloads: images (public) and documents (private), picked by id; every other kind: public media only.
-  if (opts.kind === "download") where.push(inArray(mediaAssets.mime, LESSON_FILE_MIMES));
+  // A lesson's downloads: any file, picked by id, but videos with a public address (checkLessonFiles); every other kind:
+  // public media only.
+  if (opts.kind === "download") where.push(sql`not (${mediaAssets.bucket} = 'media' and ${mediaAssets.mime} like 'video/%')`);
   else where.push(eq(mediaAssets.bucket, "media"));
   if (opts.kind === "image") where.push(sql`${mediaAssets.mime} like 'image/%'`);
   else if (opts.kind === "video") where.push(sql`${mediaAssets.mime} like 'video/%'`);
@@ -272,6 +276,9 @@ export async function folderCategory(tx: UserTx, folderId: string | null): Promi
 
 // ── Paths ("05 Strategy and Copy/Landing page copy") ─────────────────────────────────────────────────────────────
 
+/** As deep as a folder path goes. */
+export const MAX_FOLDER_DEPTH = 20;
+
 export function splitLibraryPath(path: string): string[] {
   return path
     .split("/")
@@ -294,7 +301,7 @@ export function findLibraryFolder(folders: LibraryFolder[], path: string): Libra
 /** The folder a path names, making the missing ones (as the person, so RLS applies). Returns null for an empty path. */
 export async function ensureLibraryPath(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, path: string): Promise<LibraryFolder | null> {
   const parts = splitLibraryPath(path);
-  if (parts.length > 12) throw new UserFacingError("Folder paths can be up to 12 levels deep.");
+  if (parts.length > MAX_FOLDER_DEPTH) throw new UserFacingError(`Folder paths can be up to ${MAX_FOLDER_DEPTH} levels deep.`);
   const folders = await listLibraryFolders(tx, scope.subAccountId);
   let parentId: string | null = null;
   let hit: LibraryFolder | null = null;
@@ -393,7 +400,7 @@ export const libraryDocInput = z.object({
   path: z.string().min(40).max(300),
   name: z.string().trim().min(1).max(200),
   mime: z.string().refine(isLibraryDocMime, "Use a PDF, Word, PowerPoint or Excel file."),
-  sizeBytes: z.number().int().min(1).max(UPLOAD_LIMITS.r2.document),
+  sizeBytes: z.number().int().min(1).max(UPLOAD_LIMITS.r2),
   folderId: z.string().uuid().nullable(),
   tags: z.array(z.string()).max(20).default([]),
   /** Where the file was stored (docs/R2.md). */
@@ -404,7 +411,7 @@ export const libraryDocInput = z.object({
 export async function registerLibraryDocument(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof libraryDocInput>): Promise<string> {
   const d = libraryDocInput.parse(input);
   if (!d.path.startsWith(`${scope.subAccountId}/docs/`) || d.path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
-  if (d.sizeBytes > UPLOAD_LIMITS[d.storage as FileStorage].document) throw new UserFacingError(`Documents can be up to ${limitLabel(UPLOAD_LIMITS[d.storage as FileStorage].document)}.`);
+  if (d.sizeBytes > UPLOAD_LIMITS[d.storage as FileStorage]) throw new UserFacingError(`Files can be up to ${limitLabel(UPLOAD_LIMITS[d.storage as FileStorage])}.`);
   const category = await folderCategory(tx, d.folderId);
   const [row] = await guarded(() =>
     tx
@@ -414,6 +421,87 @@ export async function registerLibraryDocument(tx: UserTx, scope: { agencyId: str
   );
   return row!.id;
 }
+
+const storedFileInput = z.object({
+  path: z.string().min(40).max(500),
+  name: z.string().trim().min(1).max(200),
+  mime: z.string().min(3).max(150),
+  sizeBytes: z.number().int().min(1).max(UPLOAD_LIMITS.r2),
+  storage: z.enum(["supabase", "r2"]),
+  folderId: z.string().uuid().nullable(),
+  /** The file's category (pickers and generators use it); left out, the one its folder collects. */
+  category: z.string().max(40).nullable().optional(),
+  width: z.number().int().positive().max(1_000_000).nullable().optional(),
+  height: z.number().int().positive().max(1_000_000).nullable().optional(),
+  tags: z.array(z.string().max(100)).max(20).default([]),
+  funnelId: z.string().uuid().nullable().optional(),
+});
+
+/**
+ * Records a file of any kind that's stored and checked (lib/uploads.ts, MCP imports) in the Library, as the person
+ * (RLS). Types a browser shows from a public address are in the public bucket; everything else in the private one.
+ */
+export async function registerStoredFile(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof storedFileInput>): Promise<LibraryFile> {
+  const d = storedFileInput.parse(input);
+  if (!d.path.startsWith(`${scope.subAccountId}/`) || d.path.includes("..")) throw new UserFacingError("That file isn't in this account's Library.");
+  const blocked = blockedFileReason(d.name);
+  if (blocked) throw new UserFacingError(blocked);
+  if (d.sizeBytes > UPLOAD_LIMITS[d.storage]) throw new UserFacingError(`Files can be up to ${limitLabel(UPLOAD_LIMITS[d.storage])}.`);
+  const category = d.category || (await folderCategory(tx, d.folderId));
+  try {
+    const [row] = await tx
+      .insert(mediaAssets)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder: category as "other", folderId: d.folderId, funnelId: d.funnelId ?? null, name: d.name, bucket: isPublicMime(d.mime) ? "media" : LIBRARY_BUCKET, storage: d.storage, path: d.path, mime: d.mime, sizeBytes: d.sizeBytes, width: d.width ?? null, height: d.height ?? null, tags: d.tags, createdBy: scope.userId })
+      .returning();
+    return toLibraryFile(row!);
+  } catch (error) {
+    const full = storageLimitMessage(error);
+    if (full) throw new UserFacingError(full);
+    if (pgCode(error) === "42501") throw new UserFacingError("You can't add files to this Library.");
+    if (pgCode(error) === "23503") throw new UserFacingError("That folder isn't in this Library any more.");
+    throw error;
+  }
+}
+
+/** A live file of this name and size already in the folder (`undefined`: anywhere in the Library), or null: uploading a folder again skips it. */
+export async function findSameFile(tx: UserTx, subAccountId: string, input: { folderId?: string | null; name: string; sizeBytes: number }): Promise<LibraryFile | null> {
+  const where = [eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt), eq(mediaAssets.name, input.name), eq(mediaAssets.sizeBytes, input.sizeBytes)];
+  if (input.folderId !== undefined) where.push(input.folderId ? eq(mediaAssets.folderId, input.folderId) : isNull(mediaAssets.folderId));
+  const [row] = await tx.select().from(mediaAssets).where(and(...where)).orderBy(desc(mediaAssets.createdAt)).limit(1);
+  return row ? toLibraryFile(row) : null;
+}
+
+/**
+ * The Library folders for a folder someone uploads: `paths` are the folders' names from the top one down ("Ads/June"),
+ * under `parentId`. Folders already there (by name) are used, missing ones made, as the person. Returns path → id.
+ */
+export async function ensureLibraryTree(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, parentId: string | null, paths: string[]): Promise<Record<string, string>> {
+  if (paths.length > 2000) throw new UserFacingError("That's more than 2,000 folders. Upload it in a few parts.");
+  const folders = await listLibraryFolders(tx, scope.subAccountId);
+  if (parentId && !folders.some((f) => f.id === parentId)) throw new UserFacingError("That folder isn't in this Library.");
+  const byKey = new Map(folders.map((f) => [`${f.parentId ?? ""}/${f.name.toLowerCase()}`, f.id]));
+  const out: Record<string, string> = {};
+  for (const path of [...new Set(paths)].sort((a, b) => a.length - b.length)) {
+    const parts = splitLibraryPath(path);
+    if (parts.length > MAX_FOLDER_DEPTH) throw new UserFacingError(`Folders can be up to ${MAX_FOLDER_DEPTH} levels deep.`);
+    let at = parentId;
+    for (const part of parts) {
+      const name = cleanFolderName(part);
+      const key = `${at ?? ""}/${name.toLowerCase()}`;
+      let id = byKey.get(key);
+      if (!id) {
+        id = (await createLibraryFolder(tx, scope, { parentId: at, name })).id;
+        byKey.set(key, id);
+      }
+      at = id;
+    }
+    if (at) out[path] = at;
+  }
+  return out;
+}
+
+/** A folder name from someone's computer, within the Library's rules. */
+export const cleanFolderName = (name: string) => name.replace(/[/\u0000-\u001f\u007f]+/g, "-").trim().slice(0, 80).trim() || "Folder";
 
 /** The folder that shows the onboarding answers (the agency template's "responses" tab), or null. */
 export async function libraryResponsesFolder(tx: UserTx, subAccountId: string): Promise<string | null> {

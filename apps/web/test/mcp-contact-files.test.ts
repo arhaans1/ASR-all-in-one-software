@@ -18,6 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
+    assertStorageRoom: async () => undefined,
     getContact: async (_tx: unknown, _s: string, id: string) => (id === C1 ? { id: C1 } : null),
     listContactFiles: async (...args: unknown[]) => {
       calls.push({ name: "listContactFiles", args });
@@ -58,11 +59,13 @@ function setup(modules = ["contacts"]) {
     },
     remove: async (...args: unknown[]) => void calls.push({ name: "remove", args }),
   };
-  const download = async (url: string) => {
+  const open = async (url: string) => {
     calls.push({ name: "download", args: [url] });
-    return { data: PDF, name: "Proposal" };
+    return { name: "Proposal", mime: "", size: null, body: (async function* () {
+      yield new Uint8Array(PDF);
+    })(), cancel: () => undefined };
   };
-  contactFileTools(tool, ctx as never, { store: () => store, download: download as never });
+  contactFileTools(tool, ctx as never, { store: () => store, storage: "supabase", r2: null, open });
   return (name: string) => tools.get(name)!;
 }
 const called = (name: string) => calls.filter((c) => c.name === name);
@@ -103,12 +106,13 @@ describe("MCP contact files", () => {
     expect((called("addContactFile")[1]!.args[2] as { name: string }).name).toBe("Signed contract.pdf");
   });
 
-  it("refuses before storing anything when the person can't add files, or the bytes aren't a file we take", async () => {
+  it("refuses before storing anything when the person can't add files, or the file is a program or claims to be what it isn't", async () => {
     canAdd = false;
     await expect(setup()("upload_contact_file")({ sub_account_id: SUB, contact_id: C1, url: "https://example.com/p" })).rejects.toThrow(/can't add files/);
     expect(called("download")).toHaveLength(0);
     canAdd = true;
-    await expect(setup()("upload_contact_file")({ sub_account_id: SUB, contact_id: C1, base64: Buffer.from("<html></html>").toString("base64") })).rejects.toThrow(/Over the connector/);
+    await expect(setup()("upload_contact_file")({ sub_account_id: SUB, contact_id: C1, base64: Buffer.from("MZ").toString("base64"), name: "setup.exe" })).rejects.toThrow(/Programs and installers/);
+    await expect(setup()("upload_contact_file")({ sub_account_id: SUB, contact_id: C1, base64: Buffer.from("<html></html>").toString("base64"), name: "contract.pdf" })).rejects.toThrow();
     await expect(setup()("upload_contact_file")({ sub_account_id: SUB, contact_id: C1 })).rejects.toThrow(/either url or base64/);
     expect(called("put")).toHaveLength(0);
   });

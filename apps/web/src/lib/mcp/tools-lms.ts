@@ -66,7 +66,7 @@ const lessonShape = z.object({
       z.object({
         name: z.string().max(120).optional().describe("The label members see. Required for a url; for a Library file leave it out to show the file's own name (kept up to date if it's renamed)"),
         url: z.string().max(1000).optional().describe("An https link (pass url or library_file_id, not both)"),
-        library_file_id: z.uuid().optional().describe("A PDF, Word, Excel, PowerPoint or image file in this client account's Library: its id from list_library (search: \"pdf\", or by name) or upload_library_file"),
+        library_file_id: z.uuid().optional().describe("A file in this client account's Library (documents, images, audio, archives; not videos, which go in the lesson's video): its id from list_library (search: \"pdf\", or by name) or upload_library_file"),
       }),
     )
     .max(20)

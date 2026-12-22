@@ -331,9 +331,8 @@ future) and notes. Calls show in the timeline (the **Calls** chip shows only the
 
 The **Files** card in the contact page's right column keeps documents on the contact, like GoHighLevel's contact
 documents: contracts, IDs, briefs, photos, recordings. **Upload** (or drop files on the card, or click the empty card)
-adds up to 10 at a time, 25 MB each: images (PNG, JPEG, WebP, GIF, HEIC), PDF, Word, Excel, PowerPoint, text, CSV, zip,
-MP3 / OGG audio and MP4 video (no HTML, SVG or scripts). Each row shows the file's kind, name, size, date and who added
-it; the name opens images and PDFs in a new tab and downloads the rest, **Download** always downloads, and **Remove**
+adds any file the Library takes (docs/R2.md "File types"), up to 20 GB each (25 MB without Cloudflare R2). Each row shows the file's kind, name, size, date and who added
+it; the name opens images, PDFs, videos and recordings in a new tab and downloads the rest, **Download** always downloads, and **Remove**
 (after a confirm) deletes it for good. Anyone with Contacts sees the files of contacts in their data scope; adding and
 removing need **Edit contacts**.
 
@@ -342,7 +341,9 @@ removing need **Edit contacts**.
   added or removed; adding is in your own name, into the contact's own folder (`<account>/<contact>/<random>/<name>`).
   Audited. A merge moves the duplicate's files to the kept contact (`app.merge_contacts`); the files stay at their
   path and stay readable, because Storage reads go by the row (`app.contact_file_listed`).
-- Files live in the private Storage bucket `contact-files` (25 MB, the types above). The browser uploads straight to a
+- New files go to R2's private bucket like Library files (`contact_files.storage = 'r2'`, docs/R2.md "Uploading"), in the
+  contact's own folder. Files added before stay in Supabase Storage, untouched, and open as before.
+- Without R2, files live in the private Storage bucket `contact-files` (25 MB). The browser uploads straight to a
   one-time address made with the person's own session (Storage's insert rule: Contacts, Edit contacts and the contact
   in scope, `app.contact_file_path_contact`), so big files never pass through the app's server; the app then records
   the file with the size and type Storage reports, and removes it again if they're wrong or the row is refused
@@ -350,7 +351,7 @@ removing need **Edit contacts**.
   the person and redirects to a 60-second signed link. The jobs tick removes files no row lists a day after they were
   stored (an upload that never finished, a deleted contact or account; `app.orphan_storage_files`).
 - MCP connector: `list_contact_files`, `get_contact_file` (a 10-minute link), `upload_contact_file` (from a public
-  link or base64; images, MP4 and PDF / Office files checked by their bytes, no macros) and `delete_contact_file`.
+  link up to 20 GB, or base64; no programs or macros) and `delete_contact_file`.
   The connector has no Supabase session, so it uses the server key, only after the person's own checks (see
   CLAUDE.md).
 

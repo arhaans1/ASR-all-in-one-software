@@ -1,26 +1,16 @@
 "use client";
 
-import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, type IntakeUpload, type IntakeUploadKind } from "@asr/core/client-intake-form";
+import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, intakeUploadAccept, type IntakeUpload, type IntakeUploadKind } from "@asr/core/client-intake-form";
 import { CheckCircle2, FileText, FileVideo, Library, Loader2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge, Card } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { putFile } from "@/lib/media-upload";
+import { addUploads } from "@/lib/upload-store";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
-type Added = { upload: IntakeUpload; ticked: string[] };
-
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-const VIDEO_TYPES = ["video/mp4", "video/quicktime"];
-
-export type IntakeFileActions = {
-  onUpload: (form: FormData) => Promise<Result<Added>>;
-  onStartVideo: (input: { kind: string; mime: string; size: number }) => Promise<Result<{ path: string; url: string; headers: Record<string, string>; storage: "supabase" | "r2" }>>;
-  onFinishVideo: (input: { kind: string; path: string; name: string; mime: string; size: number; storage: "supabase" | "r2" }) => Promise<Result<Added>>;
-  onRemove: (id: string) => Promise<Result<null>>;
-};
+export type IntakeFileActions = { onRemove: (id: string) => Promise<Result<null>> };
 
 /**
  * Logo, photos and testimonials, added from the onboarding form straight into the media library's brand and
@@ -29,12 +19,14 @@ export type IntakeFileActions = {
  * in the Library, not here.
  */
 export function IntakeUploads({
+  subAccountId,
   initial,
   actions,
   onChange,
   onTicked,
   kinds = INTAKE_UPLOAD_KINDS,
 }: {
+  subAccountId: string;
   initial: IntakeUpload[];
   actions: IntakeFileActions;
   onChange: (uploads: IntakeUpload[]) => void;
@@ -51,34 +43,22 @@ export function IntakeUploads({
   const latest = useRef(uploads);
   latest.current = uploads;
 
-  async function addOne(kind: IntakeUploadKind, file: File): Promise<Added | string> {
-    if (VIDEO_TYPES.includes(file.type)) {
-      const start = await actions.onStartVideo({ kind, mime: file.type, size: file.size });
-      if (!start.ok) return start.error;
-      if (!(await putFile(start.data, file))) return "The video didn't upload. Check your connection and try again.";
-      const done = await actions.onFinishVideo({ kind, path: start.data.path, name: file.name, mime: file.type, size: file.size, storage: start.data.storage });
-      return done.ok ? done.data : done.error;
-    }
-    const form = new FormData();
-    form.set("kind", kind);
-    form.set("file", file);
-    const res = await actions.onUpload(form);
-    return res.ok ? res.data : res.error;
-  }
-
   async function add(kind: IntakeUploadKind, files: File[]) {
     if (!files.length) return;
     setBusy((b) => ({ ...b, [kind]: (b[kind] ?? 0) + files.length }));
-    for (const file of files) {
-      const res = await addOne(kind, file);
-      setBusy((b) => ({ ...b, [kind]: Math.max(0, (b[kind] ?? 1) - 1) }));
-      if (typeof res === "string") {
-        toast.error(`${file.name}: ${res}`);
-        continue;
-      }
-      set([res.upload, ...latest.current]);
-      onTicked(res.ticked);
-    }
+    // Through the upload tray, so big videos show their progress and carry on after a dropped connection.
+    await Promise.all(
+      addUploads(subAccountId, files.map((file) => ({ file, target: { kind: "intake", slot: kind } }))).map(async ({ name, result }) => {
+        const res = await result;
+        setBusy((b) => ({ ...b, [kind]: Math.max(0, (b[kind] ?? 1) - 1) }));
+        if (!res.ok) return void toast.error(`${name}: ${res.error}`);
+        if (res.done.kind !== "intake") return;
+        const { upload, ticked } = res.done;
+        set([upload, ...latest.current.filter((u) => u.id !== upload.id)]);
+        latest.current = [upload, ...latest.current.filter((u) => u.id !== upload.id)];
+        onTicked(ticked);
+      }),
+    );
   }
 
   async function remove(u: IntakeUpload) {
@@ -103,7 +83,6 @@ export function IntakeUploads({
         {kinds.map((kind) => {
           const spec = INTAKE_UPLOADS[kind];
           const mine = uploads.filter((u) => u.kind === kind);
-          const accept = [...IMAGE_TYPES, ...(spec.video ? VIDEO_TYPES : [])].join(",");
           const inputId = `intake-upload-${kind}`;
           return (
             <section key={kind} className="px-5 py-4" aria-labelledby={`${inputId}-title`}>
@@ -120,7 +99,7 @@ export function IntakeUploads({
                     id={inputId}
                     type="file"
                     multiple={kind !== "logo"}
-                    accept={accept}
+                    accept={intakeUploadAccept(kind)}
                     className="sr-only"
                     onChange={(e) => {
                       const files = Array.from(e.currentTarget.files ?? []);

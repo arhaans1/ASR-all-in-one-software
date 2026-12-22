@@ -12,15 +12,15 @@ test("contact page: Files card uploads, opens, downloads and removes files", asy
   const card = page.getByTestId("files-card");
   await expect(card.getByText("Drop files here or click to upload")).toBeVisible();
 
-  // Two files at once, plus one the card refuses (HTML) before anything is uploaded.
+  // Two files at once, plus one the card refuses (a program) before anything is uploaded.
   const pdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF");
   const csv = Buffer.from("name,city\nAsha,Pune\n");
   await card.getByTestId("contact-file-input").setInputFiles([
     { name: "Signed contract.pdf", mimeType: "application/pdf", buffer: pdf },
     { name: "leads.csv", mimeType: "text/csv", buffer: csv },
-    { name: "page.html", mimeType: "text/html", buffer: Buffer.from("<html></html>") },
+    { name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("MZ") },
   ]);
-  await expect(page.getByText("“page.html” can't be added.", { exact: false })).toBeVisible();
+  await expect(page.getByText(/Programs and installers \(\.exe\)/)).toBeVisible();
   await expect(page.getByText("2 files added.")).toBeVisible();
 
   const list = card.getByRole("list", { name: "Files" });
@@ -31,7 +31,7 @@ test("contact page: Files card uploads, opens, downloads and removes files", asy
   await expect(row).toContainText(`${pdf.length} B`); // under 1 KB: bytes
   const rows = await db<{ id: string; name: string; size_bytes: number; mime_type: string; path: string; uploaded_by: string | null }[]>`
     select id, name, size_bytes, mime_type, path, uploaded_by from contact_files where contact_id = ${c!.id} order by lower(name)`;
-  expect(rows.map((r) => [r.name, r.size_bytes, r.mime_type])).toEqual([
+  expect(rows.map((r) => [r.name, Number(r.size_bytes), r.mime_type])).toEqual([
     ["leads.csv", csv.length, "text/csv"],
     ["Signed contract.pdf", pdf.length, "application/pdf"],
   ]);
