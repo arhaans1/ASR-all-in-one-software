@@ -52,7 +52,7 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "upload_media",
-    `Add images or videos to a client account's Library from public links (Google Drive and Dropbox share links work; up to 20 GB each, streamed straight to storage) or base64 (up to 50 MB). One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. Returns each file's library id and public URL, to use in pages, emails, lessons, course covers and products (PNG, JPEG, WebP, GIF, MP4, MOV, M4V and WebM; other kinds, such as HEIC, SVG, TIFF, MKV or AVI, are kept privately and have url null). The same file added twice returns the same item (existing: true).`,
+    `Add images or videos to a client account's Library from public links (Google Drive and Dropbox share links work; up to 20 GB each, streamed straight to storage) or base64. For files you made or have yourself, use start_file_upload; base64 only for files under about 3 MB in all (bigger requests never arrive: use start_file_upload). One file (url or base64) or up to ${MEDIA_IMPORT_MAX_FILES} in files. Returns each file's library id and public URL, to use in pages, emails, lessons, course covers and products (PNG, JPEG, WebP, GIF, MP4, MOV, M4V and WebM; other kinds, such as HEIC, SVG, TIFF, MKV or AVI, are kept privately and have url null). The same file added twice returns the same item (existing: true).`,
     {
       ...subArg,
       url: fileShape.shape.url,

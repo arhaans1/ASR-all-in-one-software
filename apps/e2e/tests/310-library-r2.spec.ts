@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { R2_APP_URL, R2_URL } from "../servers/env";
@@ -144,4 +145,51 @@ test("contact files go to R2 with the same rules, and files from before stay as 
   expect(row).toMatchObject({ storage: "r2", mime_type: "image/vnd.adobe.photoshop" });
   expect((await db`select * from contact_files where id = ${old!.id}`)[0]).toEqual(old);
   expect(old!.storage).toBe("supabase");
+});
+
+test("an AI app uploads its own files over MCP: a ready command straight to storage, into folders made on the way", async ({ page, request }) => {
+  const { subAccountId: sub } = await newWorkspace(page, "R2Mcp");
+  const redirect = "https://claude.ai/api/mcp/auth_callback";
+  const { client_id } = await (await request.post(`${R2_APP_URL}/api/oauth/register`, { data: { client_name: "Claude", redirect_uris: [redirect] } })).json();
+  const verifier = randomBytes(32).toString("base64url");
+  let code = "";
+  await page.route(`${redirect}**`, (route) => ((code = new URL(route.request().url()).searchParams.get("code") ?? ""), route.fulfill({ status: 200, body: "ok" })));
+  await page.goto(`${R2_APP_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: redirect, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "s", resource: `${R2_APP_URL}/api/mcp` })}`);
+  await page.getByRole("button", { name: "Allow" }).click();
+  await expect.poll(() => code).not.toBe("");
+  const { access_token } = await (await request.post(`${R2_APP_URL}/api/oauth/token`, { form: { grant_type: "authorization_code", code, redirect_uri: redirect, client_id, code_verifier: verifier } })).json();
+  const mcp = async (name: string, args: Record<string, unknown>) => {
+    const r = await request.post(`${R2_APP_URL}/api/mcp`, {
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json", authorization: `Bearer ${access_token}` },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { sub_account_id: sub, ...args } } },
+    });
+    const text = await r.text();
+    const { result } = JSON.parse(text.startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as { result: { content: { text: string }[]; isError?: boolean } };
+    if (result.isError) throw new Error(result.content[0]!.text);
+    return JSON.parse(result.content[0]!.text) as Record<string, never>;
+  };
+
+  // Bigger than the 4.5 MB a request to the app may be, and a small one; a program in between is refused by itself.
+  const dir = await mkdtemp(join(tmpdir(), "asr-mcp-"));
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(6 * MB), Buffer.from("\n%%EOF")]);
+  await writeFile(join(dir, "Guide.pdf"), pdf);
+  await writeFile(join(dir, "notes.md"), "# Notes");
+  const started = (await mcp("start_file_upload", {
+    folder_path: "Launch/Week 1/Docs",
+    files: [{ name: "Guide.pdf", size_bytes: pdf.length }, { name: "setup.exe", size_bytes: 10 }, { name: "notes.md", size_bytes: 7 }],
+  })) as unknown as { files: { ok: boolean; name: string; upload: string; command: string }[] };
+  expect(started.files.map((f) => f.ok)).toEqual([true, false, true]);
+  const sent = started.files.filter((f) => f.ok);
+  // Nothing sent yet: nothing is added.
+  expect(await mcp("finish_file_upload", { uploads: [sent[1]!.upload] })).toMatchObject({ files: [{ ok: false }] });
+  for (const f of sent) execFileSync("bash", ["-c", f.command.replace("PATH_TO_FILE", join(dir, f.name))], { env: { ...process.env, NO_PROXY: "localhost", no_proxy: "localhost" } });
+  const done = await mcp("finish_file_upload", { uploads: sent.map((f) => f.upload) });
+  expect(done).toMatchObject({ files: [{ ok: true, file: { name: "Guide.pdf", sizeBytes: pdf.length } }, { ok: true, file: { name: "notes.md", sizeBytes: 7 } }] });
+  // Finishing again gives the same files, not doubles.
+  expect(await mcp("finish_file_upload", { uploads: sent.map((f) => f.upload) })).toEqual(done);
+
+  const rows = await db`select a.name, a.storage, f.name as folder, p.name as parent, g.name as top from media_assets a join media_folders f on f.id = a.folder_id join media_folders p on p.id = f.parent_id join media_folders g on g.id = p.parent_id where a.sub_account_id = ${sub} order by a.name`;
+  const where = { storage: "r2", folder: "Docs", parent: "Week 1", top: "Launch" };
+  expect(rows.map((r) => ({ ...r }))).toEqual(expect.arrayContaining([{ name: "Guide.pdf", ...where }, { name: "notes.md", ...where }]));
+  expect(rows).toHaveLength(2);
 });

@@ -245,8 +245,10 @@ Folders are addressed by path from the top tab, for example `05 Strategy and Cop
 - `create_library_folder`: make a folder by path (missing parents too).
 - `update_library_folder`: rename, move or hide a folder (fixed folders: only agency people, and they can't move).
 - `delete_library_folder`: delete an empty custom folder.
-- `upload_library_file`: upload any file into a folder, from a public link (up to 20 GB) or base64 (up to 50 MB).
-- `start_file_upload`, `get_file_upload_parts` and `finish_file_upload`: upload a file from your own computer, in parts.
+- `upload_library_file`: upload any file into a folder, from a public link (up to 20 GB) or base64 (up to about 3 MB).
+- `start_file_upload`, `get_file_upload_parts` and `finish_file_upload`: upload files the AI made or has on its own
+  computer, up to 20 GB each and 20 at a time, straight into a folder (made if missing). No browser or public link needed.
+  If the AI app says it can't reach the storage address, allow that address in the AI app's network settings.
 - `browse_google_drive`, `start_drive_import`, `get_drive_import` and `cancel_drive_import`: Google Drive imports.
 - `upload_media`: add images and videos (optionally into a folder) and get their public links.
 - `get_library_file`: a file's details and a link (documents: a private link for 10 minutes).

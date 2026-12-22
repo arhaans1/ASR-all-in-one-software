@@ -86,7 +86,7 @@ export function contactFileTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "upload_contact_file",
-    "Keep a file on a contact (the contact page's Files card) from a public link (Google Drive / Dropbox share links work) or base64 (up to 50 MB). Any kind of file, up to 20 GB from a link (25 MB on a server without Cloudflare R2). Programs, installers and macro files are refused. Needs permission to edit contacts.",
+    "Keep a file on a contact (the contact page's Files card) from a public link (Google Drive / Dropbox share links work) or base64 (under about 3 MB; for bigger files you have yourself use start_file_upload with contact_id). Any kind of file, up to 20 GB from a link (25 MB on a server without Cloudflare R2). Programs, installers and macro files are refused. Needs permission to edit contacts.",
     {
       ...subArg,
       contact_id: z.uuid(),

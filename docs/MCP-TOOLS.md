@@ -515,7 +515,7 @@ See docs/BRAND-KIT.md.
 
 ## Media and the Library
 
-`upload_media` adds images and videos (up to 20 GB from a link, 50 MB as base64) to a client
+`upload_media` adds images and videos (up to 20 GB from a link; base64 for up to about 3 MB) to a client
 account's Library and returns their public URLs for pages, emails, lessons, course covers and products.
 
 - One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (the category pickers and
@@ -551,10 +551,10 @@ The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the t
 | `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
 | `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
 | `delete_library_folder` | `path` of an empty custom folder. |
-| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: any file but programs, installers and Office files with macros; up to 20 GB from a link, 50 MB as base64 (docs/R2.md "Imports from a link"). |
-| `start_file_upload` | A file on the person's own computer, up to 20 GB: `name`, `size_bytes`, and `folder_path` or `contact_id`. Returns `upload`, the part size and the first part addresses to PUT to. |
+| `upload_library_file` | `folder_path` (made if missing) and `url` / `base64` / `files`: any file but programs, installers and Office files with macros; up to 20 GB from a link; base64 only for up to about 3 MB in all, as Vercel refuses request bodies over 4.5 MB (docs/R2.md "Imports from a link"). |
+| `start_file_upload` | Files the AI app made or has itself, up to 20 GB each: `name` and `size_bytes`, or up to 20 in `files`, and `folder_path` (made if missing) or `contact_id`. Each gets an `upload` value and a ready `command` (one PUT straight to R2), or, over 16 MB, the part size and first part addresses. The AI app's own computer must be allowed to reach `host` (`<account>.r2.cloudflarestorage.com`). |
 | `get_file_upload_parts` | More addresses (`part_numbers`, 50 at a time), or, without them, the parts that arrived. |
-| `finish_file_upload` | Joins the parts, checks the file and adds it; `cancel: true` drops it. |
+| `finish_file_upload` | `upload`, or up to 20 in `uploads`: checks each file and adds it (safe to call again; one that's refused doesn't stop the others); `cancel: true` drops them. |
 | `browse_google_drive` | The Google Drive the person connected in the Library: `where`, a `folder`, or `search`. ASR's own team only (docs/DRIVE-IMPORT.md). |
 | `start_drive_import` | `sources` (Drive links or ids of files and folders) into `folder_path`. Files imported before and unchanged are skipped. Returns the import's id. |
 | `get_drive_import` | `import_id`: progress, and what was copied, skipped or failed with why. Without it: the latest imports. |
