@@ -161,7 +161,7 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Calendar**: upcoming events.
 - **Members**: everyone in the main community, your team too, like Skool's directory (see "The Members tab" below).
 - **Chats** (when member chat is on).
-- **Leaderboard**: their progress and what to do next, every level with how to unlock it and who is on it, and all members ranked for all time, this month or this week, with a search.
+- **Leaderboard**: their progress and what to do next, every level with how to unlock it and who is on it, every badge with how to earn it, and all members ranked for all time, this month or this week, with a search.
 
 At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (photo, headline, bio, location, links and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
 
@@ -185,20 +185,66 @@ Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **He
 
 ### Points and levels
 
+Members earn points for what they do. These are the points to start with:
+
 | Activity | Points |
 | --- | --- |
-| A post | 2 |
-| A comment | 1 |
-| A like on your post or comment (not your own) | 1 |
-| A finished lesson | 1 |
+| Write a post | 2 |
+| Write a comment | 1 |
+| Get a like on a post or comment (not your own) | 1 |
+| Finish a lesson | 1 |
+| Finish a module | 3 |
+| Finish a course | 10 |
+| Check in for the day | 1 |
+| RSVP to an event | 1 |
+| Join a live event | 5 |
+| Watch an event replay | 2 |
+| Finish a challenge task | 2 |
+| Complete a challenge | 10 |
+| Write an introduction post | 5 |
 
-Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time points. Your team's posts and comments don't score. Deleting a post or unliking takes its points away. Courses can unlock for free at a level (see [Courses](/help/courses)).
+Change the points, set a most-per-day or turn an activity off in **Engagement → Points**. Your team's posts and comments don't score. Deleting a post or unliking takes its points away.
 
-In **Engagement → Levels & badges** you can give each level its own name, icon, badge (pick a ready-made one or use your own image), a short description and a reward. Members see the badge next to people's names and a big one when they level up.
+Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time points. In **Engagement → Levels & badges** you can set your own (up to 20) and give each one a name, icon, badge (pick a ready-made one or use your own image), a short description and a reward. A level can also ask for steps, or be for people in a paid programme. Members see the level's badge next to people's names. Courses can unlock for free at a level (see [Courses](/help/courses)).
+
+### Badges
+
+Badges reward members for something they did: reaching a number of points, a level or a streak, writing posts or comments, finishing lessons or challenges, or joining events. You can also make one your team gives by hand. Every community starts with badges for 7, 21 and 45-day streaks.
+
+1. Open **Engagement → Levels & badges** and find **Badges**.
+2. Add a badge, or open one to change it.
+3. Under **Picture**, choose one from your Library or paste a link. **Remove picture** goes back to the badge's icon.
+4. Save.
+
+Changing a badge's name or rule keeps its picture, and members who have the badge keep it. Up to three of a member's badges show as small pictures beside their name on posts, comments, the leaderboard and the Members tab; point at one to see its name. All of them are on their profile.
+
+### Streaks and celebrations
+
+A **streak** counts the days in a row a member earned any points. Daily check-ins have their own streak.
+
+When a member reaches a new level or earns a badge, a pop-up celebrates it once, with confetti, the level's badge and the new badges' pictures, and a card they can share.
+
+### The Leaderboard page
+
+From top to bottom, members see:
+
+- **My progress**: their points, level, streaks, what the next level needs and one thing to do next. **Hide my name** shows them to others as Anonymous.
+- **Levels**: every level, how to unlock it, its reward and who is on it.
+- **Badges**: every badge and how to earn it. The ones they have are in full colour with **Earned**; the rest are grey with **Not yet**.
+- **Members**: everyone ranked for all time, this month or this week, with search and filters.
+- **How to earn points**, then your challenges.
+
+If your own badges show there without their pictures, open **Engagement → Levels & badges** once: that updates what members see.
+
+### The boxes beside the feed
 
 The boxes to the right of the feed (about, leaderboard, continue learning, groups, events) are yours to arrange: open **Engagement → Feed widgets → Right rail**, move them up or down, or untick one to hide it.
 
-To see the community as a member does, open your portal and click the **eye** at the top (**Preview as member**). Nothing you do there is saved. **Exit preview** at the bottom brings you back.
+### Preview as member
+
+To see the community as a member does, open your portal and click the **eye** at the top (**Preview as member**). Choose **A normal member**, someone brand new, or search for one person. Nothing you do there is saved. **Exit preview** at the bottom brings you back.
+
+No members yet? **A normal member** then shows a **sample member** on the Leaderboard page, with made-up points, a level, a streak and badges (some earned, some not), so you can check your levels and badges before you launch. The sample member never shows in your member list, counts or leaderboard.
 
 ### Notifications and emails
 

@@ -15,6 +15,7 @@ import { PreviewAs } from "./preview-as";
 import { NamedIcon } from "./icon";
 import { Drawer, DrawerButton, MoreTab, ShellProvider, SidebarFrame } from "./shell-client";
 import { LeaderboardWidget } from "./leaderboard-widget";
+import { nameBadgesFor } from "./name-badges";
 import { brandColor } from "./brand-color";
 
 export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search" | "saved" | "challenges" | "recordings" | "apps" | "journey" | "rewards";
@@ -501,7 +502,7 @@ function CollapsedNav({
 /** The right rail's leaderboard (top 10 and the member's own rank). Streamed after the page. */
 async function RailLeaderboard({ sub, base, color }: { sub: string; base: string; color: string }) {
   const [card, { levels }] = await Promise.all([weekBoard(sub), levelLooksFor(sub)]);
-  return card ? <LeaderboardWidget sub={sub} initial={card} href={`${base}/leaderboard`} levels={levels} color={color} /> : null;
+  return card ? <LeaderboardWidget sub={sub} initial={card} earned={nameBadgesFor(sub, card.top.map((r) => r.contact_id))} href={`${base}/leaderboard`} levels={levels} color={color} /> : null;
 }
 
 /** The right rail's next few events. Streamed after the page. */

@@ -398,7 +398,7 @@ export async function checkReplyDomain(tx: UserTx, owner: ReplyOwner, id: string
     } else if (identity.dkimStatus === "SUCCESS") {
       const mx = await replyMxInPlace(domain, inboundRegion(), deps.resolveMx ?? resolveMx);
       if (mx) status = "verified";
-      else error = mx === false ? `Add the MX record for ${reply} (10 inbound-smtp.${inboundRegion()}.amazonaws.com).` : "Couldn't read the MX record just now. It will try again.";
+      else error = mx === false ? `Add the MX record for ${reply} (priority 10, value inbound-smtp.${inboundRegion()}.amazonaws.com).` : "Couldn't read the MX record just now. It will try again.";
     } else if (identity.dkimStatus === "TEMPORARY_FAILURE") error = "Amazon SES couldn't read the reply DKIM records just now. It will keep trying.";
   } catch (e) {
     error = e instanceof SesError ? `Amazon SES: ${e.message.slice(0, 200)}` : "Couldn't reach Amazon SES. It will try again.";

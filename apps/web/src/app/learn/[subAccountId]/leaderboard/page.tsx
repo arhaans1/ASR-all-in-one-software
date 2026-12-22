@@ -1,9 +1,11 @@
-import { boardPeriod, BOARD_FILTERS, BOARD_PAGE_SIZE, studentBoardPage, studentEngagement, studentLevelBoard, studentPointsLog, studentTierBadges, type BoardFilter, type TierBadge as TierBadgeData } from "@asr/core";
+import { boardPeriod, BOARD_FILTERS, BOARD_PAGE_SIZE, studentAllBadges, studentBoardPage, studentEngagement, studentLevelBoard, studentPointsLog, studentTierBadges, type BoardFilter, type TierBadge as TierBadgeData } from "@asr/core";
 import { levelLabel } from "@asr/core/level-badges";
 import { ChevronDown, ChevronLeft, ChevronRight, Filter, Flag, Trophy } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { sampleFor } from "@/lib/sample-member";
+import { BadgeShelf } from "../_ui/engagement/badge-shelf";
 import { HowToEarn } from "../_ui/engagement/how-to-earn";
 import { LevelsGrid } from "../_ui/engagement/levels-grid";
 import { MyPoints } from "../_ui/engagement/my-points";
@@ -13,6 +15,8 @@ import { eCard, eMuted, eSecondary, eSegment, eSegments } from "../_ui/engagemen
 import { Avatar } from "../_ui/level";
 import { levelLooksFor, requirePortal } from "../_ui/load";
 import { Coin, RankMark } from "../_ui/medal";
+import { NameBadges } from "../_ui/member-badges";
+import { nameBadgesFor } from "../_ui/name-badges";
 import { PortalShell } from "../_ui/shell";
 import { TierBadge } from "../_ui/tier-badge";
 import { PageTitle } from "../_ui/ui";
@@ -32,7 +36,7 @@ const pointsWord = (n: number) => `${num(n)} ${n === 1 ? "point" : "points"}`;
 
 /**
  * Leaderboard tab (docs/COMMUNITY.md "Leaderboard page"), top to bottom: my progress and the one next thing to do, every
- * level with its real unlock rule and who's on it, the whole member list ranked for all time, this month or this week
+ * level with its real unlock rule and who's on it, every badge with how to earn it and which are theirs, the whole member list ranked for all time, this month or this week
  * (from Monday, on the account's clock; the period changes the ranking only, never anyone's level), and how to earn
  * points. The old ?p=7d / 30d links open this week / this month.
  */
@@ -46,17 +50,21 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const filter = (BOARD_FILTERS as readonly string[]).includes(fk ?? "") && /^[0-9a-f-]{36}$/i.test(fid ?? "") ? (fk as BoardFilter) : null;
   const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 60);
   const page = Math.min(Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1), 10_000);
-  const [[board, levelBoard, engagement, log, tiers], { levels }] = await Promise.all([
+  // A portal without members yet: the made-up sample member's own numbers; the member list below stays the real, empty one.
+  const sample = await sampleFor(sub, portal);
+  const [[board, levelBoard, engagement, log, tiers, badges], { levels }] = await Promise.all([
     portalTx(async (tx) => {
       const [b, l, e, g] = await Promise.all([
         studentBoardPage(tx, sub, portal.contactId, { period, filter, filterId: filter ? fid : null, q, page }),
-        studentLevelBoard(tx, sub, portal.contactId),
-        studentEngagement(tx, sub, portal.contactId),
-        studentPointsLog(tx, sub, portal.contactId, null, 25),
+        sample ? sample.levelBoard : studentLevelBoard(tx, sub, portal.contactId),
+        sample ? sample.engagement : studentEngagement(tx, sub, portal.contactId),
+        sample ? sample.log : studentPointsLog(tx, sub, portal.contactId, null, 25),
       ]);
       const ids = (b?.rows ?? []).map((r) => r.contact_id).filter((x): x is string => !!x);
       const t = ids.length ? await studentTierBadges(tx, sub, ids).catch(() => ({}) as Record<string, TierBadgeData>) : ({} as Record<string, TierBadgeData>);
-      return [b, l, e, g, t] as const;
+      // Every badge, earned or not; never blocks the page.
+      const s = sample ? sample.badges : b && e ? await studentAllBadges(tx, sub, portal.contactId, { enabled: b.filters.badges, earned: e.badges }).catch(() => null) : null;
+      return [b, l, e, g, t, s] as const;
     }),
     levelLooksFor(sub),
   ]);
@@ -67,6 +75,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const p = PERIODS.find((x) => x.key === period)!;
   const rows = board?.rows ?? [];
   const nobody = !levelBoard?.any_points;
+  const earned = nameBadgesFor(sub, nobody ? [] : rows.map((r) => r.contact_id));
   const pages = Math.max(1, Math.ceil((board?.total ?? 0) / BOARD_PAGE_SIZE));
   const myPage = me?.position && !q ? Math.ceil(me.position / BOARD_PAGE_SIZE) : null;
   const options = board
@@ -102,7 +111,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   return (
     <PortalShell sub={sub} tab="leaderboard" home={home}>
       <div className="mx-auto max-w-5xl space-y-6 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
-        <PageTitle title="Leaderboard" sub="Your progress, every level and where everyone stands" />
+        <PageTitle title="Leaderboard" sub="Your progress, every level and badge, and where everyone stands" />
 
         {engagement ? (
           <MyPoints
@@ -119,6 +128,8 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
         ) : null}
 
         {levelBoard ? <LevelsGrid board={levelBoard} base={base} color={color} earns={earns} /> : null}
+
+        {badges ? <BadgeShelf badges={badges} earns={earns} /> : null}
 
         <section aria-labelledby="everyone" className="scroll-mt-20">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -188,6 +199,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                       <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                           <span className="max-w-full truncate font-medium">{r.name}</span>
+                          <NameBadges all={earned} id={r.contact_id} />
                           {r.contact_id ? <TierBadge badge={tiers[r.contact_id]} /> : null}
                           {r.me ? <span className={`text-xs ${eMuted}`}>(you)</span> : null}
                         </span>

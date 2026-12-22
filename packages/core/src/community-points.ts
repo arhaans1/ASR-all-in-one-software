@@ -617,7 +617,7 @@ const settingsInput = z.object({
 });
 export type EngagementSettingsInput = z.input<typeof settingsInput>;
 
-/** Changes some engagement settings of a portal (widgets merge with what's there). */
+/** Changes some engagement settings of a portal (widgets merge with what's there; the list of badges kept beside them stays: syncBadgeCatalog). */
 export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, input: EngagementSettingsInput) {
   const v = settingsInput.parse(input);
   const portalId = portalIdOf(scope);
@@ -649,11 +649,12 @@ export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, 
   }
   try {
     await tx.execute(sql`
-      insert into public.community_engagement_settings (agency_id, sub_account_id, portal_id, widgets, replay_channel_id, recordings_page, checkins_enabled,
+      insert into public.community_engagement_settings as s (agency_id, sub_account_id, portal_id, widgets, replay_channel_id, recordings_page, checkins_enabled,
         effort_only_mode, wins_channel_id, effort_only_notice)
       values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, ${JSON.stringify(next.widgets)}::jsonb, ${next.replayChannelId}::uuid, ${next.recordingsPage}, ${next.checkinsEnabled},
         ${next.effortOnlyMode}, ${next.winsChannelId}::uuid, ${next.effortOnlyNotice})
-      on conflict (portal_id) do update set widgets = excluded.widgets, replay_channel_id = excluded.replay_channel_id,
+      on conflict (portal_id) do update set
+        widgets = excluded.widgets || case when s.widgets ? 'badgeCatalog' then jsonb_build_object('badgeCatalog', s.widgets -> 'badgeCatalog') else '{}'::jsonb end, replay_channel_id = excluded.replay_channel_id,
         recordings_page = excluded.recordings_page, checkins_enabled = excluded.checkins_enabled,
         effort_only_mode = excluded.effort_only_mode, wins_channel_id = excluded.wins_channel_id, effort_only_notice = excluded.effort_only_notice`);
   } catch (error) {

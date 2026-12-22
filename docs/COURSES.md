@@ -319,6 +319,12 @@ or sent" and **Exit preview** (back to the list). It lasts 2 hours.
   leaderboard as a normal member in one click (`normalPortalMember`: not the team, no role, with points, most recently
   active), as someone brand new, or as a member they search for. Same cookie, checks and read-only rules; Exit preview
   comes back to that page. Shown only to people signed in to the app (`teamPortalLogin`), so not on a portal's own domain.
+- **Before the first member**, "A normal member" is a **sample member** (`PREVIEW_SAMPLE_MEMBER`, an id no contact has), opened
+  on the leaderboard: made-up points, level, streak and points log, some badges earned and some not, all worked out in
+  memory from the portal's own levels, badges and rules (`packages/core/src/community-sample-member.ts`,
+  `apps/web/src/lib/sample-member.ts`, read as the team member, RLS). The bar says "Preview as a sample member". Nothing is
+  written, and it's in no member list, count or ranking: the page's member list stays the real, empty one. Its check-in
+  button answers without recording.
 
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.

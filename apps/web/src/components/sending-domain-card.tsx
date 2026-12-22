@@ -17,6 +17,7 @@ function RecordsTable({ records }: { records: SesDnsRecord[] }) {
             <th className="py-1 pr-3 font-medium">For</th>
             <th className="py-1 pr-3 font-medium">Type</th>
             <th className="py-1 pr-3 font-medium">Name / host</th>
+            <th className="py-1 pr-3 font-medium">Priority</th>
             <th className="py-1 font-medium">Value</th>
           </tr>
         </thead>
@@ -31,6 +32,7 @@ function RecordsTable({ records }: { records: SesDnsRecord[] }) {
               <td className="py-2 pr-3">
                 <CopyText text={r.name} />
               </td>
+              <td className="py-2 pr-3 whitespace-nowrap">{r.priority != null ? <CopyText text={String(r.priority)} /> : <span className="text-muted">—</span>}</td>
               <td className="py-2">
                 <CopyText text={r.value} />
               </td>

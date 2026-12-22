@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { PREVIEW_NEW_MEMBER } from "@asr/core";
+import { PREVIEW_NEW_MEMBER, PREVIEW_SAMPLE_MEMBER } from "@asr/core";
 import { effectiveTheme, isDarkTheme, portalFontHrefs, themeCssVars } from "@asr/core/portal-theme";
 import type { CSSProperties, ReactNode } from "react";
 import { previewStudent } from "@/lib/learn";
@@ -57,6 +57,7 @@ export default async function LearnLayout({ children, params }: { children: Reac
   );
   if (!previewing) return themed;
   const blank = previewing === PREVIEW_NEW_MEMBER;
+  const sample = previewing === PREVIEW_SAMPLE_MEMBER;
   return (
     <>
       {themed}
@@ -64,6 +65,8 @@ export default async function LearnLayout({ children, params }: { children: Reac
         <span>
           {blank ? (
             <><strong>Preview as a new member.</strong> You see what someone signed in with nothing bought yet sees. Nothing you do here is saved or sent.</>
+          ) : sample ? (
+            <><strong>Preview as a sample member.</strong> No members yet, so these points, level, badges and streak are made up. Nothing is saved or counted.</>
           ) : (
             <><strong>Preview as member.</strong> You see what this student sees. Nothing you do here is saved or sent.</>
           )}

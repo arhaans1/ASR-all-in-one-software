@@ -12,6 +12,8 @@ import { ModDeleteComment, ModHideComment, ModPostMenu } from "../../../../_ui/m
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
 import { TierBadge } from "../../../../_ui/tier-badge";
 import { MemberLevel } from "../../../../_ui/level-badge";
+import { NameBadges } from "../../../../_ui/member-badges";
+import { nameBadgesFor } from "../../../../_ui/name-badges";
 import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
 import { ReplyButton, ReplyThread } from "../../../../_ui/reply-thread";
 import { deleteOwnAction, editOwnCommentAction, editOwnPostAction, followPostAction, memberCommentAction, memberReplyAction } from "../../../../actions";
@@ -75,12 +77,14 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
     await studentTierBadges(tx, subAccountId, [post.author.contact_id, ...post.comments.map((c) => c.author.contact_id)]).catch(() => ({}) as Record<string, TierBadgeData>),
     await studentMemberLevels(tx, subAccountId, [post.author.contact_id, ...post.comments.map((c) => c.author.contact_id)]).catch(() => ({}) as Record<string, number>),
   ] as const);
+  const earned = nameBadgesFor(subAccountId, [post.author.contact_id, ...post.comments.map((c) => c.author.contact_id)]);
   const general = space.general?.id === communityId;
   const back = general ? portalHome(base) : `${base}/groups/${communityId}`;
   const badge = (author: { team: boolean; contact_id?: string }) => (
     <>
       <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={portalWords(home.branding).TeamBadge} />
       <MemberLevel level={author.contact_id ? levels[author.contact_id] : null} looks={looks} />
+      <NameBadges all={earned} id={author.contact_id} />
       <TierBadge badge={author.contact_id ? tiers[author.contact_id] : null} />
     </>
   );

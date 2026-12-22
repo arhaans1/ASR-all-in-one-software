@@ -141,9 +141,9 @@ Replies to built-in emails come back into the contact's conversation with no cli
 
 ### DNS (where mail.asrmediapro.com is managed)
 
-| Type | Name | Value |
-|---|---|---|
-| MX | `reply.mail.asrmediapro.com` | `10 inbound-smtp.<receiving region>.amazonaws.com` |
+| Type | Name | Priority | Value |
+|---|---|---|---|
+| MX | `reply.mail.asrmediapro.com` | 10 | `inbound-smtp.<receiving region>.amazonaws.com` |
 
 Use a region that supports SES email receiving. Check *Email receiving endpoints* in the [SES endpoints list](https://docs.aws.amazon.com/general/latest/gr/ses.html). If ap-south-1 isn't listed, use us-east-1 for receiving only; sending stays in ap-south-1.
 
@@ -173,8 +173,8 @@ An agency or client account that sends from its own domain can also get replies 
 `set_agency_email_domain_replies`) does this:
 
 1. The app adds the identity `reply.<domain>` to Amazon SES in the receiving region (`AWS_SES_INBOUND_REGION`, else
-   `AWS_SES_REGION`) with Easy DKIM, and shows its records under **Replies**: an MX on `reply.<domain>` with value
-   `10 inbound-smtp.<region>.amazonaws.com`, and 3 DKIM CNAMEs `<token>._domainkey.reply.<domain>`. The domain's own MX
+   `AWS_SES_REGION`) with Easy DKIM, and shows its records under **Replies**: an MX on `reply.<domain>` with priority 10 and
+   value `inbound-smtp.<region>.amazonaws.com`, and 3 DKIM CNAMEs `<token>._domainkey.reply.<domain>`. The domain's own MX
    records (its normal mailbox) don't change.
 2. "Verify now" and the jobs tick (every 10 minutes while pending, then daily; `app.reply_domains_to_check`) mark it
    verified once SES reports DKIM success and a DNS lookup shows the MX pointing at SES receiving.

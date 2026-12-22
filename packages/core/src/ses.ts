@@ -228,7 +228,8 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
 
 // ── DNS records to show the client ──────────────────────────────────────────────────────
 
-export type SesDnsRecord = { purpose: string; type: "CNAME" | "MX" | "TXT"; name: string; value: string; required: boolean };
+/** One DNS record to add. `priority` is set on MX records only; DNS providers take it in a field of its own. */
+export type SesDnsRecord = { purpose: string; type: "CNAME" | "MX" | "TXT"; name: string; priority?: number; value: string; required: boolean };
 
 export const mailFromFor = (domain: string) => `bounce.${domain}`;
 
@@ -236,7 +237,7 @@ export const mailFromFor = (domain: string) => `bounce.${domain}`;
 export function domainDnsRecords(domain: string, dkimTokens: string[], region: string, mailFromDomain: string | null = mailFromFor(domain)): SesDnsRecord[] {
   const records: SesDnsRecord[] = dkimTokens.map((t) => ({ purpose: "DKIM", type: "CNAME", name: `${t}._domainkey.${domain}`, value: `${t}.dkim.amazonses.com`, required: true }));
   if (mailFromDomain) {
-    records.push({ purpose: "MAIL FROM", type: "MX", name: mailFromDomain, value: `10 feedback-smtp.${region}.amazonses.com`, required: false });
+    records.push({ purpose: "MAIL FROM", type: "MX", name: mailFromDomain, priority: 10, value: `feedback-smtp.${region}.amazonses.com`, required: false });
     records.push({ purpose: "SPF", type: "TXT", name: mailFromDomain, value: "v=spf1 include:amazonses.com ~all", required: false });
   }
   records.push({ purpose: "DMARC", type: "TXT", name: `_dmarc.${domain}`, value: "v=DMARC1; p=none;", required: false });
@@ -253,7 +254,7 @@ export const replySubdomain = (domain: string) => `reply.${domain}`;
 export function replyDnsRecords(domain: string, dkimTokens: string[], receivingRegion: string): SesDnsRecord[] {
   const reply = replySubdomain(domain);
   return [
-    { purpose: "Replies (MX)", type: "MX", name: reply, value: `10 inbound-smtp.${receivingRegion}.amazonaws.com`, required: true },
+    { purpose: "Replies (MX)", type: "MX", name: reply, priority: 10, value: `inbound-smtp.${receivingRegion}.amazonaws.com`, required: true },
     ...dkimTokens.map((t): SesDnsRecord => ({ purpose: "Replies (DKIM)", type: "CNAME", name: `${t}._domainkey.${reply}`, value: `${t}.dkim.amazonses.com`, required: true })),
   ];
 }

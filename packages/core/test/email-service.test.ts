@@ -188,7 +188,7 @@ describe("SES API client", () => {
     const r = domainDnsRecords("smile.in", ["a1"], "ap-south-1", "bounce.smile.in");
     expect(r).toEqual([
       { purpose: "DKIM", type: "CNAME", name: "a1._domainkey.smile.in", value: "a1.dkim.amazonses.com", required: true },
-      { purpose: "MAIL FROM", type: "MX", name: "bounce.smile.in", value: "10 feedback-smtp.ap-south-1.amazonses.com", required: false },
+      { purpose: "MAIL FROM", type: "MX", name: "bounce.smile.in", priority: 10, value: "feedback-smtp.ap-south-1.amazonses.com", required: false },
       { purpose: "SPF", type: "TXT", name: "bounce.smile.in", value: "v=spf1 include:amazonses.com ~all", required: false },
       { purpose: "DMARC", type: "TXT", name: "_dmarc.smile.in", value: "v=DMARC1; p=none;", required: false },
     ]);

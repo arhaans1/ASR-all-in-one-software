@@ -266,7 +266,7 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_community_badge",
-    "Changes a badge. Members who hold it keep it.",
+    "Changes a badge. Members who hold it keep it. A description, icon, colour or picture you leave out stays as it is; null clears it.",
     { ...subArg, ...portalArg, badge_id: z.uuid(), ...badgeShape },
     async ({ sub_account_id, portal_id, badge_id, ...b }) => run(sub_account_id, portal_id, (tx, s) => saveBadge(tx, s, { ...badgeIn(b), id: badge_id })),
   );

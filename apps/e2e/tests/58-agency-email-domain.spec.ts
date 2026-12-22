@@ -20,6 +20,7 @@ test("agency email sending: add and verify a domain, use it for every client acc
   const card = page.locator("div.rounded-lg.border").filter({ hasText: domain }).filter({ has: page.getByRole("button", { name: "Remove" }) });
   await expect(card.getByText("Waiting for DNS")).toBeVisible();
   await expect(card.getByRole("columnheader", { name: "Name / host" })).toBeVisible();
+  await expect(card.getByRole("columnheader", { name: "Priority" })).toBeVisible();
 
   // The same domain twice is refused.
   await page.getByLabel("Add a domain").fill(domain.toUpperCase());
