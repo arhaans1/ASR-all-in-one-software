@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // add_domain / verify_domain / attach_domain with the database and Vercel calls replaced: the DNS records to set,
-// registering for HTTPS outside the transaction, the funnel's first page as home, SSL from an HTTPS probe, admin-only.
+// registering for HTTPS outside the transaction, the funnel's first page as home, the SSL state from that check, admin-only.
 vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
 type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null; purpose: string };
 let domains: D[] = [];
 let robots: string | null = null;
 let site: { notFoundPageId: string | null; faviconUrl: string | null } = { notFoundPageId: null, faviconUrl: null };
-let vercel: { status: "pending" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]; missing?: true } | null = null;
+let vercel: { status: "pending" | "issuing_ssl" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]} | null = null;
 const PAGE = "66666666-6666-4666-8666-666666666666";
 const FUNNEL = "77777777-7777-4777-8777-777777777777";
 vi.mock("@asr/core", async (importOriginal) => {
@@ -23,8 +23,8 @@ vi.mock("@asr/core", async (importOriginal) => {
       domains.push({ id: "d1", hostname: host, status: "pending", statusDetail: null, verification: [], checkedAt: null, homePageId: home, homePageTitle: null, purpose });
       return { id: "d1", hostname: host };
     },
-    addDomainToVercel: async (host: string) => (calls.push(["vercel_add", host]), vercel),
-    checkDomainOnVercel: async (host: string) => (calls.push(["vercel_check", host]), vercel),
+    connectClientDomain: async (_run: unknown, host: string) => (calls.push(["vercel_add", host]), vercel),
+    checkClientDomain: async (_run: unknown, d: { hostname: string }) => (calls.push(["vercel_check", d.hostname]), vercel),
     setDomainStatus: async (_tx: unknown, _s: string, id: string, check: { status: string; detail: string | null; records: unknown }) => {
       calls.push(["status", id, check.status]);
       Object.assign(domains.find((d) => d.id === id)!, { status: check.status, statusDetail: check.detail, verification: check.records });
@@ -43,7 +43,7 @@ vi.mock("@asr/core", async (importOriginal) => {
       domains = domains.filter((x) => x.id !== id);
       return d ? { hostname: d.hostname } : null;
     },
-    removeDomainFromVercel: async (host: string) => void calls.push(["vercel_remove", host]),
+    disconnectClientDomain: async (_run: unknown, host: string) => void calls.push(["vercel_remove", host]),
     getRobotsTxt: async () => robots,
     getDomainSiteSettings: async () => ({ robotsTxt: robots, notFoundPageId: site.notFoundPageId, faviconUrl: site.faviconUrl }),
     setDomainSiteSettings: async (_tx: unknown, _s: string, id: string, input: { notFoundPageId?: string | null; faviconUrl?: string | null }) => {
@@ -58,7 +58,6 @@ vi.mock("@asr/core", async (importOriginal) => {
 
 const { domainTools } = await import("../src/lib/mcp/tools-domains");
 const SUB = "33333333-2222-4333-8444-555555555555";
-let httpsOk = false;
 
 function setup(level: string, modules = ["funnels"]) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
@@ -70,7 +69,7 @@ function setup(level: string, modules = ["funnels"]) {
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
-  domainTools(tool, ctx as never, { https: async () => httpsOk });
+  domainTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
 }
 
@@ -80,7 +79,6 @@ describe("MCP domain tools", () => {
     domains = [];
     robots = null;
     site = { notFoundPageId: null, faviconUrl: null };
-    httpsOk = false;
     vercel = { status: "pending", detail: "Add the TXT record below to prove you own this domain.", records: [{ type: "TXT", name: "_vercel", value: "vc-domain-verify=abc" }] };
   });
 
@@ -105,25 +103,22 @@ describe("MCP domain tools", () => {
   it("a root domain gets an A record; adding it again returns it and checks it instead", async () => {
     vercel = { status: "pending", detail: null, records: [] };
     const add = setup("admin")("add_domain");
-    expect(await add({ hostname: "example.com", home_page_id: PAGE })).toMatchObject({ dnsRecords: [{ type: "A", name: "@", value: "76.76.21.21", fqdn: "example.com" }] });
+    expect(await add({ hostname: "example.com", home_page_id: PAGE })).toMatchObject({ www: "www.example.com", dnsRecords: [{ type: "A", name: "@", value: "76.76.21.21", fqdn: "example.com" }] });
     calls.length = 0;
     vercel = { status: "active", detail: null, records: [] };
     expect(await add({ hostname: "EXAMPLE.com" })).toMatchObject({ created: false, homeSet: false, status: "active", dnsRecords: [] });
     expect(calls).toEqual([["vercel_check", "example.com"], ["status", "d1", "active"]]);
   });
 
-  it("verify_domain reports DNS and SSL; a domain missing from the host is added again", async () => {
+  it("verify_domain reports DNS and SSL, with nothing left to add at the registrar while the certificate is issued", async () => {
     await setup("admin")("add_domain")({ hostname: "go.example.com" });
     calls.length = 0;
     const verify = setup("admin")("verify_domain");
     expect(await verify({ hostname: "go.example.com" })).toMatchObject({ status: "pending", dns: "waiting", ssl: "pending" });
+    vercel = { status: "issuing_ssl", detail: "DNS is verified.", records: [] };
+    expect(await verify({ domain_id: "d1" })).toMatchObject({ status: "issuing_ssl", detail: "DNS is verified.", dns: "configured", ssl: "pending", dnsRecords: [] });
     vercel = { status: "active", detail: null, records: [] };
-    httpsOk = true;
     expect(await verify({ domain_id: "d1" })).toMatchObject({ status: "active", dns: "configured", ssl: "active", dnsRecords: [] });
-    calls.length = 0;
-    vercel = { status: "error", detail: "missing", records: [], missing: true };
-    await verify({ domain_id: "d1" });
-    expect(calls.map((c) => c[0])).toEqual(["vercel_check", "vercel_add", "status"]);
     await expect(verify({ hostname: "other.example.com" })).rejects.toThrow("isn't connected to this client account");
   });
 

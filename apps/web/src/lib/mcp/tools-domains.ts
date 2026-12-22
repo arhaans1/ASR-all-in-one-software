@@ -3,9 +3,11 @@ import {
   addDomain,
   canManage,
   visibleModules,
-  addDomainToVercel,
-  checkDomainOnVercel,
+  checkClientDomain,
+  connectClientDomain,
+  disconnectClientDomain,
   dnsRecordsFor,
+  domainDnsReady,
   getFunnel,
   getPage,
   getDomainSiteSettings,
@@ -15,7 +17,6 @@ import {
   normalizeHostname,
   registrableDomain,
   removeDomain,
-  removeDomainFromVercel,
   removeRedirect,
   robotsTxt,
   saveRedirect,
@@ -25,6 +26,7 @@ import {
   setRobotsTxt,
   UserFacingError,
   vercelDomainsConfigured,
+  wwwCompanion,
   type DnsRecord,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
@@ -36,24 +38,12 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 const ADMIN_ONLY = "Only admins can manage domains.";
 type Domain = Awaited<ReturnType<typeof listDomains>>[number];
 
-/** Whether HTTPS answers on the domain (the certificate is issued once DNS points here). */
-async function httpsWorks(hostname: string, f: typeof fetch = fetch): Promise<boolean> {
-  try {
-    await f(`https://${hostname}/`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(5000) });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Custom domains as tools, like Pages & websites → Domains: add a domain (registered with the host for automatic
  * HTTPS), the exact DNS records to set at the registrar, a DNS and SSL check, and which page or funnel opens at
  * the root. Admin-only with Pages & websites (domains_write is can_manage_sub_account); runs as the person.
  */
-export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname: string) => Promise<boolean> } = {}) {
-  const https = deps.https ?? httpsWorks;
-
+export function domainTools(tool: ToolFn, ctx: McpCtx) {
   async function admin(subAccountId?: string) {
     const a = await ctx.account(subAccountId);
     requireModuleAccess(a, "funnels", { admin: ADMIN_ONLY });
@@ -80,8 +70,8 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
     return d;
   }
 
-  function out(d: Domain, extra: { ssl?: "active" | "pending" } = {}) {
-    const records = d.status === "active" ? [] : dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []);
+  function out(d: Domain) {
+    const records = domainDnsReady(d.status) ? [] : dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []);
     return {
       id: d.id,
       hostname: d.hostname,
@@ -91,8 +81,10 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
       registrableDomain: registrableDomain(d.hostname),
       // "name" is relative to the registrable domain, as registrars ask for it ("@" = the domain itself).
       dnsRecords: records.map((r) => ({ ...r, fqdn: r.name === "@" ? registrableDomain(d.hostname) : `${r.name}.${registrableDomain(d.hostname)}` })),
-      dns: d.status === "active" ? "configured" : "waiting",
-      ...(extra.ssl ? { ssl: extra.ssl } : {}),
+      dns: domainDnsReady(d.status) ? "configured" : "waiting",
+      ssl: d.status === "active" ? "active" : "pending",
+      // Set up with a root domain; it redirects there once www points to the root domain or cname.vercel-dns.com.
+      ...(vercelDomainsConfigured() && wwwCompanion(d.hostname) ? { www: wwwCompanion(d.hostname) } : {}),
       purpose: d.purpose,
       ...(d.purpose === "portal" ? { portalId: d.portalId } : { homePageId: d.homePageId, homePage: d.homePageTitle }),
       url: `https://${d.hostname}/`,
@@ -117,15 +109,13 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
   }
 
   async function check(sub: string, d: Domain) {
-    const result = await checkDomainOnVercel(d.hostname);
-    // A domain missing from the hosting project (e.g. the host was down when it was added) is added again.
-    const final = result?.missing ? await addDomainToVercel(d.hostname) : result;
-    if (final) await ctx.as((tx) => setDomainStatus(tx, sub, d.id, final));
+    const result = await checkClientDomain(ctx.as, d);
+    if (result) await ctx.as((tx) => setDomainStatus(tx, sub, d.id, result));
   }
 
   tool(
     "add_domain",
-    "Connect a domain or subdomain (e.g. offers.example.com) to a client account and, optionally, choose the page or funnel that opens at its root. purpose \"portal\" (e.g. learn.example.com) serves a community's member portal (courses and community) at the domain instead of pages: one per community (portal_id, from list_member_portals; the first community when left out), no home page. Returns the exact DNS records to set at the registrar (type, name, value), the status, and the live link. Idempotent: a domain already in this account is returned (and checked again). Then call verify_domain until status is active.",
+    "Connect a domain or subdomain (e.g. offers.example.com) to a client account and, optionally, choose the page or funnel that opens at its root. purpose \"portal\" (e.g. learn.example.com) serves a community's member portal (courses and community) at the domain instead of pages: one per community (portal_id, from list_member_portals; the first community when left out), no home page. Returns the exact DNS records to set at the registrar (type, name, value), the status, and the live link. A root domain (example.com) also gets www.example.com, redirecting to it. Idempotent: a domain already in this account is returned (and checked again). Then call verify_domain until status is active.",
     {
       ...subArg,
       hostname: z.string().min(3).max(253),
@@ -152,7 +142,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
         return { existing: null, id: (await addDomain(tx, { ...a.scope, portalId }, host, home ?? null, purpose)).id, home };
       });
       // Register with the host for automatic HTTPS, outside the database transaction (as the app does).
-      const registered = existing ? null : await addDomainToVercel(host);
+      const registered = existing ? null : await connectClientDomain(ctx.as, host);
       if (registered) await ctx.as((tx) => setDomainStatus(tx, sub, id, registered));
       else if (existing && existing.status !== "active") await check(sub, existing);
       const d = await ctx.as((tx) => find(tx, sub, { domain_id: id }));
@@ -162,7 +152,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
 
   tool(
     "verify_domain",
-    "Check a connected domain now: whether its DNS records are in place (status active) and whether HTTPS works yet (ssl). Returns any DNS records still missing.",
+    "Check a connected domain now: status pending (waiting for DNS), issuing_ssl (DNS is verified, the SSL certificate usually takes 1–5 minutes) or active (DNS and HTTPS both work). Returns any DNS records still missing.",
     { ...subArg, domain_id: z.uuid().optional(), hostname: z.string().max(253).optional() },
     async ({ sub_account_id, domain_id, hostname }) => {
       const a = await adminAny(sub_account_id);
@@ -170,7 +160,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
       const before = await ctx.as((tx) => find(tx, sub, { domain_id, hostname }));
       await check(sub, before);
       const d = await ctx.as((tx) => find(tx, sub, { domain_id: before.id }));
-      return out(d, { ssl: d.status === "active" && (await https(d.hostname)) ? "active" : "pending" });
+      return out(d);
     },
   );
 
@@ -312,7 +302,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
       });
       if (!removed) throw new UserFacingError("Your role doesn't allow removing this domain.");
       // Released at the host after the database change (as the app does).
-      await removeDomainFromVercel(removed.hostname);
+      await disconnectClientDomain(ctx.as, removed.hostname);
       return { ok: true, removed: removed.hostname };
     },
     { destructive: true },

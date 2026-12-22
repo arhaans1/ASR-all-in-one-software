@@ -1,6 +1,6 @@
 "use server";
 
-import { addDomain, addDomainToVercel, checkDomainOnVercel, listDomains, portalRouteTag, removeDomain, removeDomainFromVercel, setDomainStatus, setPortalSlug, UserFacingError } from "@asr/core";
+import { addDomain, checkClientDomain, connectClientDomain, disconnectClientDomain, domainDnsReady, listDomains, portalRouteTag, removeDomain, setDomainStatus, setPortalSlug, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { purgePublicCache } from "@/lib/public-cache";
@@ -29,10 +29,10 @@ export async function addPortalDomainAction(subAccountId: string, _: ActionState
     // For the community being worked on (docs/MULTI-PORTAL.md "In the CRM").
     const added = await asUser((tx) => addDomain(tx, { agencyId: ctx.agency.id, subAccountId, portalId: ctx.portal.id }, formText(form, "hostname"), null, "portal"));
     // Registered with the host for automatic HTTPS, outside the database transaction (as Pages → Domains does).
-    const check = await addDomainToVercel(added.hostname);
+    const check = await connectClientDomain(asUser, added.hostname);
     if (check) await asUser((tx) => setDomainStatus(tx, subAccountId, added.id, check));
     revalidatePath(path(subAccountId));
-    return { message: `${added.hostname} added. Now add the DNS record shown.` };
+    return { message: check && domainDnsReady(check.status) ? `${added.hostname} added. ${check.detail ?? "It's connected."}` : `${added.hostname} added. Now add the DNS record shown.` };
   });
 }
 
@@ -41,9 +41,7 @@ export async function checkPortalDomainAction(subAccountId: string, domainId: st
     await admin(subAccountId);
     const d = await portalDomain(subAccountId, domainId);
     if (!d) return;
-    const first = await checkDomainOnVercel(d.hostname);
-    // Missing from the hosting project (the host was down when it was added, say): added again.
-    const check = first?.missing ? await addDomainToVercel(d.hostname) : first;
+    const check = await checkClientDomain(asUser, d);
     if (!check) return { message: "Automatic checks aren't set up yet; the domain works once its DNS record is in place." };
     await asUser((tx) => setDomainStatus(tx, subAccountId, domainId, check));
     revalidatePath(path(subAccountId));
@@ -56,7 +54,7 @@ export async function removePortalDomainAction(subAccountId: string, domainId: s
     await admin(subAccountId);
     if (!(await portalDomain(subAccountId, domainId))) return;
     const removed = await asUser((tx) => removeDomain(tx, subAccountId, domainId));
-    if (removed) await removeDomainFromVercel(removed.hostname);
+    if (removed) await disconnectClientDomain(asUser, removed.hostname);
     revalidatePath(path(subAccountId));
   });
 }

@@ -1416,6 +1416,21 @@ page of the same kind (B), at A's own web address. Page editor → **More → A/
   forms keep the visitor id only on new contacts); headless forms (ROADMAP 8b) will count like built-in forms.
 
 
+## Connecting a domain
+
+`packages/core/src/vercel-domains.ts`, for site, funnel and portal domains alike (`connectClientDomain`,
+`checkClientDomain`, `disconnectClientDomain`; agencies' app domains use the plain Vercel steps):
+
+- **Status** (`domains.status`): `pending` (Waiting for DNS) → `issuing_ssl` (Issuing SSL certificate: Vercel has verified the
+  DNS, but `https://<domain>/` doesn't answer with a valid certificate yet) → `active` (Connected). The jobs tick checks the
+  first for a week and the second until HTTPS works, both every 5 minutes, and connected domains daily. Links use a domain
+  only while it's `active`. A timeout doesn't take a connected domain back to `issuing_ssl`; a wrong certificate does.
+- **www.:** a root domain (`isApexDomain`: example.com, example.co.in) also gets `www.<domain>` on the Vercel project as a 308
+  redirect to it, when it's added and again at any later check that finds it missing. It's left alone if it's already on the
+  project, is a domain here itself (`app.hostname_in_use`), or the root domain redirects; if another Vercel project owns it,
+  that's logged. It's removed with the root domain. Adding `www.<domain>` as a domain of its own turns the redirect off; only
+  the account with the root domain (or its agency, as its app domain) can.
+
 ## Sitemap, robots.txt and redirects
 
 Each connected domain (Pages & websites → Domains → **Redirects & SEO**,
