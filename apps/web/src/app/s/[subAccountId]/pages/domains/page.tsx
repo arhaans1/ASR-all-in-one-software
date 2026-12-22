@@ -1,4 +1,4 @@
-import { canManage, dnsRecordsFor, listDomains, listPages, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
+import { canManage, dnsRecordsFor, domainDnsReady, listDomains, listPages, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
 import { ArrowLeft, Globe } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -6,16 +6,12 @@ import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-
 import { CopyText } from "@/components/copy-text";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, Card, CardBody, EmptyState, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
+import { WwwNote } from "@/components/www-note";
+import { domainStatus } from "@/lib/domain-status";
 import { asUser, requireModule } from "@/lib/session";
 import { addDomainAction, checkDomainAction, removeDomainAction, setHomePageAction } from "./actions";
 
 export const metadata = { title: "Domains" };
-
-const STATUS = {
-  active: { label: "Connected", tone: "success" },
-  pending: { label: "Waiting for DNS", tone: "warning" },
-  error: { label: "Problem", tone: "danger" },
-} as const;
 
 export default async function DomainsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -64,8 +60,8 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
       ) : (
         <div className="space-y-4">
           {list.map((d) => {
-            const status = STATUS[d.status as keyof typeof STATUS] ?? STATUS.pending;
-            const records = d.status === "active" ? [] : dnsRecordsFor(d.hostname, d.verification as DnsRecord[]);
+            const status = domainStatus(d.status);
+            const records = domainDnsReady(d.status) ? [] : dnsRecordsFor(d.hostname, d.verification as DnsRecord[]);
             return (
               <Card key={d.id}>
                 <CardBody className="space-y-4">
@@ -128,6 +124,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                         </table>
                       </div>
                       <p className="mt-2 text-xs text-muted">DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically once it's connected.</p>
+                      {automatic ? <WwwNote hostname={d.hostname} /> : null}
                     </div>
                   ) : null}
                   {d.checkedAt ? <p className="text-xs text-subtle">Last checked {formatDate(d.checkedAt)}</p> : null}

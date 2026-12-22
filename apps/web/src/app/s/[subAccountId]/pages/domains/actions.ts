@@ -2,11 +2,12 @@
 
 import {
   addDomain,
-  addDomainToVercel,
-  checkDomainOnVercel,
+  checkClientDomain,
+  connectClientDomain,
+  disconnectClientDomain,
+  domainDnsReady,
   listDomains,
   removeDomain,
-  removeDomainFromVercel,
   removeRedirect,
   saveRedirect,
   setDomainHomePage,
@@ -24,11 +25,11 @@ export async function addDomainAction(subAccountId: string, _: ActionState, form
   return runAction(async () => {
     const ctx = await requireSubAccount(subAccountId);
     const added = await asUser((tx) => addDomain(tx, { agencyId: ctx.agency.id, subAccountId }, formText(form, "hostname"), formText(form, "homePageId") || null));
-    // Register it with the host for automatic HTTPS (outside the database transaction).
-    const check = await addDomainToVercel(added.hostname);
+    // Register it with the host for automatic HTTPS, and www. with a root domain (outside the database transaction).
+    const check = await connectClientDomain(asUser, added.hostname);
     if (check) await asUser((tx) => setDomainStatus(tx, subAccountId, added.id, check));
     revalidatePath(path(subAccountId));
-    return { message: `${added.hostname} added. Now add the DNS record shown.` };
+    return { message: check && domainDnsReady(check.status) ? `${added.hostname} added. ${check.detail ?? "It's connected."}` : `${added.hostname} added. Now add the DNS record shown.` };
   });
 }
 
@@ -37,7 +38,7 @@ export async function checkDomainAction(subAccountId: string, domainId: string, 
     await requireSubAccount(subAccountId);
     const domain = (await asUser((tx) => listDomains(tx, subAccountId))).find((d) => d.id === domainId);
     if (!domain) return;
-    const check = await checkDomainOnVercel(domain.hostname);
+    const check = await checkClientDomain(asUser, domain);
     if (!check) return { message: "Automatic checks aren't set up yet; the domain works once its DNS record is in place." };
     await asUser((tx) => setDomainStatus(tx, subAccountId, domainId, check));
     revalidatePath(path(subAccountId));
@@ -57,7 +58,7 @@ export async function removeDomainAction(subAccountId: string, domainId: string,
   return runAction(async () => {
     await requireSubAccount(subAccountId);
     const removed = await asUser((tx) => removeDomain(tx, subAccountId, domainId));
-    if (removed) await removeDomainFromVercel(removed.hostname);
+    if (removed) await disconnectClientDomain(asUser, removed.hostname);
     revalidatePath(path(subAccountId));
   });
 }

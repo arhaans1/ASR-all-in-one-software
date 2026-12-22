@@ -303,10 +303,12 @@ Show your published pages on your own domain, such as offers.yourclinic.com.
 1. Open **All pages → Domains** and click **Add domain**.
 2. Type the **Domain** and click **Add domain**.
 3. Add the DNS records shown (Type, Name / Host, Value / Points to) where you manage DNS for that domain. A subdomain usually gets a CNAME, a root domain an A record, sometimes with a TXT record to prove ownership.
-4. Click **Check now**, or wait: it's checked automatically. DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically once it's connected.
+4. Click **Check now**, or wait: it's checked automatically. DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically: the domain shows **Issuing SSL certificate** for 1–5 minutes, then **Connected**.
 5. Choose the **Home page** shown at the domain's root. If the domain belongs to a website, pick it on the website's **Domain** tab instead: the root then opens the website's home page. Other published pages open at `https://<domain>/<page-address>`.
 
-Statuses: **Waiting for DNS**, **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
+For a root domain like yourclinic.com, www.yourclinic.com is handled for you: it opens yourclinic.com. If your registrar has no www record yet, add a CNAME named www with the value cname.vercel-dns.com.
+
+Statuses: **Waiting for DNS**, **Issuing SSL certificate** (DNS is verified; wait a few minutes), **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
 
 A domain marked **Member portal** opens your courses and community instead of pages. It's set up under **Courses & Community → Domain** (see [Courses](/help/courses)).
 

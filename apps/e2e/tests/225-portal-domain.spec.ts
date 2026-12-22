@@ -37,6 +37,15 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
   await page.goto(`/s/${subAccountId}/pages/domains`);
   await expect(page.getByText("Member portal", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Home page")).toHaveCount(0);
+  // DNS is verified and the certificate is on its way (docs/FUNNELS.md "Connecting a domain"): both screens say so, with
+  // no DNS records left to add.
+  await db`update domains set status = 'issuing_ssl', status_detail = 'DNS is verified.' where hostname = ${host}`;
+  for (const path of ["pages/domains", "learning/domain"]) {
+    await page.goto(`/s/${subAccountId}/${path}`);
+    await expect(page.getByText("Issuing SSL certificate", { exact: true })).toBeVisible();
+    await expect(page.getByText("DNS is verified.")).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "CNAME" })).toHaveCount(0);
+  }
   // The check would mark it live once DNS is in place; here it's marked by hand.
   await db`update domains set status = 'active' where hostname = ${host}`;
   await page.goto(`/s/${subAccountId}/learning/domain`);

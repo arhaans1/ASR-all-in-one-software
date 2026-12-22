@@ -1,6 +1,6 @@
-import { agencies, type UserTx } from "@asr/db";
-import { eq, sql } from "drizzle-orm";
-import { dnsRecordsFor, normalizeHostname, type DnsRecord } from "./domains";
+import { agencies, subAccounts, type UserTx } from "@asr/db";
+import { and, eq, sql } from "drizzle-orm";
+import { apexOfWww, dnsRecordsFor, normalizeHostname, resolveDomain, type DnsRecord } from "./domains";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 
 /**
@@ -41,6 +41,13 @@ function rethrow(error: unknown): never {
 export async function setAgencyAppDomain(tx: UserTx, agencyId: string, input: string): Promise<string> {
   const hostname = normalizeHostname(input);
   if (appHostnames().has(hostname)) throw new UserFacingError("That's this app's own address. Use a domain of yours, like app.youragency.com.");
+  // www.<root domain> opens a client's root domain (vercel-domains.ts): only that client's own agency can take it.
+  const apex = apexOfWww(hostname);
+  const owner = apex ? await resolveDomain(tx, apex) : null;
+  if (owner) {
+    const [own] = await tx.select({ id: subAccounts.id }).from(subAccounts).where(and(eq(subAccounts.id, owner.subAccountId), eq(subAccounts.agencyId, agencyId)));
+    if (!own) throw new UserFacingError("That domain is already in use.");
+  }
   const patch = { appDomain: hostname, appDomainStatus: "pending", appDomainDetail: null, appDomainRecords: [] };
   try {
     const rows = await tx
