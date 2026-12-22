@@ -5272,6 +5272,13 @@
       "when": 1797930100000,
       "tag": "1498_whatsapp_qr_existing_contacts",
       "breakpoints": true
+    },
+    {
+      "idx": 755,
+      "version": "7",
+      "when": 1797930200000,
+      "tag": "1499_funnel_domain",
+      "breakpoints": true
     }
   ]
 }

@@ -24,7 +24,7 @@ import {
   FUNNEL_PAGE_TYPES,
   funnelStepPageType,
   FUNNEL_TEMPLATES,
-  funnelSettingsSchema,
+  funnelSettingsPatchSchema,
   getAccountBrandKit,
   getBrandKit,
   saveBrandKit,
@@ -56,7 +56,10 @@ import {
   publishFunnel,
   funnelGatewayWarning,
   publishPage,
-  saveFunnelSettings,
+  updateFunnelSettings,
+  setFunnelDomain,
+  renameFunnel,
+  primarySiteDomain,
   resetFunnelAutomations,
   AutomationChangesNeedConfirm,
   setFunnelChecklistItem,
@@ -589,11 +592,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       ...subArg,
       type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).describe("Funnel type (see list_funnel_types)"),
       name: z.string().min(1).max(80).describe("Funnel name, e.g. March masterclass"),
-      settings: funnelSettingsSchema.partial().optional().describe("Optional: eventStart (ISO date-time), timezone (default Asia/Kolkata), room (in_app | zoom | meet), joinLink, whatsappGroupLink, hostName, offerLink, price, resourceLink and sendResourceEmail (lead_gen / lead_magnet), whatsappChannel (qr | api | none)"),
+      settings: funnelSettingsPatchSchema.optional().describe("Optional: eventStart (ISO date-time), timezone (default Asia/Kolkata), room (in_app | zoom | meet), joinLink, whatsappGroupLink, hostName, offerLink, price, resourceLink and sendResourceEmail (lead_gen / lead_magnet), whatsappChannel (qr | api | none)"),
+      domain_id: z.uuid().nullable().optional().describe("The connected site domain the funnel's links use (list_domains: purpose site, status active; a portal domain is refused). Left out or null: automatic"),
     },
-    async ({ sub_account_id, type, name, settings }) => {
+    async ({ sub_account_id, type, name, settings, domain_id }) => {
       const a = await ctx.account(sub_account_id);
-      const created = await ctx.as((tx) => instantiateFunnelTemplate(tx, a.scope, { type, name, settings: settings ?? {} }));
+      const created = await ctx.as((tx) => instantiateFunnelTemplate(tx, a.scope, { type, name, settings: settings ?? {}, domainId: domain_id }));
       const f = await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, created.id));
       return {
         id: created.id,
@@ -683,6 +687,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         steps: f.steps,
         firstPage: f.firstSlug ? `/${f.firstSlug}` : null,
         domain: f.domain,
+        domain_id: f.domainId,
         visitors30d: f.visitors,
         optIns30d: f.optIns,
         optInRate30d: f.visitors ? Math.round((f.optIns / f.visitors) * 1000) / 1000 : null,
@@ -739,11 +744,16 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     { readOnly: true },
   );
 
-  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist. paymentWarning is set when its checkout can't take payments yet (no payment gateway connected, or not the product's).", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
+  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist. domain_id is the site domain picked for its links (null = automatic) and liveDomain the one they use now (null = the app's address). paymentWarning is set when its checkout can't take payments yet (no payment gateway connected, or not the product's).", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
     const a = await ctx.account(sub_account_id);
-    const [f, paymentWarning] = await ctx.as(async (tx) => {
+    const [f, paymentWarning, liveDomain] = await ctx.as(async (tx) => {
       const f = await getFunnel(tx, a.scope.subAccountId, funnel_id);
-      return [f, f ? await funnelGatewayWarning(tx, a.scope.subAccountId, f.assets.productId || f.settings.offerProductId).catch(() => null) : null] as const;
+      const domains = f ? await listDomains(tx, a.scope.subAccountId).catch(() => []) : [];
+      return [
+        f,
+        f ? await funnelGatewayWarning(tx, a.scope.subAccountId, f.assets.productId || f.settings.offerProductId).catch(() => null) : null,
+        f ? (primarySiteDomain(domains, f.steps.map((s) => s.pageId), f.domainId)?.hostname ?? null) : null,
+      ] as const;
     });
     if (!f) throw new UserFacingError("No funnel with that id.");
     return {
@@ -752,6 +762,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       name: f.name,
       type: f.type,
       status: f.status,
+      domain_id: f.domainId,
+      liveDomain,
       settings: f.settings,
       mergeFields: f.merge,
       steps: f.steps.map((s) => ({ id: s.id, key: s.key, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug, url: s.url, liveUrl: s.slug ? urls(a.scope.subAccountId).live(s.slug) : null })),
@@ -809,27 +821,34 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_funnel",
-    "Change a funnel's settings (admins): only what's passed changes, e.g. eventStart, timezone, room, joinLink, whatsappGroupLink, hostName, offerLink, price, offerProductId (the product its checkout sells), calendarId (its booking calendar), whatsappChannel. The linked webinar, custom values and form redirects follow. The funnel's automations are only re-pointed: a new calendar or product changes just their triggers and “before the call” waits, a new WhatsApp channel just the channel on their WhatsApp steps; copy, waits, deal names, tags, extra steps and automations added by hand stay. When that would add, remove or change steps in a way that needs an OK (e.g. QR → API WhatsApp, WhatsApp turned off), nothing is saved and needsConfirmation lists them: show the user and call again with confirm_automation_changes: true only once they agree. automations.notUpdated lists automations left as they are (check them by hand). The room and the lead gen delivery email can't change while the funnel is live. To build the automations again from the template, use reset_funnel_automations. Tracking is set with set_tracking. Also ticks setup checklist items by key (get_funnel → checklist[].key).",
+    "Change a funnel (admins): its name, the site domain its links use (domain_id; null = automatic) and its settings. Only what's passed changes; everything left out keeps its saved value. Settings: e.g. eventStart, timezone, room, joinLink, whatsappGroupLink, hostName, offerLink, price, offerProductId (the product its checkout sells), calendarId (its booking calendar), whatsappChannel. The linked webinar, custom values and form redirects follow. The funnel's automations are only re-pointed: a new calendar or product changes just their triggers and “before the call” waits, a new WhatsApp channel just the channel on their WhatsApp steps; copy, waits, deal names, tags, extra steps and automations added by hand stay. When that would add, remove or change steps in a way that needs an OK (e.g. QR → API WhatsApp, WhatsApp turned off), nothing is saved and needsConfirmation lists them: show the user and call again with confirm_automation_changes: true only once they agree. automations.notUpdated lists automations left as they are (check them by hand). The room and the lead gen delivery email can't change while the funnel is live. To build the automations again from the template, use reset_funnel_automations. Tracking is set with set_tracking. Also ticks setup checklist items by key (get_funnel → checklist[].key).",
     {
       ...subArg,
       funnel_id: z.uuid(),
-      settings: funnelSettingsSchema.omit({ metaDatasetId: true, headCode: true, bodyCode: true, autoEvents: true }).partial().optional(),
+      name: z.string().trim().min(1).max(80).optional().describe("New funnel name"),
+      domain_id: z.uuid().nullable().optional().describe("The connected site domain the funnel's links use (list_domains: purpose site, status active; a portal domain is refused). null: automatic"),
+      settings: funnelSettingsPatchSchema.omit({ metaDatasetId: true, headCode: true, bodyCode: true, autoEvents: true }).optional().describe("Only the settings to change"),
       checklist: z.array(z.object({ key: z.string().min(1).max(80), done: z.boolean() })).max(50).optional().describe("Manual checklist items to tick or untick"),
       confirm_automation_changes: z.boolean().optional().describe("Only after the user agreed to the automation changes a previous call listed in needsConfirmation"),
     },
-    async ({ sub_account_id, funnel_id, settings, checklist, confirm_automation_changes }) => {
+    async ({ sub_account_id, funnel_id, name, domain_id, settings, checklist, confirm_automation_changes }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
       try {
-        return await ctx.as(async (tx) => {
+        const result = await ctx.as(async (tx) => {
           const f = await getFunnel(tx, sub, funnel_id);
           if (!f) throw new UserFacingError("No funnel with that id.");
-          const saved = settings && Object.keys(settings).length ? await saveFunnelSettings(tx, a.scope, funnel_id, { ...f.settings, ...settings }, { confirmAutomationChanges: !!confirm_automation_changes }) : null;
+          if (name !== undefined) await renameFunnel(tx, sub, funnel_id, name);
+          if (domain_id !== undefined) await setFunnelDomain(tx, sub, funnel_id, domain_id);
+          const saved = settings && Object.keys(settings).length ? await updateFunnelSettings(tx, a.scope, funnel_id, settings, { confirmAutomationChanges: !!confirm_automation_changes }) : null;
           for (const c of checklist ?? []) await setFunnelChecklistItem(tx, sub, funnel_id, c.key, c.done);
           const next = (await getFunnel(tx, sub, funnel_id))!;
-          return { id: next.id, status: next.status, settings: next.settings, checklist: next.checklist.map((c) => ({ key: c.key, item: c.label, done: c.done })), url: funnelUrl(sub, funnel_id), ...(saved ? { automations: saved.automations } : {}) };
+          return { id: next.id, name: next.name, status: next.status, domain_id: next.domainId, settings: next.settings, checklist: next.checklist.map((c) => ({ key: c.key, item: c.label, done: c.done })), url: funnelUrl(sub, funnel_id), ...(saved ? { automations: saved.automations } : {}) };
         });
+        // Published pages link to the next step on the funnel's domain.
+        if (domain_id !== undefined) purgeAccountPages(sub);
+        return result;
       } catch (error) {
         if (!(error instanceof AutomationChangesNeedConfirm)) throw error;
         return { saved: false, needsConfirmation: true, automationChanges: error.changes, note: `${error.message} Nothing was saved. Show these to the user; call again with confirm_automation_changes: true only if they agree.` };
@@ -994,6 +1013,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const f = await getFunnel(tx, sub, funnelId);
       if (!f) throw new UserFacingError("No funnel with that id.");
       const live = await listDomains(tx, sub).then((ds) => siteDomains(ds).filter((d) => d.status === "active"));
+      // The domain picked for the funnel first.
+      live.sort((x, y) => Number(y.id === f.domainId) - Number(x.id === f.domainId));
       return {
         funnel: { id: f.id, name: f.name, status: f.status },
         steps: f.steps.map((s, i) => ({

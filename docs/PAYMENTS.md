@@ -67,7 +67,7 @@ The provider sends the buyer back to `/pay/return`, usually on the app's address
 
 - **On the funnel's own domain.** The product's redirect (its thank-you page, a Paid VSL's watch page, a booking's next
   step) opens on the domain the buyer paid on when it's the account's, else on the page's live domain
-  (`app.page_live_host`: the page's website's domain, else one whose home page is this page or a page of the same
+  (`app.page_live_host`: the domain picked for its funnel (docs/FUNNELS.md "A funnel's domain"), else the page's website's domain, else one whose home page is this page or a page of the same
   funnel, else the account's oldest active site domain that isn't another website's; only published pages). No domain:
   the app's address, as before.
 - **The same person.** A page of the account gets the signed contact link (`asr_c`, `contact-links.ts`, 30 days). Its
