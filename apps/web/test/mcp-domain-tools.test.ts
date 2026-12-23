@@ -139,7 +139,7 @@ describe("MCP domain tools", () => {
     expect(out).toMatchObject({ created: true, purpose: "portal", url: "https://learn.example.com/" });
     expect(out).not.toHaveProperty("homePageId");
     await expect(add({ hostname: "learn2.example.com", purpose: "portal", home_page_id: PAGE })).rejects.toThrow("leave out home_page_id");
-    await expect(add({ hostname: "learn.example.com" })).rejects.toThrow("Pages & websites isn't turned on");
+    await expect(add({ hostname: "learn.example.com" })).rejects.toThrow("Pages, Funnels & Forms isn't turned on");
     await expect(setup("admin")("add_domain")({ hostname: "learn.example.com" })).rejects.toThrow("already connected here as a portal domain");
     expect(await setup("admin", ["community"])("list_domains")({})).toMatchObject([{ hostname: "learn.example.com", purpose: "portal" }]);
     await expect(setup("user", ["courses"])("add_domain")({ hostname: "x.example.com", purpose: "portal" })).rejects.toThrow("Only admins can manage domains.");

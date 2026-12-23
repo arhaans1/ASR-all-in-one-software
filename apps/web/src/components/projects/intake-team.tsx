@@ -153,7 +153,7 @@ export function SendFormLink({
 }) {
   const [userId, setUserId] = useState(recipients[0]?.userId ?? "");
   const [pending, start] = useTransition();
-  if (!recipients.length) return <p className="text-xs text-muted">Invite the client from Team (with Client onboarding) to email them a sign-in link to the form.</p>;
+  if (!recipients.length) return <p className="text-xs text-muted">Invite the client from Team (with Onboarding) to email them a sign-in link to the form.</p>;
   return (
     <div className="space-y-2">
       {recipients.length > 1 ? (

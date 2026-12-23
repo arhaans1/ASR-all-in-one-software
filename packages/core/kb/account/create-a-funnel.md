@@ -9,7 +9,7 @@ There are three ways to create a new funnel (a sales funnel, webinar funnel, lan
 them: for example, let an AI app build the funnel, then fine-tune its pages yourself in the page builder.
 
 Creating funnels is for the account's owner and admins and your agency's team (a funnel also creates automations and
-custom values). The account's plan must include **Pages & websites**, and it limits how many funnels each client
+custom values). The account's plan must include **Pages, Funnels & Forms**, and it limits how many funnels each client
 account can have.
 
 ## 1. Ask your AI app to build it (MCP)
@@ -76,7 +76,7 @@ Every page, in a funnel or on its own, opens in the visual page builder:
    **Phone preview**.
 6. Click **Publish** (or **Update live page**) to put your changes live.
 
-Prefer your own HTML? On **Pages & websites** click **New HTML page** and paste the whole page.
+Prefer your own HTML? On **All pages** click **New HTML page** and paste the whole page.
 
 ## Which way should I use?
 

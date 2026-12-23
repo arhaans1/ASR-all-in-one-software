@@ -257,7 +257,7 @@ describe("Account settings tools", () => {
 
 describe("Client onboarding tools", () => {
   it("need Client onboarding", async () => {
-    await expect(setup({ modules: ["contacts"] })("get_onboarding_form")({ sub_account_id: SUB })).rejects.toThrow(/Client onboarding isn't turned on/);
+    await expect(setup({ modules: ["contacts"] })("get_onboarding_form")({ sub_account_id: SUB })).rejects.toThrow(/Onboarding isn't turned on/);
   });
 
   it("show the questions with answers but never a secret, and save a section like the form", async () => {
@@ -278,7 +278,7 @@ describe("Client onboarding tools", () => {
 describe("Project and intake tools (team side)", () => {
   it("refuse the client side and people without Projects", async () => {
     await expect(setup({ agencyMember: false })("apply_intake_gst_details")({ sub_account_id: SUB })).rejects.toThrow(/Only your agency's team/);
-    await expect(setup({ modules: ["onboarding"] })("apply_project_template")({ sub_account_id: SUB, project_id: PROJECT, template: "vsl_call", replace: false })).rejects.toThrow(/Projects isn't turned on/);
+    await expect(setup({ modules: ["onboarding"] })("apply_project_template")({ sub_account_id: SUB, project_id: PROJECT, template: "vsl_call", replace: false })).rejects.toThrow(/Project overview isn't turned on/);
     expect(calls).toEqual([]);
   });
 

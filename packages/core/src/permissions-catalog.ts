@@ -33,31 +33,31 @@ const sub = (module: string, action: string, label: string, flags?: { sensitive?
 const agency = (module: string, action: string, label: string, flags?: { sensitive?: boolean; superadminOnly?: boolean }) => p("agency", module, action, label, flags);
 const platform = (module: string, action: string, label: string) => p("platform", module, action, label, { sensitive: true });
 
-/** Sub-account modules, in menu order, with their display names. */
+/** Sub-account modules, in menu order, with their display names: the same as MODULES (modules.ts), plus those that aren't modules there. */
 export const SUB_ACCOUNT_MODULES = {
   dashboard: "Dashboard",
   contacts: "Contacts",
   opportunities: "Opportunities",
-  conversations: "Conversations and broadcasts",
+  conversations: "Conversations & Broadcasts",
   calendars: "Calendars",
-  funnels: "Pages, funnels and forms",
+  funnels: "Pages, Funnels & Forms",
   automations: "Automations",
-  payments: "Payments",
-  webinars: "Webinars",
-  reporting: "Reporting",
-  courses: "Courses (memberships)",
-  community: "Community",
-  reputation: "Reputation (reviews)",
   social: "Social planner",
   meta_ads: "Meta Ads",
   google_ads: "Google Ads",
-  onboarding: "Client onboarding",
-  projects: "Projects",
+  webinars: "Webinars",
+  reputation: "Reputation",
+  payments: "Payments",
+  courses: "Courses",
+  community: "Community",
+  project_studio: "Project Studio",
   media: "Library",
-  docs: "Docs",
+  docs: "Docs & sheets (in Library)",
+  reporting: "Reporting",
+  onboarding: "Onboarding",
+  projects: "Project overview",
   settings: "Settings",
   users: "Users",
-  project_studio: "Project Studio",
 } as const;
 export type SubAccountModule = keyof typeof SUB_ACCOUNT_MODULES;
 

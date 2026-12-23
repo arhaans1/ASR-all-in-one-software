@@ -42,7 +42,7 @@ test("onboarding video: shown once to a locked client, then replayable from Onbo
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
-  await inv.getByRole("checkbox", { name: "Client onboarding", exact: true }).check();
+  await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

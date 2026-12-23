@@ -2,7 +2,7 @@ import { agencyMembers, agencySuperadminKeys, membershipOverrides, memberships, 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, MODULES, PERMISSIONS, SYSTEM_ROLES } from "../src";
+import { createAgency, createSubAccount, MODULES, PERMISSIONS, SUB_ACCOUNT_MODULES, SYSTEM_ROLES } from "../src";
 
 let t: TestDb;
 const u: Record<"ownerA" | "staffA" | "subAdmin" | "subUser" | "ownerB" | "customer" | "platform", string> = {} as never;
@@ -48,6 +48,11 @@ describe("catalog", () => {
     }
     // Every module the app's policies use has a ".view" key.
     for (const m of MODULES) expect(PERMISSIONS.some((p) => p.key === `${m.key}.view`), m.key).toBe(true);
+  });
+
+  it("the invite's modules and the permission groups have the same names, in the same order", () => {
+    const others = ["dashboard", "media", "settings", "users"]; // Groups that aren't modules of their own.
+    expect(Object.entries(SUB_ACCOUNT_MODULES).filter(([key]) => !others.includes(key))).toEqual(MODULES.map((m) => [m.key, m.label]));
   });
 });
 

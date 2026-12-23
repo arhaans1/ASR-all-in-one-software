@@ -132,7 +132,7 @@ describe("MCP broadcast tools", () => {
   });
 
   it("needs Conversations", async () => {
-    await expect(setup(["contacts"])("get_broadcast")({ broadcast_id: BC })).rejects.toThrow(/Conversations isn't turned on/);
-    await expect(setup(["contacts"])("send_broadcast")({ broadcast_id: BC })).rejects.toThrow(/Conversations isn't turned on/);
+    await expect(setup(["contacts"])("get_broadcast")({ broadcast_id: BC })).rejects.toThrow(/Conversations & Broadcasts isn't turned on/);
+    await expect(setup(["contacts"])("send_broadcast")({ broadcast_id: BC })).rejects.toThrow(/Conversations & Broadcasts isn't turned on/);
   });
 });

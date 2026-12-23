@@ -9,6 +9,7 @@ import {
   MODULES,
   onboardingLockHref,
   modulePath,
+  type ModuleKey,
   PAUSE_REASONS,
   visibleModules,
 } from "@asr/core";
@@ -64,6 +65,11 @@ const NAV_GROUPS = [
   { label: "Sell & teach", icons: ["payments", "courses", "community"] },
   { label: "Workspace", icons: ["team_chat", "project_studio", "media", "docs", "reporting"] },
 ] as const satisfies readonly { label: string; icons: readonly NavIcon[] }[];
+/**
+ * Sidebar items named differently from their module, whose label covers more than this one item: the pages item lists
+ * every page, grouped by funnel and website; Broadcasts is an item of its own; Docs is only listed without the Library.
+ */
+const NAV_LABEL: Partial<Record<ModuleKey, string>> = { funnels: "All pages", conversations: "Conversations", docs: "Docs" };
 function navGroupOf(icon: NavIcon): string {
   return NAV_GROUPS.find((g) => (g.icons as readonly NavIcon[]).includes(icon))?.label ?? "Workspace";
 }
@@ -124,8 +130,7 @@ export default async function SubAccountLayout({
           }] : []),
           ...(m.key === "onboarding" || m.key === "projects" || m.key === "courses" || m.key === "community" || (m.key === "docs" && library) ? [] : [{
             href: `${base}/${modulePath(m.key)}`,
-            // The Pages & websites module's own list is every page, grouped by funnel and website.
-            label: m.key === "funnels" ? "All pages" : m.label,
+            label: NAV_LABEL[m.key] ?? m.label,
             icon:
               (
                 {
@@ -150,7 +155,7 @@ export default async function SubAccountLayout({
                 } as Record<string, NavIcon>
               )[m.key] ?? ("opportunities" as NavIcon),
           }]),
-          // Forms live under the same "Pages & websites" permission.
+          // Forms live under the same "Pages, Funnels & Forms" permission.
           ...(m.key === "funnels"
             ? [
                 {
@@ -203,7 +208,7 @@ export default async function SubAccountLayout({
       label: "Upgrade",
       items: locked.map((m) => ({
         href: `${base}/upgrade?feature=${m.key}`,
-        label: `${m.label} (locked)`,
+        label: `${m.key === "docs" ? "Docs & sheets" : m.label} (locked)`,
         icon: "usage" as NavIcon,
       })),
     });

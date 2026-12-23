@@ -157,7 +157,7 @@ describe("MCP chat widget tools", () => {
 
   it("needs an admin with Conversations to change it", async () => {
     await expect(setup("user")("update_chat_widget")({ title: "x" })).rejects.toThrow(/Only admins/);
-    await expect(setup("admin", ["contacts"])("get_chat_widget")({})).rejects.toThrow(/Conversations isn't turned on/);
+    await expect(setup("admin", ["contacts"])("get_chat_widget")({})).rejects.toThrow(/Conversations & Broadcasts isn't turned on/);
   });
 });
 

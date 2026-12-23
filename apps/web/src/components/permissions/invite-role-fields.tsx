@@ -68,9 +68,9 @@ export function InviteRoleFields({ roles, modules, defaultRoleId }: { roles: Inv
           </Select>
         </div>
       </div>
-      <fieldset>
+      <fieldset className="min-w-0">
         <legend className="mb-1.5 text-sm font-medium text-ink">Can open</legend>
-        <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-line bg-surface-muted/50 px-3 py-2.5">
+        <div className="grid gap-x-5 gap-y-2 rounded-lg border border-line bg-surface-muted/50 px-3 py-2.5 sm:grid-cols-2">
           {modules.map((m) => (
             <Checkbox
               key={m.key}
@@ -83,12 +83,16 @@ export function InviteRoleFields({ roles, modules, defaultRoleId }: { roles: Inv
                 else next.delete(m.key);
                 setPicked(next);
               }}
-              label={m.label}
+              className="min-w-0"
+              label={<span className="min-w-0">{m.label}</span>}
             />
           ))}
         </div>
         <p className="mt-1.5 text-xs text-muted">
           {isAdmin ? "Admins can also invite people and change settings. " : ""}Filled in from the role; untick a module to leave it out for this person, or tick one to add it.
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Team Chat is included for everyone. Library opens with Onboarding, Project Studio, Pages, Conversations, Automations, Social planner or Meta Ads.
         </p>
       </fieldset>
     </>

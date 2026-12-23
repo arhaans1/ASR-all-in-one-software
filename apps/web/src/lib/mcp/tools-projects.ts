@@ -156,7 +156,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "send_onboarding_form_link",
-    "Email one of the client account's own people (user_id from list_account_people: an admin, or someone with Client onboarding) a one-time sign-in link that opens their onboarding form. It never creates an account. Ask the user first.",
+    "Email one of the client account's own people (user_id from list_account_people: an admin, or someone with Onboarding) a one-time sign-in link that opens their onboarding form. It never creates an account. Ask the user first.",
     { ...subArg, user_id: z.uuid() },
     async ({ sub_account_id, user_id }) => {
       const a = await teamSide(sub_account_id);

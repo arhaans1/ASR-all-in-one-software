@@ -235,9 +235,9 @@ also needs it.
 | See logins clients share in onboarding (sensitive) | View client logins from onboarding |
 | Client delivery setup | Library folder template for new clients |
 
-**Client account permissions** cover each module (Contacts, Opportunities, Conversations and broadcasts, Calendars,
-Pages, funnels and forms, Automations, Payments, Webinars, Reporting, Courses, Community, Reputation, Social planner,
-Meta Ads, Client onboarding, Projects, Library, Docs, Settings, Users and Project Studio), with actions like view,
+**Client account permissions** cover each module (Contacts, Opportunities, Conversations & Broadcasts, Calendars,
+Pages, Funnels & Forms, Automations, Social planner, Meta Ads, Google Ads, Webinars, Reputation, Payments, Courses,
+Community, Project Studio, Library, Docs & sheets, Reporting, Onboarding, Project overview, Settings and Users), with actions like view,
 edit, delete and export.
 
 ### Super-admin-only permissions
@@ -257,7 +257,7 @@ get them one person at a time. They are:
 - Permanently delete agency data
 
 **Custom code on pages (head/body scripts)** isn't one of these: every role that works on pages has it by default. To stop
-a role adding head or body code, untick it under **Pages, funnels and forms** in that role.
+a role adding head or body code, untick it under **Pages, Funnels & Forms** in that role.
 
 ## Records each person sees
 

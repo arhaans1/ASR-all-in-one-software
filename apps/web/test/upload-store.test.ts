@@ -248,7 +248,9 @@ describe("the upload tray", () => {
     expect(got).toEqual({ added: 2, skipped: 2 });
     expect(server.calls.find((c) => c.op === "folders")).toMatchObject({ parentId: "parent", paths: ["Course", "Course/Week 1"] });
     await until(() => expect(s.uploadsNow().done).toBe(2));
-    expect(server.calls.filter((c) => c.op === "start").map((c) => (c.target as { folderId: string }).folderId)).toEqual(["id:Course/Week 1", "parent"]);
+    // Files go up side by side, so either may start first: what matters is the folder each one goes to.
+    const starts = server.calls.filter((c) => c.op === "start") as unknown as { file: { name: string }; target: { folderId: string } }[];
+    expect(starts.map((c) => [c.file.name, c.target.folderId]).sort()).toEqual([["a.mp4", "id:Course/Week 1"], ["top.txt", "parent"]]);
   });
 
   it("works out the time left from the last moments", async () => {

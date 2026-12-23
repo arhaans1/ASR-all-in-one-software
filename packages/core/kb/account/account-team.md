@@ -19,7 +19,7 @@ The **Team** page lists the people at this client account who can sign in, and l
 Each person's access is made of four parts:
 
 1. **Role**: a set of permissions, such as Account admin or Team member. Picking a role fills in everything else, which you can still adjust.
-2. **Modules they can open**: Contacts, Opportunities, Conversations and so on. A module must be on for any of its other permissions to work.
+2. **Modules they can open**: Contacts, Opportunities, Conversations & Broadcasts and so on, named and ordered like the left menu. A module must be on for any of its other permissions to work.
 3. **Records they see**: **All records**, or **Only records assigned to them** (their own contacts, deals, conversations and appointments). This applies to admins too.
 4. **Exceptions**: single permissions you **Allow** or **Deny** for this one person, on top of their role. Deny always wins.
 
@@ -42,9 +42,9 @@ Each module has an "open" permission plus finer ones. For example:
 
 - **Contacts**: Open contacts, Add contacts, Edit contacts, Delete contacts, Import contacts, Export contacts.
 - **Opportunities**: Open opportunities, Add deals, Edit and move deals, Delete deals.
-- **Conversations and broadcasts**: Open conversations, Send messages, Assign conversations, Send broadcasts.
+- **Conversations & Broadcasts**: Open conversations, Send messages, Assign conversations, Send broadcasts.
 - **Calendars**: Open calendars, Book and move appointments, Create and change calendars.
-- **Pages, funnels and forms**: Open, Edit, Publish, Delete, Custom code on pages (head/body scripts).
+- **Pages, Funnels & Forms**: Open, Edit, Publish, Delete, Custom code on pages (head/body scripts).
 - **Automations**: Open, Edit, Turn automations on and off.
 - **Payments**: Open payments, Products and payment settings, Refund payments.
 - **Settings**: Open settings; Change settings, custom fields and values; Connect integrations and keys; Billing.
@@ -58,7 +58,14 @@ Permissions marked as **sensitive** (deleting, exporting, refunds, billing, inte
 2. Enter their **Email**.
 3. Pick a **Role**. The list is grouped into **Built in**, **Agency roles** and **This account's roles**, and shows only roles no higher than your own. **Team member** is selected by default.
 4. Check **Records they see**.
-5. Under **Can open**, tick or untick modules. They're filled in from the role; untick a module to leave it out for this person, or tick one to add it.
+5. Under **Can open**, tick or untick modules. They're filled in from the role; untick a module to leave it out for this person, or tick one to add it. Some names cover more than one menu item:
+   - **Conversations & Broadcasts** opens Conversations and Broadcasts.
+   - **Pages, Funnels & Forms** opens All pages, Funnels, Websites and Forms.
+   - **Docs & sheets (in Library)** opens docs and sheets, which live in the Library.
+   - **Courses** and **Community** share one menu item, Courses & Community, with a tab for each.
+   - **Onboarding** and **Project overview** are tabs at the top of the Dashboard.
+
+   There's no tick for **Team Chat** (everyone has it) or for the **Library**: it opens with Onboarding, Project Studio, Pages, Conversations, Automations, Social planner or Meta Ads.
 6. Click **Create invite link**.
 
 You see "Invitation emailed to [email]. You can also send them this link:" with the link to copy. If the email couldn't be sent, you still get the link to send yourself.

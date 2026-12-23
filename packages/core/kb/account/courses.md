@@ -62,7 +62,7 @@ Click **Build with AI** (in the dialog "Plan a course with AI"), describe the co
 - You get a title, a short description, modules in learning order and lessons. Each lesson has notes to record from: the goal, talking points and one action, with `[placeholders]` for your own stories, prices or links. The AI never invents them.
 - At most 10 modules and 50 lessons.
 - It's saved as a **draft** for you to add videos, quizzes and a cover, then publish.
-- It counts as one AI request from your plan. The AI key lives under Pages & websites, so someone without access to it is asked to go to an admin.
+- It counts as one AI request from your plan. The AI key needs the Pages, Funnels & Forms module, so someone without access to it is asked to go to an admin.
 
 ### Duplicate a course
 
@@ -289,7 +289,7 @@ Good to know:
 - If your domain has **CAA** records, add one that allows **letsencrypt.org**, or the secure (https) certificate can't be issued.
 - DNS changes usually show up in minutes, but can take up to 24 hours.
 - The old portal link keeps working, and sign-in links in emails go to your domain once it's connected.
-- **Remove** disconnects it: the portal goes back to its usual link. The domain also shows in Pages & websites → Domains, marked for the portal.
+- **Remove** disconnects it: the portal goes back to its usual link. The domain also shows in **All pages → Domains**, marked for the portal.
 
 ## Open the portal as yourself
 

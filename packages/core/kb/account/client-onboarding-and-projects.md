@@ -18,7 +18,7 @@ There are no separate menu items for them.
 
 ## Who can use it
 
-- **Client onboarding** module (`onboarding.view`, plus `onboarding.manage`): the client's people fill in the form and
+- **Onboarding** module (`onboarding.view`, plus `onboarding.manage`): the client's people fill in the form and
   see their project. Give it to the client's team members on the Team page.
 - **Projects** module (`projects.view` to see, `projects.edit` to change): the agency team's side. Team people see the
   answers, shared logins, the full project and the tools to edit it.
@@ -198,7 +198,7 @@ The agency's own **Projects** page lists every client's project with a table, bo
 - **Payments**: a connected Razorpay key appears in [Payments](/help/payments).
 - **Account settings**: GST details go into the business profile ([Account settings](/help/account-settings)).
 - **Project Studio**: answers can fill the CAM inputs ([Project Studio](/help/project-studio)).
-- **Team**: give client users the Client onboarding module from [Account team](/help/account-team).
+- **Team**: give client users the Onboarding module from [Account team](/help/account-team).
 
 ## Use it from AI apps (MCP)
 
@@ -235,7 +235,7 @@ The agency's own **Projects** page lists every client's project with a table, bo
   prefix are needed)."** Complete the business profile in settings.
 - **"Pick the client's funnel type first."** Choose a funnel type before launching.
 - **"Our team ticks this one off."** That step is for the team; the client can't tick it.
-- **The client can't see the Onboarding tab.** Give them the Client onboarding module on the Team page.
+- **The client can't see the Onboarding tab.** Give them the Onboarding module on the Team page.
 - **The client says the project is locked.** It unlocks when all seven onboarding steps are done. The team can tick a
   step by hand if it was handled another way.
 - **"It says locked, but I can open it."** You're on the agency's team: the lock is for the client only. Use

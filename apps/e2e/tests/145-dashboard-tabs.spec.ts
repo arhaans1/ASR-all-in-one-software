@@ -40,13 +40,13 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await page.getByRole("link", { name: "Back to the team view" }).click();
   await expect(page.getByLabel(`Done: ${ONBOARDING[0]}`)).toBeVisible();
 
-  // The client joins with only "Client onboarding".
+  // The client joins with only "Onboarding".
   const email = `${unique("tabs")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
-  await inv.getByRole("checkbox", { name: "Client onboarding", exact: true }).check();
+  await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

@@ -5,11 +5,11 @@ area: funnels
 position: 140
 ---
 
-Forms collect leads. Every submission creates or updates a contact, adds your tags and can start automations. You can share a form as its own link, show it on your pages (a **Form** section or a pop-up), or embed it on any website. Open **Forms** in the left menu (it sits under **Pages & websites**).
+Forms collect leads. Every submission creates or updates a contact, adds your tags and can start automations. You can share a form as its own link, show it on your pages (a **Form** section or a pop-up), or embed it on any website. Open **Forms** in the left menu (it's in the **Sites** group).
 
 ## Who can use it
 
-- Forms are part of the **Pages & websites** module, so the account's plan must include it and you need access to it (the "Pages, funnels and forms" permissions: open, edit, and delete).
+- Forms are part of the **Pages, Funnels & Forms** module, so the account's plan must include it and you need access to it (the "Pages, funnels and forms" permissions: open, edit, and delete).
 - Anyone with that access can create and edit forms. A few things are for admins only, such as adding a new Number contact field for a score.
 - **Build with AI** uses the account's own AI key (set by an admin under **Settings → AI**).
 
