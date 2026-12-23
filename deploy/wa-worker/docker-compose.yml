@@ -1,13 +1,14 @@
 # WhatsApp (QR) worker, the social publisher + Caddy (automatic HTTPS with Let's Encrypt). setup.sh runs this; by hand:
-#   cd /opt/asr/deploy/wa-worker && docker compose up -d --build
+#   cd /opt/asr/deploy/wa-worker && docker compose pull worker social && docker compose up -d
+# The two images are built by GitHub Actions (.github/workflows/wa-worker-images.yml), never on the server. To run another
+# one (a commit's tag, to go back), set WA_WORKER_IMAGE or SOCIAL_WORKER_IMAGE in .env; to build here instead, see
+# docker-compose.build.yml.
 # Sized for a 1 GB server (plus the 2 GB swapfile setup.sh adds).
 services:
   # The WhatsApp (QR) worker (Go, whatsmeow). Its logins and Signal keys live in a SQLite file on this server
   # (/var/lib/asr-wa-worker/data, owned by uid 65532: update.sh and setup.sh create it): keep that directory.
   worker:
-    build:
-      context: ../..
-      dockerfile: apps/wa-worker/Dockerfile
+    image: ${WA_WORKER_IMAGE:-ghcr.io/arhaans1/asr-wa-worker:latest}
     env_file: .env
     environment:
       PORT: "8080"
@@ -27,9 +28,7 @@ services:
 
   # The social planner's publisher (Node, apps/worker): Facebook and Instagram posts, replies and insights.
   social:
-    build:
-      context: ../..
-      dockerfile: apps/worker/Dockerfile
+    image: ${SOCIAL_WORKER_IMAGE:-ghcr.io/arhaans1/asr-social-worker:latest}
     env_file: .env
     environment:
       NODE_OPTIONS: "--max-old-space-size=256"
