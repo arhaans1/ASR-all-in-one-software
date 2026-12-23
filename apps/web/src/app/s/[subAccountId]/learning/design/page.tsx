@@ -7,10 +7,13 @@ import {
   getPortalSettings,
   getUpgradePage,
   groupVisibilities,
+  portalLook,
   portalShellState,
   portalThemeState,
+  setPortalScope,
 } from "@asr/core";
 import { effectiveTheme } from "@asr/core/portal-theme";
+import { getDatabase, withService } from "@asr/db";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -24,6 +27,7 @@ import {
   publishDraftAction,
   saveChannelsAction,
   saveGroupVisibilityAction,
+  saveMenuStyleAction,
   saveMenuTabsAction,
   savePromoAction,
   saveSidebarLinksAction,
@@ -75,7 +79,13 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
     const upgrade = upgradeId !== undefined ? await getUpgradePage(tx, sub, portalId, upgradeId) : undefined;
     return { draft, themeState, settings, shell, tiers, options, visibility, community, channels, posts, upgradeId, upgrade };
   });
-  const theme = effectiveTheme(data.themeState.draft ?? data.themeState.live, { brandColor: data.settings.brandColor, accentColor: data.settings.accentColor, font: data.settings.font });
+  // Without a theme of its own the portal is drawn from Branding, then the brand kit and the agency: read only, as on the
+  // Branding tab, after the checks above, so the editor starts from the colours members really see.
+  const look = await withService(getDatabase(), async (tx) => {
+    await setPortalScope(tx, portalId);
+    return portalLook(tx, sub);
+  }).catch(() => null);
+  const theme = effectiveTheme(data.themeState.draft ?? data.themeState.live, look ?? data.settings);
   const groups = data.options.communities.filter((c) => c.kind === "group");
   const tierList = data.tiers.tiers.map((t) => ({ id: t.id, name: t.name }));
   const href = (q: Record<string, string>) => `/s/${sub}/learning/design?${new URLSearchParams(q).toString()}`;
@@ -93,9 +103,9 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
       </nav>
 
       <Card id="theme">
-        <CardHeader title="Theme" description="One custom theme for the whole portal: no light or dark switch. Start from a preset, then change any colour. The preview shows the draft." />
+        <CardHeader title="Theme" description="One custom theme for the whole portal: no light or dark switch. Start from a preset, then change any colour, and style the left and top menus. The preview shows the draft." />
         <CardBody>
-          <ThemeEditor action={saveThemeDraftAction.bind(null, sub)} initial={theme} />
+          <ThemeEditor action={saveThemeDraftAction.bind(null, sub)} menusAction={saveMenuStyleAction.bind(null, sub)} initial={theme} />
         </CardBody>
       </Card>
 

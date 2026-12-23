@@ -1,5 +1,5 @@
-import { subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { portalSettings, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -19,9 +19,11 @@ import {
   draftChannels,
   draftDeleteUpgradePage,
   draftGroupVisibility,
+  draftMenuStyles,
   draftMenuTabs,
   draftSidebarLinks,
   draftSidebarPromo,
+  draftTheme,
   draftThemePreset,
   draftTiers,
   draftUpgradePage,
@@ -33,7 +35,9 @@ import {
   listTierMembers,
   portalLook,
   portalShell,
+  portalThemeState,
   publishCommunityDraft,
+  savePortalSettings,
   setCommunityStatus,
   setMemberTier,
   setProductTier,
@@ -42,6 +46,7 @@ import {
   studentUpgradePage,
   updateCourse,
 } from "../src";
+import { effectiveTheme, PORTAL_PRESETS, type MenusPatch, type PortalThemeSpec } from "../src/portal-theme";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -83,6 +88,63 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await t?.cleanup();
+});
+
+describe("menu styling", () => {
+  const stored = async () => (await server((tx) => portalLook(tx, subAccountId)))!;
+  const setMenus = (patch: MenusPatch) => as((tx) => draftMenuStyles(tx, scope(), patch));
+  const publish = () => as((tx) => publishCommunityDraft(tx, scope(), ["theme"]));
+
+  it("is a draft of the theme; on a portal without one it leaves the Branding colours following Branding", async () => {
+    await as((tx) => savePortalSettings(tx, scope(), { brandColor: "#0f766e" }));
+    const { changes, adjusted } = await setMenus({ left: { size: 40, color: "#112233" } });
+    expect(changes.map((c) => c.key)).toEqual(["theme"]);
+    expect(adjusted[0]).toMatch(/left.size: 40 became 18/);
+    expect((await stored()).theme).toBeNull();
+    await setMenus({ top: { italic: true } });
+    await expect(as((tx) => draftMenuStyles(tx, scope(), { left: { bold: true } }), helper)).rejects.toThrow(/admins/);
+    await publish();
+    expect(await stored()).toMatchObject({ theme: { menus: { left: { size: 18, color: "#112233" }, top: { italic: true } } }, brandColor: "#0f766e", accentColor: null });
+    await as((tx) => savePortalSettings(tx, scope(), { brandColor: "#b91c1c" }));
+    const look = await stored();
+    expect(effectiveTheme(look.theme, look).colors.primary).toBe("#b91c1c");
+  });
+
+  it("a preset, a whole theme and a menu change never wipe each other", async () => {
+    await as((tx) => draftThemePreset(tx, scope(), "warm-beige"));
+    await as((tx) => draftTheme(tx, scope(), { preset: "custom", colors: { ...PORTAL_PRESETS["warm-beige"].colors, primary: "#9d174d" } }));
+    await setMenus({ left: { bold: false } });
+    await as((tx) => draftTheme(tx, scope(), { colors: { primary: "#9d174d" }, menus: { top: { size: 14 } } }));
+    const { draft } = await as((tx) => portalThemeState(tx, subAccountId));
+    expect(draft).toMatchObject({ colors: { primary: "#9d174d" }, menus: { left: { size: 18, color: "#112233", bold: false }, top: { italic: true, size: 14 } } });
+  });
+
+  it("two changes at once are both kept", async () => {
+    await Promise.all([setMenus({ left: { underline: true } }), setMenus({ top: { underline: true } })]);
+    const { draft } = await as((tx) => portalThemeState(tx, subAccountId));
+    expect(draft).toMatchObject({ menus: { left: { underline: true, size: 18 }, top: { underline: true, size: 14 } } });
+  });
+
+  it("resets one menu or both, leaving the theme's colours, and publishes the reset", async () => {
+    await setMenus({ left: null });
+    expect((await as((tx) => portalThemeState(tx, subAccountId))).draft?.menus).toEqual({ top: { italic: true, size: 14, underline: true } });
+    await setMenus({ left: null, top: null });
+    await publish();
+    const theme = (await stored()).theme as PortalThemeSpec;
+    expect(theme.menus).toBeUndefined();
+    expect(theme.colors.primary).toBe("#9d174d");
+  });
+
+  it("a reset clears styling that was live alone, and drops a draft that has nothing left to publish", async () => {
+    await t.admin.update(portalSettings).set({ theme: null, brandColor: null, accentColor: null, font: null }).where(eq(portalSettings.subAccountId, subAccountId));
+    await setMenus({ left: { size: 16 } });
+    expect((await setMenus({ left: null })).changes).toEqual([]);
+    await setMenus({ left: { size: 16 } });
+    await publish();
+    expect((await setMenus({ left: null, top: null })).changes.map((c) => c.key)).toEqual(["theme"]);
+    await publish();
+    expect((await stored()).theme).toBeNull();
+  });
 });
 
 describe("drafts", () => {

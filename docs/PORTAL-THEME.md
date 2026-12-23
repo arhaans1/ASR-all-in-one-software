@@ -24,17 +24,54 @@ light/dark switch anywhere: the account menu has only My profile, Install app an
             | { type: "image", imageUrl: "https://…", tile },
   radius: { card: 12..16, control: 8..12 },
   font: one of the ten portal fonts,
+  menus: { left: MenuStyle, top: MenuStyle },                          // optional: only what was changed
 }
 ```
 
 Colours must be `#rrggbb`; unknown keys anywhere are refused with the field named. Colours left out come from the
 preset (Crisp White for `custom`).
 
+## Menu styling
+
+The **left menu** (Feed and its channels, Messages, Members, groups, links; the drawer on phones) and the **top menu**
+(Feed, Courses, Events, Leaderboard and the menu tabs; the bottom tabs on phones) are styled apart, in `theme.menus`
+(`packages/core/src/portal-menus.ts`, exported from `@asr/core/portal-theme`):
+
+| Field | What | Left default | Top default |
+|---|---|---|---|
+| `background` | Card or box behind the menu, on or off | on | off (on once it has a `backgroundColor`) |
+| `backgroundColor` | Its colour | the theme's card (`surface`) | `surfaceAlt` |
+| `radius` | Its corners, 0–24 px | the theme's card corners | 24 |
+| `font` | One of the ten portal fonts | the theme's | the theme's |
+| `size` | Text size: left 13–18 px, top 13–17 px | 15 (channels 1 px less) | 15 |
+| `color` | Text | the theme's text | the theme's text |
+| `bold`, `italic`, `underline` | Text style | bold | bold |
+| `activeBackground`, `activeColor` | The current page | `primarySoft`, and the main colour | same |
+
+- **Only what was set is stored.** The rest is worked out from the theme each time (`resolveMenus`), so every portal,
+  old or new, gets the defaults and keeps following its own colours. On a dark page whose cards are light, the left
+  card is a soft dark one (the page's colour, a little lighter), never white. Default text and highlight colours are
+  moved until they reach 4.5:1 on whatever background was picked.
+- **Portals without a theme** store `{ menus }` alone (`isMenusOnly`): their colours still come from Branding and the
+  brand kit, and publishing it doesn't touch `brand_color`, `accent_color` or `font`.
+- **Changes merge** (`mergeMenus`, `draftMenuStyles`): only the fields sent change, `null` puts a field or a whole menu
+  back to its default. Sizes and corners out of range are moved into it and reported; unknown keys are refused. Saving
+  the theme's colours or applying a preset keeps the menus. Two changes at once both land (an advisory lock per portal).
+- **It's part of the theme's draft** (key `theme`): the same Publish and Discard.
+- **Contrast** (`checkMenuContrast`): the text on its background (or the page, or the top bar, when there's none) and
+  the highlighted text on its highlight, 4.5:1. A warning, not a block. A background image can't be checked.
+- **Layout**: labels are cut with an ellipsis (the full name on hover). The top menu stays on one line: on a narrow bar
+  the menu tabs move under More, then the padding and the icons go. Phone tabs use 10–12 px (the size less 4, a
+  little less on a 320 px phone), whatever is set.
+
+It's drawn by the `.portal-menu-…` rules in `globals.css` from the variables `--menu-left-…` / `--menu-top-…`
+(`menuCssVars`); the Design tab's preview uses the same rules. Never give a menu item its own colour or size.
+
 ## No change on deploy
 
 With `theme` null, the portal draws its theme from the older Branding fields (`legacyTheme`): light greys with
 `brand_color` as `primary` and `accent_color` as `link`, the Branding font. That's how portals looked before, so
-existing portals don't change. `default_theme` is still stored and returned but no longer switches palettes, and the
+existing portals keep their colours, font and background. `default_theme` is still stored and returned but no longer switches palettes, and the
 old `asr_pt_<sub>` cookies are ignored. Publishing a theme keeps `brand_color` = `primary`, `accent_color` = `link` and
 `font` in step, so emails and other places that read the Branding colours match.
 
@@ -57,10 +94,12 @@ Transitions are 150–250 ms and stop with reduced motion.
 
 `checkThemeContrast(colors)` checks text on the background and on cards, secondary text on cards and links on cards
 (4.5:1), and button text on the main colour (3:1). The Design tab and `set_portal_theme` show the failing pairs; saving
-needs the admin to confirm ("Save anyway" / `accept_contrast_warnings: true`).
+needs the admin to confirm ("Save anyway" / `accept_contrast_warnings: true`). The menus have their own check ("Menu
+styling").
 
 ## Editing
 
 Courses & Community → **Design** → Theme (account admins), or MCP: `get_portal_theme`, `list_portal_theme_presets`,
-`apply_portal_theme_preset`, `set_portal_theme`, `check_portal_theme_contrast`. Changes are drafts until published
+`apply_portal_theme_preset`, `set_portal_theme`, `check_portal_theme_contrast`, and for the menus
+`get_portal_menu_style`, `set_portal_menu_style`, `reset_portal_menu_style`. Changes are drafts until published
 (docs/COMMUNITY.md "Design and drafts").

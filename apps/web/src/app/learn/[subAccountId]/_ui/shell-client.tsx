@@ -80,11 +80,12 @@ export function Drawer({ children, label }: { children: ReactNode; label: string
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="absolute inset-y-0 left-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto bg-white pt-[env(safe-area-inset-top)] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] shadow-2xl motion-safe:animate-[portal-drawer-in_220ms_ease-out]"
+        data-portal-menu="left"
+        className="portal-menu-panel absolute inset-y-0 left-0 flex w-[min(320px,86vw)] flex-col overflow-y-auto pt-[env(safe-area-inset-top)] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] shadow-2xl motion-safe:animate-[portal-drawer-in_220ms_ease-out]"
       >
         <div className="flex items-center justify-between px-3 pt-2">
-          <span className="px-2 text-sm font-semibold text-black/55">{label}</span>
-          <button type="button" aria-label="Close menu" onClick={close} className="flex size-11 items-center justify-center rounded-full text-black/60 hover:bg-black/[0.05]">
+          <span className="portal-menu-heading px-2">{label}</span>
+          <button type="button" aria-label="Close menu" onClick={close} className="flex size-11 items-center justify-center rounded-full portal-menu-icon">
             <X className="size-5" aria-hidden="true" />
           </button>
         </div>
@@ -117,20 +118,23 @@ export function SidebarFrame({ children, collapsedChildren }: { children: ReactN
       data-portal-sidebar
       data-collapsed={collapsed ? "" : undefined}
       aria-label="Community navigation"
-      className={`sticky top-[calc(4rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-4rem-env(safe-area-inset-top))] shrink-0 flex-col overflow-y-auto border-r border-black/[0.06] transition-[width] duration-200 lg:flex ${collapsed ? "w-16" : "w-[260px]"}`}
+      className={`sticky top-[calc(4rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-4rem-env(safe-area-inset-top))] shrink-0 overflow-y-auto pt-6 pr-1.5 pb-6 pl-5 transition-[width] duration-200 lg:block ${collapsed ? "w-[86px]" : "w-[280px]"}`}
     >
-      <div className={`flex ${collapsed ? "justify-center" : "justify-end"} px-2 pt-2`}>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-expanded={!collapsed}
-          className="flex size-9 items-center justify-center rounded-[var(--radius-control,12px)] text-black/45 hover:bg-black/[0.05] hover:text-black"
-        >
-          {collapsed ? <PanelLeftOpen className="size-[18px]" aria-hidden="true" /> : <PanelLeftClose className="size-[18px]" aria-hidden="true" />}
-        </button>
+      {/* The menu's card: as long as the menu, drawn like the right rail's cards (docs/PORTAL-THEME.md "Menu styling"). */}
+      <div data-portal-menu="left" data-portal-menu-card className="portal-menu-card flex flex-col">
+        <div className={`flex ${collapsed ? "justify-center" : "justify-end"} px-2 pt-2`}>
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            className="flex size-9 items-center justify-center rounded-[var(--radius-control,12px)] portal-menu-icon"
+          >
+            {collapsed ? <PanelLeftOpen className="size-[18px]" aria-hidden="true" /> : <PanelLeftClose className="size-[18px]" aria-hidden="true" />}
+          </button>
+        </div>
+        {collapsed ? collapsedChildren : children}
       </div>
-      {collapsed ? collapsedChildren : children}
     </aside>
   );
 }

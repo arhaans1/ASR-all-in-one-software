@@ -31,7 +31,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { parsePortalTheme, PORTAL_PRESETS, type PortalThemeSpec } from "./portal-theme";
+import { isMenusOnly, mergeMenus, parsePortalTheme, PORTAL_PRESETS, type MenusPatch, type PortalThemeSpec, type ThemeMenus } from "./portal-theme";
 import { parseUpgradeContent, lucideName, type UpgradeContent } from "./upgrade-page";
 import { sanitizeUpgradeCss, sanitizeUpgradeHtml } from "./upgrade-page-html";
 
@@ -191,7 +191,7 @@ export async function describeDraft(tx: UserTx, rows: DraftRow[]): Promise<Draft
     const n = id && names.get(id) ? `"${names.get(id)}"` : "a group";
     switch (kind) {
       case "theme":
-        return "Theme (colours, background, corners and font)";
+        return "Theme (colours, background, corners, font and menu styling)";
       case "menu_tabs":
         return "Top-bar menu tabs";
       case "sidebar_links":
@@ -270,7 +270,7 @@ export async function publishCommunityDraft(tx: UserTx, scope: PortalScope, keys
   const order = (k: string) => (k === "tiers" ? 0 : k === "theme" ? 1 : 2);
   for (const r of [...rows].sort((a, b) => order(a.key) - order(b.key))) {
     const [kind, id] = r.key.split(":") as [string, string | undefined];
-    if (kind === "theme") await applyTheme(tx, s, r.value as PortalThemeSpec);
+    if (kind === "theme") await applyTheme(tx, s, r.value);
     else if (kind === "menu_tabs") await upsertSettings(tx, s, { menuTabs: parse(menuTabsSchema, r.value) });
     else if (kind === "sidebar_promo") await upsertSettings(tx, s, { sidebarPromo: r.value === null ? null : parse(promoSchema, r.value) });
     else if (kind === "sidebar_links") await applySidebarLinks(tx, s, r.value as SidebarLink[]);
@@ -306,30 +306,75 @@ export function checkTheme(input: unknown): PortalThemeSpec {
   return r.theme;
 }
 
-/** Saves the theme live. brand_color and accent_color follow its primary and link colours, for everything else that reads them. */
+/** A theme as stored, live or draft: a whole one, or only menu styling (`{ menus }`) on a portal drawn from its Branding colours. */
+export type StoredTheme = PortalThemeSpec | { menus?: ThemeMenus };
+
+/**
+ * Saves the theme live. brand_color and accent_color follow its primary and link colours, for everything else that reads
+ * them; menu styling alone leaves them (and so the portal's colours) as they are.
+ */
 async function applyTheme(tx: UserTx, s: Required<PortalScope>, value: unknown) {
+  if (isMenusOnly(value)) {
+    const { menus } = checkMenus(undefined, value.menus ?? {});
+    return upsertSettings(tx, s, { theme: menus ? { menus } : null });
+  }
   const theme = checkTheme(value);
   await upsertSettings(tx, s, { theme, brandColor: theme.colors.primary, accentColor: theme.colors.link, font: theme.font });
 }
 
 /** The theme as stored (null: none yet, the portal draws one from the brand colours), and the draft if there is one. */
-export async function portalThemeState(tx: UserTx, subAccountId: string, portalId: string = subAccountId) {
+export async function portalThemeState(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<{ live: StoredTheme | null; draft: StoredTheme | null }> {
   const [row] = await tx
     .select({ theme: portalSettings.theme })
     .from(portalSettings)
     .where(and(eq(portalSettings.subAccountId, subAccountId), eq(portalSettings.portalId, portalId)))
     .limit(1);
-  const draft = await draftValue<PortalThemeSpec>(tx, subAccountId, portalId, "theme");
-  return { live: (row?.theme as PortalThemeSpec | null) ?? null, draft: draft ?? null };
+  const draft = await draftValue<StoredTheme>(tx, subAccountId, portalId, "theme");
+  return { live: (row?.theme as StoredTheme | null) ?? null, draft: draft ?? null };
 }
 
-export async function draftTheme(tx: UserTx, scope: PortalScope, input: unknown) {
-  return saveDraft(tx, scope, "theme", checkTheme(input));
+function checkMenus(current: ThemeMenus | undefined, patch: unknown) {
+  const r = mergeMenus(current, patch);
+  if (r.problems) throw new UserFacingError(r.problems.join("; "));
+  return r;
 }
+/** The theme being worked on (the draft, else what's live), one change at a time so two at once don't drop each other. */
+async function themeToChange(tx: UserTx, scope: PortalScope) {
+  const portalId = portalOf(scope);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`portal-theme:${portalId}`}, 0))`);
+  const state = await portalThemeState(tx, scope.subAccountId, portalId);
+  return { ...state, current: state.draft ?? state.live };
+}
+
+/** Saves a whole theme as a draft. The menu styling stays unless the theme brings its own, which is merged into it. */
+export async function draftTheme(tx: UserTx, scope: PortalScope, input: unknown) {
+  const { menus: _checked, ...theme } = checkTheme(input);
+  const { current } = await themeToChange(tx, scope);
+  const { menus } = checkMenus(current?.menus, (input as { menus?: unknown }).menus ?? {});
+  return saveDraft(tx, scope, "theme", { ...theme, ...(menus ? { menus } : {}) });
+}
+/** Starts the theme from a preset; the menu styling stays. */
 export async function draftThemePreset(tx: UserTx, scope: PortalScope, preset: string) {
   const theme = PORTAL_PRESETS[preset as keyof typeof PORTAL_PRESETS];
   if (!theme) throw new UserFacingError(`There's no preset called ${preset}. Use ${Object.keys(PORTAL_PRESETS).join(", ")}.`);
-  return saveDraft(tx, scope, "theme", theme);
+  return draftTheme(tx, scope, theme);
+}
+
+/**
+ * Changes the left and / or top menu's styling as part of the theme's draft: only the fields given change, null puts a
+ * field (or a whole menu) back to its default. Everything else in the theme stays as it is.
+ */
+export async function draftMenuStyles(tx: UserTx, scope: PortalScope, patch: MenusPatch) {
+  const { live, draft, current } = await themeToChange(tx, scope);
+  const { menus, adjusted } = checkMenus(current?.menus, patch);
+  const { menus: _old, ...theme } = current ?? {};
+  const next = { ...theme, ...(menus ? { menus } : {}) } as StoredTheme;
+  // Nothing set and nothing live: there's no theme to publish, so no draft either.
+  if (!Object.keys(next).length && !live) {
+    if (draft) await discardCommunityDraft(tx, scope, ["theme"]);
+    return { changes: (await getCommunityDraft(tx, scope.subAccountId, portalOf(scope))).changes, adjusted };
+  }
+  return { changes: await saveDraft(tx, scope, "theme", next), adjusted };
 }
 
 // ── Menu tabs, sidebar links, promo ────────────────────────────────────────────────────────────────────────────────

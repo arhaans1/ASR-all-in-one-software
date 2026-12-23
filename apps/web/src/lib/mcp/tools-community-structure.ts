@@ -9,6 +9,7 @@ import {
   draftChannels,
   draftDeleteUpgradePage,
   draftGroupVisibility,
+  draftMenuStyles,
   draftMenuTabs,
   draftSidebarLinks,
   draftSidebarPromo,
@@ -23,17 +24,34 @@ import {
   groupVisibilities,
   listTierMembers,
   listUpgradePages,
+  portalLook,
   portalShellState,
   portalThemeState,
   publishCommunityDraft,
   setMemberTier,
+  setPortalScope,
   setProductTier,
   UserFacingError,
   type DraftChange,
   type TierRow,
 } from "@asr/core";
-import { checkThemeContrast, effectiveTheme, PORTAL_PRESETS, PORTAL_THEME_PRESETS, PRESET_LABELS, THEME_COLOR_KEYS, type PortalThemeColors } from "@asr/core/portal-theme";
+import {
+  checkMenuContrast,
+  checkThemeContrast,
+  effectiveTheme,
+  MENU_LIMITS,
+  menuContrastWarnings,
+  menuDefaults,
+  PORTAL_PRESETS,
+  PORTAL_THEME_PRESETS,
+  PRESET_LABELS,
+  resolveMenus,
+  THEME_COLOR_KEYS,
+  type MenusPatch,
+  type PortalThemeColors,
+} from "@asr/core/portal-theme";
 import type { UserTx } from "@asr/db";
+import { PORTAL_FONTS } from "@asr/core/portal-look";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -100,21 +118,66 @@ export function communityStructureTools(tool: ToolFn, ctx: McpCtx) {
       background: z.record(z.string(), z.unknown()).optional().describe('{type: flat} | {type: gradient, gradient: {from, to, angle}} | {type: pattern, pattern: {kind: dots|polka|grid|diagonal|dashes, color, size 8-64, opacity 0.02-0.2}} | {type: image, imageUrl: https://…, tile}'),
       radius: z.object({ card: z.number().int().optional(), control: z.number().int().optional() }).optional().describe("card 12-16, control 8-12 (px)"),
       font: z.string().optional(),
+      menus: z.record(z.string(), z.unknown()).optional().describe("Left and top menu styling, as set_portal_menu_style takes it (merged into what's there); left out: kept as it is"),
     })
     .passthrough();
+  /** The menus' own fields: null puts one back to its default. Sizes and corners out of range are moved into it. */
+  const menuStyle = (menu: "left" | "top") => {
+    const { size, radius } = MENU_LIMITS[menu];
+    const color = (what: string) => z.union([hexColor, z.null()]).optional().describe(`${what} (#rrggbb)`);
+    return z
+      .union([
+        z
+          .object({
+            background: z.boolean().nullable().optional().describe(menu === "left" ? "Show the card behind the menu (default on)" : "Show a box behind the tabs (default off; a backgroundColor turns it on)"),
+            backgroundColor: color("The background"),
+            radius: z.number().nullable().optional().describe(`The background's corners, ${radius.min}-${radius.max} px`),
+            font: z.enum(PORTAL_FONTS).nullable().optional(),
+            size: z.number().nullable().optional().describe(`Text size, ${size.min}-${size.max} px (default 15)${menu === "left" ? "; channels are 1 px smaller" : "; on phones the bottom tabs use 10-12 px"}`),
+            color: color("The text"),
+            bold: z.boolean().nullable().optional(),
+            italic: z.boolean().nullable().optional(),
+            underline: z.boolean().nullable().optional(),
+            activeBackground: color("The current page's highlight"),
+            activeColor: color("The current page's text"),
+          })
+          .strict(),
+        z.null(),
+      ])
+      .optional();
+  };
+
+  /**
+   * The theme as stored and as members will see it once the draft is published. A portal without its own colours is drawn
+   * from Branding, then the brand kit and the agency (app.portal_look, read only after the person's own access checks).
+   */
+  const themeNow = async (tx: UserTx, s: Acc["scope"] & { portalId: string }) => {
+    const [state, settings] = await Promise.all([portalThemeState(tx, s.subAccountId, s.portalId), getPortalSettings(tx, s.subAccountId, s.portalId)]);
+    const look =
+      (await ctx
+        .service(async (service) => {
+          await setPortalScope(service, s.portalId);
+          return portalLook(service, s.subAccountId);
+        })
+        .catch(() => null)) ?? settings;
+    return { state, look, effective: effectiveTheme(state.draft ?? state.live, look) };
+  };
+  const menusOut = async (tx: UserTx, s: Acc["scope"] & { portalId: string }) => {
+    const { effective } = await themeNow(tx, s);
+    return { set: effective.menus ?? {}, menus: resolveMenus(effective), contrast: checkMenuContrast(effective), contrast_warnings: menuContrastWarnings(effective) };
+  };
 
   // ── Theme ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
   tool(
     "get_portal_theme",
-    "A community's one custom theme (docs/PORTAL-THEME.md): live (null: drawn from the Branding colours), draft (unpublished, or null) and effective (what members see once the draft is published), with contrast checks of the effective colours. There are no light and dark modes: one theme per portal.",
+    "A community's one custom theme (docs/PORTAL-THEME.md): live (null, or only menus: drawn from the Branding colours), draft (unpublished, or null) and effective (what members see once the draft is published), with menus (the left and top menus' whole look) and contrast checks of the effective colours and menus. There are no light and dark modes: one theme per portal.",
     { ...subArg, ...portalArg },
     async ({ sub_account_id, portal_id }) => {
       const a = await account(sub_account_id);
       return inPortal(a, portal_id, async (tx, s) => {
-        const [state, settings] = await Promise.all([portalThemeState(tx, s.subAccountId, s.portalId), getPortalSettings(tx, s.subAccountId, s.portalId)]);
-        const effective = effectiveTheme(state.draft ?? state.live, { brandColor: settings.brandColor, accentColor: settings.accentColor, font: settings.font });
-        return { portalId: s.portalId, live: state.live, draft: state.draft, effective, contrast: checkThemeContrast(effective.colors) };
+        const { state, effective } = await themeNow(tx, s);
+        return { portalId: s.portalId, live: state.live, draft: state.draft, effective, menus: resolveMenus(effective), contrast: checkThemeContrast(effective.colors), menu_contrast: checkMenuContrast(effective) };
       });
     },
     { readOnly: true },
@@ -144,7 +207,7 @@ export function communityStructureTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_portal_theme",
-    "Save a community's whole custom theme as a draft (account admins): preset, colors (#rrggbb; unknown keys are refused), background, radius and font. Members see it once published (publish_community_draft). If colours fail the contrast check, it's refused with the problems unless accept_contrast_warnings is true (only after the admin agrees).",
+    "Save a community's whole custom theme as a draft (account admins): preset, colors (#rrggbb; unknown keys are refused), background, radius and font. The left and top menus' styling stays as it is (change it with set_portal_menu_style). Members see it once published (publish_community_draft). If colours fail the contrast check, it's refused with the problems unless accept_contrast_warnings is true (only after the admin agrees).",
     { ...subArg, ...portalArg, theme: themeShape, accept_contrast_warnings: z.boolean().optional() },
     async ({ sub_account_id, portal_id, theme, accept_contrast_warnings }) => {
       const a = await account(sub_account_id, ADMIN);
@@ -153,17 +216,72 @@ export function communityStructureTools(tool: ToolFn, ctx: McpCtx) {
       if (failing.length && !accept_contrast_warnings) {
         throw new UserFacingError(`Some colours are hard to read: ${failing.map((c) => `${c.what} ${c.ratio.toFixed(1)}:1 (needs ${c.min}:1)`).join("; ")}. Change them, or pass accept_contrast_warnings: true once the admin agrees.`);
       }
-      return inPortal(a, portal_id, async (tx, s) => drafted(a, await draftTheme(tx, s, theme), { contrast_warnings: failing.map((c) => c.what) }));
+      return inPortal(a, portal_id, async (tx, s) => {
+        const changes = await draftTheme(tx, s, theme);
+        const { contrast_warnings: menus } = await menusOut(tx, s);
+        return drafted(a, changes, { contrast_warnings: [...failing.map((c) => c.what), ...menus] });
+      });
     },
   );
 
   tool(
     "apply_portal_theme_preset",
-    "Start a community's theme from a preset (saved as a draft; account admins): warm-beige, soft-blush, crisp-white or futuristic-dark. Change colours afterwards with set_portal_theme.",
+    "Start a community's theme from a preset (saved as a draft; account admins): warm-beige, soft-blush, crisp-white or futuristic-dark. The menus' styling stays. Change colours afterwards with set_portal_theme.",
     { ...subArg, ...portalArg, preset: z.enum(PORTAL_THEME_PRESETS) },
     async ({ sub_account_id, portal_id, preset }) => {
       const a = await account(sub_account_id, ADMIN);
       return inPortal(a, portal_id, async (tx, s) => drafted(a, await draftThemePreset(tx, s, preset)));
+    },
+  );
+
+  // ── Menu styling ───────────────────────────────────────────────────────────────────────────────────────────────
+
+  tool(
+    "get_portal_menu_style",
+    "How a community's left menu (Feed, channels, Messages, Members, groups) and top menu (Feed, Courses, Events, Leaderboard; the bottom tabs on phones) look: background (on or off, colour, corners), text (font, size, colour, bold, italic, underline) and the current page's highlight. live and draft (null: nothing unpublished) each give set (only what the team changed) and menus (the whole look, with defaults filled in from the theme) with WCAG AA contrast; defaults is what a reset gives; limits are the allowed sizes.",
+    { ...subArg, ...portalArg },
+    async ({ sub_account_id, portal_id }) => {
+      const a = await account(sub_account_id);
+      return inPortal(a, portal_id, async (tx, s) => {
+        const { state, look, effective } = await themeNow(tx, s);
+        const out = (stored: unknown) => {
+          const theme = effectiveTheme(stored, look);
+          return { set: theme.menus ?? {}, menus: resolveMenus(theme), contrast: checkMenuContrast(theme), contrast_warnings: menuContrastWarnings(theme) };
+        };
+        return { portalId: s.portalId, live: out(state.live), draft: state.draft ? out(state.draft) : null, defaults: menuDefaults(effective), limits: MENU_LIMITS, adminUrl: `${ctx.origin}/s/${s.subAccountId}/learning/design#theme` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_portal_menu_style",
+    'Change how a community\'s left and / or top menu looks, as a draft (account admins). Pass only what changes, e.g. {left: {size: 16, activeColor: "#ffffff"}}: every other menu and theme setting stays as it is, and null puts one field back to its default. Sizes and corners out of range are moved into it (adjusted says which). contrast_warnings lists text that is hard to read (below 4.5:1): tell the user and suggest a better colour. Part of the theme\'s draft: publish with publish_community_draft (keys ["theme"]) after approval.',
+    { ...subArg, ...portalArg, left: menuStyle("left"), top: menuStyle("top") },
+    async ({ sub_account_id, portal_id, left, top }) => {
+      const a = await account(sub_account_id, ADMIN);
+      const patch = Object.fromEntries(Object.entries({ left, top }).filter(([, v]) => v !== undefined)) as MenusPatch;
+      if (!Object.values(patch).some((v) => v === null || Object.keys(v ?? {}).length)) throw new UserFacingError("Pass left and / or top with what to change.");
+      return inPortal(a, portal_id, async (tx, s) => {
+        const { changes, adjusted } = await draftMenuStyles(tx, s, patch);
+        return drafted(a, changes, { adjusted, ...(await menusOut(tx, s)) });
+      });
+    },
+  );
+
+  tool(
+    "reset_portal_menu_style",
+    "Put a community's left menu, top menu or both (the default) back to the default styling, as a draft (account admins). Colours, fonts and everything else in the theme stay. Publish with publish_community_draft (keys [\"theme\"]) after approval.",
+    { ...subArg, ...portalArg, menu: z.enum(["left", "top", "both"]).optional() },
+    async ({ sub_account_id, portal_id, menu }) => {
+      const a = await account(sub_account_id, ADMIN);
+      const patch: MenusPatch = { ...(menu !== "top" ? { left: null } : {}), ...(menu !== "left" ? { top: null } : {}) };
+      return inPortal(a, portal_id, async (tx, s) => {
+        const { changes } = await draftMenuStyles(tx, s, patch);
+        const out = drafted(a, changes, await menusOut(tx, s));
+        // Nothing was live, so the reset only dropped the draft.
+        return changes.some((c) => c.key === "theme") ? out : { ...out, draft: false, next: "The menus are back to the defaults and nothing is waiting to be published for the theme." };
+      });
     },
   );
 
