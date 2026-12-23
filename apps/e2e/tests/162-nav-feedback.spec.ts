@@ -52,16 +52,17 @@ test("navigation feedback: instant active item, centred spinner on slow pages, s
   await expect(page.getByTestId("nav-spinner")).toHaveCount(0);
   await expect(page.locator("main")).not.toHaveAttribute("aria-busy", "true");
 
-  // Sub-tabs inside a page: the clicked range tab is marked (brand tint + small spinner) and the spinner shows.
+  // Sub-tabs inside a page: the clicked tab is marked (brand tint + small spinner) and the spinner shows.
   await page.unroute((url) => url.searchParams.has("_rsc"));
   await page.goto(`${base}/reporting/appointments?days=30`);
   await slowPages(page, 1500);
-  const week = page.getByRole("navigation", { name: "Date range" }).getByRole("link").first();
-  await week.click();
-  await expect(week).toHaveAttribute("data-nav-pending", "", { timeout: 500 });
+  const tabs = page.getByRole("navigation", { name: "Group by" }).getByRole("link");
+  const member = tabs.nth(1);
+  await member.click();
+  await expect(member).toHaveAttribute("data-nav-pending", "", { timeout: 500 });
   await expect(page.getByTestId("nav-spinner")).toBeVisible({ timeout: 1000 });
   await expect(page.locator("main")).toHaveAttribute("aria-busy", "true");
-  await page.waitForURL(/days=7/);
+  await page.waitForURL(/by=user/);
   await expect(page.getByTestId("nav-spinner")).toHaveCount(0, { timeout: 10_000 });
   await expect(page.locator("a[data-nav-pending]")).toHaveCount(0);
 
@@ -75,10 +76,10 @@ test("navigation feedback: instant active item, centred spinner on slow pages, s
     }).observe(document.body, { childList: true, subtree: true });
   });
   await page.route((url) => url.searchParams.has("_rsc"), (route) => route.continue()); // no delay
-  const month = page.getByRole("navigation", { name: "Date range" }).getByRole("link").nth(1);
+  const calendar = tabs.first();
   const fastStart = Date.now();
-  await month.click();
-  await page.waitForURL(/days=30/);
+  await calendar.click();
+  await page.waitForURL(/by=calendar/);
   await expect(page.locator("main")).not.toHaveAttribute("aria-busy", "true");
   if (Date.now() - fastStart < 120) expect(flashed).toBe(false);
 });

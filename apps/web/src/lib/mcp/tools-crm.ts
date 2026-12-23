@@ -99,6 +99,7 @@ import {
 import { touchSummary } from "@asr/core/tracking-fields";
 import { CUSTOM_FIELD_TYPE_KEYS } from "@asr/core/field-types";
 import { z } from "zod";
+import { rangeArgs } from "./date-args";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 const contactFields = {
@@ -848,8 +849,9 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "list_opportunities",
     "Deals by stage (open by default), with values and contacts: one pipeline (pipeline_id), or every pipeline in the account when it's left out.",
-    { ...subArg, pipeline_id: z.uuid().optional().describe("Leave out for all pipelines"), status: z.enum(["open", "won", "lost", "abandoned"]).default("open") },
-    async ({ sub_account_id, pipeline_id, status }) => {
+    { ...subArg, pipeline_id: z.uuid().optional().describe("Leave out for all pipelines"), status: z.enum(["open", "won", "lost", "abandoned"]).default("open"), added_range: rangeArgs.range.describe("Only deals added in these days, e.g. today, this_week, last_month"), added_from: z.iso.date().optional().describe("Only deals added on or after, YYYY-MM-DD"), added_to: z.iso.date().optional().describe("Only deals added on or before, YYYY-MM-DD") },
+    async ({ sub_account_id, pipeline_id, status, added_range, added_from, added_to }) => {
+      const added = added_range ? { range: added_range } : { from: added_from, to: added_to };
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const stagesOf = (board: Awaited<ReturnType<typeof getBoard>>) =>
@@ -859,11 +861,11 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
           total: s.total,
           deals: s.opportunities.map((d) => ({ id: d.id, title: d.title, value: d.value, currency: d.currency, status: d.status, contactId: d.contactId, contact: d.contactName, createdAt: d.createdAt, updatedAt: d.updatedAt })),
         }));
-      if (pipeline_id) return stagesOf(await ctx.as((tx) => getBoard(tx, sub, pipeline_id, status as DealStatus)));
+      if (pipeline_id) return stagesOf(await ctx.as((tx) => getBoard(tx, sub, pipeline_id, status as DealStatus, added)));
       return ctx.as(async (tx) => {
         const out = [];
         // One statement at a time on the transaction's connection.
-        for (const p of await listPipelineSummaries(tx, sub)) out.push({ pipelineId: p.id, pipeline: p.name, stages: stagesOf(await getBoard(tx, sub, p.id, status as DealStatus)) });
+        for (const p of await listPipelineSummaries(tx, sub)) out.push({ pipelineId: p.id, pipeline: p.name, stages: stagesOf(await getBoard(tx, sub, p.id, status as DealStatus, added)) });
         return out;
       });
     },

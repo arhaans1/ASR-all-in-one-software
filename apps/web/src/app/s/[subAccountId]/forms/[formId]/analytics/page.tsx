@@ -1,13 +1,14 @@
-import { formConversion, formStats, getForm, reportDays } from "@asr/core";
+import { formConversion, formStats, getForm, pickedDates } from "@asr/core";
 import { formSteps } from "@asr/core/form-steps";
 import { FormTabs } from "../form-tabs";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { DailyBars, StatTile } from "@/components/charts";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 import { PrintReportButton } from "@/components/print-report-button";
 
 export const metadata = { title: "Form analytics" };
@@ -15,24 +16,23 @@ const num = (v: number) => v.toLocaleString("en-IN");
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
 
 /** A form's views, starts, submissions and step drop-off (docs/FORMS.md "Analytics"). */
-export default async function FormAnalyticsPage({ params, searchParams }: { params: Promise<{ subAccountId: string; formId: string }>; searchParams: Promise<{ days?: string }> }) {
+export default async function FormAnalyticsPage({ params, searchParams }: { params: Promise<{ subAccountId: string; formId: string }>; searchParams: Promise<DateSearch> }) {
   const { subAccountId, formId } = await params;
-  const days = reportDays((await searchParams).days);
   const validId = /^[0-9a-f-]{36}$/i.test(formId);
   // The form and its numbers load while the access check runs (RLS applies).
-  const loaded = startLoading(
+  const loaded = startReport(subAccountId, await searchParams, (range) =>
     validId
       ? asUser(async (tx) => {
           const form = await getForm(tx, subAccountId, formId);
           if (!form) return null;
           const steps = formSteps(form.fields, {}, form.settings.layout);
-          return { form, steps, stats: await formStats(tx, subAccountId, formId, days, steps.length) };
+          return { form, steps, stats: await formStats(tx, subAccountId, formId, range, steps.length) };
         })
       : Promise.resolve(null),
   );
   await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
-  const data = await loaded();
+  const { data, dates } = await loaded();
   if (!data) notFound();
   const { form, steps, stats: s } = data;
   const base = `/s/${subAccountId}/forms/${formId}/analytics`;
@@ -46,7 +46,7 @@ export default async function FormAnalyticsPage({ params, searchParams }: { para
       <PageHeader
         title="Analytics"
         description={`How many people saw “${form.name}”, started it and sent it.`}
-        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} /><PrintReportButton /></div>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DateRangePicker value={pickedDates(dates)} /><PrintReportButton /></div>}
       />
       <FormTabs subAccountId={subAccountId} formId={formId} current="/analytics" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-form-stats="">

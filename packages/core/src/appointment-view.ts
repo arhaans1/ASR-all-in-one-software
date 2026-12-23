@@ -5,11 +5,14 @@
  * in the browser alike. Dates are YYYY-MM-DD in the client account's time zone.
  */
 import { addDays, ymdInZone, zonedTimeToUtc } from "./availability";
+import { datePreset, dayBounds, FILTER_DATE_OPTIONS, resolveDateFilter, type DateOption, type DatePreset } from "./date-range";
 
 export const CALENDAR_VIEWS = ["month", "week", "day"] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
-export const LIST_RANGES = ["upcoming", "past", "custom", "all"] as const;
-export type ListRange = (typeof LIST_RANGES)[number];
+/** Upcoming (from now), past (until now), every date preset (date-range.ts), any two days, or all. */
+export type ListRange = "upcoming" | "past" | "custom" | DatePreset;
+export const LIST_RANGE_OPTIONS: DateOption[] = [{ id: "upcoming", label: "Upcoming" }, { id: "past", label: "Past" }, ...FILTER_DATE_OPTIONS];
+const listRange = (v: string): ListRange => (v === "past" || v === "custom" ? v : (datePreset(v) ?? "upcoming"));
 export const LIST_SORTS = ["start", "created", "contact", "calendar", "status"] as const;
 export type ListSort = (typeof LIST_SORTS)[number];
 /** Every status an appointment can have, in the order filters show them. */
@@ -66,7 +69,7 @@ export function parseCalendarViewParams(p: Params, tz: string, now = new Date())
 
 export type ListParams = AppointmentFilters & { range: ListRange; from: string; to: string; q: string; sort: ListSort; dir: "asc" | "desc"; page: number };
 export function parseListParams(p: Params): ListParams {
-  const range = pick(LIST_RANGES, one(p, "range"), "upcoming");
+  const range = listRange(one(p, "range"));
   const sort = pick(LIST_SORTS, one(p, "sort"), "start");
   // Upcoming reads soonest first; everything else newest first unless asked otherwise.
   const dirParam = one(p, "dir");
@@ -77,17 +80,12 @@ export function parseListParams(p: Params): ListParams {
   return { ...sharedFilters(p), range, from: isYmd(from) ? from : "", to: isYmd(to) ? to : "", q: one(p, "q").slice(0, 100), sort, dir, page };
 }
 
-/** The instants a list range covers: upcoming from now, past until now, custom whole days in `tz`. */
+/** The instants a list range covers: upcoming from now, past until now, a preset or custom days in `tz`. */
 export function listRangeBounds(l: Pick<ListParams, "range" | "from" | "to">, tz: string, now = new Date()): { from?: Date; to?: Date } {
   if (l.range === "upcoming") return { from: now };
   if (l.range === "past") return { to: now };
-  if (l.range === "custom") {
-    return {
-      from: l.from ? zonedTimeToUtc(l.from, "00:00", tz) : undefined,
-      to: l.to ? zonedTimeToUtc(addDays(l.to, 1), "00:00", tz) : undefined,
-    };
-  }
-  return {};
+  const { from, to } = dayBounds(resolveDateFilter(l, { tz, now }), tz);
+  return { from, to };
 }
 
 const weekdayIndex = (ymd: string) => (new Date(`${ymd}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0

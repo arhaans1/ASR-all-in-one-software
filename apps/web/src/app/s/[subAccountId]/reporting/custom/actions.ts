@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
-const FIELDS = ["source", "measure", "groupBy", "chart", "days", "pipelineId", "dealStatus", "calendarId", "appointmentStatus", "tag", "productId"];
+const FIELDS = ["source", "measure", "groupBy", "chart", "days", "range", "from", "to", "pipelineId", "dealStatus", "calendarId", "appointmentStatus", "tag", "productId"];
 
 /** Save (or update) a custom report from the builder; opens it. RLS: Reporting; the author or an admin updates. */
 export async function saveCustomReportAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {

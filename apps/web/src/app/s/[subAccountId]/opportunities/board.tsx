@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -15,6 +16,7 @@ import {
 } from "@dnd-kit/core";
 import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/core";
 import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
+import type { DateRangeValue } from "@asr/core/date-range";
 import { dealFilterCount, dealFilterOptions, filterStages, type DealFilter } from "@asr/core/deal-filter";
 import { AlertTriangle, ArrowDown, ArrowUp, Filter, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition, type HTMLAttributes, type ReactNode } from "react";
@@ -509,6 +511,7 @@ export function Board({
   timeZone,
   view = "board",
   status = "open",
+  added = {},
   people,
   knownTags,
   workflows,
@@ -534,6 +537,8 @@ export function Board({
   view?: "board" | "list";
   /** The status on screen (the list view's bulk bar offers the others). */
   status?: DealStatus;
+  /** The "Date added" filter in the address: `stages` hold only those deals. */
+  added?: DateRangeValue;
   /** The list view's "Assign owner", "Tag contacts" and "Add to automation" options. */
   people?: { value: string; label: string }[];
   knownTags?: string[];
@@ -573,9 +578,17 @@ export function Board({
   // Filters narrow the deals on screen; the stage totals and the count in the header follow them.
   const [filter, setFilter] = useState<DealFilter>({});
   const [showFilters, setShowFilters] = useState(false);
-  const filterCount = dealFilterCount(filter);
+  const filterCount = dealFilterCount(filter) + (added.range ? 1 : 0);
   const shown = useMemo(() => filterStages(columns, filter), [columns, filter]);
   const filterOptions = useMemo(() => dealFilterOptions(columns), [columns]);
+  const router = useRouter();
+  const clearFilters = () => {
+    setFilter({});
+    if (!added.range) return;
+    const q = new URLSearchParams(window.location.search);
+    for (const k of ["range", "from", "to", "days"]) q.delete(k);
+    router.push(`?${q}`);
+  };
   const setTotals = useSetBoardTotals();
   useEffect(() => {
     setTotals?.({ count: shown.reduce((n, c) => n + c.opportunities.length, 0), total: shown.reduce((sum, c) => sum + c.total, 0) });
@@ -730,7 +743,7 @@ export function Board({
       </div>
       {showFilters || filterCount > 0 ? (
         <div className="mb-4">
-          <DealFilters value={filter} onChange={setFilter} options={filterOptions} />
+          <DealFilters value={filter} onChange={setFilter} options={filterOptions} added={added} onClear={clearFilters} />
         </div>
       ) : null}
       {view === "list" ? (

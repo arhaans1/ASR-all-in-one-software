@@ -6,7 +6,7 @@ import type { AppointmentSearchRow } from "@asr/core";
 import { gridOpenMinute, hourLabel, parseCalendarViewParams, parseListParams } from "@asr/core/appointment-view";
 
 // The Calendars page's Calendar view and Appointment list, rendered as the server sends them (no database).
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, replace: () => undefined, refresh: () => undefined }), useSearchParams: () => new URLSearchParams("view=week") }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, replace: () => undefined, refresh: () => undefined }), usePathname: () => "/s/s1/calendars", useSearchParams: () => new URLSearchParams("view=week") }));
 vi.mock("@/app/zoom-actions", () => ({ startZoomAction: async () => undefined }));
 vi.mock("../src/app/s/[subAccountId]/calendars/actions", () => ({ setAppointmentStatusAction: async () => ({ ok: true }), rescheduleAppointmentAction: async () => ({ ok: true }) }));
 const { CalendarGrid } = await import("../src/app/s/[subAccountId]/calendars/calendar-grid");
@@ -114,6 +114,7 @@ describe("appointment list", () => {
     if (process.env.CAL_VIEW_HTML) writeFileSync(`${process.env.CAL_VIEW_HTML}/list.html`, html);
     for (const h of ["Date &amp; time", "Contact", "Calendar", "Assigned to", "Meeting", "Status", "Created"]) expect(html).toContain(h);
     expect(html).toContain("51–100 of 120");
+    expect(html).toContain('aria-label="Date range: 1 Dec – 31 Dec 2026"');
     expect(html).toContain('href="/s/s1/calendars/export?tab=list&amp;range=custom&amp;from=2026-12-01&amp;to=2026-12-31&amp;sort=contact&amp;dir=asc"');
     expect(html).toContain("sort=contact&amp;dir=desc"); // clicking the active column flips it
     expect(html).toContain('href="/s/s1/contacts/c-a"');

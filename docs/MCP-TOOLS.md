@@ -363,9 +363,9 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 
 | Tool | What it does |
 |---|---|
-| `get_funnel_stats` | `funnel_id`, `days` 7, 30 (default) or 90. Each step in order with `views`, `uniques`, `optIns` and `optInRate` (null for steps that aren't pages), `sales` and `revenue` (rupees per currency, after refunds; for checkout steps, paid orders of the funnel's product), and the Stats tab's `url`. |
-| `list_funnel_sales` | `funnel_id`, `days` 7, 30 (default) or 90, `limit` (default 100, up to 500). The funnel's orders, newest first (docs/FUNNELS.md "Sales"): `orderId`, `paidAt`, `status`, `productName`, `offerStep` (upsell / downsell), `amount` and `refunded` (rupees), `currency`, the buyer (`contactId`, `buyerName`, `buyerEmail`), `via` (`product`, `page` or `offer`), `stepName`, and `source`, `campaign`, `ad` from the order's tracking. `totals` (`orders`, `refunds`, `net` per currency after refunds) covers every order in the range; `more` when there are more than `limit`. Needs Payments. |
-| `get_form_stats` | `form_id`, `days` 7, 30 (default) or 90. People who saw the form (`visitors`, and `views`), `starts`, `submissions`, `conversion` (submissions out of people who saw it), `byDay`, and for multi-step forms `steps` (people who reached each step, with its title); the Analytics page's `url` (docs/FORMS.md "Analytics"). |
+| `get_funnel_stats` | `funnel_id`, `days` 7, 30 (default) or 90, or `range`, or `from` and `to`. Each step in order with `views`, `uniques`, `optIns` and `optInRate` (null for steps that aren't pages), `sales` and `revenue` (rupees per currency, after refunds; for checkout steps, paid orders of the funnel's product), and the Stats tab's `url`. |
+| `list_funnel_sales` | `funnel_id`, `days` 7, 30 (default) or 90, or `range`, or `from` and `to`, `limit` (default 100, up to 500). The funnel's orders, newest first (docs/FUNNELS.md "Sales"): `orderId`, `paidAt`, `status`, `productName`, `offerStep` (upsell / downsell), `amount` and `refunded` (rupees), `currency`, the buyer (`contactId`, `buyerName`, `buyerEmail`), `via` (`product`, `page` or `offer`), `stepName`, and `source`, `campaign`, `ad` from the order's tracking. `totals` (`orders`, `refunds`, `net` per currency after refunds) covers every order in the range; `more` when there are more than `limit`. Needs Payments. |
+| `get_form_stats` | `form_id`, `days` 7, 30 (default) or 90, or `range`, or `from` and `to`. People who saw the form (`visitors`, and `views`), `starts`, `submissions`, `conversion` (submissions out of people who saw it), `byDay`, and for multi-step forms `steps` (people who reached each step, with its title); the Analytics page's `url` (docs/FORMS.md "Analytics"). |
 
 ## Meta tracking
 
@@ -754,7 +754,7 @@ Read-only; needs Reporting (the same as the Attribution page, docs/REPORTING.md)
 
 | Tool | What it does |
 |---|---|
-| `get_attribution_report` | New leads, paid sales, revenue and won deals by where contacts came from. `days` 7, 30 (default) or 90, `model` `first` (default) or `last`, `group_by` `source` (default), `source_medium`, `campaign` or `ad`. Returns `rows`, `totals`, `outcomes` (deals won, lost and abandoned, lost reasons) and `url`. Money is in rupees. |
+| `get_attribution_report` | New leads, paid sales, revenue and won deals by where contacts came from. `days` 7, 30 (default) or 90, or `range`, or `from` and `to`, `model` `first` (default) or `last`, `group_by` `source` (default), `source_medium`, `campaign` or `ad`. Returns `rows`, `totals`, `outcomes` (deals won, lost and abandoned, lost reasons) and `url`. Money is in rupees. |
 
 ## Appointment report
 
@@ -762,7 +762,7 @@ Read-only; needs Reporting, and counts only what the person can see in Calendars
 
 | Tool | What it does |
 |---|---|
-| `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
+| `get_appointment_report` | Appointments by what happened to them: `upcoming`, `unmarked` (the time passed but nobody marked showed or no-show), `showed`, `noShow`, `cancelled`, with `showRate` (showed ÷ showed + no-show) and `cancelRate`. `days` 7, 30 (default) or 90, or `range`, or `from` and `to`, `date` `scheduled` (default: appointments whose time is in the range, up to today) or `booked` (made in the range), `group_by` `calendar` (default), `user` or `source`. Returns `rows`, `totals` and `url`. |
 
 ## Pipeline report
 
@@ -770,7 +770,7 @@ Read-only; needs Reporting, and counts only the deals the person can see (docs/R
 
 | Tool | What it does |
 |---|---|
-| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
+| `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90, or `range`, or `from` and `to`: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
 ## Broadcasts
 
@@ -795,8 +795,8 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 
 | Tool | What it does |
 |---|---|
-| `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
-| `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+| `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90, or `range`, or `from` and `to`; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
+| `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90, or `range`, or `from` and `to`; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 | `get_email_events` | Each email, newest first (docs/REPORTING.md "Email events"): `to`, `contactId`, `contactName`, `subject`, `sentAt`, `status`, `delivered`, `openedAt`, `clickedAt`, `bounced` (with `bounceReason`), `failed` (with `error`), `workflowId`, `broadcastId`. Filters: `contact_id`, `broadcast_id`, `workflow_id`, `event` (`any`, `delivered`, `opened`, `clicked`, `bounced`, `failed`), `days` 1–365 (default 30), `limit` up to 500 (default 100). `totals` count every email that matches. Needs Conversations. |
 
 ## Webinars: settings, questions, host console and the YouTube live link
@@ -859,7 +859,7 @@ The rest of what the page and funnel editors do. Needs the Funnels module; delet
 | `start_ab_test` | `page_id` and either `variant_page_id` (another page of the same kind) or `copy: true` (a draft copy as B: edit and publish it; until then everyone sees A); `split_percent` (share that sees B, default 50) and `goal` `opt_in` (default), `booking` or `purchase`. One running test per page. |
 | `update_ab_test` | `page_id`, `test_id`, `split_percent` and/or `goal` of the running test. Visitors already split keep their version. |
 | `end_ab_test` | `page_id`, `test_id`, `winner` `a`, `b` or `none`; `promote_b` with winner `b` copies B's design into page A (draft, and live when B is live), which keeps its address, funnel step and code. |
-| `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
+| `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90, or `range`, or `from` and `to`. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
 | `run_custom_report` | Builds and runs a custom report (docs/REPORTING.md "Custom reports"): `source` contacts / deals / appointments / payments, `measure` count or value (deals, payments; paise), `group_by` (none, day, week, month, or per source: source, owner, tag; pipeline, stage, status, owner; calendar, status, assigned; product, provider), `filters` (`pipeline_id`, `deal_status`, `calendar_id`, `appointment_status`, `tag`, `product_id`), `days` 7 / 30 / 90 / 365, `chart`. `save_as` saves it for the team; `report_id` runs a saved one. Counted as the connected person. Returns `title`, `rows` (`label`, `value`), `total`, `report_id` and `url`. |
 | `list_custom_reports` | The account's saved custom reports: `id`, `name`, `shows` (in words), `definition`, `url`. |
 

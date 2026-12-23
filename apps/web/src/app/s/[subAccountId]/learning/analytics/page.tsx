@@ -1,9 +1,11 @@
-import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, engagementAnalytics, learningOverviewStats, lessonRetention, POINTS_RULES, upgradeFunnelAnalytics } from "@asr/core";
+import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, engagementAnalytics, learningOverviewStats, lessonRetention, pickedDates, POINTS_RULES, upgradeFunnelAnalytics, type DateRange } from "@asr/core";
 import { Download } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, Heatmap, RankedBars, StatTile } from "@/components/charts";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { buttonClass, Card, CardBody, CardHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { asUser } from "@/lib/session";
 import { requireLearning } from "../access";
 
@@ -23,7 +25,7 @@ export default async function LearningAnalyticsPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ view?: string; course?: string; lesson?: string; days?: string }>;
+  searchParams: Promise<DateSearch & { view?: string; course?: string; lesson?: string }>;
 }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
@@ -49,7 +51,7 @@ export default async function LearningAnalyticsPage({
       </nav>
       {view === "overview" ? <Overview subAccountId={subAccountId} tz={tz} courses={ctx.courses} community={ctx.community} /> : null}
       {view === "courses" ? <Courses subAccountId={subAccountId} base={base} courseId={sp.course} lessonId={sp.lesson} /> : null}
-      {view === "engagement" ? <Engagement subAccountId={subAccountId} portalId={ctx.portal.id} base={base} tz={tz} days={sp.days === "7" ? 7 : sp.days === "90" ? 90 : 30} /> : null}
+      {view === "engagement" ? <Engagement subAccountId={subAccountId} portalId={ctx.portal.id} dates={await reportDates(subAccountId, sp)} /> : null}
     </div>
   );
 }
@@ -223,7 +225,7 @@ async function Courses({ subAccountId, base, courseId, lessonId }: { subAccountI
   );
 }
 
-/** " (▲ 50%)" against the 30 days before; nothing when there's nothing to compare with. */
+/** " (▲ 50%)" against the same number of days before; nothing when there's nothing to compare with. */
 function change(now: number, before: number) {
   if (!before) return "";
   const d = Math.round(((now - before) / before) * 100);
@@ -233,23 +235,12 @@ function change(now: number, before: number) {
 const RULE_LABELS: Record<string, string> = Object.fromEntries(POINTS_RULES.map((r) => [r.key, r.label]));
 
 /** Engagement (docs/COMMUNITY.md "Engagement analytics"): points, check-ins, events, challenges and the upgrade funnel. */
-async function Engagement({ subAccountId, portalId, base, tz, days }: { subAccountId: string; portalId: string; base: string; tz: string; days: number }) {
-  const [e, f] = await asUser(async (tx) => [await engagementAnalytics(tx, subAccountId, { portalId, days, timeZone: tz }), await upgradeFunnelAnalytics(tx, subAccountId, { portalId, days })] as const);
+async function Engagement({ subAccountId, portalId, dates }: { subAccountId: string; portalId: string; dates: DateRange }) {
+  const [e, f] = await asUser(async (tx) => [await engagementAnalytics(tx, subAccountId, { portalId, range: dates }), await upgradeFunnelAnalytics(tx, subAccountId, { portalId, range: dates })] as const);
   const dayLabel = (key: string) => weekLabel.format(new Date(`${key}T00:00:00Z`));
   return (
     <div className="space-y-6" data-testid="engagement-analytics">
-      <nav aria-label="Period" className="flex gap-1">
-        {[7, 30, 90].map((d) => (
-          <Link
-            key={d}
-            href={`${base}?view=engagement&days=${d}`}
-            aria-current={days === d ? "page" : undefined}
-            className={cn("rounded-lg px-3 py-1.5 text-sm", days === d ? "bg-brand/10 font-medium text-brand" : "text-muted hover:bg-surface-muted hover:text-ink")}
-          >
-            Last {d} days
-          </Link>
-        ))}
-      </nav>
+      <DateRangePicker value={pickedDates(dates)} align="start" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Members who earned points" value={num(e.activeMembers)} />
         <StatTile label="Points given" value={num(e.points)} hint="After take-backs" />
@@ -264,7 +255,7 @@ async function Engagement({ subAccountId, portalId, base, tz, days }: { subAccou
         <Card>
           <CardHeader title="Active members" description="Members who earned points each day, on your account's clock" />
           <CardBody>
-            <DailyBars points={e.daily.map((d) => ({ day: d.day, value: d.active }))} format={num} label="Active members each day" xLabel={dayLabel} every={Math.max(1, Math.round(days / 6))} />
+            <DailyBars points={e.daily.map((d) => ({ day: d.day, value: d.active }))} format={num} label="Active members each day" xLabel={dayLabel} every={Math.max(1, Math.round(dates.days / 6))} />
           </CardBody>
         </Card>
         <Card>

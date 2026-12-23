@@ -1,27 +1,27 @@
-import { CONVERSATION_GROUPS, conversationGroup, conversationReport, replyRate, replyTime, reportDays, type ConversationGroup } from "@asr/core";
+import { CONVERSATION_GROUPS, conversationGroup, conversationReport, replyRate, replyTime, dateRangeQuery, pickedDates, type ConversationGroup } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Conversation report" };
 const num = (v: number) => v.toLocaleString("en-IN");
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
 
 /** Messages in and out and how fast the first reply came (docs/REPORTING.md "Conversations"), by channel or sender. */
-export default async function ConversationReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string; by?: string }> }) {
+export default async function ConversationReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch & { by?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
-  const days = reportDays(sp.days);
   const group = conversationGroup(sp.by);
-  const load = startLoading(asUser((tx) => conversationReport(tx, subAccountId, days, { group })));
+  const load = startReport(subAccountId, sp, (range) => asUser((tx) => conversationReport(tx, subAccountId, range, { group })));
   await requireModule(subAccountId, "reporting");
-  const r = await load();
+  const { data: r, dates } = await load();
   const base = `/s/${subAccountId}/reporting/conversations`;
-  const href = (by: ConversationGroup) => `${base}?days=${days}&by=${by}`;
+  const href = (by: ConversationGroup) => `${base}?${dateRangeQuery(dates)}&by=${by}`;
   const t = r.totals;
   return (
     <>
@@ -29,11 +29,11 @@ export default async function ConversationReportPage({ params, searchParams }: {
         title="Conversations"
         description="Messages in and out of the inbox, and how quickly people got a first reply."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={`by=${group}`} /><PrintReportButton /></div>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DateRangePicker value={pickedDates(dates)} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <PillTabs label="Group by" tabs={(Object.keys(CONVERSATION_GROUPS) as ConversationGroup[]).map((g) => ({ href: href(g), label: CONVERSATION_GROUPS[g], on: g === group }))} />
-        <a href={`${base}/export?days=${days}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
+        <a href={`${base}/export?${dateRangeQuery(dates)}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
           Download CSV
         </a>
       </div>

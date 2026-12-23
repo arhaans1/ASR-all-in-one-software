@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, pickDates } from "./helpers";
 
 // docs/REPORTING.md "Pipeline": deals reaching each stage, moving on, time in stage, open now, won and win rate.
 test("Pipeline report: per-stage reached, moved on and conversion from the stage history, with pipeline tabs", async ({ page }) => {
@@ -48,8 +48,8 @@ test("Pipeline report: per-stage reached, moved on and conversion from the stage
   await expect(totals).toContainText("Win rate25.0%");
   await expect(totals).toContainText("Open deals now3");
 
-  // The range tabs keep the pipeline.
-  await page.getByRole("link", { name: "Last 7 days" }).click();
-  await expect(page).toHaveURL(new RegExp(`days=7&pipeline=${p!.id}`));
+  // The date picker keeps the pipeline.
+  await pickDates(page, "7d");
+  await expect(page).toHaveURL(new RegExp(`pipeline=${p!.id}.*range=7d`));
   await expect(row("Enquiry").nth(1)).toHaveText("4");
 });

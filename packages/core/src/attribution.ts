@@ -2,11 +2,11 @@ import type { UserTx } from "@asr/db";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { META_UTM_SOURCES } from "./meta-ads-agency";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
  * The attribution report (docs/REPORTING.md "Attribution"): new leads, paid sales and revenue, and won deals for a
- * client account over the last 7, 30 or 90 days, grouped by where the contact came from: their first touch (the first
+ * client account over a date range, grouped by where the contact came from: their first touch (the first
  * ad click or campaign visit the tracker saw) or their last one. Read-only, as the signed-in person (RLS): a module the
  * viewer can't see counts as zero. Also the deals closed in the range, with the reasons deals were lost.
  */
@@ -34,7 +34,7 @@ export type AttributionRow = {
 };
 
 export type AttributionReport = {
-  days: ReportDays;
+  days: number;
   model: AttributionModel;
   group: AttributionGroup;
   /** The currency with the most paid revenue in the range (INR when none); other currencies aren't counted. */
@@ -110,36 +110,35 @@ export function metaTouch(t: SQL, model: AttributionModel): SQL {
 export async function attributionReport(
   tx: UserTx,
   subAccountId: string,
-  days: ReportDays,
+  range: ReportRange,
   opts: { model?: AttributionModel; group?: AttributionGroup } = {},
 ): Promise<AttributionReport> {
   const model = opts.model ?? "first";
   const group = opts.group ?? "source";
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
-  const since = sql`(((now() at time zone ${tz})::date - (${days} - 1))::timestamp at time zone ${tz})`;
+  const { days, since, until } = reportWindow(subAccountId, range);
   // An order's own tracking (the visit that bought) is its last touch when it has one; otherwise the contact's.
   const orderTouch = orderTouchOf(model);
   const [r] = await tx.execute<Record<string, unknown>>(sql`
     with o as materialized (
       select o.amount, o.currency, ${labelOf(orderTouch, model, group)} as label
       from orders o left join contacts c on c.id = o.contact_id and c.sub_account_id = o.sub_account_id
-      where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and o.paid_at >= ${since}),
+      where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and o.paid_at >= ${since} and o.paid_at < ${until}),
     cur as (select coalesce((select currency from o group by currency order by sum(amount) desc, (currency = 'INR') desc limit 1), 'INR') as currency),
     l as (
       select ${labelOf(sql`c.custom_fields`, model, group)} as label, count(*) as leads
-      from contacts c where c.sub_account_id = ${subAccountId} and c.created_at >= ${since} group by 1),
+      from contacts c where c.sub_account_id = ${subAccountId} and c.created_at >= ${since} and c.created_at < ${until} group by 1),
     s as (select label, count(*) as sales, sum(amount) as revenue from o where currency = (select currency from cur) group by 1),
     w as (
       select ${labelOf(sql`c.custom_fields`, model, group)} as label, count(*) as won, sum(round(op.value * 100)) as won_value
       from opportunities op join contacts c on c.id = op.contact_id and c.sub_account_id = op.sub_account_id
-      where op.sub_account_id = ${subAccountId} and op.status = 'won' and op.won_at >= ${since} group by 1),
+      where op.sub_account_id = ${subAccountId} and op.status = 'won' and op.won_at >= ${since} and op.won_at < ${until} group by 1),
     g as (
       select coalesce(l.label, s.label, w.label) as label, coalesce(l.leads, 0) as leads, coalesce(s.sales, 0) as sales,
         coalesce(s.revenue, 0) as revenue, coalesce(w.won, 0) as won, coalesce(w.won_value, 0) as won_value
       from l full join s on s.label = l.label full join w on w.label = coalesce(l.label, s.label)),
     closed as (
       select status, value, lost_reason from opportunities
-      where sub_account_id = ${subAccountId} and ((status = 'won' and won_at >= ${since}) or (status in ('lost', 'abandoned') and updated_at >= ${since})))
+      where sub_account_id = ${subAccountId} and ((status = 'won' and won_at >= ${since} and won_at < ${until}) or (status in ('lost', 'abandoned') and updated_at >= ${since} and updated_at < ${until})))
     select (select currency from cur) as currency,
       (select coalesce(json_agg(json_build_object('label', label, 'leads', leads, 'sales', sales, 'revenue', revenue, 'won', won, 'won_value', won_value)
         order by revenue desc, leads desc, won_value desc, label), '[]') from g) as rows,

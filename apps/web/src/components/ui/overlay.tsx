@@ -122,14 +122,19 @@ export function DropdownMenu({
   children,
   align = "end",
   className,
+  open,
+  onOpenChange,
 }: {
   trigger: ReactNode;
   children: ReactNode;
   align?: "start" | "end";
   className?: string;
+  /** Pass both to open and close it from outside. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   return (
-    <Menu.Root>
+    <Menu.Root open={open} onOpenChange={onOpenChange}>
       <Menu.Trigger asChild>{trigger}</Menu.Trigger>
       <Menu.Portal>
         <Menu.Content
@@ -160,17 +165,23 @@ export function DropdownItem({
   danger,
   asChild,
   disabled,
+  keepOpen,
 }: {
   children: ReactNode;
   onSelect?: () => void;
   danger?: boolean;
   asChild?: boolean;
   disabled?: boolean;
+  /** Choosing it leaves the menu open (it changes what the menu shows). */
+  keepOpen?: boolean;
 }) {
   return (
     <Menu.Item
       asChild={asChild}
-      onSelect={onSelect}
+      onSelect={(e) => {
+        if (keepOpen) e.preventDefault();
+        onSelect?.();
+      }}
       disabled={disabled}
       className={cn(
         "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-default data-[disabled]:opacity-50 data-[highlighted]:bg-surface-muted [&_svg]:size-4 [&_svg]:text-muted",

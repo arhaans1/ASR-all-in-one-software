@@ -1,11 +1,11 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { toCsv } from "./contacts";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
- * A funnel's orders (docs/FUNNELS.md "Sales"), GoHighLevel's funnel Sales list: every payment the funnel made in the
- * last 7, 30 or 90 days (the account's time zone), newest first. An order is the funnel's when it is for one of the
+ * A funnel's orders (docs/FUNNELS.md "Sales"), GoHighLevel's funnel Sales list: every payment the funnel made in
+ * a date range (the account's time zone), newest first. An order is the funnel's when it is for one of the
  * funnel's products (a checkout step's product, else the funnel's product), when the buyer opened one of the funnel's
  * pages before paying (the same rule as the Stats tab's sales), or when it is an upsell / downsell taken after one of
  * those. Read as the signed-in person (RLS): without the Payments module there are no orders to see.
@@ -37,7 +37,7 @@ export type FunnelSale = {
 };
 
 export type FunnelSales = {
-  days: ReportDays;
+  days: number;
   orders: FunnelSale[];
   /** Over every order in the range (not only the ones listed). */
   totals: { orders: number; refunds: number; net: Record<string, number> };
@@ -45,9 +45,9 @@ export type FunnelSales = {
   more: boolean;
 };
 
-export async function funnelSales(tx: UserTx, subAccountId: string, funnelId: string, days: ReportDays, limit = 200): Promise<FunnelSales> {
+export async function funnelSales(tx: UserTx, subAccountId: string, funnelId: string, range: ReportRange, limit = 200): Promise<FunnelSales> {
   const max = Math.max(1, Math.min(1000, Math.floor(limit)));
-  const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+  const { days, since, until } = reportWindow(subAccountId, range);
   const rows = await tx.execute<{
     id: string;
     paid_at: string;
@@ -70,7 +70,7 @@ export async function funnelSales(tx: UserTx, subAccountId: string, funnelId: st
     total_net: Record<string, number> | null;
   }>(sql`
     with w as materialized (
-      select (((now() at time zone ${tz})::date - (${days}::int - 1))::timestamp at time zone ${tz}) as since),
+      select ${since} as since, ${until} as until),
     f as (select id, settings, assets from public.funnels where id = ${funnelId} and sub_account_id = ${subAccountId}),
     st as (select s.id, s.name, s.kind, s.page_id, s.ref_id, s.position from public.funnel_steps s join f on f.id = s.funnel_id),
     -- The funnel's products: each checkout step's (else the funnel's product), the funnel's product, the template's product.
@@ -81,12 +81,12 @@ export async function funnelSales(tx: UserTx, subAccountId: string, funnelId: st
       union all select nullif((select assets ->> 'productId' from f), ''), null, 1000001),
     paid as materialized (
       select o.* from public.orders o
-      where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and o.paid_at >= (select since from w)),
+      where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and o.paid_at >= (select since from w) and o.paid_at < (select until from w)),
     -- Buyers who opened a funnel page (first view in the range or the day before their payment), by visitor id.
     v as materialized (
       select x.visitor_id::text as vid, x.first_at, st.name as step_name, st.position
       from public.page_visits x join st on st.page_id = x.page_id
-      where x.sub_account_id = ${subAccountId} and x.first_at >= (select since from w) - interval '1 day'),
+      where x.sub_account_id = ${subAccountId} and x.first_at >= (select since from w) - interval '1 day' and x.first_at < (select until from w)),
     direct as (
       select o.id, 'product'::text as via,
         (select p.step_name from prod p where p.product_id = o.product_id::text order by p.position limit 1) as step_name

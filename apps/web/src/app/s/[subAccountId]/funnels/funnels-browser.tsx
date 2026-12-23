@@ -1,5 +1,7 @@
 "use client";
 
+import { keepDates, type DateRangeValue } from "@asr/core/date-range";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { AlertTriangle, ArrowRightLeft, Copy, ExternalLink, Folder, FolderInput, FolderPlus, LayoutGrid, List, MoreHorizontal, Pencil, PenLine, Search, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
@@ -108,6 +110,7 @@ export function FunnelsBrowser({
   admin,
   create,
   copyTargets,
+  dates,
 }: {
   subAccountId: string;
   funnels: BrowserFunnel[];
@@ -116,6 +119,8 @@ export function FunnelsBrowser({
   admin: boolean;
   create: ReactNode;
   copyTargets: { id: string; name: string }[];
+  /** The dates the numbers are for (`range` in the address; the server counts them). */
+  dates: DateRangeValue;
 }) {
   const base = `/s/${subAccountId}/funnels`;
   const [view, setView] = useState<View>("all");
@@ -150,7 +155,7 @@ export function FunnelsBrowser({
     } catch {}
   }, []);
   useEffect(() => {
-    const q = new URLSearchParams();
+    const q = keepDates(new URLSearchParams(window.location.search));
     if (view !== "all") q.set("view", view);
     if (search) q.set("q", search);
     if (type) q.set("type", type);
@@ -350,6 +355,9 @@ export function FunnelsBrowser({
           </div>
         </div>
 
+        <div className="flex justify-end">
+          <DateRangePicker value={dates} size="sm" />
+        </div>
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="funnels-kpis">
           {[
             ["Visitors", num(kpi.visitors)],
@@ -358,7 +366,7 @@ export function FunnelsBrowser({
             ["Sales", kpi.sales ? `${num(kpi.sales)}${money(kpi.revenue) ? ` · ${money(kpi.revenue)}` : ""}` : "0"],
           ].map(([k, v]) => (
             <div key={k} className="rounded-xl border border-line bg-surface px-4 py-3">
-              <dt className="text-xs text-muted">{k} · 30 days</dt>
+              <dt className="text-xs text-muted">{k}</dt>
               <dd className="mt-0.5 truncate text-lg font-semibold text-ink tabular-nums">{v}</dd>
             </div>
           ))}

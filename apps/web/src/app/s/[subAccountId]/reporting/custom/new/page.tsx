@@ -2,7 +2,6 @@ import {
   APPOINTMENT_STATUS_OPTIONS,
   DEAL_STATUS_OPTIONS,
   REPORT_CHARTS,
-  REPORT_DAYS,
   REPORT_GROUPS,
   REPORT_SOURCES,
   SOURCE_GROUPS,
@@ -15,6 +14,8 @@ import {
   listCalendars,
   listPipelines,
   listProducts,
+  pickedDates,
+  resolveDateRange,
   runCustomReport,
   visibleModules,
   type ReportSource,
@@ -22,6 +23,7 @@ import {
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DateRangeInput } from "@/components/date-range-picker";
 import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -80,9 +82,10 @@ export default async function CustomReportBuilder({ params, searchParams }: { pa
               <AutoSelect label="Show as" name="chart" defaultValue={d.chart}>
                 {Object.entries(REPORT_CHARTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </AutoSelect>
-              <AutoSelect label="Range" name="days" defaultValue={String(d.days)}>
-                {REPORT_DAYS.map((n) => <option key={n} value={n}>{n === 365 ? "Last 12 months" : `Last ${n} days`}</option>)}
-              </AutoSelect>
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-ink">Dates</span>
+                <DateRangeInput submit value={pickedDates(resolveDateRange(d, { tz: ctx.subAccount.timezone || "Asia/Kolkata" }))} align="start" className="w-full justify-between" />
+              </div>
               {d.source === "deals" ? (
                 <>
                   <AutoSelect label="Pipeline" name="pipelineId" defaultValue={d.filters.pipelineId ?? ""}>

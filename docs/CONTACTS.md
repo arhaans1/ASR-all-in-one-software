@@ -670,12 +670,15 @@ Like GoHighLevel's opportunity filters: **Filters** above the board and the list
 the deals on screen (the pipeline and status chosen):
 - **Owner** (or **No owner**), the contact's **tag** (any case) and **source** (or **No source**), offered from the
   deals on screen;
-- **Added** in the last 7, 30 or 90 days or the last year;
+- **Added**: any time, today, yesterday, this week, last 7 days, this month, last month, last 30 or 90 days, last year,
+  or custom dates (docs/DATE-RANGES.md);
 - **Value** from / to (₹, either end can be empty).
 
 The stage totals, the count and total in the header and the list's bulk bar follow the filters ("Filters (2)" shows
-how many are set; **Clear filters** removes them). They're kept while you stay on the page. Browser-safe logic in
-`packages/core/src/deal-filter.ts`.
+how many are set; **Clear filters** removes them). They're kept while you stay on the page. The dates are in the address (`range=`, or
+`from` and `to`), so the server loads only those deals, and the status, view, pipeline and **Export** links keep them.
+Browser-safe logic for the others in `packages/core/src/deal-filter.ts`. MCP: `list_opportunities` with `added_range`,
+or `added_from` and `added_to`.
 
 ## Lost reasons
 Like GoHighLevel's lost reasons: when a deal is marked lost (its panel's "Why was it lost?" or the list's bulk

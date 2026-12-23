@@ -1,7 +1,7 @@
 # Reporting
 
 The **Reporting** page of a client account (`/s/<account>/reporting`, the `reporting` module) shows the account's
-numbers for the last 7, 30 or 90 days in the account's time zone: goals (docs/GOALS.md), contacts, bookings,
+numbers for the dates picked (docs/DATE-RANGES.md) in the account's time zone: goals (docs/GOALS.md), contacts, bookings,
 sales and where leads came from. Everything is read as the signed-in person (row-level security), so a module the
 person can't open counts as zero rather than failing.
 
@@ -25,7 +25,7 @@ it's also the first item in the menu. Someone with no modules yet still sees "No
 
 | Widget | Module | Shows |
 |---|---|---|
-| Key numbers (last 30 days) | Reporting | New leads, appointments booked, sales and revenue, with the change against the 30 days before |
+| Your numbers (the last 30 days until other dates are picked) | Reporting | New leads, appointments booked, sales and revenue, with the change against the same number of days before |
 | My tasks | Contacts | Your open tasks (assigned to you): how many, due today, overdue, and the next five by due time |
 | Upcoming appointments | Calendars | The next seven days' appointments (not cancelled or waiting for payment): how many and the next six |
 | Unread conversations | Conversations | Conversations with unread messages: how many and the five latest, each opening in the inbox |
@@ -95,7 +95,7 @@ Code: `attributionReport` and `attributionTable` in `packages/core/src/attributi
 ## Appointments
 
 **Reporting → Appointments booked** (the tile) opens the appointment report (`/s/<account>/reporting/appointments`):
-what happened to the account's bookings over the last 7, 30 or 90 days.
+what happened to the account's bookings over the dates picked.
 
 | Column | Counts |
 |---|---|
@@ -119,7 +119,7 @@ and `appointmentTable` in `packages/core/src/appointment-report.ts`. MCP: `get_a
 ## Pipeline
 
 **Reporting → Open deals by stage → Pipeline report** opens the pipeline report (`/s/<account>/reporting/pipeline`):
-how deals move through one pipeline over the last 7, 30 or 90 days (GHL's opportunity / stage conversion report).
+how deals move through one pipeline over the dates picked (GHL's opportunity / stage conversion report).
 With more than one pipeline, tabs pick which.
 
 | Column | Counts |
@@ -144,7 +144,7 @@ those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-repor
 ## Conversations
 
 **Reporting → Messages sent** (the tile) opens the conversation report (`/s/<account>/reporting/conversations`): the
-inbox over the last 7, 30 or 90 days (GHL's conversation reporting).
+inbox over the dates picked (GHL's conversation reporting).
 
 | Column | Counts |
 |---|---|
@@ -167,7 +167,7 @@ It reads as the signed-in person: without the Conversations module there is noth
 
 ## Team
 
-**Reporting → Team report** (`/s/<account>/reporting/team`): what each team member did over the last 7, 30 or 90 days,
+**Reporting → Team report** (`/s/<account>/reporting/team`): what each team member did over the dates picked,
 in one table (GHL's agent reporting).
 
 | Column | Counts |
@@ -192,7 +192,7 @@ Code: `teamReport` and `teamTable` in `packages/core/src/team-report.ts`. MCP: `
 ## Emails
 
 **Reporting → Emails report** (the links under the charts) opens the email report (`/s/<account>/reporting/emails`):
-every email the account sent in the last 7, 30 or 90 days (GHL's email reporting), from automations, broadcasts, the
+every email the account sent in the dates picked (GHL's email reporting), from automations, broadcasts, the
 inbox and AI replies.
 
 | Column | Counts |
@@ -238,7 +238,7 @@ the team.
 | Group by | Total only, day, week (from Monday) or month in the account's time zone, and per data: lead source, owner or tag (contacts: a contact with two tags is in both, the total counts it once); pipeline, stage, status or owner (deals); calendar, status or team member (appointments); product or payment provider (payments) |
 | Filters | Contacts: a tag. Deals: pipeline, status. Appointments: calendar, status. Payments: product |
 | Show as | Bar chart, table (with a total) or a single number |
-| Range | Last 7, 30 or 90 days, or 12 months |
+| Dates | The date picker's presets or custom dates (docs/DATE-RANGES.md); a preset stays up to date in a saved report |
 
 - The builder's fields are a plain form: each change redraws the preview, which is the report exactly as it would be
   saved. Changing the data keeps what still fits and resets the rest.

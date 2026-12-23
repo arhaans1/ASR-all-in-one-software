@@ -1,17 +1,20 @@
-import { listAuditLog, listAuditPeople, listSubAccounts } from "@asr/core";
+import { dateRangeValue, dayBounds, FILTER_DATE_OPTIONS, listAuditLog, listAuditPeople, listSubAccounts, pickedDates, resolveDateFilter, type DateRangeQuery } from "@asr/core";
 import { ActivityFeed, parseBefore } from "@/components/activity-feed";
+import { DateRangeInput } from "@/components/date-range-picker";
 import { Button, Card, CardBody, PageHeader, Select } from "@/components/ui";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Activity" };
 const PAGE = 50;
 const uuid = (v?: string) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : undefined);
-type Filters = { before?: string; actor?: string; impersonator?: string; sub?: string; action?: string; via?: string };
+type Filters = DateRangeQuery & { before?: string; actor?: string; impersonator?: string; sub?: string; action?: string; via?: string };
 
 export default async function AgencyActivityPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Filters> }) {
   const { agencyId } = await params;
   const f = await searchParams;
   const before = parseBefore(f.before);
+  // Agency pages are in India time, like the times in the list.
+  const dates = resolveDateFilter(f, { tz: "Asia/Kolkata" });
   const action = f.action === "insert" || f.action === "update" || f.action === "delete" ? f.action : undefined;
   // Started while the access check runs (RLS applies); the people filter reads the whole log, so it loads alongside.
   const loadPeople = startLoading(asUser((tx) => listAuditPeople(tx, agencyId)));
@@ -25,6 +28,7 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
         impersonatorUserId: uuid(f.impersonator),
         impersonatedOnly: f.via === "1",
         action,
+        ...dayBounds(dates, "Asia/Kolkata"),
       }),
       subs: await listSubAccounts(tx, agencyId),
     })),
@@ -33,7 +37,7 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
   const [{ rows, subs }, people] = await Promise.all([load(), loadPeople()]);
   const entries = rows.slice(0, PAGE);
   const last = entries.at(-1);
-  const keep = new URLSearchParams(Object.entries({ actor: f.actor, impersonator: f.impersonator, sub: f.sub, action, via: f.via }).filter((e): e is [string, string] => !!e[1]));
+  const keep = new URLSearchParams(Object.entries({ actor: f.actor, impersonator: f.impersonator, sub: f.sub, action, via: f.via, ...dateRangeValue(dates) }).filter((e): e is [string, string] => !!e[1]));
   return (
     <>
       <PageHeader title="Activity" description="Who changed what across the agency and every client account, including changes made while logged in as someone." />
@@ -68,6 +72,7 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
           <option value="update">Updated</option>
           <option value="delete">Deleted</option>
         </Select>
+        <DateRangeInput options={FILTER_DATE_OPTIONS} value={pickedDates(dates)} align="start" />
         <label className="flex items-center gap-1.5 text-sm text-ink">
           <input type="checkbox" name="via" value="1" defaultChecked={f.via === "1"} className="accent-brand" /> Only &quot;log in as&quot;
         </label>

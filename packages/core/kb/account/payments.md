@@ -242,7 +242,7 @@ These automatic invoices are separate from the invoices you write yourself under
 
 ## Revenue report
 
-**Payments → Analytics** shows your sales for a date range (presets from the last 7 days to the last financial year, or custom dates up to 3 years), compared with the same length of time before. Days are in India time and amounts include GST.
+**Payments → Analytics** shows your sales for a date range (presets from today to the last financial year, or custom dates up to 3 years), compared with the same length of time before. Days are in India time and amounts include GST.
 
 - Tiles: net revenue, gross sales (with the GST inside), refunds, orders and average order, one-time sales, recurring payments, courses sold and subscriptions sold.
 - Month on month bars and a table.

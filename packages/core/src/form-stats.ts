@@ -1,10 +1,10 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
- * Form analytics (docs/FORMS.md "Analytics"; GHL's form analytics): for one form over the last 7, 30 or 90 days (the
+ * Form analytics (docs/FORMS.md "Analytics"; GHL's form analytics): for one form over a date range (the
  * account's time zone), how many people saw it, started filling it in and sent it, and for forms with steps how many
  * reached each step. Views, starts and steps come from the forms' beacon (`form_visits`); submissions are the real
  * ones (`form_submissions`), so they also count forms sent without the beacon (an old embed, the API). Read as the
@@ -12,7 +12,7 @@ import type { ReportDays } from "./reports";
  */
 
 export type FormStats = {
-  days: ReportDays;
+  days: number;
   /** Times the form was shown. */
   views: number;
   /** People who saw it, each once over the range. */
@@ -34,20 +34,19 @@ const n = (v: unknown) => Number(v ?? 0);
 /** Submissions over visitors, 0 to 1 (null with no visitors). Can pass 1 when forms are sent without the beacon. */
 export const formConversion = (s: Pick<FormStats, "submissions" | "visitors">) => (s.visitors ? s.submissions / s.visitors : null);
 
-export async function formStats(tx: UserTx, subAccountId: string, formId: string, days: ReportDays, stepCount = 1): Promise<FormStats> {
-  const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+export async function formStats(tx: UserTx, subAccountId: string, formId: string, range: ReportRange, stepCount = 1): Promise<FormStats> {
+  const { days, tz, firstDay, lastDay, since, until } = reportWindow(subAccountId, range);
   const w = sql`
     w as materialized (
-      select ((now() at time zone ${tz})::date - (${days}::int - 1)) as first_day, (now() at time zone ${tz})::date as last_day,
-        (((now() at time zone ${tz})::date - (${days}::int - 1))::timestamp at time zone ${tz}) as since)`;
+      select ${firstDay} as first_day, ${lastDay} as last_day, ${since} as since, ${until} as until)`;
   const v = sql`
     v as materialized (
       select x.visitor_id, x.day, x.views, x.started, x.max_step, x.submitted from public.form_visits x
-      where x.sub_account_id = ${subAccountId} and x.form_id = ${formId} and x.day >= (select first_day from w))`;
+      where x.sub_account_id = ${subAccountId} and x.form_id = ${formId} and x.day >= (select first_day from w) and x.day <= (select last_day from w))`;
   const s = sql`
     s as materialized (
       select ((x.created_at at time zone ${tz})::date) as day from public.form_submissions x
-      where x.sub_account_id = ${subAccountId} and x.form_id = ${formId} and x.created_at >= (select since from w))`;
+      where x.sub_account_id = ${subAccountId} and x.form_id = ${formId} and x.created_at >= (select since from w) and x.created_at < (select until from w))`;
   const [t] = await tx.execute<Record<string, unknown>>(sql`
     with ${w}, ${v}, ${s},
     p as (select visitor_id, bool_or(started) as started, max(max_step) as max_step, bool_or(submitted) as submitted from v group by visitor_id)

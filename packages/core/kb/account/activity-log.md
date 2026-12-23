@@ -53,7 +53,7 @@ To see the changes for a single contact, open the contact and look at the **Hist
 
 ## FAQ
 
-**Can I filter the log?** Not on this page. It lists every change in the account, newest first. Your agency's Activity page has filters by person, client account and action.
+**Can I filter the log?** By date: use the date button at the top (a preset such as **Yesterday** or **Last month**, or **Custom dates…**). Otherwise it lists every change in the account, newest first. Your agency's Activity page has filters by person, client account and action.
 
 **Can entries be edited or deleted?** No. The log is a record of what happened.
 

@@ -1,10 +1,11 @@
-import { canManage, formatMoney, replyTime, reportDays, teamReport, teamShowRate, visibleModules } from "@asr/core";
+import { canManage, formatMoney, replyTime, dateRangeQuery, pickedDates, teamReport, teamShowRate, visibleModules } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PrintReportButton } from "@/components/print-report-button";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Team report" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -15,14 +16,13 @@ const money = (rupees: number) => formatMoney(Math.round(rupees * 100), "INR");
  * What each team member did (docs/REPORTING.md "Team"; GHL's agent reporting): messages and first replies, appointments,
  * deals won and lost, tasks done and overdue. Columns follow the modules the person can see.
  */
-export default async function TeamReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string }> }) {
+export default async function TeamReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch> }) {
   const { subAccountId } = await params;
-  const days = reportDays((await searchParams).days);
   const ctx = await requireModule(subAccountId, "reporting");
-  const load = startLoading(asUser((tx) => teamReport(tx, { agencyId: ctx.agency.id, subAccountId }, days)));
+  const load = startReport(subAccountId, await searchParams, (range) => asUser((tx) => teamReport(tx, { agencyId: ctx.agency.id, subAccountId }, range)));
   const sees = (key: string) => canManage(ctx.level) || visibleModules(ctx.level, ctx.modules).some((m) => m.key === key);
   const show = { inbox: sees("conversations"), appts: sees("calendars"), deals: sees("opportunities"), tasks: sees("contacts") };
-  const r = await load();
+  const { data: r, dates } = await load();
   const base = `/s/${subAccountId}/reporting/team`;
   const t = r.totals;
   const th = `${table.th} text-right`;
@@ -33,10 +33,10 @@ export default async function TeamReportPage({ params, searchParams }: { params:
         title="Team"
         description="What each team member did: replies, appointments, deals and tasks."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} /><PrintReportButton /></div>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DateRangePicker value={pickedDates(dates)} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex">
-        <a href={`${base}/export?days=${days}`} className="ml-auto text-sm font-medium text-brand hover:underline">
+        <a href={`${base}/export?${dateRangeQuery(dates)}`} className="ml-auto text-sm font-medium text-brand hover:underline">
           Download CSV
         </a>
       </div>

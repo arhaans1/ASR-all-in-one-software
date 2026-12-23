@@ -1,8 +1,9 @@
-import { answerText, canManage, cleanSubmissionFilter, findSubmissions, formAnswerFiles, formFileSize, getForm, isSignatureValue, oneByOne, SUBMISSIONS_PAGE_SIZE } from "@asr/core";
+import { answerText, canManage, cleanSubmissionFilter, FILTER_DATE_OPTIONS, findSubmissions, formAnswerFiles, formFileSize, getForm, isSignatureValue, oneByOne, pickedDates, resolveDateFilter, SUBMISSIONS_PAGE_SIZE } from "@asr/core";
 import { FormTabs } from "../form-tabs";
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Inbox, Paperclip, Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
+import { DateRangeInput } from "@/components/date-range-picker";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { SignatureImage } from "@/components/forms/signature-image";
@@ -15,14 +16,14 @@ export const metadata = { title: "Submissions" };
 
 const field = "h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
 
-type Search = { q?: string; from?: string; to?: string; dq?: string; page?: string };
+type Search = { q?: string; range?: string; from?: string; to?: string; dq?: string; page?: string };
 
 export default async function SubmissionsPage({ params, searchParams }: { params: Promise<{ subAccountId: string; formId: string }>; searchParams: Promise<Search> }) {
   const { subAccountId, formId } = await params;
   const sp = await searchParams;
   // docs/FORMS.md "Find and delete submissions": search, dates (the account's time zone), Disqualified only, pages.
-  const filter = cleanSubmissionFilter({ q: sp.q, from: sp.from, to: sp.to, disqualified: sp.dq });
-  const filtered = !!(filter.q || filter.from || filter.to || filter.disqualified);
+  const filter = cleanSubmissionFilter({ q: sp.q, range: sp.range, from: sp.from, to: sp.to, disqualified: sp.dq });
+  const filtered = !!(filter.q || filter.range || filter.from || filter.to || filter.disqualified);
   const pageNo = Math.max(1, Math.min(Number.parseInt(sp.page ?? "1", 10) || 1, 10_000));
   const validId = /^[0-9a-f-]{36}$/i.test(formId);
   // The form and its submissions (RLS applies). Without dates they load while the access check runs; dates need the
@@ -37,7 +38,7 @@ export default async function SubmissionsPage({ params, searchParams }: { params
           return form ? { form, ...found } : null;
         })
       : Promise.resolve(null);
-  const early = filter.from || filter.to ? null : startLoading(load(null));
+  const early = filter.range || filter.from || filter.to ? null : startLoading(load(null));
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
   const data = early ? await early() : await load(ctx.subAccount.timezone);
@@ -47,6 +48,7 @@ export default async function SubmissionsPage({ params, searchParams }: { params
   const query = (extra: Record<string, string | number | null>) => {
     const q = new URLSearchParams();
     if (filter.q) q.set("q", filter.q);
+    if (filter.range) q.set("range", filter.range);
     if (filter.from) q.set("from", filter.from);
     if (filter.to) q.set("to", filter.to);
     if (filter.disqualified) q.set("dq", "1");
@@ -86,14 +88,10 @@ export default async function SubmissionsPage({ params, searchParams }: { params
             <input name="q" type="search" defaultValue={filter.q ?? ""} placeholder="Name, email, phone or an answer" className={`${field} w-full pl-8`} />
           </span>
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-muted">From</span>
-          <input name="from" type="date" defaultValue={filter.from ?? ""} className={field} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-muted">To</span>
-          <input name="to" type="date" defaultValue={filter.to ?? ""} className={field} />
-        </label>
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted">Dates</span>
+          <DateRangeInput options={FILTER_DATE_OPTIONS} value={pickedDates(resolveDateFilter(filter, { tz: ctx.subAccount.timezone || "Asia/Kolkata" }))} label="Submission dates" align="start" />
+        </div>
         <label className="flex h-9 items-center gap-2">
           <input name="dq" type="checkbox" value="1" defaultChecked={!!filter.disqualified} className="size-4 accent-[var(--color-brand)]" /> Disqualified only
         </label>

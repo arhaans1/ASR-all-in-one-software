@@ -5,6 +5,7 @@ import { decryptSecret } from "./ai";
 import { socialMetaApp } from "./social";
 import { GraphError, graphClient } from "./social-publish";
 import { parseLeadgenWebhook, recordLeadEvent, socialLeadsEnabled } from "./social-leads";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
  * Social planner, stage 2 (docs/SOCIAL.md): Facebook Page and Instagram comments and DMs in Conversations, replies
@@ -539,9 +540,9 @@ export async function socialThreadState(tx: UserTx, subAccountId: string, contac
 export type SocialOverviewAccount = { id: string; platform: "facebook" | "instagram"; name: string; username: string | null; followers: number | null; followersAt: string | null; posts: number; reach: number; engagement: number; webhooks: string | null };
 export type SocialOverviewPost = { postId: string; targetId: string; accountId: string; platform: "facebook" | "instagram"; accountName: string; body: string; postedAt: string | null; permalink: string | null; insights: SocialInsights | null; insightsAt: string | null };
 
-/** The insights page: follower counts, and the last `days` days of published posts with their numbers. */
-export async function socialInsightsOverview(tx: UserTx, subAccountId: string, days = 30, now = new Date()) {
-  const since = new Date(now.getTime() - days * DAY);
+/** The insights page: follower counts, and the posts published in a date range with their numbers. */
+export async function socialInsightsOverview(tx: UserTx, subAccountId: string, range: ReportRange = 30) {
+  const { days, since, until } = reportWindow(subAccountId, range);
   const accounts = await tx
     .select({
       id: socialAccounts.id,
@@ -568,7 +569,7 @@ export async function socialInsightsOverview(tx: UserTx, subAccountId: string, d
     })
     .from(socialPostTargets)
     .innerJoin(socialPosts, eq(socialPosts.id, socialPostTargets.postId))
-    .where(and(eq(socialPostTargets.subAccountId, subAccountId), eq(socialPostTargets.status, "posted"), gte(socialPostTargets.postedAt, since)))
+    .where(and(eq(socialPostTargets.subAccountId, subAccountId), eq(socialPostTargets.status, "posted"), sql`${socialPostTargets.postedAt} >= ${since}`, sql`${socialPostTargets.postedAt} < ${until}`))
     .orderBy(desc(socialPostTargets.postedAt))
     .limit(300);
   const byId = new Map(accounts.map((a) => [a.id, a]));

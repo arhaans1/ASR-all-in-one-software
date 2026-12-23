@@ -1,6 +1,6 @@
-import { agencyReport, formatMoney, parseRevenueRange, rangeQuery } from "@asr/core";
+import { agencyReport, formatMoney, parseRevenueRange, rangeQuery, REVENUE_DATE_OPTIONS } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
-import { RevenueRangePicker } from "@/components/revenue-range-picker";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { StatTile } from "@/components/charts";
 import { PageHeader, table } from "@/components/ui";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
@@ -13,7 +13,7 @@ export default async function AgencyReports({ params, searchParams }: { params: 
   const { agencyId } = await params;
   const sp = await searchParams;
   // Old links used ?days=7|30|90.
-  const range = parseRevenueRange({ range: sp.range ?? (sp.days && !sp.from ? `${sp.days}d` : undefined), from: sp.from, to: sp.to });
+  const range = parseRevenueRange(sp);
   // Read-only, under row-level security: both periods start while the access check runs, side by side.
   const current = startLoading(asUser((tx) => agencyReport(tx, agencyId, range)));
   const previous = startLoading(asUser((tx) => agencyReport(tx, agencyId, range.previous)));
@@ -35,7 +35,7 @@ export default async function AgencyReports({ params, searchParams }: { params: 
         actions={<div className="flex flex-wrap items-center gap-3"><Link href={`/agency/${agencyId}/revenue?${q}`} className="text-sm font-medium text-brand hover:underline print:hidden">Your SaaS income</Link><PrintReportButton /></div>}
       />
       <div className="mb-6">
-        <RevenueRangePicker base={`/agency/${agencyId}/reports`} range={range} extra={sp.sort ? { sort: sortKey } : undefined} />
+        <DateRangePicker options={REVENUE_DATE_OPTIONS} value={{ range: range.preset, from: range.fromDay, to: range.toDay }} align="start" />
       </div>
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="New leads" value={num(sum("newContacts"))} current={sum("newContacts")} previous={sum("newContacts", before)} />

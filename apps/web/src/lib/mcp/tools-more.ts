@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  dateRangeQuery,
   adsFunnel,
   metaBreakdown,
   META_BREAKDOWN_SORTS,
@@ -77,7 +78,6 @@ import {
   metaAccountClient,
   requireMetaAdAccount,
   type AdsReport,
-  reportDays,
   selectionFrom,
   updateCustomValue,
   UserFacingError,
@@ -95,6 +95,7 @@ import {
 } from "@asr/core";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
+import { argDates, rangeArgs } from "./date-args";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { adAccountArg } from "./tools-meta-ads";
@@ -211,7 +212,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     {
       ...subArg,
       ...adAccountArg,
-      range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d"),
+      range: z.enum(["today", "yesterday", "this_week", "last_7d", "last_14d", "this_month", "last_month", "last_30d", "last_90d", "last_365d", "maximum"]).default("last_7d"),
       since: z.iso.date().optional(),
       until: z.iso.date().optional(),
       touch: z.enum(["first", "last"]).default("first").describe("Attribution for \"from Meta ads\": the first ad click the tracker saw, or the latest."),
@@ -301,7 +302,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         .optional()
         .describe("Metric ids (or custom metrics' cm_… keys) for each row's metrics instead of a view's columns."),
       touch: z.enum(["first", "last"]).default("first"),
-      range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_30d"),
+      range: z.enum(["today", "yesterday", "this_week", "last_7d", "last_14d", "this_month", "last_month", "last_30d", "last_90d", "last_365d", "maximum"]).default("last_30d"),
       since: z.iso.date().optional(),
       until: z.iso.date().optional(),
       campaign_id: z.string().regex(/^[0-9]{1,40}$/).optional(),
@@ -557,29 +558,31 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_report",
-    "Headline numbers for a client account over 7, 30 or 90 days: new leads, deals and value won, bookings, payments, messages, by day.",
-    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
-    async ({ sub_account_id, days }) => {
+    "Headline numbers for a client account over 7, 30 or 90 days (or `range`, or `from` and `to`): new leads, deals and value won, bookings, payments, messages, by day.",
+    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs },
+    async ({ sub_account_id, days, range, from, to }) => {
       const a = await ctx.account(sub_account_id);
-      return ctx.as((tx) => clientReport(tx, a.scope.subAccountId, reportDays(days)));
+      const dates = argDates(a, { range, from, to, days });
+      return ctx.as((tx) => clientReport(tx, a.scope.subAccountId, dates));
     },
     { readOnly: true },
   );
 
   tool(
     "get_attribution_report",
-    "Where a client account's new leads, paid sales and won deals came from (money in rupees) over 7, 30 or 90 days, by each contact's first or last tracked touch (UTM source, click id or referrer), grouped by source, source / medium, campaign or ad. Also the deals won, lost and abandoned in the range and the reasons deals were lost.",
+    "Where a client account's new leads, paid sales and won deals came from (money in rupees) over 7, 30 or 90 days (or `range`, or `from` and `to`), by each contact's first or last tracked touch (UTM source, click id or referrer), grouped by source, source / medium, campaign or ad. Also the deals won, lost and abandoned in the range and the reasons deals were lost.",
     {
       ...subArg,
-      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs,
       model: z.enum(["first", "last"]).default("first").describe("first: the first ad click or campaign visit seen for the contact; last: the latest one (for sales, the visit that bought)"),
       group_by: z.enum(["source", "source_medium", "campaign", "ad"]).default("source"),
     },
-    async ({ sub_account_id, days, model, group_by }) => {
+    async ({ sub_account_id, days, range, from, to, model, group_by }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
-      const r = await ctx.as((tx) => attributionReport(tx, sub, reportDays(days), { model, group: group_by }));
+      const r = await ctx.as((tx) => attributionReport(tx, sub, dates, { model, group: group_by }));
       const rupees = (p: number) => Math.round(p) / 100;
       const money = <T extends { revenue?: number; wonValue?: number }>(x: T) => ({
         ...x,
@@ -591,7 +594,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         rows: r.rows.map(money),
         totals: money(r.totals),
         outcomes: { ...r.outcomes, wonValue: rupees(r.outcomes.wonValue) },
-        url: `${ctx.origin}/s/${sub}/reporting/attribution?days=${r.days}&model=${r.model}&by=${r.group}`,
+        url: `${ctx.origin}/s/${sub}/reporting/attribution?${dateRangeQuery(dates)}&model=${r.model}&by=${r.group}`,
       };
     },
     { readOnly: true },
@@ -599,13 +602,14 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_pipeline_report",
-    "How deals move through one of a client account's pipelines over 7, 30 or 90 days (GoHighLevel's stage conversion report): for each stage, the deals that reached it in the range and their value, how many moved on to a later stage or were won (conversion), the average days in the stage, and the open deals there now (money in rupees); plus deals won in the range. Defaults to the first pipeline; the answer lists them all.",
-    { ...subArg, pipeline_id: z.uuid().optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
-    async ({ sub_account_id, pipeline_id, days }) => {
+    "How deals move through one of a client account's pipelines over 7, 30 or 90 days (or `range`, or `from` and `to`) (GoHighLevel's stage conversion report): for each stage, the deals that reached it in the range and their value, how many moved on to a later stage or were won (conversion), the average days in the stage, and the open deals there now (money in rupees); plus deals won in the range. Defaults to the first pipeline; the answer lists them all.",
+    { ...subArg, pipeline_id: z.uuid().optional(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs },
+    async ({ sub_account_id, pipeline_id, days, range, from, to }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
-      const r = await ctx.as((tx) => pipelineReport(tx, sub, reportDays(days), pipeline_id));
+      const r = await ctx.as((tx) => pipelineReport(tx, sub, dates, pipeline_id));
       if (pipeline_id && r.pipelineId !== pipeline_id) throw new UserFacingError("No pipeline with that id (list_pipelines shows them).");
       return {
         ...r,
@@ -613,7 +617,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
           const c = stageConversion(st);
           return { ...st, conversion: c == null ? null : Math.round(c * 1000) / 1000 };
         }),
-        url: `${ctx.origin}/s/${sub}/reporting/pipeline?days=${r.days}${r.pipelineId ? `&pipeline=${r.pipelineId}` : ""}`,
+        url: `${ctx.origin}/s/${sub}/reporting/pipeline?${dateRangeQuery(dates)}${r.pipelineId ? `&pipeline=${r.pipelineId}` : ""}`,
       };
     },
     { readOnly: true },
@@ -621,18 +625,19 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_appointment_report",
-    "A client account's appointments over 7, 30 or 90 days by what happened to them: upcoming, not marked yet (the time passed but nobody marked showed or no-show), showed, no-show and cancelled, with the show rate (showed ÷ showed + no-show) and cancel rate, grouped by calendar, team member or where they were booked from (booking page or the team). Unpaid holds of paid bookings aren't counted.",
+    "A client account's appointments over 7, 30 or 90 days (or `range`, or `from` and `to`) by what happened to them: upcoming, not marked yet (the time passed but nobody marked showed or no-show), showed, no-show and cancelled, with the show rate (showed ÷ showed + no-show) and cancel rate, grouped by calendar, team member or where they were booked from (booking page or the team). Unpaid holds of paid bookings aren't counted.",
     {
       ...subArg,
-      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs,
       date: z.enum(["scheduled", "booked"]).default("scheduled").describe("scheduled: appointments whose time falls in the range (up to the end of today); booked: appointments made in the range"),
       group_by: z.enum(["calendar", "user", "source"]).default("calendar"),
     },
-    async ({ sub_account_id, days, date, group_by }) => {
+    async ({ sub_account_id, days, range, from, to, date, group_by }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
-      const r = await ctx.as((tx) => appointmentReport(tx, sub, reportDays(days), { date, group: group_by }));
+      const r = await ctx.as((tx) => appointmentReport(tx, sub, dates, { date, group: group_by }));
       const rates = <T extends Parameters<typeof showRate>[0]>(x: T) => {
         const s = showRate(x);
         const c = cancelRate(x);
@@ -642,7 +647,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         ...r,
         rows: r.rows.map(rates),
         totals: rates(r.totals),
-        url: `${ctx.origin}/s/${sub}/reporting/appointments?days=${r.days}&date=${r.date}&by=${r.group}`,
+        url: `${ctx.origin}/s/${sub}/reporting/appointments?${dateRangeQuery(dates)}&date=${r.date}&by=${r.group}`,
       };
     },
     { readOnly: true },
@@ -650,7 +655,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "run_custom_report",
-    "Builds and runs a custom report for a client account (GoHighLevel's custom reports), like Reporting → Custom reports: what to count (`source`: contacts, deals, appointments, payments), `measure` (count; or value for deals and payments, in paise), `group_by` (none, day, week, month; contacts: source, owner, tag; deals: pipeline, stage, status, owner; appointments: calendar, status, assigned; payments: product, provider), optional filters and `days` (7, 30, 90, 365). Counted as the connected person (their access applies). Set `save_as` to also save it for the team under that name. Or pass `report_id` to run a saved one.",
+    "Builds and runs a custom report for a client account (GoHighLevel's custom reports), like Reporting → Custom reports: what to count (`source`: contacts, deals, appointments, payments), `measure` (count; or value for deals and payments, in paise), `group_by` (none, day, week, month; contacts: source, owner, tag; deals: pipeline, stage, status, owner; appointments: calendar, status, assigned; payments: product, provider), optional filters and `days` (7, 30, 90, 365), or `range`, or `from` and `to`. Counted as the connected person (their access applies). Set `save_as` to also save it for the team under that name. Or pass `report_id` to run a saved one.",
     {
       ...subArg,
       report_id: z.string().uuid().optional(),
@@ -659,6 +664,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       group_by: z.enum(["none", "day", "week", "month", "source", "owner", "tag", "pipeline", "stage", "status", "calendar", "assigned", "product", "provider"]).optional(),
       chart: z.enum(["bar", "table", "number"]).optional(),
       days: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]).optional(),
+      ...rangeArgs,
       filters: z
         .object({
           pipeline_id: z.string().uuid().optional(),
@@ -671,7 +677,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         .optional(),
       save_as: z.string().max(120).optional(),
     },
-    async ({ sub_account_id, report_id, source, measure, group_by, chart, days, filters, save_as }) => {
+    async ({ sub_account_id, report_id, source, measure, group_by, chart, days, range, from, to, filters, save_as }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
@@ -685,6 +691,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
             groupBy: group_by,
             chart,
             days,
+            ...(range ? { range } : from || to ? { range: "custom", from, to } : {}),
             filters: filters
               ? Object.fromEntries(
                   Object.entries({ pipelineId: filters.pipeline_id, dealStatus: filters.deal_status, calendarId: filters.calendar_id, appointmentStatus: filters.appointment_status, tag: filters.tag, productId: filters.product_id }).filter(([, v]) => v !== undefined),
@@ -733,53 +740,56 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_team_report",
-    "What each team member of a client account did over 7, 30 or 90 days (GoHighLevel's agent reporting): messages sent, first replies to customers and the median time to them, appointments assigned to them with showed / no-show and the show rate, deals they own won (with value in rupees) or lost, tasks they finished, and open tasks assigned to them that are overdue now. Everyone on the account's team gets a row; people who left are added up as \"Former team members\". Modules the connected person can't see count nothing.",
-    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
-    async ({ sub_account_id, days }) => {
+    "What each team member of a client account did over 7, 30 or 90 days (or `range`, or `from` and `to`) (GoHighLevel's agent reporting): messages sent, first replies to customers and the median time to them, appointments assigned to them with showed / no-show and the show rate, deals they own won (with value in rupees) or lost, tasks they finished, and open tasks assigned to them that are overdue now. Everyone on the account's team gets a row; people who left are added up as \"Former team members\". Modules the connected person can't see count nothing.",
+    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs },
+    async ({ sub_account_id, days, range, from, to }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
-      const r = await ctx.as((tx) => teamReport(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, reportDays(days)));
+      const r = await ctx.as((tx) => teamReport(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, dates));
       const rate = <T extends Parameters<typeof teamShowRate>[0]>(x: T) => {
         const s = teamShowRate(x);
         return { ...x, showRate: s == null ? null : Math.round(s * 1000) / 1000 };
       };
-      return { ...r, rows: r.rows.map(rate), totals: rate(r.totals), url: `${ctx.origin}/s/${sub}/reporting/team?days=${r.days}` };
+      return { ...r, rows: r.rows.map(rate), totals: rate(r.totals), url: `${ctx.origin}/s/${sub}/reporting/team?${dateRangeQuery(dates)}` };
     },
     { readOnly: true },
   );
 
   tool(
     "get_conversation_report",
-    "A client account's inbox over 7, 30 or 90 days: messages received and sent, conversations, how many of the contact's messages waited for a reply and got one, and the median time to the first reply, grouped by channel (email, WhatsApp, website chat, Facebook, Instagram) or by who sent (team member, AI replies, automations, broadcasts). Internal notes, scheduled and cancelled messages aren't counted.",
+    "A client account's inbox over 7, 30 or 90 days (or `range`, or `from` and `to`): messages received and sent, conversations, how many of the contact's messages waited for a reply and got one, and the median time to the first reply, grouped by channel (email, WhatsApp, website chat, Facebook, Instagram) or by who sent (team member, AI replies, automations, broadcasts). Internal notes, scheduled and cancelled messages aren't counted.",
     {
       ...subArg,
-      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs,
       group_by: z.enum(["channel", "sender"]).default("channel"),
     },
-    async ({ sub_account_id, days, group_by }) => {
+    async ({ sub_account_id, days, range, from, to, group_by }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
-      const r = await ctx.as((tx) => conversationReport(tx, sub, reportDays(days), { group: group_by }));
-      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/conversations?days=${r.days}&by=${r.group}` };
+      const r = await ctx.as((tx) => conversationReport(tx, sub, dates, { group: group_by }));
+      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/conversations?${dateRangeQuery(dates)}&by=${r.group}` };
     },
     { readOnly: true },
   );
   tool(
     "get_email_report",
-    "A client account's emails over 7, 30 or 90 days: sent (bounces included), delivered, opened, clicked, bounced, failed (never left) and unsubscribed (put down to the last email before it), grouped by source (team inbox, AI replies, own mailbox, automations, broadcasts and other), by email (subject, with the automation it came from) or by day; plus sent per day. Open and click rates are out of delivered. Emails from the client's own mailbox or mail server aren't tracked.",
+    "A client account's emails over 7, 30 or 90 days (or `range`, or `from` and `to`): sent (bounces included), delivered, opened, clicked, bounced, failed (never left) and unsubscribed (put down to the last email before it), grouped by source (team inbox, AI replies, own mailbox, automations, broadcasts and other), by email (subject, with the automation it came from) or by day; plus sent per day. Open and click rates are out of delivered. Emails from the client's own mailbox or mail server aren't tracked.",
     {
       ...subArg,
-      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs,
       group_by: z.enum(["source", "email", "day"]).default("source"),
     },
-    async ({ sub_account_id, days, group_by }) => {
+    async ({ sub_account_id, days, range, from, to, group_by }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "reporting");
       const sub = a.scope.subAccountId;
-      const r = await ctx.as((tx) => emailReport(tx, sub, reportDays(days), { group: group_by }));
-      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/emails?days=${r.days}&by=${r.group}` };
+      const r = await ctx.as((tx) => emailReport(tx, sub, dates, { group: group_by }));
+      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/emails?${dateRangeQuery(dates)}&by=${r.group}` };
     },
     { readOnly: true },
   );

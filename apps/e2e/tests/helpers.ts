@@ -262,3 +262,19 @@ export async function setPortalTheme(subAccountId: string, preset: "warm-beige" 
   await db`insert into portal_settings (agency_id, sub_account_id, portal_id, theme) values (${s!.agency_id}, ${subAccountId}, ${subAccountId}, ${theme})
            on conflict (portal_id) do update set theme = excluded.theme`;
 }
+
+/** Pick a preset in a date picker (docs/DATE-RANGES.md): "7d", "today", "last_month", … `label` names the picker. */
+export async function pickDates(page: Page, preset: string, label = "Date range") {
+  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+  await page.locator(`[data-date-option="${preset}"]`).click();
+}
+
+/** Pick a first and a last day (both included) with a date picker's "Custom dates…". */
+export async function pickCustomDates(page: Page, from: string, to: string, label = "Date range") {
+  await page.getByRole("button", { name: new RegExp(`^${label}: `) }).click();
+  await page.getByRole("menuitem", { name: "Custom dates…" }).click();
+  const box = page.locator("[data-date-custom]");
+  await box.getByLabel("From", { exact: true }).fill(from);
+  await box.getByLabel("To", { exact: true }).fill(to);
+  await box.getByText("Show these dates").click();
+}

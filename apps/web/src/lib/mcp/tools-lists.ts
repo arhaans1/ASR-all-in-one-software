@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  REPORT_PRESETS,
   canManage,
   chatEmbedCode,
   contactFilterSchema,
@@ -47,8 +48,9 @@ export const filterArg = z
     tags_any: tags.describe("Has at least one of these tags"),
     tags_none: tags.describe("Has none of these tags"),
     source: z.string().max(100).optional(),
-    created_from: day.describe("Added on or after, YYYY-MM-DD (India time)"),
+    created_from: day.describe("Added on or after, YYYY-MM-DD (the account's time zone)"),
     created_to: day.describe("Added on or before, YYYY-MM-DD"),
+    created_preset: z.enum(REPORT_PRESETS).optional().describe("Added in these days, always up to date (the account's time zone); not with created_from / created_to"),
     created_within_days: z.number().int().min(1).max(3650).optional().describe("Added in the last N days"),
     has: z.array(z.enum(["email", "phone"])).max(2).optional(),
     missing: z.array(z.enum(["email", "phone"])).max(2).optional(),
@@ -82,6 +84,7 @@ export function toFilter(f: z.infer<typeof filterArg>): ContactFilter {
     source: f.source,
     createdFrom: f.created_from,
     createdTo: f.created_to,
+    createdPreset: f.created_preset,
     createdWithinDays: f.created_within_days,
     has: f.has,
     missing: f.missing,

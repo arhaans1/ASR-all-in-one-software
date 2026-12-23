@@ -1,17 +1,18 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, checkoutLinkOn, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, missingJoinLink, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, reportDays, siteDomains, type FunnelDetail, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, checkoutLinkOn, dateRangeQuery, pickedDates, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, siteDomains, type DateRange, type FunnelDetail, missingJoinLink } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, buttonClass, ButtonLink, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { funnelStepPageType } from "@asr/core/funnel-settings";
 import { Dialog } from "@/components/ui/overlay";
 import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
 import { requestOrigin } from "@/lib/actions";
+import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
@@ -46,7 +47,7 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: f ? f.name : "Funnel" };
 }
 
-export default async function FunnelPage({ params, searchParams }: { params: Promise<{ subAccountId: string; funnelId: string }>; searchParams: Promise<{ tab?: string; days?: string }> }) {
+export default async function FunnelPage({ params, searchParams }: { params: Promise<{ subAccountId: string; funnelId: string }>; searchParams: Promise<DateSearch & { tab?: string }> }) {
   const { subAccountId, funnelId } = await params;
   const q = await searchParams;
   const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : (TAB_ALIASES[q.tab ?? ""] ?? "steps");
@@ -198,7 +199,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         <StepsTab data={stepsData()} subAccountId={subAccountId} funnel={f} origin={origin} admin={admin} editorSteps={editorSteps} accountPages={admin ? accountPages : []} />
       ) : null}
 
-      {tab === "stats" ? <FunnelStatsTab subAccountId={subAccountId} funnelId={f.id} days={reportDays(q.days)} base={`${base}/funnels/${f.id}`} /> : null}
+      {tab === "stats" ? <FunnelStatsTab subAccountId={subAccountId} funnelId={f.id} dates={await reportDates(subAccountId, q)} /> : null}
 
       {tab === "settings" ? (
         <div className="max-w-3xl space-y-6">
@@ -446,12 +447,12 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         </div>
       ) : null}
 
-      {tab === "sales" ? <FunnelSalesByStep subAccountId={subAccountId} funnelId={f.id} /> : null}
+      {tab === "sales" ? <FunnelSalesByStep subAccountId={subAccountId} funnelId={f.id} dates={await reportDates(subAccountId, q)} /> : null}
       {tab === "sales" ? (
         <FunnelOrders
           subAccountId={subAccountId}
           funnelId={f.id}
-          days={reportDays(q.days)}
+          dates={await reportDates(subAccountId, q)}
           base={`${base}/funnels/${f.id}`}
           payments={admin || visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments")}
           timeZone={ctx.subAccount.timezone || "Asia/Kolkata"}
@@ -546,15 +547,15 @@ const money = (r: Record<string, number>) => {
   return parts.length ? parts.join(" + ") : "—";
 };
 
-/** Each step's views, unique visitors, opt-ins and sales for 7, 30 or 90 days (docs/FUNNELS.md "Stats"). */
-async function FunnelStatsTab({ subAccountId, funnelId, days, base }: { subAccountId: string; funnelId: string; days: ReportDays; base: string }) {
-  const s = await asUser((tx) => funnelStats(tx, subAccountId, funnelId, days));
+/** Each step's views, unique visitors, opt-ins and sales for the dates picked (docs/FUNNELS.md "Stats"). */
+async function FunnelStatsTab({ subAccountId, funnelId, dates }: { subAccountId: string; funnelId: string; dates: DateRange }) {
+  const s = await asUser((tx) => funnelStats(tx, subAccountId, funnelId, dates));
   return (
     <Card>
       <CardHeader
         title="Stats"
         description="Views and unique visitors are counted by the published pages (robots and the app's previews aren't). Opt-ins are forms, webinar sign-ups and bookings made on the page; sales are its visitors who paid afterwards, after refunds. In the account's time zone."
-        actions={<RangeTabs base={base} days={days} query="tab=stats" />}
+        actions={<DateRangePicker value={pickedDates(dates)} />}
       />
       <CardBody className="p-0">
         <div className="overflow-x-auto">
@@ -669,13 +670,13 @@ async function StepsTab({ data, subAccountId, funnel: f, origin, admin, editorSt
   );
 }
 
-/** Sales tab: each step's sales and revenue over the last 30 days. */
-async function FunnelSalesByStep({ subAccountId, funnelId }: { subAccountId: string; funnelId: string }) {
-  const s = await asUser((tx) => funnelStats(tx, subAccountId, funnelId, 30));
+/** Sales tab: each step's sales and revenue for the dates picked. */
+async function FunnelSalesByStep({ subAccountId, funnelId, dates }: { subAccountId: string; funnelId: string; dates: DateRange }) {
+  const s = await asUser((tx) => funnelStats(tx, subAccountId, funnelId, dates));
   const rows = s.steps.filter((x) => x.pageId || x.kind === "checkout");
   return (
     <Card className="mt-6 max-w-3xl">
-      <CardHeader title="Sales by step · 30 days" description="A page's sales are its visitors who paid afterwards (after refunds); a checkout step's are the paid orders of its product." />
+      <CardHeader title={`Sales by step · ${dates.label}`} description="A page's sales are its visitors who paid afterwards (after refunds); a checkout step's are the paid orders of its product." actions={<DateRangePicker value={pickedDates(dates)} />} />
       <CardBody className="p-0">
         <table className={table.table} data-funnel-sales>
           <thead className={table.head}>
@@ -706,7 +707,7 @@ const VIA: Record<string, string> = { product: "Funnel product", page: "Visited 
  * Sales tab: the funnel's orders (GoHighLevel's funnel Sales list; docs/FUNNELS.md "Sales"): its products' orders,
  * orders by people who opened its pages first, and the upsells after them, newest first, with where the buyer came from.
  */
-async function FunnelOrders({ subAccountId, funnelId, days, base, payments, timeZone }: { subAccountId: string; funnelId: string; days: ReportDays; base: string; payments: boolean; timeZone: string }) {
+async function FunnelOrders({ subAccountId, funnelId, dates, base, payments, timeZone }: { subAccountId: string; funnelId: string; dates: DateRange; base: string; payments: boolean; timeZone: string }) {
   if (!payments) {
     return (
       <Card className="mt-6 max-w-5xl">
@@ -717,18 +718,17 @@ async function FunnelOrders({ subAccountId, funnelId, days, base, payments, time
       </Card>
     );
   }
-  const s = await asUser((tx) => funnelSales(tx, subAccountId, funnelId, days));
+  const s = await asUser((tx) => funnelSales(tx, subAccountId, funnelId, dates));
   const when = new Intl.DateTimeFormat("en-IN", { timeZone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const pay = `/s/${subAccountId}/payments/transactions`;
   return (
     <Card className="mt-6 max-w-5xl" data-funnel-orders>
       <CardHeader
-        title={`Orders · ${days} days`}
+        title={`Orders · ${dates.label}`}
         description="Payments for the funnel's products, by people who opened its pages first, and the upsells after them. Came from: the ad or campaign in the buyer's link."
         actions={
           <span className="flex items-center gap-3">
-            <RangeTabs base={base} days={days} query="tab=sales" />
-            <ButtonLink href={`${base}/sales/export?days=${days}`} variant="secondary" size="sm" prefetch={false} download data-sales-export>
+            <ButtonLink href={`${base}/sales/export?${dateRangeQuery(dates)}`} variant="secondary" size="sm" prefetch={false} download data-sales-export>
               Export CSV
             </ButtonLink>
           </span>
@@ -806,7 +806,7 @@ async function FunnelOrders({ subAccountId, funnelId, days, base, payments, time
             {s.more ? <p className="px-5 py-3 text-xs text-muted">The newest {s.orders.length} are listed; the CSV has them all.</p> : null}
           </div>
         ) : (
-          <p className="px-5 py-6 text-sm text-muted">No orders in the last {days} days.</p>
+          <p className="px-5 py-6 text-sm text-muted">No orders in these dates ({dates.label}).</p>
         )}
       </CardBody>
     </Card>

@@ -1,12 +1,14 @@
-import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomainPageChoices, listDomains, listMetaDatasets, listWebsites, oneByOne, siteDomains, unassignedPages, websiteStats } from "@asr/core";
+import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listWebsites, oneByOne, pickedDates, siteDomains, unassignedPages, websiteStats, type DateRange, listDomainPageChoices } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { AiButton } from "@/components/ai-button";
 import { Badge, buttonClass, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { aiEditHref } from "@/lib/ai-builder-links";
+import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { saveSiteSettingsAction } from "../../pages/domains/actions";
 import { SiteSettingsForm as DomainSiteSettingsForm } from "../../pages/domains/[domainId]/site-settings-form";
@@ -30,7 +32,7 @@ type Tab = (typeof TABS)[number][0];
  * One website (docs/FUNNELS.md "Websites"; mockup 04): its pages in folders with quick actions, the menu and footer
  * every page shows, stats, tracking, settings and the domain.
  */
-export default async function WebsitePage({ params, searchParams }: { params: Promise<{ subAccountId: string; websiteId: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function WebsitePage({ params, searchParams }: { params: Promise<{ subAccountId: string; websiteId: string }>; searchParams: Promise<DateSearch & { tab?: string }> }) {
   const { subAccountId, websiteId } = await params;
   const q = await searchParams;
   const tab: Tab = (TABS.find(([k]) => k === q.tab)?.[0] ?? "pages") as Tab;
@@ -126,7 +128,7 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
           changed={w.chromeChanged}
         />
       ) : null}
-      {tab === "stats" ? <StatsTab subAccountId={subAccountId} websiteId={w.id} /> : null}
+      {tab === "stats" ? <StatsTab subAccountId={subAccountId} websiteId={w.id} dates={await reportDates(subAccountId, q)} /> : null}
       {tab === "tracking" ? <TrackingTab subAccountId={subAccountId} pages={pages} edit={edit} /> : null}
       {tab === "settings" ? (
         <SiteSettingsForm
@@ -210,16 +212,17 @@ async function PagesTab({ subAccountId, websiteId, pages, folders, nav, edit }: 
   );
 }
 
-async function StatsTab({ subAccountId, websiteId }: { subAccountId: string; websiteId: string }) {
-  const s = await asUser((tx) => websiteStats(tx, subAccountId, websiteId, 30));
+async function StatsTab({ subAccountId, websiteId, dates }: { subAccountId: string; websiteId: string; dates: DateRange }) {
+  const s = await asUser((tx) => websiteStats(tx, subAccountId, websiteId, dates));
   const max = Math.max(1, ...s.byDay.map((d) => d.views));
   const num = (v: number) => v.toLocaleString("en-IN");
   return (
     <div className="max-w-4xl space-y-6">
+      <DateRangePicker value={pickedDates(dates)} align="start" />
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {[
-          ["Views · 30 days", num(s.views)],
-          ["Visitors · 30 days", num(s.visitors)],
+          ["Views", num(s.views)],
+          ["Visitors", num(s.visitors)],
           ["Pages", num(s.byPage.length)],
         ].map(([k, v]) => (
           <div key={k} className="rounded-xl border border-line bg-surface px-4 py-3">
@@ -239,7 +242,7 @@ async function StatsTab({ subAccountId, websiteId }: { subAccountId: string; web
         </CardBody>
       </Card>
       <Card>
-        <CardHeader title="Pages" description="Views and unique visitors per page over the last 30 days." />
+        <CardHeader title="Pages" description="Views and unique visitors per page in these dates." />
         <CardBody className="p-0">
           <table className={table.table} data-website-stats>
             <thead className={table.head}>

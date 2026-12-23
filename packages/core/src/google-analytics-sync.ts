@@ -1,7 +1,7 @@
 import { gaDailyMetrics, gaSync, type UserTx } from "@asr/db";
 import { and, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { GaError, gaBatchRunReports, gaClientFor } from "./google-analytics";
-import { addDaysIso, ISO_DATE, rangeLength, todayIso } from "./meta-ads-metrics";
+import { addDaysIso, presetRange, PRESETS, rangeLength, selectionFrom, todayIso, type PresetId } from "./meta-ads-metrics";
 
 /**
  * GA4 daily snapshots (docs/GOOGLE_ANALYTICS.md "Daily snapshots"), the same way as Meta's daily insights: the jobs tick
@@ -191,22 +191,15 @@ export async function runGaSync(
 // ── Dates ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The Google Analytics tab's date presets ("Last N days" ends yesterday, as in GA's own reports) and Custom. */
-export const GA_PRESETS = [
-  { id: "last_7d", label: "Last 7 days" },
-  { id: "last_30d", label: "Last 30 days" },
-  { id: "last_90d", label: "Last 90 days" },
-] as const;
+export const GA_PRESETS = PRESETS.filter((p) => p.id !== "maximum");
 
-export type GaSelection = { preset: "last_7d" | "last_30d" | "last_90d" | "custom"; since: string; until: string };
+export type GaSelection = { preset: Exclude<PresetId, "maximum">; since: string; until: string };
 
+/** The dates in the address, at most 400 days (the snapshots kept); the last 30 days otherwise. */
 export function gaSelection(params: { range?: string; since?: string; until?: string }, now = new Date()): GaSelection {
-  const today = todayIso(now);
-  if (params.range === "last_7d") return { preset: "last_7d", since: addDaysIso(today, -7), until: addDaysIso(today, -1) };
-  if (params.range === "last_90d") return { preset: "last_90d", since: addDaysIso(today, -90), until: addDaysIso(today, -1) };
-  if (params.range !== "last_30d" && params.since && params.until && ISO_DATE.test(params.since) && ISO_DATE.test(params.until) && params.since <= params.until && rangeLength(params.since, params.until) <= 400) {
-    return { preset: "custom", since: params.since, until: params.until };
-  }
-  return { preset: "last_30d", since: addDaysIso(today, -30), until: addDaysIso(today, -1) };
+  const s = selectionFrom(params, now);
+  const usable = s.preset !== "maximum" && rangeLength(s.since, s.until) <= 400;
+  return (usable ? s : presetRange("last_30d", now)) as GaSelection;
 }
 
 // ── Reading (as the person: RLS, Reporting) ──────────────────────────────────────────────────────────────────────────

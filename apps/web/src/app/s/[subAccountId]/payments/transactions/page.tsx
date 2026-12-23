@@ -1,11 +1,14 @@
 import {
+  FILTER_DATE_OPTIONS,
   formatMoney,
   listProducts,
   listTransactions,
   oneByOne,
   parseTransactionFilter,
+  pickedDates,
   PAYMENT_PROVIDERS,
   PROVIDER_KEYS,
+  resolveDateFilter,
   TRANSACTION_STATUSES,
   TRANSACTION_TYPES,
   transactionMoney,
@@ -14,6 +17,7 @@ import {
 } from "@asr/core";
 import { ChevronLeft, ChevronRight, Download, FileText, ReceiptText } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { DateRangeInput } from "@/components/date-range-picker";
 import { Badge, Button, ButtonLink, Card, EmptyState, Input, PageHeader, Select, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -89,12 +93,8 @@ export default async function TransactionsPage({
           <Input id="tx-q" name="q" type="search" defaultValue={filter.q ?? ""} placeholder="Name, email, product or payment ID" />
         </div>
         <div>
-          <label htmlFor="tx-from" className={label}>From</label>
-          <Input id="tx-from" name="from" type="date" defaultValue={filter.from ?? ""} />
-        </div>
-        <div>
-          <label htmlFor="tx-to" className={label}>To</label>
-          <Input id="tx-to" name="to" type="date" defaultValue={filter.to ?? ""} />
+          <span className={label}>Dates</span>
+          <DateRangeInput options={FILTER_DATE_OPTIONS} value={pickedDates(resolveDateFilter(filter, { tz }))} label="Transaction dates" align="start" className="w-full justify-between" />
         </div>
         <div>
           <label htmlFor="tx-type" className={label}>Type</label>

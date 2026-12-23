@@ -1,5 +1,5 @@
 import { billingDocumentPayments, billingDocumentReminders, billingDocumentSignReminders, billingDocumentSigners, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentField, type DocumentFieldValues, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
-import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
@@ -298,12 +298,14 @@ export type DocumentInput = z.input<typeof documentInput>;
 
 export type DocumentRow = typeof billingDocuments.$inferSelect;
 
-/** The account's documents, newest first (a kind, a contact, a status, or a search on number, title and client). */
-export async function listDocuments(tx: UserTx, subAccountId: string, opts: { kind?: DocumentKind; contactId?: string; status?: DocumentStatus; q?: string; limit?: number } = {}) {
+/** The account's documents, newest first (a kind, a contact, a status, dates (the date on the document), or a search on number, title and client). */
+export async function listDocuments(tx: UserTx, subAccountId: string, opts: { kind?: DocumentKind; contactId?: string; status?: DocumentStatus; q?: string; issued?: { from?: string; to?: string }; limit?: number } = {}) {
   const where = [eq(billingDocuments.subAccountId, subAccountId)];
   if (opts.kind) where.push(eq(billingDocuments.kind, opts.kind));
   if (opts.contactId) where.push(eq(billingDocuments.contactId, opts.contactId));
   if (opts.status) where.push(eq(billingDocuments.status, opts.status));
+  if (opts.issued?.from) where.push(gte(billingDocuments.issueDate, opts.issued.from));
+  if (opts.issued?.to) where.push(lte(billingDocuments.issueDate, opts.issued.to));
   const q = opts.q?.trim().replace(/[%_\\]/g, (c) => `\\${c}`);
   if (q) where.push(or(ilike(billingDocuments.number, `%${q}%`), ilike(billingDocuments.title, `%${q}%`), sql`${billingDocuments.client} ->> 'name' ilike ${`%${q}%`}`, sql`${billingDocuments.client} ->> 'companyName' ilike ${`%${q}%`}`)!);
   return tx

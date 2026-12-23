@@ -1,7 +1,7 @@
-import { parseRevenueRange, rangeQuery, subAccountRevenueParallel } from "@asr/core";
+import { parseRevenueRange, rangeQuery, REVENUE_DATE_OPTIONS, subAccountRevenueParallel } from "@asr/core";
 import { StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
-import { RevenueRangePicker } from "@/components/revenue-range-picker";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { PaymentsTabs } from "../payments-tabs";
@@ -36,7 +36,7 @@ export default async function RevenuePage({ params, searchParams }: { params: Pr
       />
       <PaymentsTabs subAccountId={subAccountId} current="/revenue" />
       <div className="mb-6">
-        <RevenueRangePicker base={base} range={range} />
+        <DateRangePicker options={REVENUE_DATE_OPTIONS} value={{ range: range.preset, from: range.fromDay, to: range.toDay }} align="start" />
       </div>
       {r.otherCurrencies.length ? (
         <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted px-3 py-2 text-xs text-muted">

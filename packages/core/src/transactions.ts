@@ -2,6 +2,7 @@ import { creditNotes, invoices, orders, refunds, subscriptions, type UserTx } fr
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { toCsv } from "./contacts";
+import { datePreset, resolveDateFilter } from "./date-range";
 import { formatMoney } from "./payments";
 
 /**
@@ -70,6 +71,8 @@ const day = z
   });
 export const transactionFilter = z.object({
   q: z.string().trim().max(200).optional(),
+  /** A preset such as "this_week" or "30d" (date-range.ts), instead of from / to. */
+  range: z.preprocess((v) => datePreset(v) ?? undefined, z.string().optional()),
   from: day.optional(),
   to: day.optional(),
   type: z.enum(Object.keys(TRANSACTION_TYPES) as [TransactionType, ...TransactionType[]]).optional(),
@@ -87,9 +90,15 @@ export function parseTransactionFilter(input: Record<string, string | string[] |
     return s ? s : undefined;
   };
   const out: TransactionFilter = {};
-  for (const key of ["q", "from", "to", "type", "status", "productId", "provider"] as const) {
+  for (const key of ["q", "range", "from", "to", "type", "status", "productId", "provider"] as const) {
     const parsed = transactionFilter.shape[key].safeParse(one(key === "productId" ? "product" : key === "provider" ? "gateway" : key));
     if (parsed.success && parsed.data !== undefined) (out as Record<string, string>)[key] = parsed.data;
+  }
+  if (out.range === "all") delete out.range;
+  // "Any time" and a preset leave out dates left over in the address.
+  if (datePreset(one("range"))) {
+    delete out.from;
+    delete out.to;
   }
   return out;
 }
@@ -99,6 +108,7 @@ export function transactionQuery(f: TransactionFilter, extra: Record<string, str
   const p = new URLSearchParams();
   const put = (k: string, v: string | number | undefined) => v !== undefined && v !== "" && p.set(k, String(v));
   put("q", f.q);
+  put("range", f.range);
   put("from", f.from);
   put("to", f.to);
   put("type", f.type);
@@ -161,8 +171,9 @@ function where(f: TransactionFilter, timeZone: string): SQL {
   if (f.productId) parts.push(sql`t.product_id = ${f.productId}::uuid`);
   if (f.provider) parts.push(sql`t.provider = ${f.provider}`);
   // Days are the account's own (its time zone), both ends included.
-  if (f.from) parts.push(sql`t.at >= (${f.from}::date)::timestamp at time zone ${timeZone}`);
-  if (f.to) parts.push(sql`t.at < (${f.to}::date + 1)::timestamp at time zone ${timeZone}`);
+  const dates = f.range ? resolveDateFilter(f, { tz: timeZone }) : f;
+  if (dates.from) parts.push(sql`t.at >= (${dates.from}::date)::timestamp at time zone ${timeZone}`);
+  if (dates.to) parts.push(sql`t.at < (${dates.to}::date + 1)::timestamp at time zone ${timeZone}`);
   if (f.q) {
     const like = likeEscape(f.q);
     parts.push(sql`(

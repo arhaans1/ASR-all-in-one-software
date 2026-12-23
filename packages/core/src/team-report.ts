@@ -1,10 +1,10 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
  * The team report (docs/REPORTING.md "Team"; GoHighLevel's agent reporting): what each team member of a client
- * account did over the last 7, 30 or 90 days, in one table: messages sent, first replies to customers and how fast,
+ * account did over a date range, in one table: messages sent, first replies to customers and how fast,
  * appointments assigned to them and how many showed, deals they own that were won (and their value) or lost, and
  * tasks they finished, plus the open tasks assigned to them that are overdue now.
  *
@@ -19,7 +19,7 @@ export type TeamCounts = {
   /** Customers' messages that waited for an answer and got their first reply from this person, and how fast (median). */
   firstReplies: number;
   medianReplySeconds: number | null;
-  /** Appointments assigned to them whose time falls in the range (up to the end of today), and what happened. */
+  /** Appointments assigned to them whose time falls in the range (up to its last day), and what happened. */
   appointments: number;
   showed: number;
   noShow: number;
@@ -33,7 +33,7 @@ export type TeamCounts = {
   tasksOverdue: number;
 };
 export type TeamRow = TeamCounts & { userId: string | null; label: string };
-export type TeamReport = { days: ReportDays; rows: TeamRow[]; totals: TeamCounts };
+export type TeamReport = { days: number; rows: TeamRow[]; totals: TeamCounts };
 
 export const FORMER_MEMBERS = "Former team members";
 const n = (v: unknown) => Number(v ?? 0);
@@ -42,12 +42,9 @@ const zero = (): TeamCounts => ({ sent: 0, firstReplies: 0, medianReplySeconds: 
 /** Showed ÷ (showed + no-show). Null when none are marked. */
 export const teamShowRate = (c: TeamCounts) => (c.showed + c.noShow ? c.showed / (c.showed + c.noShow) : null);
 
-export async function teamReport(tx: UserTx, scope: { agencyId: string; subAccountId: string }, days: ReportDays): Promise<TeamReport> {
+export async function teamReport(tx: UserTx, scope: { agencyId: string; subAccountId: string }, range: ReportRange): Promise<TeamReport> {
   const sub = scope.subAccountId;
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${sub}), 'Asia/Kolkata')`;
-  const today = sql`(now() at time zone ${tz})::date`;
-  const since = sql`((${today} - (${days} - 1))::timestamp at time zone ${tz})`;
-  const until = sql`((${today} + 1)::timestamp at time zone ${tz})`;
+  const { days, since, until } = reportWindow(sub, range);
 
   // The account's team: agency-wide members and this account's own (active memberships).
   const team = await tx.execute<{ id: string; name: string | null }>(sql`
@@ -63,7 +60,7 @@ export async function teamReport(tx: UserTx, scope: { agencyId: string; subAccou
       where m.sub_account_id = ${sub} and m.direction in ('inbound', 'outbound') and m.status not in ('scheduled', 'cancelled')
         and m.created_at >= ${since} - interval '30 days'
     ),
-    inrange as (select * from m where created_at >= ${since}),
+    inrange as (select * from m where created_at >= ${since} and created_at < ${until}),
     sent as (select sent_by as uid, count(*) as sent from inrange where direction = 'outbound' and sent_by is not null group by 1),
     -- Each customer message that waited for an answer, and who sent the first reply after it.
     waits as (
@@ -87,16 +84,16 @@ export async function teamReport(tx: UserTx, scope: { agencyId: string; subAccou
     ),
     deals as (
       select o.owner_user_id as uid,
-        count(*) filter (where o.status = 'won' and o.won_at >= ${since}) as won,
-        coalesce(sum(o.value) filter (where o.status = 'won' and o.won_at >= ${since}), 0) as won_value,
-        count(*) filter (where o.status = 'lost' and o.updated_at >= ${since}) as lost
+        count(*) filter (where o.status = 'won' and o.won_at >= ${since} and o.won_at < ${until}) as won,
+        coalesce(sum(o.value) filter (where o.status = 'won' and o.won_at >= ${since} and o.won_at < ${until}), 0) as won_value,
+        count(*) filter (where o.status = 'lost' and o.updated_at >= ${since} and o.updated_at < ${until}) as lost
       from opportunities o
       where o.sub_account_id = ${sub} and o.owner_user_id is not null and (o.won_at >= ${since} or o.updated_at >= ${since})
       group by 1
     ),
     done as (
       select t.completed_by as uid, count(*) as done from contact_tasks t
-      where t.sub_account_id = ${sub} and t.status = 'done' and t.completed_by is not null and t.completed_at >= ${since}
+      where t.sub_account_id = ${sub} and t.status = 'done' and t.completed_by is not null and t.completed_at >= ${since} and t.completed_at < ${until}
       group by 1
     ),
     overdue as (
@@ -167,7 +164,7 @@ export async function teamReport(tx: UserTx, scope: { agencyId: string; subAccou
         where o.conversation_id = i.conversation_id and o.direction = 'outbound' and (o.created_at, o.id) > (i.created_at, i.id)
         order by o.created_at, o.id limit 1
       ) r on true
-      where i.created_at >= ${since} and i.direction = 'inbound' and i.prev_dir is distinct from 'inbound' and r.sent_by is not null
+      where i.created_at >= ${since} and i.created_at < ${until} and i.direction = 'inbound' and i.prev_dir is distinct from 'inbound' and r.sent_by is not null
         ${ids === "all" ? sql`` : sql`and not (r.sent_by = any(${`{${ids.join(",")}}`}::uuid[]))`}`);
     return x?.median == null ? null : Math.round(Number(x.median));
   };
