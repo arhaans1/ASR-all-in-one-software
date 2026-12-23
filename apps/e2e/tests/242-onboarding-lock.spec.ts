@@ -31,7 +31,7 @@ test("onboarding lock: the client only reaches Onboarding, Team Chat and the Lib
   await expect(page.getByTestId("team-lock-banner")).toContainText("The app is locked for your client until onboarding is complete: they only see Onboarding, Team Chat and the Library");
   // An address that isn't a page is still a plain 404 for them.
   await page.goto(`/s/${sub}/dashboard/contacts`);
-  await expect(page.getByText("Page not found")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
 
   // The client joins with Client onboarding and Contacts.
   const email = `${unique("lockc")}@e2e.test`;
