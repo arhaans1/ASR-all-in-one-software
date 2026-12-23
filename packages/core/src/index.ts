@@ -313,6 +313,7 @@ export * from "./oauth";
 export * from "./team-workspace";
 export * from "./comm-hub";
 export * from "./comm-cards";
+export * from "./comm-webhooks";
 export * from "./funnel-settings";
 export * from "./funnels";
 export * from "./funnel-automation-sync";

@@ -43,6 +43,12 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   comm_hub_move_message: "chat",
   comm_hub_list_groups: "chat",
   comm_hub_create_group: "chat",
+  list_team_chat_webhooks: "chat",
+  create_team_chat_webhook: "chat",
+  update_team_chat_webhook: "chat",
+  rotate_team_chat_webhook_secret: "chat",
+  test_team_chat_webhook: "chat",
+  delete_team_chat_webhook: "chat",
   // Plans & features
   list_client_plans: "plans",
   save_client_plan: "plans",

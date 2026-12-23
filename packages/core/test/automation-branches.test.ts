@@ -60,8 +60,8 @@ describe("if / else program", () => {
 
 describe("outbound webhooks", () => {
   it("only reach public https addresses", async () => {
-    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(ip), ip).toBe(true);
-    for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) expect(isPrivateAddress(ip), ip).toBe(false);
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::ffff:7f00:1", "::ffff:a9fe:a9fe", "64:ff9b::a00:1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700::1111", "::ffff:808:808"]) expect(isPrivateAddress(ip), ip).toBe(false);
     expect(await checkWebhookUrl("http://example.com/x", publicLookup)).toContain("https");
     expect(await checkWebhookUrl("https://localhost/x", publicLookup)).toContain("isn't public");
     expect(await checkWebhookUrl("https://user:pw@example.com/x", publicLookup)).toContain("user name");

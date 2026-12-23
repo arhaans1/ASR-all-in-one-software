@@ -53,6 +53,7 @@ import {
 } from "@asr/core";
 import { z } from "zod";
 import { deliverAuthEmails } from "@/lib/auth-email-delivery";
+import { sendCommWebhooksSoon } from "../comm-webhooks";
 import { requireModuleAccess } from "./access";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -472,12 +473,14 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id }) => {
       const a = await onboarding(sub_account_id);
       const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
+      const out = await ctx.as(async (tx) => {
         // Every required step done too: onboarding is complete (a locked account opens; docs/ONBOARDING-REVAMP.md
         // "Onboarding lock"). The client's own first submit also posts their line in Team Chat.
         const r = await submitOnboarding(tx, a.scope, { clientSide: seesClientSide(a) });
         return { ...intakeResult(sub, r, r.ticked), onboardingComplete: r.complete, appUnlocked: r.unlocked, ...(r.chatMessageId ? { teamChatPosted: true } : {}) };
       });
+      if ("teamChatPosted" in out) sendCommWebhooksSoon();
+      return out;
     },
   );
 

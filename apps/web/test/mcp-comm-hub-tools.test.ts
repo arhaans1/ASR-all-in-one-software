@@ -10,7 +10,15 @@ const GENERAL = "11111111-0000-4000-8000-000000000001";
 const ADS = "11111111-0000-4000-8000-000000000002";
 const PRIYA = "99999999-0000-4000-8000-000000000001";
 const ME = "99999999-0000-4000-8000-0000000000ff";
+const HOOK_ID = "77777777-0000-4000-8000-000000000001";
+const SECRET = "ab".repeat(32);
+const hook = {
+  id: HOOK_ID, scope: "personal", name: "Grok Bot", url: "https://hooks.example.com/in", secretLast4: "abab", enabled: true, clientFilterMode: "all", includedSubAccountIds: [], excludedSubAccountIds: [PRIYA],
+  chatTypes: ["client"], skipOwnMessages: true, lastDeliveredAt: null, lastStatusCode: 500, lastError: "HTTP 500", createdAt: "2026-12-23T00:00:00.000Z",
+};
 const calls: unknown[][] = [];
+const webhooksSoon = vi.fn();
+vi.mock("@/lib/comm-webhooks", () => ({ sendCommWebhooksSoon: webhooksSoon }));
 let convAgency = AGENCY;
 
 const conv = () => ({
@@ -37,6 +45,16 @@ vi.mock("@asr/core", async (importOriginal) => {
     sendCommMessagePush: async (run: unknown, id: string) => (calls.push(["push", typeof run, id]), { notifications: 1, sent: 1 }),
     moveCommMessage: async (_tx: unknown, id: string, to: string) => (calls.push(["move", id, to]), "s1"),
     createCommTopic: async (_tx: unknown, c: string, name: string) => (calls.push(["topic", c, name]), "t9"),
+    listCommWebhooks: async (_tx: unknown, a: string) => (calls.push(["hooks", a]), [hook]),
+    getCommWebhook: async (_tx: unknown, a: string, id: string) => {
+      if (id !== HOOK_ID) throw new Error("Webhook not found.");
+      return calls.push(["hook", a, id]), hook;
+    },
+    createCommWebhook: async (_tx: unknown, scope: unknown, kind: string, input: unknown) => (calls.push(["create", scope, kind, input]), { webhook: hook, signingSecret: SECRET }),
+    updateCommWebhook: async (_tx: unknown, a: string, id: string, patch: Record<string, unknown>) => (calls.push(["update", a, id, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))]), hook),
+    rotateCommWebhookSecret: async (_tx: unknown, a: string, id: string) => (calls.push(["rotate", a, id]), { webhook: hook, signingSecret: SECRET }),
+    deleteCommWebhook: async (_tx: unknown, a: string, id: string) => void calls.push(["delete", a, id]),
+    sendCommWebhookTest: async (run: unknown, a: string, w: { id: string }) => (calls.push(["test", typeof run, a, w.id]), { ok: false, status: 401, error: "HTTP 401", deliveryId: "d1" }),
     createCommGroup: async (_tx: unknown, a: string, name: string, members: string[]) => (calls.push(["group", a, name, members]), "g1"),
   };
 });
@@ -55,12 +73,14 @@ describe("MCP Client Hub tools", () => {
   beforeEach(() => {
     calls.length = 0;
     convAgency = AGENCY;
+    webhooksSoon.mockClear();
   });
 
-  it("has the Phase A tool set", () => {
+  it("has the Phase A tool set and the webhooks", () => {
     expect(setup().names.sort()).toEqual([
       "comm_hub_create_group", "comm_hub_create_topic", "comm_hub_list_conversations", "comm_hub_list_groups",
       "comm_hub_list_topics", "comm_hub_move_message", "comm_hub_post_message", "comm_hub_read_messages",
+      "create_team_chat_webhook", "delete_team_chat_webhook", "list_team_chat_webhooks", "rotate_team_chat_webhook_secret", "test_team_chat_webhook", "update_team_chat_webhook",
     ]);
   });
 
@@ -71,6 +91,7 @@ describe("MCP Client Hub tools", () => {
       ["post", { topicId: GENERAL, body: "Hi @Priya Shah", parentId: null, alsoInTopic: false, mentions: [PRIYA] }],
       ["push", "function", "m1"],
     ]);
+    expect(webhooksSoon).toHaveBeenCalledTimes(1);
     expect(r).toMatchObject({ id: "m1", topic: "General" });
     expect((r as { url: string }).url).toContain(`/agency/${AGENCY}/chat?c=55555555-0000-4000-8000-000000000001`);
   });
@@ -95,5 +116,40 @@ describe("MCP Client Hub tools", () => {
       ["topic", CONV, "Website"],
       ["group", AGENCY, "Design", [ME, PRIYA]],
     ]);
+  });
+
+  it("lists webhooks with their status, the secret masked", async () => {
+    const r = (await setup().run("list_team_chat_webhooks", { agency_id: AGENCY })) as { webhooks: unknown[]; url: string };
+    expect(r.webhooks).toHaveLength(1);
+    expect(JSON.stringify(r)).toContain("abab");
+    expect(JSON.stringify(r)).toContain("HTTP 500");
+    expect(JSON.stringify(r)).not.toContain(SECRET);
+    expect(r.webhooks[0]).toMatchObject({ signing_secret: "••••abab" });
+    expect(r.url).toBe(`https://crm.example.test/agency/${AGENCY}/chat/webhooks`);
+  });
+
+  it("makes a personal webhook unless the agency's is asked for, and gives the secret once with its header", async () => {
+    const t = setup();
+    const r = await t.run("create_team_chat_webhook", { agency_id: AGENCY, name: "Grok Bot", url: hook.url, client_filter_mode: "all", excluded_sub_account_ids: [PRIYA] });
+    expect(r).toMatchObject({ signing_secret: SECRET, signature_header: "X-ASR-Signature" });
+    expect(calls[0]).toEqual(["create", { agencyId: AGENCY, userId: ME }, "personal", expect.objectContaining({ name: "Grok Bot", url: hook.url, clientFilterMode: "all", excludedSubAccountIds: [PRIYA] })]);
+    await t.run("create_team_chat_webhook", { agency_id: AGENCY, name: "All", url: hook.url, scope: "agency" });
+    expect(calls[1]![2]).toBe("agency");
+    expect(await t.run("rotate_team_chat_webhook_secret", { agency_id: AGENCY, webhook_id: HOOK_ID })).toMatchObject({ signing_secret: SECRET, signature_header: "X-ASR-Signature" });
+  });
+
+  it("changes only what's passed, tests after the person's own read, and deletes", async () => {
+    const t = setup();
+    const changed = await t.run("update_team_chat_webhook", { agency_id: AGENCY, webhook_id: HOOK_ID, enabled: false, chat_types: ["client", "dm"], skip_own_messages: false });
+    expect(calls).toEqual([["update", AGENCY, HOOK_ID, { enabled: false, chatTypes: ["client", "dm"], skipOwnMessages: false }]]);
+    expect(JSON.stringify(changed)).not.toContain(SECRET);
+    calls.length = 0;
+    expect(await t.run("test_team_chat_webhook", { agency_id: AGENCY, webhook_id: HOOK_ID })).toEqual({ delivered: false, status: 401, error: "HTTP 401", delivery_id: "d1" });
+    expect(calls).toEqual([["hook", AGENCY, HOOK_ID], ["test", "function", AGENCY, HOOK_ID]]);
+    calls.length = 0;
+    await expect(t.run("test_team_chat_webhook", { agency_id: AGENCY, webhook_id: PRIYA })).rejects.toThrow(/not found/);
+    expect(calls).toEqual([]);
+    expect(await t.run("delete_team_chat_webhook", { agency_id: AGENCY, webhook_id: HOOK_ID })).toEqual({ deleted: true });
+    expect(calls).toEqual([["delete", AGENCY, HOOK_ID]]);
   });
 });

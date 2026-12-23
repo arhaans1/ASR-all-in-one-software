@@ -16,6 +16,7 @@ import {
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
 import { asUser, requireModule } from "@/lib/session";
 
 /** What the form needs back after a save: the new completion, and the steps that ticked themselves. */
@@ -103,7 +104,10 @@ export async function submitIntakeAction(sub: string): Promise<DataResult<Intake
       refreshSteps(sub, r.ticked);
       revalidatePath(`/s/${sub}/dashboard`, "layout");
       if (r.unlocked) revalidatePath(`/s/${sub}`, "layout");
-      if (r.chatMessageId) revalidatePath(`/s/${sub}/team-chat`);
+      if (r.chatMessageId) {
+        revalidatePath(`/s/${sub}/team-chat`);
+        sendCommWebhooksSoon(); // after the response, so after this is saved
+      }
       return { status: r.status, completion: r.completion, ticked: r.ticked, unlocked: r.unlocked };
     });
   });

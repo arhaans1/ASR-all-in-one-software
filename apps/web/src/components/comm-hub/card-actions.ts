@@ -20,6 +20,7 @@ import { getDatabase, withService } from "@asr/db";
 import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
 import { asUser } from "@/lib/session";
 
 /**
@@ -77,6 +78,7 @@ export async function createCommMeetingAction(input: CommMeetingInput): Promise<
       return getCommMeetingCard(tx, meetingId);
     });
     if (!card) throw new UserFacingError("Couldn't post the meeting.");
+    sendCommWebhooksSoon();
     after(async () => {
       try {
         await withService(getDatabase(), (tx) => sendCommMeetingInvite(tx, card.id));

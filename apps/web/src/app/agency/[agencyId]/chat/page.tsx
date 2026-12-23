@@ -28,7 +28,7 @@ import {
   UserFacingError,
   type CommClientProject,
 } from "@asr/core";
-import { ArrowLeft, ExternalLink, FolderKanban, MessagesSquare, NotebookPen } from "lucide-react";
+import { ArrowLeft, ExternalLink, FolderKanban, MessagesSquare, NotebookPen, Webhook } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
 import { HubCallExtensions } from "@/components/comm-calls/chat-extensions";
@@ -207,6 +207,9 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <MessagesSquare className="size-5 text-brand" />
         <h1 className="text-lg font-semibold text-ink">Client Hub</h1>
         <p className="hidden text-sm text-muted md:block">Talk with every client and your team in one place.</p>
+        <Link href={`${base}/webhooks`} className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-muted hover:bg-surface-muted hover:text-ink">
+          <Webhook className="size-4" /> Webhooks
+        </Link>
       </div>
       <div className="flex min-h-0 flex-1 bg-surface">
         <HubRail agencyId={agencyId} initial={rail} active={active} hidden={!!(opened || notesFor)} />

@@ -35,6 +35,7 @@ import { getDatabase, withService } from "@asr/db";
 import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
 import { asUser, assertAgencySection } from "@/lib/session";
 
 /**
@@ -107,6 +108,7 @@ export async function postCommMessageAction(input: z.input<typeof postSchema>): 
         return message;
       });
       after(() => sendCommMessagePush((fn) => withService(getDatabase(), fn), saved.id).then(() => undefined));
+      sendCommWebhooksSoon();
       return saved;
     } catch (error) {
       // Refused: the files go again (nothing points at them).

@@ -3,6 +3,7 @@
 import { createTeamNote, deleteTeamNote, markTeamChatRead, postTeamChat, saveTeamNote, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
 import { asUser, assertAgencySection } from "@/lib/session";
 
 async function scoped(agencyId: string, subAccountId: string) {
@@ -16,6 +17,7 @@ export async function postTeamChatAction(agencyId: string, subAccountId: string,
   return runDataAction(async () => {
     const scope = await scoped(agencyId, subAccountId);
     await asUser((tx) => postTeamChat(tx, scope, body));
+    sendCommWebhooksSoon();
     revalidatePath(path(agencyId));
     return null;
   });

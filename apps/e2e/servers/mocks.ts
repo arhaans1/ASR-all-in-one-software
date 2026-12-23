@@ -42,7 +42,8 @@ import { FakeDrive, type FakeFile } from "../../../packages/core/test/fake-drive
 import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID, PLATFORM_PLANS } from "./env";
 
 /** Web Push (fcm) also keeps its urgency header and the encrypted payload (base64), which a test can decrypt with its keys. */
-type Recorded = { service: string; method: string; path: string; body: unknown; at: number; urgency?: string; bytes?: string };
+/** A chat webhook's receiver (93.184.216.34/hooks/…) keeps the headers and the raw body, to check the signature. */
+type Recorded = { service: string; method: string; path: string; body: unknown; at: number; urgency?: string; bytes?: string; headers?: Record<string, unknown>; raw?: string };
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
 type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
@@ -659,6 +660,8 @@ export function startMocks(port: number) {
         const path = svc[2] ?? "/";
         const service = host === "www.clarity.ms"
           ? "clarity"
+          : host === "93.184.216.34" && path.startsWith("/hooks/")
+          ? "hooks"
           : host === "fcm.googleapis.com"
           ? "fcm"
           : /\.googleapis\.com$/.test(host)
@@ -690,6 +693,7 @@ export function startMocks(port: number) {
           path: `${path}${url.search}`,
           body: parse(raw),
           at: Date.now(),
+          ...(service === "hooks" ? { headers: req.headers, raw } : {}),
           ...(service === "fcm" ? { urgency: String(req.headers.urgency ?? ""), bytes: bytes.toString("base64") } : {}),
         });
         if (service === "razorpay") return razorpay(req, res, path, raw);
@@ -705,6 +709,8 @@ export function startMocks(port: number) {
         if (host === "backend.composio.dev") return composio(req, res, path, raw);
         // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
         if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
+        // A receiver of chat webhooks: takes everything, except at addresses ending in /down.
+        if (service === "hooks") return json(res, path.endsWith("/down") ? 500 : 200, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
         if (service === "clarity") return clarity(req, res, path);
         // Grok (xAI) speaks OpenAI's chat API.

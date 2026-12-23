@@ -1612,6 +1612,12 @@ decided by the `app.comm_*` functions. Files, edits, deletes, DMs and group chan
 | `comm_hub_move_message` | Moves `message_id` (and its thread) to `to_topic_id` in the same conversation. The team sees a note of the move; the client doesn't. |
 | `comm_hub_list_groups` | The agency's private team groups: `name`, `member_user_ids`, `you_are_member`, `archived`. Read-only. |
 | `comm_hub_create_group` | Agency owners: a private group (`name`, `member_user_ids` from `list_agency_team`; you're added). Clients never see it. |
+| `list_team_chat_webhooks` | Your Team Chat webhooks (docs/COMM-HUB.md "Webhooks") and, for agency owners, the agency's: address, filters, on or off, last delivery (`last_status_code`, `last_error`). The signing secret shows only its last 4 characters. Read-only. |
+| `create_team_chat_webhook` | Sends new chat messages to `url` (public https). `scope` `personal` (default: chats you can read, never your own messages) or `agency` (owners). Filters: `client_filter_mode` `all` with `excluded_sub_account_ids`, or `selected` with `included_sub_account_ids`; `chat_types` (`client`, `internal_team`, `group`, `dm`; default `client`); `skip_own_messages`. Returns `signing_secret` once, with `signature_header` (`X-ASR-Signature`). |
+| `update_team_chat_webhook` | Changes only what's passed: `enabled`, `name`, `url` and the filters above. |
+| `rotate_team_chat_webhook_secret` | A new `signing_secret`, returned once; the old one stops working at once. |
+| `test_team_chat_webhook` | Sends a signed `team_chat.webhook.test` ping now and returns `delivered`, `status` and `error`. Works while it's off. |
+| `delete_team_chat_webhook` | Deletes it. Nothing more is sent. |
 
 ## Community engagement (docs/COMMUNITY.md "Engagement")
 
