@@ -48,10 +48,17 @@ There are no separate menu items for them.
 
 ### Need help? Use Team Chat
 
-While your app is locked until onboarding is complete, **Team Chat** stays open in the menu (everything else shows a
-lock). It's highlighted, and a tip points at it: "Need help with the onboarding worksheet? Click **Team Chat** anytime
+While your app is locked until onboarding is complete, **Team Chat** and the **Library** stay open in the menu
+(everything else shows a lock). Team Chat is highlighted, and a tip points at it: "Need help with the onboarding worksheet? Click **Team Chat** anytime
 to message our team." On a phone the tip points at the menu button and has an **Open Team Chat** link. Click **Got
 it** to hide the tip; Team Chat stays highlighted until onboarding is done, then the highlight goes away.
+
+### Add your files in the Library
+
+The **Library** is open while your app is locked, so you can add files at any time. It opens in your agency's client
+assets folder (usually **02 Client Assets**). Open **Logos**, **Coach Images**, **Testimonials** or **Case Studies** and
+click **Upload**, or drop files there. Screenshots, audio and other files are welcome too. Files in those folders count
+for the matching onboarding steps. New docs and sheets open up once onboarding is complete.
 
 ### Logins and keys
 

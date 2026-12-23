@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CLIENT_ASSETS_KEY,
   childFolders,
   folderTrail,
   isDocxFile,
@@ -152,6 +153,7 @@ export function LibraryBrowser({
   responsesTabId = null,
   storage = null,
   drive = false,
+  held = false,
   children,
 }: {
   subAccountId: string;
@@ -173,9 +175,12 @@ export function LibraryBrowser({
   storage?: { usedBytes: number; limitBytes: number | null } | null;
   /** "Import from Google Drive" for the agency's own team (docs/DRIVE-IMPORT.md). */
   drive?: boolean;
+  /** A client held on onboarding: starts in Client Assets, with a hint of what to add. */
+  held?: boolean;
   /** The onboarding answers, when `view` is "responses". */
   children?: ReactNode;
 }) {
+  const startKey = held ? CLIENT_ASSETS_KEY : null;
   const router = useRouter();
   const [busy, start] = useTransition();
   const [dragging, setDragging] = useState(false);
@@ -208,8 +213,8 @@ export function LibraryBrowser({
   // The view comes from the address, so the browser's back and forward buttons work after in-browser switches.
   const params = useSearchParams();
   const view = useMemo(
-    () => libraryView({ f: params.get("f"), archived: params.get("archived"), responses: params.get("responses") }, allFolders, { agency, responsesTabId }),
-    [params, allFolders, agency, responsesTabId],
+    () => libraryView({ f: params.get("f"), archived: params.get("archived"), responses: params.get("responses") }, allFolders, { agency, responsesTabId, startKey }),
+    [params, allFolders, agency, responsesTabId, startKey],
   );
   const viewKey = libraryViewKey(view);
   // Search (`?q=`): file names, and the titles and text of docs and sheets, in every folder.
@@ -281,7 +286,7 @@ export function LibraryBrowser({
       ahead.current.delete(k);
     }
   }, []);
-  const resolve = useCallback((v: LibraryView | null) => v ?? libraryView({}, allFolders, { agency, responsesTabId }), [allFolders, agency, responsesTabId]);
+  const resolve = useCallback((v: LibraryView | null) => v ?? libraryView({}, allFolders, { agency, responsesTabId, startKey }), [allFolders, agency, responsesTabId, startKey]);
   const nav: Nav = useMemo(
     () => ({
       base,
@@ -362,6 +367,8 @@ export function LibraryBrowser({
   const trail = folderTrail(folders, currentId);
   const tab = view.kind === "responses" ? (folders.find((f) => f.id === responsesTabId) ?? null) : (trail[0] ?? null);
   const tabs = childFolders(folders, null);
+  // Named as the agency named it; no such tab (no template, or hidden): the hint leaves the folder out.
+  const assetsTab = held ? tabs.find((f) => f.systemKey === CLIENT_ASSETS_KEY) : undefined;
   const subfolders = currentId ? childFolders(folders, currentId) : [];
   const canUpload = view.kind === "folder" || view.kind === "unfiled";
   const moveOptions = useMemo(() => folderOptions(folders), [folders]);
@@ -418,6 +425,12 @@ export function LibraryBrowser({
 
   return (
     <div className="space-y-4">
+      {held ? (
+        <p role="status" data-testid="library-onboarding-hint" className="flex items-start gap-2.5 rounded-xl border border-brand/20 bg-brand-soft/60 px-4 py-3 text-sm text-ink">
+          <Upload className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+          <span>Upload your logo, coach images, testimonials, case studies, screenshots, or audio here{assetsTab ? ` under ${assetsTab.name}` : ""}.</span>
+        </p>
+      ) : null}
       {/* Search the whole Library, and the Archived view: always in view, above the tabs. */}
       <div className="flex flex-wrap items-center gap-2">
         <form
@@ -434,7 +447,7 @@ export function LibraryBrowser({
             type="search"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            placeholder="Search files, docs and sheets"
+            placeholder={held ? "Search files" : "Search files, docs and sheets"}
             aria-label="Search the Library"
             maxLength={100}
             className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8 text-sm placeholder:text-subtle focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"

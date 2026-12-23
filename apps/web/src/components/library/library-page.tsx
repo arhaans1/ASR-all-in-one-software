@@ -1,5 +1,5 @@
 import "server-only";
-import { canImportFromDrive, countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, storageStatus, type LibraryView } from "@asr/core";
+import { CLIENT_ASSETS_KEY, canImportFromDrive, countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, storageStatus, type LibraryView } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
@@ -16,13 +16,16 @@ const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
 /**
  * The Library for one client account (docs/ONBOARDING-REVAMP.md §4), loaded as the signed-in person (RLS applies). The
- * Library page (/media) renders this. No folder asked for: the first tab.
+ * Library page (/media) renders this. No folder asked for: the first tab, or "02 Client Assets" for a client held on
+ * onboarding, who only adds files here (docs and sheets wait: their editors are locked).
  */
 export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContext; base: string; search: LibrarySearch }) {
   const sub = ctx.subAccount.id;
   const agency = AGENCY_LEVELS.includes(ctx.level);
   const answers = dashboardTabs(ctx).includes("onboarding");
-  const docs = libraryDocAccess(ctx);
+  const held = ctx.onboardingLocked;
+  const startKey = held ? CLIENT_ASSETS_KEY : null;
+  const docs = held ? null : libraryDocAccess(ctx);
   // One transaction (each costs round trips to the database). The files of the folder the address names load with the
   // folders; only an address without one (the first tab) or naming a folder that's gone needs another read.
   const guess: LibraryView | null = search.archived === "1" ? { kind: "archived" } : search.f === "unfiled" ? { kind: "unfiled" } : search.f && UUID.test(search.f) ? { kind: "folder", id: search.f } : null;
@@ -45,7 +48,7 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
       // The team's own Google accounts only, and never someone else's connection while logged in as them.
       () => (user.imp ? false : canImportFromDrive(tx, { userId: user.sub, agencyId: ctx.agency.id, agencyTeam: ctx.agencyTeam, email: user.email })),
     );
-    const view = libraryView(search, folders, { agency, responsesTabId });
+    const view = libraryView(search, folders, { agency, responsesTabId, startKey });
     const page = guess && guessed && libraryViewKey(guess) === libraryViewKey(view) ? guessed : await filesOf(tx, view);
     const intake = view.kind === "responses" ? await getIntakeOverview(tx, sub) : null;
     return { folders, unfiled, responsesTabId, view, page, intake, storage, drive };
@@ -73,7 +76,7 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     );
   }
   return (
-    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} docs={docs} responsesTabId={responsesTabId} storage={storage} drive={drive}>
+    <LibraryBrowser subAccountId={sub} base={base} folders={folders} view={view} page={page ?? { files: [], next: null }} unfiled={unfiled} agency={agency} docs={docs} responsesTabId={responsesTabId} storage={storage} drive={drive} held={held}>
       {responses}
     </LibraryBrowser>
   );

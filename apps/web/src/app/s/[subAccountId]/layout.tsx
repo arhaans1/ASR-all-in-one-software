@@ -247,7 +247,7 @@ export default async function SubAccountLayout({
   // Help articles are a link in the help chat and the user menu, not a menu item.
 
   // Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): the client sees Onboarding first and everything
-  // else with a lock (the Dashboard not at all); each locked item opens Onboarding with the note. The plan's upgrade
+  // else with a lock, but Team Chat and the Library (the Dashboard not at all); each locked item opens Onboarding with the note. The plan's upgrade
   // prompts wait until the app opens.
   const lockedNav: NavSection[] | null = ctx.onboardingLocked
     ? [
@@ -258,7 +258,12 @@ export default async function SubAccountLayout({
             label: sec.label,
             // Team Chat stays open: the client can talk to the agency while onboarding.
             // Highlighted too, with a coachmark pointing at it (TeamChatCoachmark) until onboarding is done.
-            items: sec.items.filter((i) => i.icon !== "dashboard").map((i) => (i.icon === "team_chat" ? { ...i, highlight: true } : { href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true })),
+            // The Library stays open as well (listed only for people who can use it), for the client's own files.
+            items: sec.items
+              .filter((i) => i.icon !== "dashboard")
+              .map((i) =>
+                i.icon === "team_chat" ? { ...i, highlight: true } : i.icon === "media" ? i : { href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true },
+              ),
           }))
           .filter((sec) => sec.items.length > 0),
       ]

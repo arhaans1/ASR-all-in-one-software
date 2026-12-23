@@ -8,9 +8,10 @@ import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 
 /**
  * Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): a managed client account can keep its client's own
- * logins on the Onboarding tab until onboarding is complete. The database enforces it (app.can refuses every
- * permission but Client onboarding's to them, 1208); the app sends every other page of the account to the Onboarding
- * tab with {@link ONBOARDING_LOCK_NOTE}. The agency's team always sees everything.
+ * logins on the Onboarding tab, Team Chat and the Library until onboarding is complete. The database enforces it
+ * (app.can refuses every permission but Client onboarding's to them, 1208; that one also opens the Library,
+ * app.library_can); the app sends every other page of the account to the Onboarding tab with
+ * {@link ONBOARDING_LOCK_NOTE}. The agency's team always sees everything.
  */
 
 export type OnboardingLock = "open" | "locked";
@@ -20,9 +21,9 @@ export const ONBOARDING_LOCK_NOTE = "Complete your onboarding first to continue.
 export const onboardingLockHref = (subAccountId: string) => `/s/${subAccountId}/dashboard/onboarding?locked=1`;
 
 /**
- * Whether a locked client may open this path of the account: the Onboarding tab (and its old address) and Team Chat
- * (docs/COMM-HUB.md) only; Help waits
- * too. Paths outside the account's pages (API routes, other places) aren't the page guard's to judge; the database
+ * Whether a locked client may open this path of the account: the Onboarding tab (and its old address), Team Chat
+ * (docs/COMM-HUB.md) and the Library's one page (`/media`, whose folders are in the query; nothing under it) only.
+ * Docs, sheets and Help wait too. Paths outside the account's pages (API routes, other places) aren't the page guard's to judge; the database
  * still refuses their data, and My profile has its own check ({@link onboardingHoldFor}).
  */
 export function onboardingLockAllows(path: string, subAccountId: string): boolean {
@@ -30,6 +31,7 @@ export function onboardingLockAllows(path: string, subAccountId: string): boolea
   const base = `/s/${subAccountId}`;
   if (p !== base && !p.startsWith(`${base}/`)) return true;
   const rest = p.slice(base.length);
+  if (rest === "/media") return true;
   return ["/dashboard/onboarding", "/onboarding", "/team-chat"].some((a) => rest === a || rest.startsWith(`${a}/`));
 }
 

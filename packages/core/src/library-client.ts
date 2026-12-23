@@ -161,19 +161,24 @@ export const libraryNativeHref = (subAccountId: string, n: Pick<LibraryNative, "
 
 export type LibraryView = { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "archived" } | { kind: "responses" };
 
+/** The template's "02 Client Assets" tab (its fixed key; agencies may rename the folder or leave it out). */
+export const CLIENT_ASSETS_KEY = "client_assets";
+
 /** The Library's address query (?f=<folder id> | ?f=unfiled | ?archived=1 | ?responses=1). */
 export type LibrarySearch = { f?: string | null; archived?: string | null; responses?: string | null };
 
 /**
  * The view an address asks for (the server page and the browser both use this). No folder, or one that doesn't
- * exist: the first tab the person sees (hidden tabs only for agency people), else the Unfiled files.
+ * exist: the tab with `startKey` (a client held on onboarding starts in {@link CLIENT_ASSETS_KEY}) if the person sees
+ * it, else the first tab they see (hidden tabs only for agency people), else the Unfiled files.
  */
-export function libraryView(search: LibrarySearch, folders: LibraryFolder[], opts: { agency: boolean; responsesTabId: string | null }): LibraryView {
+export function libraryView(search: LibrarySearch, folders: LibraryFolder[], opts: { agency: boolean; responsesTabId: string | null; startKey?: string | null }): LibraryView {
   if (search.archived === "1") return { kind: "archived" };
   if (search.responses === "1" && opts.responsesTabId) return { kind: "responses" };
   if (search.f === "unfiled") return { kind: "unfiled" };
   if (search.f && folders.some((f) => f.id === search.f)) return { kind: "folder", id: search.f };
-  const first = childFolders(folders, null).find((f) => opts.agency || !f.hidden);
+  const tabs = childFolders(folders, null).filter((f) => opts.agency || !f.hidden);
+  const first = (opts.startKey ? tabs.find((f) => f.systemKey === opts.startKey) : undefined) ?? tabs[0];
   return first ? { kind: "folder", id: first.id } : { kind: "unfiled" };
 }
 
