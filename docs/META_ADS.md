@@ -225,7 +225,7 @@ while a page loads and Reporting can show spend without calling Meta.
   `action_values`, `conversions` and `conversion_values`, 3-second video plays and the 25 / 50 / 75 / 100% and
   ThruPlay counts, add to cart, Meta's leads, purchases and purchase value.
 - **Sync** (`runMetaInsightsSync` in `packages/core/src/meta-insights.ts`, Graph API `META_GRAPH_VERSION`, v27.0 by
-  default, `level=ad`, `time_increment=1`): the jobs tick takes a few due accounts each minute. An account's **last 3
+  default, `level=ad`, `time_increment=1`): the jobs tick takes up to 15 due accounts every 5 minutes. An account's **last 3
   days** are fetched again when they're older than about an hour, then **one 14-day step** of its history, until the
   history reaches `META_INSIGHTS_BACKFILL_DAYS` (90 by default, 3–400). Each save replaces exactly the days it
   fetched. Opening a Meta Ads dashboard or Reporting also refreshes the accounts the person can see once the page is

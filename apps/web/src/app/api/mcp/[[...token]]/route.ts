@@ -1,5 +1,6 @@
 import { isOAuthAccessToken, resolveApiToken, resolveOAuthToken } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
+import { busyAs503 } from "@/lib/database-busy";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { buildMcpServer, type McpIdentity } from "@/lib/mcp";
 import { CORS, originOf, preflight } from "@/lib/oauth-http";
@@ -57,5 +58,6 @@ async function handle(request: Request, { params }: { params: Promise<{ token?: 
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-export { handle as GET, handle as POST, handle as DELETE };
+const guarded = busyAs503(handle);
+export { guarded as GET, guarded as POST, guarded as DELETE };
 export const OPTIONS = preflight;

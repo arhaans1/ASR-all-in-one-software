@@ -434,11 +434,34 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   (`packages/db/test/access-plans.test.ts` fails otherwise).
 - **Warm pooler connections.** "Once per connection" still costs the first page on each new server connection: Postgres
   loads the tables' and functions' details and plans the helpers again (the account lookup took 95-115 ms there instead
-  of 3.7 ms). Supabase's pooler keeps only a few server connections and opens new ones under load or after recycling
-  them, so every minute the jobs tick runs `warmPoolerConnections` (`packages/core/src/db-warm.ts`): its own pool of
-  `DB_WARM_CONNECTIONS` (default 6, 0–10, 0 turns it off) transactions held open at once (so each gets a different
-  server connection), each running the account lookup and the access helpers as `authenticated` with the nil id. That id
-  is no one, so it reads nothing (`packages/core/test/db-warm.test.ts`). Free: no plan change, a few ms of database time.
+  of 3.7 ms). So every 5 minutes the jobs tick runs `warmPoolerConnections` (`packages/core/src/db-warm.ts`):
+  `DB_WARM_CONNECTIONS` (default 2, 0–10, 0 turns it off, never more than the instance's own pool) transactions held open
+  at once on that pool, each running the account lookup and the access helpers as `authenticated` with the nil id. That
+  id is no one, so it reads nothing (`packages/core/test/db-warm.test.ts`). It was 6 new connections every minute: in
+  December 2026 that alone was 20–25% of a small database's time, and its account lookup topped the slow query list.
+- **Time limits** (`defaultLimits` in `packages/db/src/client.ts`, set in the same statement as the claims and role): a
+  statement stops after 30 s for signed-in people, 10 s for visitors and 55 s for trusted server steps, and a transaction
+  nobody is using ends after 60 s (`DB_STATEMENT_TIMEOUT_MS`, `DB_ANON_STATEMENT_TIMEOUT_MS`,
+  `DB_SERVICE_STATEMENT_TIMEOUT_MS`, `DB_IDLE_TX_TIMEOUT_MS`; 1000–120000). Without them a page nobody waits for any more
+  kept one of the few server connections for up to 2 minutes. So never call an outside service inside a transaction.
+  The app's login has 60 s for both as a backstop (migration 1507).
+- **When the database is busy.** Connecting gives up after 10 s, and Supabase's pooler answers `ECHECKOUTTIMEOUT` when it
+  has no connection to give. The patched driver (`patches/postgres@3.4.9.patch`) turns both into an error for the query
+  that waited: it used to throw outside any request (an "unhandled rejection", which ends the server instance) or
+  reconnect for ever. `isDatabaseBusy(error)` knows them. Routes wrapped in `busyAs503` (the tick, MCP, incoming calls) and
+  `/api/health` answer 503 with `Retry-After`; the proxy shows a small "try again" page (503) when it can't tell whose
+  domain an address is on, instead of sending the visitor to the app's sign-in; a page that fails while rendering
+  shows `global-error.tsx`'s "busy" text with a button that loads it again (Next.js answers those with status 500, which
+  a page can't change). `packages/db/test/busy-pooler.test.ts`, `apps/web/test/database-busy.test.ts`.
+- **The sign-in page and the database.** `/login` asks the database nothing on the app's own address, preview addresses and
+  the pages host (`appDomainBrand` in `apps/web/src/lib/app-domain.ts`). On an agency's own domain its look is kept for
+  5 minutes across requests (tag `app-domain-brand`, cleared when an agency changes its name, colour, logo or domain),
+  and after 2 s without an answer the page opens with the standard look. The proxy finds a client domain's account from the
+  same edge-cached answer the public pages use (`/api/site-route`), then the database. The proxy is built with `APP_URL`
+  and `APP_HOSTNAMES`, so they must stay in `turbo.json`'s build `env`: without them the app's own address was looked up
+  as if it were a client's domain.
+- **Scanners get a 404 before anything else** (`apps/web/src/lib/bot-probe.ts`): `/wp-login.php`, `/xmlrpc.php`, `/.env` and
+  the like, on every host. WordPress folders a moved site may still redirect (`/wp-content/...`) only on the app's own.
 - **Each transaction sets its claims and role in one statement**: `withUser`, `withAnon` and `withService` use
   `set_config('role', ..., true)`, which is `SET LOCAL ROLE` (same permission check: only logins granted `app_service` can
   use it; `packages/db/test/role-helpers.test.ts`).
@@ -480,6 +503,13 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   Supabase Vault (`asr_cron_secret`, `asr_vercel_bypass`) and in Vercel (`CRON_SECRET`). The tick
   claims due enrollments with `FOR UPDATE SKIP LOCKED` and a 5-minute lease, so overlapping runs
   never do the same step twice. Trigger.dev remains an option if volume ever needs it.
+- **The tick's schedule** (`packages/core/src/tick-schedule.ts`): what someone waits for (automations, messages, broadcasts,
+  bookings, notifications) runs every minute. The rest runs every 5 or 15 minutes, or hourly, each at its own minute, so
+  no minute asks for everything: about 60 questions a minute, nearly all answered "nothing", was the other big part of the
+  database's time. Each job's batch is bigger to match. `?all=1` runs every job (tests, or by hand, with the same secret).
+  A new job goes in the schedule unless someone is waiting for it. When the first question finds the database busy, the run
+  stops there with a 503 and the next minute tries again. pg_cron's own log (`cron.job_run_details`) keeps 3 days
+  (`app.prune_cron_history`, hourly at :41, migration 1507).
 
 ### 4. Page builder: AI-first, no drag-and-drop (replaces Puck/GrapesJS)
 Pages are built from a prompt, not by dragging blocks.

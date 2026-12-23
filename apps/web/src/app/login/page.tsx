@@ -1,5 +1,4 @@
-import { agencyAppBrand, parseAppManifestQuery, resolveAppDomain, whatsAppSignInEnabled, type AppDomainBrand } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { agencyAppBrand, parseAppManifestQuery, whatsAppSignInEnabled, type AppDomainBrand } from "@asr/core";
 import { CheckCircle2, Mail, MessageCircle } from "lucide-react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -9,6 +8,8 @@ import { cn, Field } from "@/components/ui";
 import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, signUp } from "./actions";
 import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
+import { appDomainBrand } from "@/lib/app-domain";
+import { requestHost } from "@/lib/hosts";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
@@ -20,10 +21,7 @@ export const viewport = appViewport;
 
 /** On an agency's own app domain (white-label), the sign-in page carries its name, logo and colour. */
 async function agencyBrand(): Promise<AppDomainBrand | null> {
-  const h = await headers();
-  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(":")[0]!.toLowerCase();
-  if (!host || host === "localhost") return null;
-  return withAnon(getDatabase(), (tx) => resolveAppDomain(tx, host)).catch(() => null);
+  return appDomainBrand(requestHost(await headers()));
 }
 
 export async function generateMetadata() {

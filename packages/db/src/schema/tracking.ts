@@ -151,6 +151,10 @@ export const metaEventQueue = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("meta_event_queue_sub_account_idx").on(t.subAccountId),
+    index("meta_event_queue_contact_idx").on(t.contactId),
+    index("meta_event_queue_dataset_idx").on(t.datasetId),
     foreignKey({ name: "meta_event_queue_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("meta_event_queue_kind_check", sql`${t.kind} in ('lead', 'schedule', 'purchase', 'subscription', 'registration')`),
     check("meta_event_queue_record_check", sql`${t.recordType} in ('form', 'site_form', 'appointment', 'order', 'subscription', 'webinar_registration')`),

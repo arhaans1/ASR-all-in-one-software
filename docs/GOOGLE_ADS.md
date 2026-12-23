@@ -52,7 +52,7 @@ pages read the database instead of waiting for Google:
   interactions, conversions, conversion value, all conversions, view-through conversions, and YouTube's
   `video_trueview_views`, `video_trueview_view_rate`, `trueview_average_cpv` and `video_quartile_p25/50/75/100_rate`. If a
   version refuses the video fields, the rows are read again without them.
-- The jobs tick (`/api/jobs/tick`, `runGoogleAdsInsightsSync`) syncs a few accounts a minute: the last 3 days about once an
+- The jobs tick (`/api/jobs/tick`, `runGoogleAdsInsightsSync`) syncs a few accounts every 5 minutes: the last 3 days about once an
   hour, then one 14-day step of history per run until 90 days are filled. Opening the module or Reporting refreshes stale
   accounts (15 minutes) after the page is sent (`refreshGoogleAdsInsights`, stale-while-revalidate).
 - Writes go through `app.google_ads_insights_due / _save / _fail` for `app_service` only; people read with RLS (Google Ads
