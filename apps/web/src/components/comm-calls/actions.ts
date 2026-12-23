@@ -43,6 +43,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
 import { asUser, requireUser } from "@/lib/session";
 
 /**
@@ -136,6 +137,7 @@ export async function declineWithMessageAction(callId: string, body: string): Pr
     const general = await asUser((tx) => clientChatGeneral(tx, c.subAccountId));
     if (!general) throw new UserFacingError("The call was declined, but your message couldn't be sent.");
     await asUser((tx) => postCommMessage(tx, { topicId: general.topicId, body: text }));
+    sendCommWebhooksSoon();
     return null;
   }, "declineWithMessage");
 }
@@ -159,6 +161,7 @@ export async function requestCallbackAction(input: { subAccountId: string; prefe
   return runDataAction(async () => {
     const cb = await asUser((tx) => requestCallback(tx, { subAccountId: String(input?.subAccountId ?? ""), preferredAt: String(input?.preferredAt ?? ""), note: String(input?.note ?? "") }));
     alert("callback", cb);
+    sendCommWebhooksSoon();
     return cb;
   }, "requestCallback");
 }
@@ -210,6 +213,7 @@ export async function sendVoiceNoteAction(subAccountId: string, file: z.input<ty
         return recordVoiceNote(tx, message, f.durationMs);
       });
       if (note) alert("voice_note", note);
+      sendCommWebhooksSoon();
       return note ?? "";
     } catch (error) {
       // Refused: the recording goes again (nothing points at it).

@@ -16,6 +16,7 @@
     "./contact-file-types": "./src/contact-file-types.ts",
     "./comm-hub-client": "./src/comm-hub-client.ts",
     "./comm-cards-client": "./src/comm-cards-client.ts",
+    "./comm-webhooks-client": "./src/comm-webhooks-client.ts",
     "./task-repeat": "./src/task-repeat.ts",
     "./date-range": "./src/date-range.ts",
     "./deal-filter": "./src/deal-filter.ts",

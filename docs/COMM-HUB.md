@@ -219,11 +219,43 @@ layouts next to the call dock). There's no way past it:
 - Your account → Notifications (outside these layouts) still lists and removes devices; turning this one off brings the
   gate back on the next agency or account page.
 
+## Webhooks
+**Team Chat Webhooks** (`/agency/<id>/chat/webhooks`, from the Client Hub's header; owners also from Agency settings)
+send each new message to an https address as it's posted, e.g. a Grok Bot webhook routine or your own server.
+Migration 1509, `packages/core/src/comm-webhooks.ts`.
+
+- **Whose**: a *personal* webhook (`comm_hub_webhooks.owner_user_id` = you) is seen and changed only by its owner, anyone
+  on the agency's team. An *agency-wide* one (`owner_user_id` null) belongs to the agency's owners. Up to 10 each. Support
+  staff on a grant have none, and none can be made or changed during "log in as".
+- **Which messages** (all decided in SQL, `app.comm_webhooks_claim`, so a message left out causes no request at all):
+  the webhook is on; the chat's type is picked (`client`, `internal_team`, `group`, `dm`; default `client`); a chat about a
+  client passes the client filter (all except `excluded_sub_account_ids`, or only `included_sub_account_ids`), a client's
+  direct messages and the older team chat included; not the owner's own message (`skip_own_messages`, so a bot posting as
+  them never answers itself; agency-wide webhooks have no owner, so they skip nobody); and the chat is one the webhook may
+  carry *now* (`app.comm_webhook_sees`). Personal: chats its owner reads as the agency's team. Agency-wide: client chats,
+  Internal Team and groups an owner is in, never direct messages. Losing access stops the webhook by itself.
+- **How it's sent**: a trigger on `comm_messages` (people's messages, not system lines) and `team_chat_messages`
+  (`post_team_chat`; sent as `internal_team` with no conversation id or topic) puts the message in `comm_webhook_queue`
+  when the agency has a webhook on, in the same transaction. `sendCommWebhooksSoon()` (`apps/web/src/lib/comm-webhooks.ts`)
+  sends it in `after()`, once the reply is on its way; the every-minute tick sends whatever is left. New code that posts
+  messages should call it, or the message waits for the tick. Each message is claimed once and tried once (no retry);
+  one waiting over an hour is dropped. 8 seconds to answer, no redirects, and the address is checked to be public again.
+  The result is kept on the webhook (`last_delivered_at`, `last_status_code`, `last_error`).
+- **The request**: `POST` JSON with `event`, `delivery_id`, `sent_at`, `agency_id`, `conversation` (`id`, `kind`, `title`,
+  `sub_account_id`, `sub_account_name`), `topic` (`id`, `name`), `message` (`id`, `body`, `parent_id`, `sender_user_id`,
+  `sender_name`, `sender_role`, `is_client_sender`, `attachments`, `created_at`) and `app_url`. Attachments have `id`, `name`,
+  `type`, `size` and an app `url` that needs a sign-in which can read the chat.
+- **Checking it**: `X-ASR-Event` (`team_chat.message.created` or `team_chat.webhook.test`), `X-ASR-Delivery`, and
+  `X-ASR-Signature: t=<unix seconds>,v1=<hex>`, where v1 is the HMAC-SHA256 of `<t>.<raw body>` with the signing secret.
+  Refuse a `t` more than 5 minutes off. The secret (64 hex characters) is shown once, when it's made or renewed; it's kept
+  sealed, and no signed-in person can select it.
+
 ## MCP tools (agency section "chat")
 
 `comm_hub_list_conversations`, `comm_hub_list_topics`, `comm_hub_read_messages`, `comm_hub_post_message`,
 `comm_hub_create_topic`, `comm_hub_move_message`, `comm_hub_list_groups`, `comm_hub_create_group`
-(docs/MCP-TOOLS.md "Client Hub"). Files, edits, deletes, DMs and group changes stay in the app in Phase A.
+(docs/MCP-TOOLS.md "Client Hub"). Webhooks: `list_`, `create_`, `update_`, `test_` and
+`delete_team_chat_webhook(s)`, `rotate_team_chat_webhook_secret`. Files, edits, deletes, DMs and group changes stay in the app in Phase A.
 
 ## Tickets (Phase B)
 

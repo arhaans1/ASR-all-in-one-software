@@ -38,6 +38,7 @@ export * from "./community-growth";
 export * from "./community-feed";
 export * from "./member-messages";
 export * from "./comm-hub";
+export * from "./comm-webhooks";
 export * from "./comm-calls";
 export * from "./login-otp";
 export * from "./google-ads";

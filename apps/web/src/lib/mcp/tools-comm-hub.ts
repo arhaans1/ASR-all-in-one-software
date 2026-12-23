@@ -3,24 +3,37 @@ import {
   commHubHref,
   createCommGroup,
   createCommTopic,
+  createCommWebhook,
+  deleteCommWebhook,
   ensureCommClientConversation,
   findCommMentions,
   getCommConversation,
   getCommHubRail,
   getCommThread,
+  getCommWebhook,
+  listCommWebhooks,
   listCommGroups,
   listCommMessages,
   moveCommMessage,
   pickCommTopic,
   postCommMessage,
+  rotateCommWebhookSecret,
   sendCommMessagePush,
+  sendCommWebhookTest,
+  updateCommWebhook,
   UserFacingError,
   COMM_MESSAGE_MAX,
+  COMM_WEBHOOK_CHAT_TYPES,
+  COMM_WEBHOOK_FILTER_MODES,
+  COMM_WEBHOOK_MESSAGE_EVENT,
+  COMM_WEBHOOK_SIGNATURE_HEADER,
   type CommConversation,
   type CommMessage,
+  type CommWebhook,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
+import { sendCommWebhooksSoon } from "../comm-webhooks";
 import type { McpCtx, ToolFn } from "./context";
 
 /**
@@ -138,6 +151,7 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
         return { id, topic: topic.name, url: href(agency_id, conv, { topic: topic.id, thread: parent_id ?? null }) };
       });
       // The push goes out now that the person's own post went through (app.comm_push_claim; never throws).
+      sendCommWebhooksSoon();
       await sendCommMessagePush(ctx.service, out.id);
       return out;
     },
@@ -187,5 +201,102 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
       const id = await ctx.as((tx) => createCommGroup(tx, agency_id, name, [...new Set([ctx.userId, ...member_user_ids])]));
       return { id, url: `${ctx.origin}/agency/${agency_id}/chat?team=group:${id}` };
     },
+  );
+
+  // ── Webhooks (docs/COMM-HUB.md "Webhooks") ──
+  const webhook = (w: CommWebhook) => ({
+    id: w.id,
+    scope: w.scope,
+    name: w.name,
+    url: w.url,
+    enabled: w.enabled,
+    signing_secret: `••••${w.secretLast4}`,
+    client_filter_mode: w.clientFilterMode,
+    included_sub_account_ids: w.includedSubAccountIds,
+    excluded_sub_account_ids: w.excludedSubAccountIds,
+    chat_types: w.chatTypes,
+    skip_own_messages: w.skipOwnMessages,
+    last_delivered_at: w.lastDeliveredAt,
+    last_status_code: w.lastStatusCode,
+    last_error: w.lastError,
+    created_at: w.createdAt,
+  });
+  const once = (r: { webhook: CommWebhook; signingSecret: string }) => ({
+    ...webhook(r.webhook),
+    signing_secret: r.signingSecret,
+    signature_header: COMM_WEBHOOK_SIGNATURE_HEADER,
+    signature_format: "t=<unix_seconds>,v1=<hex HMAC-SHA256 of `${t}.${raw_body}` with signing_secret>",
+    event: COMM_WEBHOOK_MESSAGE_EVENT,
+    note: "signing_secret is shown only this once. Save it in the receiver now.",
+  });
+  const filterArgs = {
+    client_filter_mode: z.enum(COMM_WEBHOOK_FILTER_MODES).optional().describe("all = every client except excluded_sub_account_ids; selected = only included_sub_account_ids."),
+    included_sub_account_ids: z.array(z.uuid()).max(500).optional().describe("With selected: the only client accounts to send. Replaces the list."),
+    excluded_sub_account_ids: z.array(z.uuid()).max(500).optional().describe("With all: client accounts to leave out. Replaces the list."),
+    chat_types: z.array(z.enum(COMM_WEBHOOK_CHAT_TYPES)).min(1).optional().describe("client = clients' shared chats; internal_team = Internal Team and the team's chat about a client; group = private groups; dm = your direct messages (personal webhooks only)."),
+    skip_own_messages: z.boolean().optional().describe("Personal webhooks: leave out messages you (or an app acting as you) post, so a bot never answers itself. On by default."),
+    enabled: z.boolean().optional(),
+  };
+  type FilterArgs = z.infer<z.ZodObject<typeof filterArgs>>;
+  const filters = (a: FilterArgs) => ({
+    clientFilterMode: a.client_filter_mode,
+    includedSubAccountIds: a.included_sub_account_ids,
+    excludedSubAccountIds: a.excluded_sub_account_ids,
+    chatTypes: a.chat_types,
+    skipOwnMessages: a.skip_own_messages,
+    enabled: a.enabled,
+  });
+  const webhookArgs = { agency_id: z.uuid(), webhook_id: z.uuid().describe("From list_team_chat_webhooks") };
+
+  tool(
+    "list_team_chat_webhooks",
+    "Your Team Chat webhooks (and the agency-wide ones, for agency owners): address, client and chat filters, whether each is on, and how its last delivery went. Signing secrets show only their last 4 characters.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => ({ webhooks: (await ctx.as((tx) => listCommWebhooks(tx, agency_id))).map(webhook), url: `${ctx.origin}/agency/${agency_id}/chat/webhooks` }),
+    { readOnly: true },
+  );
+
+  tool(
+    "create_team_chat_webhook",
+    "Send every new Team Chat / Client Hub message to an https address the moment it's posted, e.g. a Grok Bot webhook routine or your own server. Personal by default: only chats you can read, and never your own messages. scope agency (agency owners) covers the whole agency's client chats, Internal Team and groups an owner is in, and doesn't skip anyone's messages. Clients left out by the filters cause no request at all. Returns signing_secret ONCE with signature_header: give both to the receiver (Grok Bot: UpdateRoutine set_sender_secret). Chat text goes to that address, so only when the user asks.",
+    { agency_id: z.uuid(), name: z.string().min(1).max(80), url: z.string().max(2000).describe("A public https:// address"), scope: z.enum(["personal", "agency"]).optional(), ...filterArgs },
+    async ({ agency_id, name, url, scope, ...f }) => once(await ctx.as((tx) => createCommWebhook(tx, { agencyId: agency_id, userId: ctx.userId }, scope ?? "personal", { name, url, ...filters(f) }))),
+  );
+
+  tool(
+    "update_team_chat_webhook",
+    "Change a Team Chat webhook: turn it on or off, its name or address, which clients (client_filter_mode with included_ or excluded_sub_account_ids), chat types, or skipping your own messages. Only what you pass changes; lists replace the old ones.",
+    { ...webhookArgs, name: z.string().min(1).max(80).optional(), url: z.string().max(2000).optional(), ...filterArgs },
+    async ({ agency_id, webhook_id, name, url, ...f }) => webhook(await ctx.as((tx) => updateCommWebhook(tx, agency_id, webhook_id, { name, url, ...filters(f) }))),
+  );
+
+  tool(
+    "rotate_team_chat_webhook_secret",
+    "Make a new signing secret for a Team Chat webhook. Returns it ONCE; the old one stops working at once, so update the receiver.",
+    webhookArgs,
+    async ({ agency_id, webhook_id }) => once(await ctx.as((tx) => rotateCommWebhookSecret(tx, agency_id, webhook_id))),
+    { destructive: true },
+  );
+
+  tool(
+    "test_team_chat_webhook",
+    "Send a signed test ping (event team_chat.webhook.test) to a Team Chat webhook now, even while it's off, and say what the receiver answered.",
+    webhookArgs,
+    async ({ agency_id, webhook_id }) => {
+      const w = await ctx.as((tx) => getCommWebhook(tx, agency_id, webhook_id));
+      const r = await sendCommWebhookTest(ctx.service, agency_id, w, { origin: ctx.origin });
+      return { delivered: r.ok, status: r.status, error: r.error, delivery_id: r.deliveryId };
+    },
+  );
+
+  tool(
+    "delete_team_chat_webhook",
+    "Delete a Team Chat webhook. Nothing more is sent to its address.",
+    webhookArgs,
+    async ({ agency_id, webhook_id }) => {
+      await ctx.as((tx) => deleteCommWebhook(tx, agency_id, webhook_id));
+      return { deleted: true };
+    },
+    { destructive: true },
   );
 }

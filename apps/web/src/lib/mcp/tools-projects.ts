@@ -47,6 +47,7 @@ const funnelKey = z.string().min(2).max(64).describe("A funnel type key from lis
 import { z } from "zod";
 import { sendSignInLink } from "@/lib/supabase/sign-in-link";
 import { requireModuleAccess } from "./access";
+import { sendCommWebhooksSoon } from "../comm-webhooks";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 const PROJECT_STATUS_VALUES = PROJECT_STATUSES.map((s) => s.value) as [string, ...string[]];
@@ -379,6 +380,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   tool("post_team_chat", "Post in the team's internal chat about a client account (team-only; the client never sees it). Only when the user asks.", { agency_id: z.uuid(), sub_account_id: z.uuid(), message: z.string().min(1).max(5000) }, async ({ agency_id, sub_account_id, message }) => {
     await agency(agency_id);
     await ctx.as((tx) => postTeamChat(tx, { agencyId: agency_id, subAccountId: sub_account_id, userId: ctx.userId }, message));
+    sendCommWebhooksSoon();
     return { ok: true };
   });
 

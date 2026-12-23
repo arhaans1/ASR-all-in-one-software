@@ -44,6 +44,7 @@ const ENTITY_LABEL: Record<string, string> = {
   comm_conversation_members: "Client Hub chat member",
   comm_topics: "Client Hub topic",
   comm_attachments: "Client Hub file",
+  comm_hub_webhooks: "Team Chat webhook",
   comm_tickets: "Client Hub ticket",
   comm_meetings: "Client Hub meeting",
   comm_calls: "call",

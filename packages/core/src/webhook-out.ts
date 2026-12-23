@@ -32,6 +32,12 @@ export function isPrivateAddress(ip: string): boolean {
     const x = ip.toLowerCase();
     const mapped = x.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
     if (mapped) return ipv4Private(mapped[1]!);
+    // The same in hex, which is how URL writes them (::ffff:7f00:1), and NAT64 (64:ff9b::7f00:1).
+    const hex = x.match(/^(?:::ffff|64:ff9b:):([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const [hi, lo] = [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16)];
+      return ipv4Private([hi >> 8, hi & 255, lo >> 8, lo & 255].join("."));
+    }
     return x === "::" || x === "::1" || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || /^ff/.test(x);
   }
   return true; // not an IP at all: refuse

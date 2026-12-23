@@ -4,7 +4,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
 import { BrandColorField } from "@/components/brand-color-field";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Field, FileDropzone, Label, PageHeader, Select, SettingsLayout, Textarea } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, FileDropzone, Label, PageHeader, Select, SettingsLayout, Textarea } from "@/components/ui";
 import { asUser, requireAgencySection } from "@/lib/session";
 import {
   checkAppDomainAction,
@@ -55,6 +55,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
       <PageHeader
         title="Agency settings"
         description="Your name, colour and logo appear to your team and on every client account's screens."
+        actions={<ButtonLink href={`/agency/${agencyId}/chat/webhooks`} variant="secondary">Team Chat Webhooks</ButtonLink>}
       />
       <SettingsLayout sections={sections}>
         <Card id="brand">
