@@ -14,9 +14,12 @@ const files = (dir: string): string[] =>
 describe("scrollbars (docs/UI.md)", () => {
   it("are made from the theme's ink, on a clear track", () => {
     expect(css).toMatch(/:root \{\s*--scrollbar-ink: var\(--ink\);/);
-    expect(css).toMatch(/\[data-portal-theme\] \{\s*--scrollbar-ink: var\(--portal-ink\);/);
+    expect(css).toMatch(/\[data-scrollbar-on-dark\] \{\s*--scrollbar-ink: #ffffff;/);
+    // The app and always-dark panels; the portal's own come from its theme (portalScrollbarVars).
+    expect(css).toMatch(/:root,\s*\[data-scrollbar-on-dark\] \{\s*--scrollbar-rest: 18%;\s*--scrollbar-hover: 38%;/);
     expect(css).toContain("--scrollbar-track: transparent;");
-    expect(css).toContain("--scrollbar-thumb: color-mix(in srgb, var(--scrollbar-ink) 18%, transparent);");
+    expect(css).toContain("--scrollbar-thumb: color-mix(in srgb, var(--scrollbar-ink) var(--scrollbar-rest), transparent);");
+    expect(css).toContain("--scrollbar-thumb-hover: color-mix(in srgb, var(--scrollbar-ink) var(--scrollbar-hover), transparent);");
   });
 
   it("set the standard properties only where ::-webkit-scrollbar isn't supported (Chrome would drop the webkit rules)", () => {

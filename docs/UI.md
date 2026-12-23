@@ -47,16 +47,21 @@ then draws its own grey bar instead.
 
 | Variable | Default |
 |---|---|
-| `--scrollbar-ink` | the colour the bar is made from: `--ink` in the app, the theme's text colour in the portal |
-| `--scrollbar-thumb` | 18% of the ink |
-| `--scrollbar-thumb-hover` | 38% of the ink |
+| `--scrollbar-ink` | the colour the bar is made from: `--ink` in the app, the community theme's main colour (`colors.primary`) in the portal |
+| `--scrollbar-rest` | how strong it is at rest: `18%` in the app, `32%` in the portal |
+| `--scrollbar-hover` | how strong it is under the mouse: `38%` in the app, `60%` in the portal |
+| `--scrollbar-thumb` | the ink at `--scrollbar-rest`, the rest see-through |
+| `--scrollbar-thumb-hover` | the ink at `--scrollbar-hover` |
 | `--scrollbar-track` | `transparent` |
 | `--scrollbar-size` | `6px` |
 
 - **Hidden**: `no-scrollbar` (or `[scrollbar-width:none]`) on tab strips and pill rows.
 - **A panel that's always dark** (the webinar room): `data-scrollbar-on-dark` makes the bars inside it white-based.
-- **The portal's page scrollbar** is on `<html>`, outside the theme's wrapper, so the portal's layout sets its colour and
-  the page's background there (`portalPageCss` in `@asr/core/portal-theme`).
+- **The member portal** takes its bars from each community's theme, with nothing to set: `portalScrollbarVars` in
+  `@asr/core/portal-theme` gives the ink and both strengths to the theme's wrapper (`themeCssVars`). A main colour too
+  close to the page's background (under 2:1, such as black on a dark theme) is lightened or darkened just enough to show.
+- **The portal's page scrollbar** is on `<html>`, outside that wrapper, so the portal's layout sets the same variables and
+  the page's background there (`portalPageCss`).
 - **Booking calendar**: its own look (`BOOKING_BASE_CSS`, and the block's `look`) wins over these.
 - **Visitors' pages** (`data-light-page`), their pop-ups (`data-own-scrollbars`) and touch screens keep the browser's own
   scrollbars.

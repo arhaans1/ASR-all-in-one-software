@@ -313,15 +313,28 @@ export function themeCssVars(theme: PortalThemeSpec): Record<string, string> {
   vars["--brand"] = c.primary;
   vars["--color-white"] = c.surface;
   vars["--color-black"] = c.text;
+  Object.assign(vars, portalScrollbarVars(theme));
   Object.assign(vars, menuCssVars(theme, portalFontStack));
   return vars;
 }
 
 /**
- * The page around the portal's wrapper: the page's own scrollbar is drawn on <html>, outside the wrapper, so it gets the
- * theme's text colour here (globals.css makes the thumb from it), on the theme's background instead of the app's.
+ * The portal's scrollbars (docs/UI.md "Scrollbars"): the theme's main colour, see-through, stronger under the mouse;
+ * globals.css makes the bar from these. A main colour that would be lost on the page's background (black on a dark theme,
+ * pale yellow on white) is lightened or darkened just enough to show.
  */
-export const portalPageCss = (theme: PortalThemeSpec) => `:root:root{--scrollbar-ink:${theme.colors.text}}html body{background:${theme.colors.bg}}`;
+export const portalScrollbarVars = ({ colors: c }: PortalThemeSpec): Record<string, string> => ({
+  "--scrollbar-ink": nudgeForContrast(c.primary, c.bg, 2),
+  "--scrollbar-rest": "32%",
+  "--scrollbar-hover": "60%",
+});
+
+/**
+ * The page around the portal's wrapper: the page's own scrollbar is drawn on <html>, outside the wrapper, so it gets the
+ * theme's scrollbar colour here, on the theme's background instead of the app's. ":root:root" wins over globals.css.
+ */
+export const portalPageCss = (theme: PortalThemeSpec) =>
+  `:root:root{${Object.entries(portalScrollbarVars(theme)).map(([k, v]) => `${k}:${v}`).join(";")}}html body{background:${theme.colors.bg}}`;
 
 /** Whether the theme reads as dark (its surface): the dark logo is used, and the browser's own controls go dark. */
 export const isDarkTheme = (theme: PortalThemeSpec) => isDarkColor(theme.colors.surface);

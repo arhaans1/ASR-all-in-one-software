@@ -164,26 +164,29 @@ img[data-logo="dark"] {
 }
 
 /*
- * Scrollbars (docs/UI.md "Scrollbars"): thin, rounded, on a clear track, in the text colour of whatever they're on.
- * --scrollbar-ink is the only thing a theme sets: the app's ink (light or dark), the member portal's text colour, or
- * white on a panel that's always dark. The colours are worked out again wherever it's set.
+ * Scrollbars (docs/UI.md "Scrollbars"): thin, rounded, on a clear track, made from one colour (--scrollbar-ink) at two
+ * strengths (at rest, under the mouse): the app's ink (light or dark), or white on a panel that's always dark. The member
+ * portal sets all three from its theme's main colour, on <html> and on its wrapper (portalScrollbarVars in
+ * @asr/core/portal-theme). The colours are worked out again wherever they're set.
  */
 :root {
   --scrollbar-ink: var(--ink);
 }
-[data-portal-theme] {
-  --scrollbar-ink: var(--portal-ink);
-}
 [data-scrollbar-on-dark] {
   --scrollbar-ink: #ffffff;
+}
+:root,
+[data-scrollbar-on-dark] {
+  --scrollbar-rest: 18%;
+  --scrollbar-hover: 38%;
 }
 :root,
 [data-portal-theme],
 [data-scrollbar-on-dark] {
   --scrollbar-size: 6px;
   --scrollbar-track: transparent;
-  --scrollbar-thumb: color-mix(in srgb, var(--scrollbar-ink) 18%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--scrollbar-ink) 38%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--scrollbar-ink) var(--scrollbar-rest), transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--scrollbar-ink) var(--scrollbar-hover), transparent);
 }
 /*
  * In the base layer, so .no-scrollbar, [scrollbar-width:none] and the booking calendar's own look (@layer asr-bk) win.

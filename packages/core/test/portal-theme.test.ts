@@ -10,6 +10,7 @@ import {
   PORTAL_THEME_PRESETS,
   recolor,
   portalPageCss,
+  portalScrollbarVars,
   themeCssVars,
 } from "../src/portal-theme";
 
@@ -66,7 +67,19 @@ describe("portal theme", () => {
     expect(vars["--font-portal"]).toMatch(/"Inter", "Noto Sans Devanagari", sans-serif/);
   });
 
-  it("gives the page's own scrollbar the theme's text colour on the theme's background", () => {
-    expect(portalPageCss(PORTAL_PRESETS["futuristic-dark"])).toBe(":root:root{--scrollbar-ink:#f1f3f8}html body{background:#08090d}");
+  it("draws the scrollbars in the theme's main colour, on the page and inside the portal", () => {
+    expect(portalPageCss(PORTAL_PRESETS["futuristic-dark"])).toBe(
+      ":root:root{--scrollbar-ink:#7c5cff;--scrollbar-rest:32%;--scrollbar-hover:60%}html body{background:#08090d}",
+    );
+    for (const theme of Object.values(PORTAL_PRESETS)) {
+      expect(themeCssVars(theme)).toMatchObject({ "--scrollbar-ink": theme.colors.primary, "--scrollbar-rest": "32%", "--scrollbar-hover": "60%" });
+    }
+  });
+
+  it("keeps the scrollbar visible when the main colour is close to the background", () => {
+    for (const [base, primary] of [["futuristic-dark", "#0b0b10"], ["crisp-white", "#fef9c3"]] as const) {
+      const theme = recolor(PORTAL_PRESETS[base], primary);
+      expect(contrastRatio(portalScrollbarVars(theme)["--scrollbar-ink"]!, theme.colors.bg)).toBeGreaterThanOrEqual(2);
+    }
   });
 });
