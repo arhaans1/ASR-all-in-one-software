@@ -21,6 +21,8 @@
   --success: #16a34a;
   --warning: #d97706;
   --shadow-color: 24 24 27;
+  /* How much brand colour is in your own chat bubbles (docs/UI.md "Chat bubbles"). */
+  --bubble-own-mix: 14%;
   color-scheme: light;
 }
 
@@ -42,6 +44,7 @@
   --success: #4ade80;
   --warning: #fbbf24;
   --shadow-color: 0 0 0;
+  --bubble-own-mix: 32%;
   /* Buttons (docs/UI.md "Buttons in dark mode"): primary is near-white with dark text, whatever the brand colour (a dark
    * brand colour, lightened to grey to show on the dark sidebar, made active buttons look disabled); outline buttons
    * get a light border (4.7:1 on --surface). Light mode leaves these unset, so buttons use the brand colour. */
@@ -65,6 +68,7 @@
     --success: #4ade80;
     --warning: #fbbf24;
     --shadow-color: 0 0 0;
+    --bubble-own-mix: 32%;
     --action: #f3f4f6;
     --on-action: #111318;
     --action-hover: #d4d6dc;
@@ -130,6 +134,9 @@ img[data-logo="dark"] {
   --color-on-action: var(--on-action, var(--on-brand));
   --color-action-hover: var(--action-hover, color-mix(in srgb, var(--brand) 85%, black));
   --color-control-border: var(--control-border, var(--line));
+  --color-bubble-own: color-mix(in srgb, var(--brand) var(--bubble-own-mix), var(--surface));
+  --color-bubble-own-line: color-mix(in srgb, var(--brand) calc(var(--bubble-own-mix) + 12%), var(--surface));
+  --color-bubble-link: color-mix(in srgb, var(--brand) 60%, var(--ink));
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);

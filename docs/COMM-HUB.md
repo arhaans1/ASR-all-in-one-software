@@ -104,12 +104,16 @@ permission still lets a role use the project actions).
 Every chat (client chats, the client's own Team Chat, Internal Team, groups, DMs) and the thread panel draw messages with
 the same `MessageRow` (`chat-pane.tsx`), so they look alike everywhere.
 
-- **One bubble per message** (`MessageBubble` in `message-parts.tsx`): a light fill and hairline border around that
-  message's text and files, only as wide as they need. A deleted message is a dashed outline. The reply count and the
-  ticket, meeting and callback cards sit under the bubble; while a message is being edited its box takes the full width.
-- **Grouping**: messages by the same person within 5 minutes of the one before (same day, not thread replies) show the
-  picture and name once. Each later one has its own bubble, 4px apart, and its time in the gutter beside its first line
-  (`GutterTime`: `10:45`; the full `10:45 pm` on hover and for screen readers). Thread replies always have the header.
+- **One bubble per message** (`MessageBubble` in `message-parts.tsx`), WhatsApp style, only as wide as its text and files
+  (up to 46rem with its actions). Your own are on the right in a brand tint, without a picture or name; everyone else's
+  are on the left in a neutral fill (colours: docs/UI.md "Chat bubbles"). A deleted message is a dashed outline.
+- **Time**: at the bottom right of every bubble (`MessageMeta`), on the text's last line when it fits, with "(edited)"
+  before it; "Sending…" until it's saved.
+- **Grouping**: messages by the same person within 5 minutes of the one before (same day) show the picture and name once,
+  6px apart; a new group starts 16px below. The first bubble of a group has a tighter corner on its sender's side. Thread
+  replies group the same way; a reply also sent to the topic always starts its own group there.
+- **Actions** (reply in thread, ⋯) sit beside the bubble, on hover or keyboard focus, always on touch. The reply count and
+  the ticket, meeting and callback cards sit under the bubble; while a message is being edited its box takes the row.
 
 ## Messages and files
 
