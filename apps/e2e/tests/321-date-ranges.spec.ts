@@ -41,13 +41,13 @@ test("date picker: dashboard, transactions, contacts, appointments and activity"
   await page.goto(`${base}/payments/transactions?from=${day(0)}`);
   await expect(sales).toHaveCount(1);
   await page.goto(`${base}/reporting?days=90`);
-  await expect(page.getByRole("button", { name: "Date range: Last 90 days" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range: Last 90 days", exact: true })).toBeVisible();
 
   // Contacts: the smart list filters.
   await page.goto(`${base}/contacts`);
   await page.getByRole("button", { name: /^Filters/ }).first().click();
   await pickDates(page, "yesterday", "Added");
-  await page.getByRole("button", { name: /Apply/ }).first().click();
+  await page.getByRole("button", { name: "Show contacts" }).click();
   await expect(page.getByText("Added: Yesterday")).toBeVisible();
   await expect(page.getByRole("link", { name: "Bhavna" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Aarav" })).toHaveCount(0);
