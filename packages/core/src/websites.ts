@@ -11,6 +11,7 @@ import { createFolder } from "./folders";
 import { createForm } from "./forms";
 import { swapIds } from "./funnels";
 import { createPage, emptyPage, publishPage, updatePageDetails } from "./pages";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
  * Websites (docs/FUNNELS.md "Websites"; GHL's websites): a named set of pages (pages.website_id) in folders, with one
@@ -89,13 +90,14 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
 
 const tz = (subAccountId: string) => sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
 
-/** Page views per page over the last `days` days (the account's time zone). */
-async function viewsByPage(tx: UserTx, subAccountId: string, pageIds: string[], days = 30): Promise<Map<string, number>> {
+/** Page views per page over a date range (the account's time zone). */
+async function viewsByPage(tx: UserTx, subAccountId: string, pageIds: string[], range: ReportRange = 30): Promise<Map<string, number>> {
   if (!pageIds.length) return new Map();
+  const { firstDay, lastDay } = reportWindow(subAccountId, range);
   const rows = await tx.execute<{ page_id: string; views: number }>(sql`
     select page_id, sum(views)::int as views from public.page_visits
     where sub_account_id = ${subAccountId} and page_id in ${sql`(${sql.join(pageIds.map((id) => sql`${id}::uuid`), sql`, `)})`}
-      and day >= ((now() at time zone ${tz(subAccountId)})::date - (${days}::int - 1))
+      and day >= ${firstDay} and day <= ${lastDay}
     group by page_id`);
   return new Map(rows.map((r) => [r.page_id, Number(r.views)]));
 }
@@ -119,8 +121,8 @@ export type WebsiteListItem = {
   updatedAt: Date;
 };
 
-/** The account's websites with their page counts, domain and views over 30 days. search matches the name, a page's name or address, or the domain. */
-export async function listWebsites(tx: UserTx, subAccountId: string, opts: { search?: string; folderId?: string | null } = {}): Promise<WebsiteListItem[]> {
+/** The account's websites with their page counts, domain and views over a date range (30 days when none is given). search matches the name, a page's name or address, or the domain. */
+export async function listWebsites(tx: UserTx, subAccountId: string, opts: { search?: string; folderId?: string | null; range?: ReportRange } = {}): Promise<WebsiteListItem[]> {
   const q = opts.search?.trim();
   const like = q ? `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
   const rows = await tx
@@ -155,7 +157,7 @@ export async function listWebsites(tx: UserTx, subAccountId: string, opts: { sea
     .select({ id: pages.id, title: pages.title, slug: pages.slug, websiteId: pages.websiteId, live: sql<boolean>`${pages.publishedContent} is not null`, changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.publishedContent} is distinct from ${pages.content}` })
     .from(pages)
     .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.websiteId, rows.map((r) => r.id))));
-  const views = await viewsByPage(tx, subAccountId, pageRows.map((p) => p.id));
+  const views = await viewsByPage(tx, subAccountId, pageRows.map((p) => p.id), opts.range);
   return rows.map((r) => {
     const own = pageRows.filter((p) => p.websiteId === r.id);
     const home = own.find((p) => p.id === r.homePageId);
@@ -933,8 +935,9 @@ export type WebsiteStats = {
   byPage: { pageId: string; title: string; slug: string; views: number; visitors: number }[];
 };
 
-/** Views and unique visitors of a website's pages over `days` days (the account's time zone), per day and per page. */
-export async function websiteStats(tx: UserTx, subAccountId: string, websiteId: string, days = 30): Promise<WebsiteStats> {
+/** Views and unique visitors of a website's pages over a date range (the account's time zone), per day and per page. */
+export async function websiteStats(tx: UserTx, subAccountId: string, websiteId: string, range: ReportRange = 30): Promise<WebsiteStats> {
+  const { days, firstDay, lastDay } = reportWindow(subAccountId, range);
   const sitePages = await tx
     .select({ id: pages.id, title: pages.title, slug: pages.slug })
     .from(pages)
@@ -942,19 +945,18 @@ export async function websiteStats(tx: UserTx, subAccountId: string, websiteId: 
   const empty: WebsiteStats = { days, views: 0, visitors: 0, byDay: [], byPage: [] };
   if (!sitePages.length) return empty;
   const ids = sql`(${sql.join(sitePages.map((p) => sql`${p.id}::uuid`), sql`, `)})`;
-  const since = sql`((now() at time zone ${tz(subAccountId)})::date - (${days}::int - 1))`;
   const [perPage, perDay, total] = await Promise.all([
     tx.execute<{ page_id: string; views: number; visitors: number }>(sql`
       select page_id, sum(views)::int as views, count(distinct visitor_id)::int as visitors from public.page_visits
-      where sub_account_id = ${subAccountId} and page_id in ${ids} and day >= ${since} group by page_id`),
+      where sub_account_id = ${subAccountId} and page_id in ${ids} and day >= ${firstDay} and day <= ${lastDay} group by page_id`),
     tx.execute<{ day: string; views: number }>(sql`
       select d::date::text as day, coalesce(sum(v.views), 0)::int as views
-      from generate_series(${since}, (now() at time zone ${tz(subAccountId)})::date, interval '1 day') d
+      from generate_series(${firstDay}, ${lastDay}, interval '1 day') d
       left join public.page_visits v on v.day = d::date and v.sub_account_id = ${subAccountId} and v.page_id in ${ids}
       group by d order by d`),
     tx.execute<{ visitors: number }>(sql`
       select count(distinct visitor_id)::int as visitors from public.page_visits
-      where sub_account_id = ${subAccountId} and page_id in ${ids} and day >= ${since}`),
+      where sub_account_id = ${subAccountId} and page_id in ${ids} and day >= ${firstDay} and day <= ${lastDay}`),
   ]);
   const by = new Map(perPage.map((r) => [r.page_id, r]));
   const byPage = sitePages

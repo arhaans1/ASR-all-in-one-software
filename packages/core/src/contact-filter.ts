@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LIFECYCLE_LABELS, LIFECYCLE_STAGES } from "./contact-lifecycle";
+import { DATE_PRESETS, datePreset, REPORT_PRESETS } from "./date-range";
 
 /**
  * Contact filters (docs/CONTACTS.md): the contacts list's search and filters, and what a smart list saves.
@@ -97,7 +98,9 @@ export const contactFilterSchema = z.object({
   /** Has none of these tags. */
   tagsNone: tags,
   source: z.preprocess(blankToUndef, z.string().trim().max(100).optional()),
-  /** Added on or after / on or before (India time). */
+  /** When it was added, as a preset that keeps moving ("this_week", "30d"; date-range.ts), in the account's time zone. */
+  createdPreset: z.preprocess((v) => datePreset(v) ?? undefined, z.enum(REPORT_PRESETS).optional().catch(undefined)),
+  /** Added on or after / on or before (the account's time zone). */
   createdFrom: z.preprocess(blankToUndef, day),
   createdTo: z.preprocess(blankToUndef, day),
   /** Added in the last N days. */
@@ -183,6 +186,7 @@ export function describeFilter(
   if (f.tagsAny?.length) out.push(`Any tag: ${f.tagsAny.join(", ")}`);
   if (f.tagsNone?.length) out.push(`Without tag: ${f.tagsNone.join(", ")}`);
   if (f.source) out.push(`Source: ${f.source}`);
+  if (f.createdPreset) out.push(`Added: ${DATE_PRESETS[f.createdPreset]}`);
   if (f.createdWithinDays) out.push(`Added in the last ${f.createdWithinDays} day${f.createdWithinDays === 1 ? "" : "s"}`);
   if (f.createdFrom) out.push(`Added from ${f.createdFrom}`);
   if (f.createdTo) out.push(`Added until ${f.createdTo}`);

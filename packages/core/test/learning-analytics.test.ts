@@ -104,6 +104,10 @@ describe("Analytics", () => {
     expect(byName.members.map((m) => m.name)).toEqual(["Ravi", "Asha"]);
     const notStarted = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { notStarted: true }));
     expect(notStarted.members.map((m) => m.name)).toEqual(["Ravi"]);
+    const joined = members[0]!.stats.joinedAt!.getTime();
+    const between = (from: number, to: number) => as(owner, (tx) => listPortalMembers(tx, subAccountId, { joined: { from: new Date(from), to: new Date(to) } })).then((l) => l.members.map((m) => m.name));
+    expect(await between(joined, joined + 1)).toContain("Asha");
+    expect(await between(joined - 1000, joined)).not.toContain("Asha");
     const one = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { sort: "name" }, new Date(), 1));
     expect(one).toMatchObject({ total: 2, capped: true });
     expect(one.members).toHaveLength(1);

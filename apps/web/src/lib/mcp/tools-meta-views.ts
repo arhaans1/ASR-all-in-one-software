@@ -53,7 +53,7 @@ const formatArg = z.enum(Object.keys(META_METRIC_FORMATS) as [MetaMetricFormat, 
 const templateKey = z.enum(metaCustomMetricTemplates().map((t) => t.id) as [string, ...string[]]);
 const rangeArgs = {
   touch: z.enum(["first", "last"]).default("first"),
-  range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_30d"),
+  range: z.enum(["today", "yesterday", "this_week", "last_7d", "last_14d", "this_month", "last_month", "last_30d", "last_90d", "last_365d", "maximum"]).default("last_30d"),
   since: z.iso.date().optional(),
   until: z.iso.date().optional(),
 };

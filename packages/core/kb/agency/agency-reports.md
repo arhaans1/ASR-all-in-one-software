@@ -45,11 +45,12 @@ the period). Deleted client accounts aren't included.
 
 Use the **Date range** picker above the tiles:
 
+- **Today**, **Yesterday**, **This week** (from Monday)
 - **Last 7 days**, **Last 30 days** (the default), **Last 90 days**
 - **This month**, **Last month**
 - **Last 12 months**
 - **This financial year**, **Last financial year** (India's financial year, 1 April to 31 March)
-- A custom range with **From** and **To**
+- **Custom dates…**: a first and a last day, both included
 
 Days follow India time. A custom range can be up to 3 years and can't end in the future. The page's description shows
 the range you're looking at.

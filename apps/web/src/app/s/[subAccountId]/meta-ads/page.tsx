@@ -9,7 +9,6 @@ import {
   MANAGED_META_DENIED,
   metaAdsLoginEnabled,
   metaConnectionStatus,
-  PRESETS,
   selectionFrom,
 } from "@asr/core";
 import { Megaphone, Plus, Target } from "lucide-react";
@@ -23,7 +22,7 @@ import { AccountFilter } from "./account-filter";
 import { AdsDashboard, DashboardSkeleton } from "./dashboard";
 import { MetaSettings } from "./settings";
 import { PillTabs } from "@/components/pill-tabs";
-import { AdsRangeNav } from "@/components/ads-funnel/controls";
+import { AdsDatePicker } from "@/components/ads-funnel/controls";
 import { refreshMetaInsights } from "@/lib/ads-funnel";
 import { BreakdownSkeleton, BreakdownTabs, breakdownHref, breakdownParams, MetaBreakdownView } from "@/components/meta-breakdown/view";
 import { FunnelSkeleton, MetaFunnelView } from "@/components/meta-breakdown/funnel";
@@ -205,7 +204,9 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
     <>
       <PageHeader title="Meta Ads" description={picked ? accountName(picked) : accounts.length > 1 ? `${accounts.length} ad accounts` : accountName(accounts[0]!)} actions={tabs} />
       <AccountFilter accounts={accounts.map((a) => ({ id: a.id, name: accountName(a) }))} selected={picked?.id ?? null} href={(account) => q({ account })} />
-      <AdsRangeNav presets={PRESETS} selection={selection} className="mb-4" />
+      <div className="mb-4">
+        <AdsDatePicker selection={selection} />
+      </div>
       <div className="mb-3">
         <BreakdownTabs level={bp.level} href={drillHref} />
       </div>

@@ -170,7 +170,7 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
       "Every client account's Meta spend and results for a date range (all its linked ad accounts, one line per currency: amounts in different currencies are never added) " +
         "next to the leads, sales and revenue recorded in the app, with ROAS from real orders (revenue ÷ spend in the orders' currency). Agency members only; " +
         "only client accounts where the person has Meta Ads are included. Ad accounts Meta refused are listed in errors. Use get_meta_ads_report for one client's campaigns.",
-      { agency_id: z.uuid(), range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d") },
+      { agency_id: z.uuid(), range: z.enum(["today", "yesterday", "this_week", "last_7d", "last_14d", "this_month", "last_month", "last_30d", "last_90d", "last_365d", "maximum"]).default("last_7d") },
       async ({ agency_id, range }) => {
         if (!(await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agency_id)))) throw new UserFacingError("You're not a member of that agency.");
         const s = await agencyMetaAdsSummary((fn) => ctx.as(fn), agency_id, selectionFrom({ range }));

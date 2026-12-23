@@ -1,6 +1,6 @@
 /**
  * Filters on the deals board and list (docs/CONTACTS.md "Deal filters"), like GoHighLevel's opportunity filters:
- * owner, the contact's tag, source, value range and when the deal was added. They narrow the deals already on screen
+ * owner, the contact's tag, source and value range (when it was added is in the address: getBoard's `added`). They narrow the deals already on screen
  * (the pipeline and status), so the stage totals and the count follow them. Browser-safe: no database imports.
  */
 
@@ -13,27 +13,22 @@ export type DealFilter = {
   source?: string;
   minValue?: number;
   maxValue?: number;
-  /** Added in the last N days. */
-  addedDays?: number;
 };
-
-export const DEAL_ADDED_DAYS = [7, 30, 90, 365] as const;
 
 type FilterableDeal = {
   ownerName: string | null;
   tags: string[];
   source: string | null;
   value: number;
-  createdAt: Date | string;
 };
 
 /** How many filters are set (for the "Filters (2)" button). */
 export function dealFilterCount(f: DealFilter): number {
-  return [f.owner, f.tag, f.source, f.minValue, f.maxValue, f.addedDays].filter((v) => v !== undefined && v !== "").length;
+  return [f.owner, f.tag, f.source, f.minValue, f.maxValue].filter((v) => v !== undefined && v !== "").length;
 }
 
 /** Whether a deal passes every filter that's set. */
-export function dealMatches(d: FilterableDeal, f: DealFilter, now: Date = new Date()): boolean {
+export function dealMatches(d: FilterableDeal, f: DealFilter): boolean {
   if (f.owner) {
     if (f.owner === "none" ? d.ownerName !== null : d.ownerName !== f.owner) return false;
   }
@@ -46,18 +41,14 @@ export function dealMatches(d: FilterableDeal, f: DealFilter, now: Date = new Da
   }
   if (f.minValue !== undefined && d.value < f.minValue) return false;
   if (f.maxValue !== undefined && d.value > f.maxValue) return false;
-  if (f.addedDays !== undefined) {
-    const since = now.getTime() - f.addedDays * 24 * 60 * 60 * 1000;
-    if (new Date(d.createdAt).getTime() < since) return false;
-  }
   return true;
 }
 
 /** Stages with only the matching deals, their totals recounted. Returns the same stages when no filter is set. */
-export function filterStages<D extends FilterableDeal, S extends { total: number; opportunities: D[] }>(stages: S[], f: DealFilter, now: Date = new Date()): S[] {
+export function filterStages<D extends FilterableDeal, S extends { total: number; opportunities: D[] }>(stages: S[], f: DealFilter): S[] {
   if (dealFilterCount(f) === 0) return stages;
   return stages.map((s) => {
-    const opportunities = s.opportunities.filter((d) => dealMatches(d, f, now));
+    const opportunities = s.opportunities.filter((d) => dealMatches(d, f));
     return { ...s, opportunities, total: opportunities.reduce((sum, d) => sum + d.value, 0) };
   });
 }

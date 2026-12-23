@@ -77,9 +77,9 @@ browser's print dialog. **← GST invoices** takes you back.
 
 ### Pick a date range
 
-Use the buttons at the top: **Last 7 days**, **Last 30 days** (the default), **Last 90 days**, **This month**, **Last
-month**, **Last 12 months**, **This financial year** or **Last financial year**. Or enter **From** and **To** dates and
-click **Apply**. Custom ranges can't end in the future and are limited to 3 years. All days are India time.
+Use the date button at the top: **Today**, **Yesterday**, **This week**, **Last 7 days**, **Last 30 days** (the default), **Last 90 days**, **This month**, **Last
+month**, **Last 12 months**, **This financial year** or **Last financial year**. Or click **Custom dates…** and enter
+**From** and **To**. Custom ranges can't end in the future and are limited to 3 years. All days are India time.
 
 Each figure is compared with the same length of time just before the range (the header says which dates). The page
 address keeps the range, so you can bookmark it.

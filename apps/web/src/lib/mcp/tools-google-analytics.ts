@@ -72,7 +72,7 @@ export function googleAnalyticsTools(tool: ToolFn, ctx: McpCtx) {
       "range last_7d / last_30d / last_90d (ending yesterday), or since and until (YYYY-MM-DD, both, at most 400 days). Users are added up day by day. Needs Reporting.",
     {
       ...subArg,
-      range: z.enum(["last_7d", "last_30d", "last_90d"]).default("last_30d"),
+      range: z.enum(["today", "yesterday", "this_week", "last_7d", "last_14d", "this_month", "last_month", "last_30d", "last_90d", "last_365d"]).default("last_30d"),
       since: z.iso.date().optional(),
       until: z.iso.date().optional(),
       top: z.number().int().min(1).max(100).default(10).describe("Rows per breakdown"),

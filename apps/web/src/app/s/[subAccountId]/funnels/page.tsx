@@ -1,7 +1,8 @@
-import { canManage, FUNNEL_KINDS, FUNNEL_TEMPLATES, funnelListHealthAll, listFolders, listFunnelCopyTargets, listFunnelsOverview, nextEventStart, type FunnelKind } from "@asr/core";
+import { canManage, FUNNEL_KINDS, FUNNEL_TEMPLATES, funnelListHealthAll, listFolders, listFunnelCopyTargets, listFunnelsOverview, nextEventStart, pickedDates, type FunnelKind } from "@asr/core";
 import { Filter } from "lucide-react";
 import { EmptyState, PageHeader } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 import { CreateFunnel } from "./create-funnel";
 import { FunnelsBrowser, type BrowserFunnel } from "./funnels-browser";
 
@@ -11,16 +12,16 @@ export const metadata = { title: "Funnels" };
  * The Funnels list (docs/FUNNELS.md "Funnels list and folders"; mockup 03): folders, a KPI strip, search, filters, sort,
  * list and grid views. Everything loads once; switching folders, searching and sorting happen in the browser.
  */
-export default async function FunnelsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function FunnelsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch> }) {
   const { subAccountId } = await params;
-  const data = startLoading(
+  const data = startReport(subAccountId, await searchParams, (range) =>
     asUser(async (tx) => {
-      const [list, folders] = await Promise.all([listFunnelsOverview(tx, subAccountId, { days: 30 }), listFolders(tx, subAccountId, "funnel").catch(() => [])]);
+      const [list, folders] = await Promise.all([listFunnelsOverview(tx, subAccountId, typeof range === "number" ? { days: range } : { range }), listFolders(tx, subAccountId, "funnel").catch(() => [])]);
       return { list, folders };
     }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
-  const { list, folders } = await data();
+  const { data: { list, folders }, dates } = await data();
   const admin = canManage(ctx.level);
   // Live funnels with a problem (unpublished or placeholder pages, a checkout that can't take payments): a few batched
   // queries for the whole list, in their own transaction so the list still shows if they fail. Only admins can see
@@ -56,7 +57,7 @@ export default async function FunnelsPage({ params }: { params: Promise<{ subAcc
   }));
   return (
     <>
-      <PageHeader title="Funnels" description="Your funnels, their steps and how they're doing over the last 30 days." />
+      <PageHeader title="Funnels" description="Your funnels, their steps and how they're doing." />
       {list.length === 0 && folders.length === 0 ? (
         <EmptyState icon={Filter} title="No funnels yet" action={create}>
           {admin ? "Create a free webinar funnel to start: registration and thank-you pages, reminders, follow-ups and a pipeline." : "Ask an admin to create one."}
@@ -70,6 +71,7 @@ export default async function FunnelsPage({ params }: { params: Promise<{ subAcc
           admin={admin}
           create={create}
           copyTargets={copyTargets}
+          dates={pickedDates(dates)}
         />
       )}
     </>

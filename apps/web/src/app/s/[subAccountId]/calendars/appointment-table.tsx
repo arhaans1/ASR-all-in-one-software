@@ -1,11 +1,12 @@
 "use client";
 
 import type { AppointmentSearchRow } from "@asr/core";
-import { APPOINTMENT_STATUS_LABELS, LIST_PAGE_SIZE, withParams, type ListParams, type ListSort } from "@asr/core/appointment-view";
+import { APPOINTMENT_STATUS_LABELS, LIST_PAGE_SIZE, LIST_RANGE_OPTIONS, withParams, type ListParams, type ListSort } from "@asr/core/appointment-view";
 import { ArrowDown, ArrowUp, Download, ExternalLink, Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Button, ButtonLink, buttonClass, cn, Input, Select, table } from "@/components/ui";
 import { AppointmentSheet, StatusBadge } from "./appointment-sheet";
 
@@ -49,7 +50,7 @@ export function AppointmentTable({
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ from: params.from, to: params.to, q: params.q });
+  const [draft, setDraft] = useState({ q: params.q });
   const base = `/s/${subAccountId}/calendars`;
   const query = listQuery(params);
   const go = (over: Record<string, string>) => router.push(withParams(base, { ...query, ...over }));
@@ -78,26 +79,19 @@ export function AppointmentTable({
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          go({ q: draft.q.trim(), from: params.range === "custom" ? draft.from : "", to: params.range === "custom" ? draft.to : "" });
+          go({ q: draft.q.trim() });
         }}
       >
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
-          <Input aria-label="Search by contact" placeholder="Search contact name, email or phone" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} className="h-9 w-72 pl-8" />
+          <Input aria-label="Search by contact" placeholder="Search contact name, email or phone" value={draft.q} onChange={(e) => setDraft({ q: e.target.value })} className="h-9 w-72 pl-8" />
         </div>
-        <Select aria-label="Date range" value={params.range} onChange={(e) => go({ range: e.target.value, dir: "", from: draft.from, to: draft.to })} className="h-9 w-auto">
-          <option value="upcoming">Upcoming</option>
-          <option value="past">Past</option>
-          <option value="custom">Custom dates</option>
-          <option value="all">All dates</option>
-        </Select>
-        {params.range === "custom" ? (
-          <>
-            <Input type="date" aria-label="From" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} className="h-9 w-auto" />
-            <span className="self-center text-sm text-muted">to</span>
-            <Input type="date" aria-label="To" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} className="h-9 w-auto" />
-          </>
-        ) : null}
+        <DateRangePicker
+          options={LIST_RANGE_OPTIONS}
+          value={{ range: params.range, from: params.from || undefined, to: params.to || undefined }}
+          align="start"
+          onChange={(v) => go({ range: v.range ?? "all", dir: "", from: v.from ?? "", to: v.to ?? "", q: draft.q.trim() })}
+        />
         <Select aria-label="Calendar" value={params.calendarIds.length === 1 ? params.calendarIds[0] : params.calendarIds.length ? "__many" : ""} onChange={(e) => go({ cal: e.target.value })} className="h-9 w-auto">
           <option value="">All calendars</option>
           {params.calendarIds.length > 1 ? <option value="__many" disabled>{params.calendarIds.length} calendars</option> : null}

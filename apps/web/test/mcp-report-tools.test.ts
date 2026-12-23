@@ -10,8 +10,9 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    pipelineReport: async (_tx: unknown, _sub: string, days: number, pipelineId?: string | null) => ({
-      days,
+    pipelineReport: async (_tx: unknown, _sub: string, dates: { fromDay: string; toDay: string; days: number }, pipelineId?: string | null) => ({
+      days: dates.days,
+      dates: [dates.fromDay, dates.toDay],
       pipelines: [{ id: PIPE, name: "Sales" }],
       pipelineId: PIPE,
       stages: [
@@ -45,7 +46,17 @@ describe("MCP pipeline report", () => {
     const out = (await setup()("get_pipeline_report")({ days: 90 })) as { stages: { conversion: number | null }[]; url: string; won: unknown };
     expect(out.stages.map((s) => s.conversion)).toEqual([0.667, null]);
     expect(out.won).toEqual({ deals: 1, value: 999 });
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/reporting/pipeline?days=90&pipeline=${PIPE}`);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/reporting/pipeline?range=90d&pipeline=${PIPE}`);
+  });
+
+  it("takes a preset or a first and a last day instead of days, like the app's date picker", async () => {
+    const run = (args: Record<string, unknown>) => setup()("get_pipeline_report")(args) as Promise<{ url: string; dates: string[]; days: number }>;
+    const custom = await run({ days: 30, from: "2026-01-05", to: "2026-01-11" });
+    expect(custom).toMatchObject({ dates: ["2026-01-05", "2026-01-11"], days: 7 });
+    expect(custom.url).toContain("range=custom&from=2026-01-05&to=2026-01-11");
+    expect(await run({ days: 30, range: "yesterday" })).toMatchObject({ days: 1 });
+    await expect(run({ from: "2026-01-05" })).rejects.toThrow(/both from and to/);
+    await expect(run({ from: "2026-01-11", to: "2026-01-05" })).rejects.toThrow(/from is after to/);
   });
 
   it("refuses an unknown pipeline and needs Reporting", async () => {

@@ -11,6 +11,8 @@ import {
   dashboardLeads,
   dashboardSlots,
   dashboardTasks,
+  dateRangeQuery,
+  pickedDates,
   visibleModules,
   type DashboardWidget,
 } from "@asr/core";
@@ -18,6 +20,8 @@ import { ArrowRight, LayoutDashboard } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { StatTile } from "@/components/charts";
+import { DateRangePicker } from "@/components/date-range-picker";
+import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { ProjectPulse } from "@/components/dashboard/project-pulse";
 import {
   Badge,
@@ -42,10 +46,14 @@ const rupees = (v: number) => formatMoney(v, "INR");
 /** GHL's home screen: today's work and the account's numbers, as widgets each person arranges (docs/REPORTING.md "Dashboard"). */
 export default async function DashboardPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
+  searchParams: Promise<DateSearch>;
 }) {
   const { subAccountId } = await params;
+  // The dates of the numbers widget.
+  const dates = await reportDates(subAccountId, await searchParams);
   const [ctx, shell] = await Promise.all([
     requireSubAccount(subAccountId),
     getShellData(),
@@ -77,7 +85,7 @@ export default async function DashboardPage({
   // Each widget is its own read as the signed-in person (row-level security), side by side.
   const widgetsLoad = startLoading(
     Promise.all([
-      when("numbers", () => clientReportParallel(asUser, subAccountId, 30)),
+      when("numbers", () => clientReportParallel(asUser, subAccountId, dates)),
       when("tasks", () =>
         asUser((tx) => dashboardTasks(tx, subAccountId, ctx.userId)),
       ),
@@ -167,8 +175,13 @@ export default async function DashboardPage({
           data-dashboard-widget="numbers"
         >
           <CardHeader
-            title="Last 30 days"
-            actions={more(`${base}/reporting`, "Reporting")}
+            title="Your numbers"
+            actions={
+              <span className="flex flex-wrap items-center justify-end gap-3">
+                <DateRangePicker value={pickedDates(dates)} size="sm" />
+                {more(`${base}/reporting?${dateRangeQuery(dates)}`, "Reporting")}
+              </span>
+            }
           />
           <CardBody>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

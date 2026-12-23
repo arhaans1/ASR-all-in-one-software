@@ -1,6 +1,7 @@
 import "server-only";
 import { purgeAccountPages } from "@/lib/public-cache";
 import {
+  dateRangeQuery,
   pagePopups,
   popupHref,
   getPageVersion,
@@ -12,7 +13,6 @@ import {
   funnelSales,
   funnelStats,
   optInRate,
-  reportDays,
   addFunnelStep,
   duplicateFunnelStep,
   aiPageSchema,
@@ -90,6 +90,7 @@ import {
   type StoredSection,
 } from "@asr/core";
 import { emailLogoPreview } from "@asr/core/email-footer";
+import { argDates, rangeArgs } from "./date-args";
 import { requireModuleAccess } from "./access";
 import { treeOutline } from "./tools-page-tree";
 import { z } from "zod";
@@ -703,16 +704,17 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_funnel_stats",
-    "A funnel's numbers per step over 7, 30 or 90 days (the account's time zone): page views, unique visitors, opt-ins made on the page (forms, webinar sign-ups, bookings; each visitor once), the opt-in rate, and sales by the page's visitors afterwards with revenue after refunds (rupees, per currency). Checkout steps count paid orders of the funnel's product. Steps that aren't pages have no views (null).",
-    { ...subArg, funnel_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
-    async ({ sub_account_id, funnel_id, days }) => {
+    "A funnel's numbers per step over 7, 30 or 90 days (or `range`, or `from` and `to`; the account's time zone): page views, unique visitors, opt-ins made on the page (forms, webinar sign-ups, bookings; each visitor once), the opt-in rate, and sales by the page's visitors afterwards with revenue after refunds (rupees, per currency). Checkout steps count paid orders of the funnel's product. Steps that aren't pages have no views (null).",
+    { ...subArg, funnel_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs },
+    async ({ sub_account_id, funnel_id, days, range, from, to }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "funnels");
-      const s = await ctx.as((tx) => funnelStats(tx, a.scope.subAccountId, funnel_id, reportDays(days)));
+      const s = await ctx.as((tx) => funnelStats(tx, a.scope.subAccountId, funnel_id, dates));
       if (!s.steps.length && !(await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id)))) throw new UserFacingError("No funnel with that id.");
       return {
         days: s.days,
-        url: `${funnelUrl(a.scope.subAccountId, funnel_id)}?tab=stats&days=${s.days}`,
+        url: `${funnelUrl(a.scope.subAccountId, funnel_id)}?tab=stats&${dateRangeQuery(dates)}`,
         steps: s.steps.map((x) => ({
           ...x,
           optInRate: x.uniques ? Math.round(optInRate(x) * 1000) / 1000 : null,
@@ -725,18 +727,19 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_funnel_sales",
-    "A funnel's orders over 7, 30 or 90 days, newest first (the funnel's Sales tab): orders for its products, orders by people who opened its pages before paying, and the upsells / downsells after them. Each has the buyer, product, amount and refund (rupees), the step it counts for, and the source, campaign and ad the buyer came from. totals covers every order in the range (net = after refunds, per currency); more is true when there are more orders than limit. Needs the Payments module.",
-    { ...subArg, funnel_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), limit: z.number().int().min(1).max(500).default(100) },
-    async ({ sub_account_id, funnel_id, days, limit }) => {
+    "A funnel's orders over 7, 30 or 90 days (or `range`, or `from` and `to`), newest first (the funnel's Sales tab): orders for its products, orders by people who opened its pages before paying, and the upsells / downsells after them. Each has the buyer, product, amount and refund (rupees), the step it counts for, and the source, campaign and ad the buyer came from. totals covers every order in the range (net = after refunds, per currency); more is true when there are more orders than limit. Needs the Payments module.",
+    { ...subArg, funnel_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs, limit: z.number().int().min(1).max(500).default(100) },
+    async ({ sub_account_id, funnel_id, days, range, from, to, limit }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       requireModuleAccess(a, "funnels");
       requireModuleAccess(a, "payments");
       if (!(await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id)))) throw new UserFacingError("No funnel with that id.");
-      const s = await ctx.as((tx) => funnelSales(tx, a.scope.subAccountId, funnel_id, reportDays(days), limit));
+      const s = await ctx.as((tx) => funnelSales(tx, a.scope.subAccountId, funnel_id, dates, limit));
       const rupees = (v: number) => Math.round(v) / 100;
       return {
         days: s.days,
-        url: `${funnelUrl(a.scope.subAccountId, funnel_id)}?tab=sales&days=${s.days}`,
+        url: `${funnelUrl(a.scope.subAccountId, funnel_id)}?tab=sales&${dateRangeQuery(dates)}`,
         totals: { ...s.totals, net: Object.fromEntries(Object.entries(s.totals.net).map(([c, v]) => [c, rupees(v)])) },
         more: s.more,
         orders: s.orders.map((o) => ({ ...o, amount: rupees(o.amount), refunded: rupees(o.refunded) })),

@@ -17,6 +17,7 @@
     "./comm-hub-client": "./src/comm-hub-client.ts",
     "./comm-cards-client": "./src/comm-cards-client.ts",
     "./task-repeat": "./src/task-repeat.ts",
+    "./date-range": "./src/date-range.ts",
     "./deal-filter": "./src/deal-filter.ts",
     "./lesson-images": "./src/lesson-images.ts",
     "./group-course-rules": "./src/group-course-rules.ts",

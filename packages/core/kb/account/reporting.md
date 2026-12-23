@@ -5,7 +5,7 @@ area: reporting
 position: 190
 ---
 
-Reporting shows a client account's numbers for the last 7, 30 or 90 days, in the account's time zone: goals, new leads, bookings, sales and where your leads came from. From there you can open detailed reports and build your own.
+Reporting shows a client account's numbers for the dates you pick, in the account's time zone: goals, new leads, bookings, sales and where your leads came from. The date button at the top has **Today**, **Yesterday**, **This week** (from Monday), **Last 7 days**, **This month**, **Last month**, **Last 30 days**, **Last 90 days**, **Last year** or **Custom dates…** (a first and a last day, both included); it starts on the last 30 days. From there you can open detailed reports and build your own.
 
 Open it from **Reporting** in the account's menu. Pick the range with the tabs at the top right.
 
@@ -94,7 +94,7 @@ Build your own report, see it as you go, and save it for the team.
 3. Pick the **Measure**: **How many**, or for deals their value and for payments the amount received less refunds.
 4. Pick **Group by**: total only, day, week (from Monday) or month, or per data: lead source, owner or tag (contacts); pipeline, stage, status or owner (deals); calendar, status or team member (appointments); product or payment provider (payments).
 5. Add filters if you like: **Only contacts tagged**, **Pipeline** and **Deal status**, **Calendar** and **Appointment status**, or **Product**.
-6. Pick **Show as**: bar chart, table (with a total) or a single number, and the **Range** (last 7, 30 or 90 days, or 12 months).
+6. Pick **Show as**: bar chart, table (with a total) or a single number, and the **Dates** (a preset, which stays up to date in a saved report, or custom dates).
 7. Check the **Preview**, enter a **Report name** and click **Save report**.
 
 Good to know:
@@ -115,7 +115,7 @@ Good to know:
 
 With the [MCP connector](/help/mcp-connector), an AI app can use:
 
-- `get_report`: headline numbers for 7, 30 or 90 days (new leads, deals and value won, bookings, payments, messages, by day).
+- `get_report`: headline numbers for 7, 30 or 90 days, a preset or custom dates (new leads, deals and value won, bookings, payments, messages, by day).
 - `get_attribution_report`: where leads, paid sales and won deals came from, by first or last touch.
 - `get_appointment_report`: appointments by what happened to them, with the show rate.
 - `get_conversation_report`: messages received and sent, reply rate and median first reply, by channel.

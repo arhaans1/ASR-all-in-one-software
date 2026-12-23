@@ -1,6 +1,8 @@
 import { contacts, opportunities, pipelineStages, pipelines, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import type { DateRangeValue } from "./date-range";
+import { dateFilterWhere } from "./report-window";
 import { contactInput, textArray } from "./contacts";
 import { formatCustomValue, listCustomFields, parseCustomValues, type CustomFieldDef } from "./custom-fields";
 import { UserFacingError } from "./errors";
@@ -43,11 +45,12 @@ export async function canExportDeals(tx: UserTx, subAccountId: string): Promise<
 export async function exportOpportunities(
   tx: UserTx,
   subAccountId: string,
-  filter: { pipelineId?: string | null; status?: DealStatus | null } = {},
+  filter: { pipelineId?: string | null; status?: DealStatus | null; /** When the deal was added. */ added?: DateRangeValue } = {},
 ): Promise<DealExportRow[]> {
   const where = [eq(opportunities.subAccountId, subAccountId)];
   if (filter.pipelineId) where.push(eq(opportunities.pipelineId, filter.pipelineId));
   if (filter.status) where.push(eq(opportunities.status, filter.status));
+  where.push(...dateFilterWhere(subAccountId, opportunities.createdAt, filter.added));
   const rows = await tx
     .select({
       title: opportunities.title,

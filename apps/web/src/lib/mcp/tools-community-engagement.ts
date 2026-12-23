@@ -55,6 +55,7 @@ import {
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
+import { argDates, rangeArgs } from "./date-args";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { portalArg, usePortal } from "./tools-portals";
@@ -599,18 +600,18 @@ export function communityEngagementTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_community_engagement_analytics",
-    "A community's engagement over the last days (default 30, on the account's clock): active members, points given, check-ins, badges, RSVPs, attendance, challenge joins and finishes, members on a streak, a daily series, points by rule and the top members.",
-    { ...subArg, ...portalArg, days: z.number().int().min(1).max(365).optional() },
-    async ({ sub_account_id, portal_id, days }) =>
-      run(sub_account_id, portal_id, async (tx, s) => engagementAnalytics(tx, s.subAccountId, { portalId: s.portalId, days, timeZone: await accountTimeZone(tx, s.subAccountId) })),
+    "A community's engagement over the last days (or `range`, or `from` and `to`; default 30, on the account's clock): active members, points given, check-ins, badges, RSVPs, attendance, challenge joins and finishes, members on a streak, a daily series, points by rule and the top members.",
+    { ...subArg, ...portalArg, days: z.number().int().min(1).max(365).optional(), ...rangeArgs },
+    async ({ sub_account_id, portal_id, days, range, from, to }) =>
+      run(sub_account_id, portal_id, async (tx, s) => engagementAnalytics(tx, s.subAccountId, { portalId: s.portalId, range: argDates({ subAccount: { timezone: await accountTimeZone(tx, s.subAccountId) } }, { range, from, to, days }) })),
     { readOnly: true },
   );
 
   tool(
     "get_upgrade_funnel_analytics",
-    "A community's upgrade funnel over the last days (default 30): members who saw locked content, opened an Upgrade page, started checkout and bought, with the rate at each step and a split by tier.",
-    { ...subArg, ...portalArg, days: z.number().int().min(1).max(365).optional() },
-    async ({ sub_account_id, portal_id, days }) => run(sub_account_id, portal_id, (tx, s) => upgradeFunnelAnalytics(tx, s.subAccountId, { portalId: s.portalId, days })),
+    "A community's upgrade funnel over the last days (or `range`, or `from` and `to`; default 30): members who saw locked content, opened an Upgrade page, started checkout and bought, with the rate at each step and a split by tier.",
+    { ...subArg, ...portalArg, days: z.number().int().min(1).max(365).optional(), ...rangeArgs },
+    async ({ sub_account_id, portal_id, days, range, from, to }) => run(sub_account_id, portal_id, async (tx, s) => upgradeFunnelAnalytics(tx, s.subAccountId, { portalId: s.portalId, range: argDates({ subAccount: { timezone: await accountTimeZone(tx, s.subAccountId) } }, { range, from, to, days }) })),
     { readOnly: true },
   );
 

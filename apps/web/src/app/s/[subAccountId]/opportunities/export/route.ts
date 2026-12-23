@@ -1,4 +1,4 @@
-import { canExportDeals, dealTable, exportOpportunities, listCustomFields, toCsv, type DealStatus } from "@asr/core";
+import { canExportDeals, dateRangeValue, dealTable, exportOpportunities, listCustomFields, resolveDateFilter, toCsv, type DealStatus } from "@asr/core";
 import type { NextRequest } from "next/server";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Downloads deals as a CSV file (opens in Excel / Google Sheets): ?pipeline= one pipeline (else all), ?status= one status
- * (else all). Needs "Export contacts", since each row carries the contact's email and phone.
+ * (else all), ?range= (or from and to) when they were added. Needs "Export contacts", since each row carries the contact's email and phone.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -16,11 +16,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const pipelineId = UUID.test(sp.get("pipeline") ?? "") ? sp.get("pipeline") : null;
   const statusParam = sp.get("status") as DealStatus | null;
   const status = statusParam && STATUSES.has(statusParam) ? statusParam : null;
+  const added = dateRangeValue(resolveDateFilter(Object.fromEntries(sp), { tz: "Asia/Kolkata" }));
 
   const data = await asUser(async (tx) => {
     if (!(await canExportDeals(tx, subAccountId))) return null;
     return {
-      rows: await exportOpportunities(tx, subAccountId, { pipelineId, status }),
+      rows: await exportOpportunities(tx, subAccountId, { pipelineId, status, added }),
       fields: await listCustomFields(tx, subAccountId, "opportunity"),
     };
   });

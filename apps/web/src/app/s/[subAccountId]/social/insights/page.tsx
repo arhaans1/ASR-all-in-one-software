@@ -1,8 +1,9 @@
-import { reportDays, SOCIAL_PLATFORM_LABELS, socialInsightsOverview } from "@asr/core";
+import { pickedDates, SOCIAL_PLATFORM_LABELS, socialInsightsOverview } from "@asr/core";
 import { ExternalLink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
+import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { asUser, requireModule } from "@/lib/session";
 import { fmtCount } from "../insights-view";
 import { canCreateSocial } from "../permissions";
@@ -11,11 +12,11 @@ import { SocialHeader } from "../social-header";
 export const metadata = { title: "Social insights" };
 
 /** A simple overview: follower counts per account, and the numbers of posts published from the planner. */
-export default async function SocialInsightsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string }> }) {
+export default async function SocialInsightsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch> }) {
   const { subAccountId } = await params;
-  const days = reportDays((await searchParams).days);
   const ctx = await requireModule(subAccountId, "social");
-  const data = await asUser((tx) => socialInsightsOverview(tx, subAccountId, days));
+  const dates = await reportDates(subAccountId, await searchParams);
+  const data = await asUser((tx) => socialInsightsOverview(tx, subAccountId, dates));
   const base = `/s/${subAccountId}/social`;
   const fmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: ctx.subAccount.timezone });
   const totals = {
@@ -29,7 +30,7 @@ export default async function SocialInsightsPage({ params, searchParams }: { par
       <SocialHeader subAccountId={subAccountId} active="insights" canCreate={canCreateSocial(ctx)}>
         Followers, reach and engagement for posts published from the planner. Numbers come from Meta and refresh on their own.
       </SocialHeader>
-      <RangeTabs base={`${base}/insights`} days={days} />
+      <DateRangePicker value={pickedDates(dates)} />
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           { label: "Followers (all accounts)", value: totals.followers },
@@ -81,7 +82,7 @@ export default async function SocialInsightsPage({ params, searchParams }: { par
         </CardBody>
       </Card>
       <Card>
-        <CardHeader title="Posts" description={`Published in the last ${days} days.`} />
+        <CardHeader title="Posts" description={`Published in these dates: ${dates.label}.`} />
         <CardBody>
           {data.posts.length ? (
             <div className={table.wrap}>

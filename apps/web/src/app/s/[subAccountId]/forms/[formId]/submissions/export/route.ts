@@ -12,8 +12,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
   const sp = new URL(request.url).searchParams;
-  const filter = cleanSubmissionFilter({ q: sp.get("q"), from: sp.get("from"), to: sp.get("to"), disqualified: sp.get("dq") });
-  const filtered = !!(filter.q || filter.from || filter.to || filter.disqualified);
+  const filter = cleanSubmissionFilter({ q: sp.get("q"), range: sp.get("range"), from: sp.get("from"), to: sp.get("to"), disqualified: sp.get("dq") });
+  const filtered = !!(filter.q || filter.range || filter.from || filter.to || filter.disqualified);
   const data = await asUser(async (tx) => {
     const form = await getForm(tx, subAccountId, formId);
     return form ? { form, rows: await exportSubmissions(tx, subAccountId, formId, filtered ? filter : undefined, ctx.subAccount.timezone) } : null;

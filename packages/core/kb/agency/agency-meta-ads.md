@@ -131,8 +131,8 @@ Pick a client on the left. You see:
 - **New campaign**: opens the campaign builder in the client account. Campaigns are created in Meta paused; nothing
   spends until someone activates them.
 
-Date ranges: **Today**, **Yesterday**, **Last 7 days**, **Last 14 days**, **Last 30 days**, **This month**, **Last
-month** and **Lifetime**.
+Date ranges: **Today**, **Yesterday**, **This week**, **Last 7, 14, 30, 90 or 365 days** (ending yesterday), **This month**,
+**Last month**, **Lifetime** and **Custom dates…**.
 
 Amounts in different currencies are never added together: if a client's ad accounts use different currencies, each
 currency gets its own section.

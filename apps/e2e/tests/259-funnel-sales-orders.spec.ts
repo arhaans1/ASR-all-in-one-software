@@ -14,9 +14,9 @@ test("funnel sales: orders with buyer, upsell and the ad they came from", async 
 
   // With no orders yet, Export CSV is still there and gives just the header row.
   await page.goto(`/s/${subAccountId}/funnels/${funnelId}?tab=sales&days=30`);
-  await expect(page.locator("[data-funnel-orders]")).toContainText("No orders in the last 30 days");
+  await expect(page.locator("[data-funnel-orders]")).toContainText("No orders in these dates (Last 30 days)");
   const exportLink = page.locator("[data-funnel-orders]").getByRole("link", { name: "Export CSV" });
-  await expect(exportLink).toHaveAttribute("href", `/s/${subAccountId}/funnels/${funnelId}/sales/export?days=30`);
+  await expect(exportLink).toHaveAttribute("href", `/s/${subAccountId}/funnels/${funnelId}/sales/export?range=30d`);
   const empty = await (await page.request.get(`/s/${subAccountId}/funnels/${funnelId}/sales/export?days=30`)).text();
   expect(empty.trim().split("\n")).toHaveLength(1);
   expect(empty).toContain("Paid at,Buyer,Email");

@@ -8,6 +8,7 @@ import {
   createAgency,
   createContact,
   createDocument,
+  listDocuments,
   createSubAccount,
   deleteDocument,
   documentLink,
@@ -84,6 +85,12 @@ describe("numbering", () => {
     expect(docB.number).toBe("BILL-1");
     expect(docB).toMatchObject({ total: 100_000, cgst: 0 });
     expect(docB.lines[0]!.rate).toBe(0);
+
+    // The list by the date on the document, both days included.
+    const issued = (from?: string, to?: string) => as((tx) => listDocuments(tx, subAccountId, { issued: { from, to } })).then((l) => l.map((x) => x.id));
+    expect(await issued(docA.issueDate, docA.issueDate)).toEqual(expect.arrayContaining([a, b]));
+    expect(await issued(undefined, "2020-01-01")).toEqual([]);
+    expect(await issued("2099-01-01")).toEqual([]);
 
     // A number typed by hand is kept; the series skips it later. A duplicate is refused.
     const c = await as((tx) => createDocument(tx, scope(), { kind: "invoice", number: "INV-35" }));

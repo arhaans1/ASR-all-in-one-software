@@ -158,6 +158,8 @@ export const portalMemberFilters = z.object({
   notStarted: z.boolean().optional().catch(undefined),
   /** Not seen in the portal or a course and no post or comment in 30 days. */
   inactive: z.boolean().optional().catch(undefined),
+  /** Joined between these moments (`to` left out): the first course or group they got. */
+  joined: z.object({ from: z.date().optional(), to: z.date().optional() }).optional().catch(undefined),
   sort: z.enum(MEMBER_SORTS).optional().catch(undefined),
   /** Sort direction; each column has its own default (names A to Z, numbers and dates highest first). */
   dir: z.enum(["asc", "desc"]).optional().catch(undefined),
@@ -296,6 +298,7 @@ export async function listPortalMembers(
     .filter((m) => !filters.role || (filters.role === "moderator" ? m.roles.length > 0 : (filters.role === "team") === m.team))
     .filter((m) => !filters.notStarted || (m.courses.some((c) => c.total > 0) && m.courses.every((c) => c.done === 0)))
     .filter((m) => !filters.inactive || !m.lastActive || m.lastActive.getTime() < monthAgo)
+    .filter((m) => !(filters.joined?.from || filters.joined?.to) || (!!m.stats.joinedAt && (!filters.joined.from || m.stats.joinedAt >= filters.joined.from) && (!filters.joined.to || m.stats.joinedAt < filters.joined.to)))
     .sort(memberOrder(filters.sort ?? "lastActive", filters.dir));
   return { members: members.slice(0, max), total: all.length, capped: members.length > max };
 }

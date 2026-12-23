@@ -22,7 +22,7 @@ A client account asks its customers for reviews. The **Reputation** module (`rep
 4. **Everyone is offered the review site**, whatever they rated: there's no "review gating", which Google's review
    policy forbids. Ratings of 1-3 are asked "What went wrong?" first (private), and the **Write a review** button
    is still there. The button goes through `/rate/<token>/go`, which records the click and redirects.
-5. **Reputation page**: the last 30 days (sent, opened, rated, the average rating, how many went to the review page,
+5. **Reputation page**: the dates picked, the last 30 days at first (sent, opened, rated, the average rating, how many went to the review page,
    private notes), and every request with its rating and note. "Opened" can include link previews in WhatsApp.
 
 ## Reviews widget

@@ -1,11 +1,11 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
- * The email report (docs/REPORTING.md "Emails"; GHL's email reporting): every email a client account sent in the last
- * 7, 30 or 90 days, with how many were delivered, opened and clicked, bounced or failed, and unsubscribes, grouped by
+ * The email report (docs/REPORTING.md "Emails"; GHL's email reporting): every email a client account sent in a date
+ * range, with how many were delivered, opened and clicked, bounced or failed, and unsubscribes, grouped by
  * where they came from, by email (subject) or by day. Read-only, as the signed-in person (RLS on messages: without the
  * Conversations module there is nothing to count). Scheduled and cancelled emails haven't gone anywhere yet.
  *
@@ -23,7 +23,7 @@ export const EMAIL_REPORT_SOURCES = { team: "Team members (inbox)", ai: "AI repl
 
 export type EmailCounts = { sent: number; delivered: number; opened: number; clicked: number; bounced: number; failed: number; unsubscribed: number };
 export type EmailRow = EmailCounts & { key: string; label: string; detail: string | null };
-export type EmailReport = { days: ReportDays; group: EmailGroup; rows: EmailRow[]; totals: EmailCounts; byDay: { day: string; value: number }[] };
+export type EmailReport = { days: number; group: EmailGroup; rows: EmailRow[]; totals: EmailCounts; byDay: { day: string; value: number }[] };
 
 const n = (v: unknown) => Number(v ?? 0);
 const counts = (r: Record<string, unknown> | undefined): EmailCounts => ({
@@ -39,10 +39,9 @@ const counts = (r: Record<string, unknown> | undefined): EmailCounts => ({
 /** Opened or clicked out of delivered (null with nothing delivered). */
 export const emailRate = (part: number, c: EmailCounts): number | null => (c.delivered ? part / c.delivered : null);
 
-export async function emailReport(tx: UserTx, subAccountId: string, days: ReportDays, opts: { group?: EmailGroup } = {}): Promise<EmailReport> {
+export async function emailReport(tx: UserTx, subAccountId: string, range: ReportRange, opts: { group?: EmailGroup } = {}): Promise<EmailReport> {
   const group = opts.group ?? "source";
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
-  const since = sql`(((now() at time zone ${tz})::date - (${days} - 1))::timestamp at time zone ${tz})`;
+  const { days, tz, firstDay, lastDay, since, until } = reportWindow(subAccountId, range);
   const source = sql`case when m.sent_by is not null then 'team' when m.origin = 'ai' then 'ai' when m.origin = 'mailbox' then 'mailbox' when m.workflow_id is not null then 'automation' else 'other' end`;
   const base = sql`
     e as (
@@ -74,13 +73,13 @@ export async function emailReport(tx: UserTx, subAccountId: string, days: Report
     with ${base}
     select ${keySql} as key, min(e.source) as source, min(nullif(btrim(e.subject), '')) as subject,
       (select w.name from workflows w where w.id = min(e.workflow_id::text)::uuid) as workflow, ${measures}
-    from e group by 1
+    from e where e.created_at < ${until} group by 1
     order by ${group === "day" ? sql`1 desc` : sql`count(*) desc, 1`}
-    limit ${group === "email" ? 50 : 100}`);
-  const [t] = await tx.execute<Record<string, unknown>>(sql`with ${base} select ${measures} from e`);
+    limit ${group === "email" ? 50 : group === "day" ? 1100 : 100}`);
+  const [t] = await tx.execute<Record<string, unknown>>(sql`with ${base} select ${measures} from e where e.created_at < ${until}`);
   const daily = await tx.execute<{ day: string; value: unknown }>(sql`
     with ${base}, days as (
-      select (d::date)::text as day from generate_series(((now() at time zone ${tz})::date - (${days} - 1)), (now() at time zone ${tz})::date, interval '1 day') d
+      select (d::date)::text as day from generate_series(${firstDay}, ${lastDay}, interval '1 day') d
     )
     select days.day, count(e.id) filter (where e.status <> 'failed' or e.error like 'Bounced:%') as value from days left join e on e.day = days.day group by days.day order by days.day`);
 

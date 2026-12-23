@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, unique } from "./helpers";
+import { db, eventually, newWorkspace, pickDates, unique } from "./helpers";
 
 // docs/FUNNELS.md "Stats": the published pages count their views; the Stats tab shows views, visitors and opt-ins per step.
 test("funnel stats: views, unique visitors and opt-ins per step", async ({ page, browser }) => {
@@ -43,5 +43,9 @@ test("funnel stats: views, unique visitors and opt-ins per step", async ({ page,
   const thanks = page.locator("tr[data-step]").nth(1);
   await expect(thanks.locator("td").nth(1)).toHaveText("1");
   await expect(thanks.locator("td").nth(3)).toHaveText("0");
-  await expect(page.getByRole("link", { name: "Last 30 days" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range: Last 7 days" })).toBeVisible();
+  // Nobody came yesterday.
+  await pickDates(page, "yesterday");
+  await expect(page).toHaveURL(/tab=stats&range=yesterday/);
+  await expect(optin.locator("td").nth(1)).toHaveText("0");
 });

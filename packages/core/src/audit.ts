@@ -10,7 +10,7 @@ import {
   supportGrants,
   type UserTx,
 } from "@asr/db";
-import { and, desc, eq, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { descNullsLast } from "./sql-order";
 
@@ -171,7 +171,7 @@ export type AuditEntry = {
 const target = alias(profiles, "target_profile");
 const impersonator = alias(profiles, "impersonator_profile");
 
-export type AuditFilters = { actorUserId?: string; impersonatorUserId?: string; impersonatedOnly?: boolean; action?: "insert" | "update" | "delete"; entityType?: string };
+export type AuditFilters = { actorUserId?: string; impersonatorUserId?: string; impersonatedOnly?: boolean; action?: "insert" | "update" | "delete"; entityType?: string; /** First and last instant (the end not included), e.g. from dayBounds. */ from?: Date; to?: Date };
 
 /**
  * Recent activity, newest first. Row-level security limits it to what the viewer may see:
@@ -208,6 +208,8 @@ export async function listAuditLog(
   if (opts.impersonatedOnly) where.push(isNotNull(auditLog.impersonatorUserId));
   if (opts.action) where.push(eq(auditLog.action, opts.action));
   if (opts.entityType) where.push(eq(auditLog.entityType, opts.entityType));
+  if (opts.from) where.push(gte(auditLog.createdAt, opts.from));
+  if (opts.to) where.push(lt(auditLog.createdAt, opts.to));
 
   const rows = await tx
     .select({
