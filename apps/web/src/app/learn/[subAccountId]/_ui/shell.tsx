@@ -91,8 +91,14 @@ export async function PortalShell({
   const menuTabs = shell.menu_tabs.map((t) => ({ ...t, href: t.url.startsWith("/") ? `${base}${t.url === "/" ? "" : t.url}` : t.url, external: !t.url.startsWith("/") }));
   const shown = menuTabs.slice(0, 2);
   const overflow = menuTabs.slice(2);
-  const tabClass = (on: boolean) =>
-    `flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm whitespace-nowrap transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/60 hover:bg-black/[0.04] hover:text-black"}`;
+  // The menus' text, colours and backgrounds come from the theme (docs/PORTAL-THEME.md "Menu styling", globals.css).
+  const tabClass = "portal-menu-item flex h-10 min-w-0 items-center gap-1.5 rounded-full px-3.5 whitespace-nowrap @max-[40rem]:px-2.5 transition duration-200";
+  // The tabs always stay on one line: on a narrow bar the team's own tabs move under More, then the padding and the icons
+  // go. The main tabs only shrink when nothing else is left (a fraction of a pixel short would cut a whole letter).
+  const mainTab = `${tabClass} @min-[36rem]:shrink-0`;
+  const tabIcon = "size-4 shrink-0 @max-[36rem]:hidden";
+  const menuLink = (t: (typeof menuTabs)[number]) => ({ href: t.href, target: t.new_tab ? "_blank" : undefined, rel: t.new_tab || t.external ? "noopener noreferrer" : undefined });
+  const phoneTab = "portal-menu-item my-1 flex min-h-12 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl transition duration-200";
   const iconButton = "relative flex size-11 items-center justify-center rounded-full text-black/60 transition duration-200 hover:bg-black/[0.05] hover:text-black";
 
   const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} recordings={recordings} apps={apps} growth={growth} />;
@@ -119,31 +125,33 @@ export async function PortalShell({
               )}
               <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight lg:text-base">{home.business_name}</span>
             </Link>
-            <nav aria-label="Portal" className="hidden min-w-0 flex-1 items-center justify-center gap-1 lg:flex">
-              {mainTabs.map((t) => (
-                <Link key={t.key} href={t.href} aria-current={t.key === mainTabOf(tab) ? "page" : undefined} className={tabClass(t.key === mainTabOf(tab))}>
-                  <t.icon className="size-4" aria-hidden="true" /> {t.label}
-                </Link>
-              ))}
-              {shown.map((t) => (
-                <a key={t.href} href={t.href} target={t.new_tab ? "_blank" : undefined} rel={t.new_tab || t.external ? "noopener noreferrer" : undefined} className={tabClass(false)}>
-                  <NamedIcon name={t.icon} className="size-4" /> {t.label}
-                </a>
-              ))}
-              {overflow.length ? (
-                <details className="relative">
-                  <summary className={`${tabClass(false)} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
-                    More <ChevronDown className="size-3.5" aria-hidden="true" />
-                  </summary>
-                  <div className="absolute top-11 right-0 z-40 w-56 rounded-[var(--radius-card,16px)] bg-white p-1.5 shadow-xl ring-1 ring-black/10">
-                    {overflow.map((t) => (
-                      <a key={t.href} href={t.href} target={t.new_tab ? "_blank" : undefined} rel={t.new_tab || t.external ? "noopener noreferrer" : undefined} className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm hover:bg-black/[0.04]">
-                        <NamedIcon name={t.icon} className="size-4 text-black/50" /> {t.label}
-                      </a>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
+            <nav aria-label="Portal" data-portal-menu="top" className="@container hidden min-w-0 flex-1 justify-center lg:flex">
+              <div data-portal-top-menu className="portal-menu-strip flex max-w-full min-w-0 items-center gap-1">
+                {mainTabs.map((t) => (
+                  <Link key={t.key} href={t.href} aria-current={t.key === mainTabOf(tab) ? "page" : undefined} className={mainTab}>
+                    <t.icon className={tabIcon} aria-hidden="true" /> <span className="portal-menu-label truncate">{t.label}</span>
+                  </Link>
+                ))}
+                {shown.map((t) => (
+                  <a key={t.href} {...menuLink(t)} title={t.label} className={`${tabClass} max-w-44 @max-[48rem]:hidden`}>
+                    <NamedIcon name={t.icon} className="size-4" /> <span className="portal-menu-label truncate">{t.label}</span>
+                  </a>
+                ))}
+                {menuTabs.length ? (
+                  <details className={`relative shrink-0 ${overflow.length ? "" : "@min-[48rem]:hidden"}`}>
+                    <summary className={`${tabClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+                      <span className="portal-menu-label">More</span> <ChevronDown className="size-3.5" aria-hidden="true" />
+                    </summary>
+                    <div className="absolute top-11 right-0 z-40 w-56 rounded-[var(--radius-card,16px)] bg-white p-1.5 shadow-xl ring-1 ring-black/10">
+                      {menuTabs.map((t, i) => (
+                        <a key={t.href} {...menuLink(t)} className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm hover:bg-black/[0.04] ${i < shown.length ? "@min-[48rem]:hidden" : ""}`}>
+                          <NamedIcon name={t.icon} className="size-4 text-black/50" /> {t.label}
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                ) : null}
+              </div>
             </nav>
             <div className="ml-auto flex shrink-0 items-center lg:ml-0">
               <Suspense fallback={null}>
@@ -202,20 +210,21 @@ export async function PortalShell({
           </div>
         </div>
         {/* Phones and tablets: the main tabs at the bottom, above the home bar. */}
-        <nav aria-label="Portal" data-portal-bottom-tabs className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.07] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
-          <div className="mx-auto grid max-w-xl grid-cols-5 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+        <nav aria-label="Portal" data-portal-bottom-tabs data-portal-menu="top" className="portal-menu-bar fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.07] pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+          {/* Columns fit their labels, so "Leaderboard" isn't cut on a 320 px phone. */}
+          <div className="mx-auto grid max-w-xl grid-cols-[repeat(5,auto)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
             {mainTabs.map((t) => {
               const on = t.key === mainTabOf(tab);
               return (
-                <Link key={t.key} href={t.href} aria-current={on ? "page" : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition duration-200 ${on ? "text-[var(--primary)]" : "text-black/55"}`}>
-                  <t.icon className="size-[22px]" aria-hidden="true" />
-                  {t.label}
+                <Link key={t.key} href={t.href} aria-current={on ? "page" : undefined} className={phoneTab}>
+                  <t.icon className="size-[22px] shrink-0" aria-hidden="true" />
+                  <span className="portal-menu-label max-w-full truncate">{t.label}</span>
                 </Link>
               );
             })}
-            <MoreTab className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-black/55">
+            <MoreTab className={phoneTab}>
               <Ellipsis className="size-[22px]" aria-hidden="true" />
-              More
+              <span className="portal-menu-label">More</span>
             </MoreTab>
           </div>
         </nav>
@@ -260,11 +269,11 @@ function SidebarNav({
   apps: boolean;
   growth: { journey: boolean; rewards: boolean };
 }) {
-  const row = (on: boolean) =>
-    `flex min-h-11 items-center gap-2.5 rounded-[var(--radius-control,12px)] px-3 text-sm transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/70 hover:bg-black/[0.04] hover:text-black"}`;
+  // The current page's row is highlighted through aria-current (globals.css .portal-menu-item).
+  const row = "portal-menu-item flex min-h-11 items-center gap-2.5 rounded-[var(--radius-control,12px)] px-3 transition duration-200";
   const badge = (n: number, label: string, chat = false) =>
     n > 0 ? (
-      <span data-unread data-chat-unread={chat || undefined} aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-fg)]">
+      <span data-unread data-chat-unread={chat || undefined} aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-fg)]">
         {count(n)}
       </span>
     ) : null;
@@ -278,9 +287,9 @@ function SidebarNav({
           const on = active?.community === communityId && active?.channel === c.id;
           return (
             <li key={c.id}>
-              <Link href={channelLink(communityId, c.id)} aria-current={on ? "page" : undefined} data-sidebar-channel={c.id} className={`${row(on)} min-h-10 !text-[13px] ${n ? "!text-black" : ""}`}>
-                <NamedIcon name={c.icon} emoji={c.emoji} fallback={<Hash className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />} className="size-3.5" />
-                <span className="min-w-0 flex-1 truncate">{c.name}</span>
+              <Link href={channelLink(communityId, c.id)} aria-current={on ? "page" : undefined} data-sidebar-channel={c.id} title={c.name} data-has-unread={n ? "" : undefined} className={`${row} portal-menu-sub min-h-10`}>
+                <NamedIcon name={c.icon} emoji={c.emoji} fallback={<Hash className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />} className="size-3.5" />
+                <span className="portal-menu-label min-w-0 flex-1 truncate">{c.name}</span>
                 {badge(n, "unread")}
               </Link>
             </li>
@@ -290,56 +299,56 @@ function SidebarNav({
     ) : null;
   const total = (communityId: string) => Object.values(unread[communityId] ?? {}).reduce((a, b) => a + b, 0);
   return (
-    <nav aria-label="Community" className="flex flex-1 flex-col gap-1 px-3 pb-4">
+    <nav aria-label="Community" className="flex flex-1 flex-col gap-1 px-3 pb-3 lg:px-2">
       {general ? (
         <Link href={`${homeHref}?compose=1#compose`} data-create-post className="mb-2 flex h-11 items-center justify-center gap-2 rounded-[var(--radius-control,12px)] text-sm font-semibold text-white shadow-sm hover:opacity-90" style={{ backgroundColor: "var(--primary)" }}>
           <Plus className="size-4" aria-hidden="true" /> Create post
         </Link>
       ) : null}
-      <Link href={homeHref} aria-current={tab === "community" && !active?.channel ? "page" : undefined} className={row(tab === "community" && !active?.channel)}>
-        <Rss className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Feed</span>
+      <Link href={homeHref} aria-current={tab === "community" && !active?.channel ? "page" : undefined} className={row}>
+        <Rss className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 flex-1 truncate">Feed</span>
         {general ? badge(total(general.id), "unread posts") : null}
       </Link>
       {general?.channels ? channelsOf(general.id, general.channels) : null}
       {home.unread_chats != null ? (
-        <Link href={`${base}/messages`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
-          <MessageCircle className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Messages</span>
+        <Link href={`${base}/messages`} aria-current={tab === "chats" ? "page" : undefined} className={row}>
+          <MessageCircle className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 flex-1 truncate">Messages</span>
           {badge(home.unread_chats, "unread messages", true)}
         </Link>
       ) : null}
-      <Link href={`${base}/members`} aria-current={tab === "members" ? "page" : undefined} className={row(tab === "members")}>
-        <Users className="size-[18px] shrink-0" aria-hidden="true" /> {words.Members}
+      <Link href={`${base}/members`} aria-current={tab === "members" ? "page" : undefined} className={row}>
+        <Users className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">{words.Members}</span>
       </Link>
-      <Link href={`${base}/saved`} data-saved-link aria-current={tab === "saved" ? "page" : undefined} className={row(tab === "saved")}><Bookmark className="size-[18px] shrink-0" aria-hidden="true" /> Saved</Link>
-      <Link href={`${base}/challenges`} data-nav-challenges aria-current={tab === "challenges" ? "page" : undefined} className={row(tab === "challenges")}>
-        <Target className="size-[18px] shrink-0" aria-hidden="true" /> Challenges
+      <Link href={`${base}/saved`} data-saved-link aria-current={tab === "saved" ? "page" : undefined} className={row}><Bookmark className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">Saved</span></Link>
+      <Link href={`${base}/challenges`} data-nav-challenges aria-current={tab === "challenges" ? "page" : undefined} className={row}>
+        <Target className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">Challenges</span>
       </Link>
       {growth.journey ? (
-        <Link href={`${base}/journey`} data-nav-journey aria-current={tab === "journey" ? "page" : undefined} className={row(tab === "journey")}>
-          <Route className="size-[18px] shrink-0" aria-hidden="true" /> My journey
+        <Link href={`${base}/journey`} data-nav-journey aria-current={tab === "journey" ? "page" : undefined} className={row}>
+          <Route className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">My journey</span>
         </Link>
       ) : null}
       {growth.rewards ? (
-        <Link href={`${base}/rewards`} data-nav-rewards aria-current={tab === "rewards" ? "page" : undefined} className={row(tab === "rewards")}>
-          <Gift className="size-[18px] shrink-0" aria-hidden="true" /> Rewards
+        <Link href={`${base}/rewards`} data-nav-rewards aria-current={tab === "rewards" ? "page" : undefined} className={row}>
+          <Gift className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">Rewards</span>
         </Link>
       ) : null}
       {recordings ? (
-        <Link href={`${base}/recordings`} data-nav-recordings aria-current={tab === "recordings" ? "page" : undefined} className={row(tab === "recordings")}>
-          <Clapperboard className="size-[18px] shrink-0" aria-hidden="true" /> Recordings
+        <Link href={`${base}/recordings`} data-nav-recordings aria-current={tab === "recordings" ? "page" : undefined} className={row}>
+          <Clapperboard className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">Recordings</span>
         </Link>
       ) : null}
       {apps ? (
-        <Link href={`${base}/apps`} data-nav-apps aria-current={tab === "apps" ? "page" : undefined} className={row(tab === "apps")}>
-          <AppWindow className="size-[18px] shrink-0" aria-hidden="true" /> Apps
+        <Link href={`${base}/apps`} data-nav-apps aria-current={tab === "apps" ? "page" : undefined} className={row}>
+          <AppWindow className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">Apps</span>
         </Link>
       ) : null}
-      <Link href={`${base}/search`} prefetch={false} aria-current={tab === "search" ? "page" : undefined} className={`${row(tab === "search")} lg:hidden`}>
-        <Search className="size-[18px] shrink-0" aria-hidden="true" /> Search
+      <Link href={`${base}/search`} prefetch={false} aria-current={tab === "search" ? "page" : undefined} className={`${row} lg:hidden`}>
+        <Search className="size-[18px] shrink-0" aria-hidden="true" /> <span className="portal-menu-label min-w-0 truncate">Search</span>
       </Link>
       {space.groups.length ? (
         <>
-          <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-black/45 uppercase">Groups</p>
+          <p className="portal-menu-heading mt-4 mb-1 px-3 tracking-wider uppercase">Groups</p>
           <ul className="space-y-0.5">
             {space.groups.map((g) => {
               const on = active?.community === g.id;
@@ -355,19 +364,19 @@ function SidebarNav({
               if (!g.access) {
                 return (
                   <li key={g.id}>
-                    <Link href={`${base}/groups/${g.id}`} data-locked-group aria-label={`${g.name} (locked: see how to join)`} aria-current={on ? "page" : undefined} className={row(on)}>
+                    <Link href={`${base}/groups/${g.id}`} data-locked-group aria-label={`${g.name} (locked: see how to join)`} aria-current={on ? "page" : undefined} className={row}>
                       {icon}
-                      <span className="min-w-0 flex-1 truncate text-black/55">{g.name}</span>
-                      <Lock className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />
+                      <span title={g.name} className="portal-menu-label min-w-0 flex-1 truncate opacity-80">{g.name}</span>
+                      <Lock className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                     </Link>
                   </li>
                 );
               }
               return (
                 <li key={g.id}>
-                  <Link href={`${base}/groups/${g.id}`} aria-current={on && !active?.channel ? "page" : undefined} className={row(on && !active?.channel)}>
+                  <Link href={`${base}/groups/${g.id}`} aria-current={on && !active?.channel ? "page" : undefined} className={row}>
                     {icon}
-                    <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                    <span title={g.name} className="portal-menu-label min-w-0 flex-1 truncate">{g.name}</span>
                     {on ? null : badge(n, "unread posts")}
                   </Link>
                   {on && g.channels ? channelsOf(g.id, g.channels) : null}
@@ -379,17 +388,17 @@ function SidebarNav({
       ) : null}
       {shell.links.length ? (
         <>
-          <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-black/45 uppercase">Links</p>
+          <p className="portal-menu-heading mt-4 mb-1 px-3 tracking-wider uppercase">Links</p>
           <ul className="space-y-0.5" data-sidebar-links>
             {shell.links.map((l, i) => {
               const href = l.url.startsWith("/") ? `${base}${l.url === "/" ? "" : l.url}` : l.url;
               const external = !l.url.startsWith("/");
               return (
                 <li key={`${l.url}-${i}`}>
-                  <a href={href} target={l.open_in_new_tab ? "_blank" : undefined} rel={external || l.open_in_new_tab ? "noopener noreferrer" : undefined} className={row(false)}>
-                    <NamedIcon name={l.icon} fallback={<ExternalLink className="size-4 shrink-0 text-black/40" aria-hidden="true" />} className="size-[18px]" />
-                    <span className="min-w-0 flex-1 truncate">{l.label}</span>
-                    {l.open_in_new_tab ? <ExternalLink className="size-3.5 shrink-0 text-black/35" aria-label="Opens in a new tab" /> : null}
+                  <a href={href} target={l.open_in_new_tab ? "_blank" : undefined} rel={external || l.open_in_new_tab ? "noopener noreferrer" : undefined} className={row}>
+                    <NamedIcon name={l.icon} fallback={<ExternalLink className="size-4 shrink-0 opacity-70" aria-hidden="true" />} className="size-[18px]" />
+                    <span title={l.label} className="portal-menu-label min-w-0 flex-1 truncate">{l.label}</span>
+                    {l.open_in_new_tab ? <ExternalLink className="size-3.5 shrink-0 opacity-60" aria-label="Opens in a new tab" /> : null}
                   </a>
                 </li>
               );
@@ -398,25 +407,27 @@ function SidebarNav({
         </>
       ) : null}
       {shell.promo ? (
-        <div data-sidebar-promo className={`mt-auto overflow-hidden ${card} !bg-[var(--surface-alt,#f6f6f8)]`}>
-          {shell.promo.image_url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- the team's own image
-            <img src={shell.promo.image_url} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
-          ) : null}
-          <div className="p-3.5">
-            <p className="text-sm font-semibold">{shell.promo.title}</p>
-            {shell.promo.text ? <p className="mt-1 text-[13px] text-black/60">{shell.promo.text}</p> : null}
-            {shell.promo.button_label && shell.promo.button_url ? (
-              <a
-                href={shell.promo.button_url.startsWith("/") ? `${base}${shell.promo.button_url}` : shell.promo.button_url}
-                target={shell.promo.button_url.startsWith("/") ? undefined : "_blank"}
-                rel={shell.promo.button_url.startsWith("/") ? undefined : "noopener noreferrer"}
-                className="mt-3 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-sm font-semibold"
-                style={{ backgroundColor: "var(--primary)", color: "var(--primary-fg)" }}
-              >
-                {shell.promo.button_label}
-              </a>
+        <div className="mt-auto pt-4">
+          <div data-sidebar-promo className={`overflow-hidden ${card} !bg-[var(--surface-alt,#f6f6f8)]`}>
+            {shell.promo.image_url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- the team's own image
+              <img src={shell.promo.image_url} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
             ) : null}
+            <div className="p-3.5">
+              <p className="text-sm font-semibold">{shell.promo.title}</p>
+              {shell.promo.text ? <p className="mt-1 text-[13px] text-black/60">{shell.promo.text}</p> : null}
+              {shell.promo.button_label && shell.promo.button_url ? (
+                <a
+                  href={shell.promo.button_url.startsWith("/") ? `${base}${shell.promo.button_url}` : shell.promo.button_url}
+                  target={shell.promo.button_url.startsWith("/") ? undefined : "_blank"}
+                  rel={shell.promo.button_url.startsWith("/") ? undefined : "noopener noreferrer"}
+                  className="mt-3 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-sm font-semibold"
+                  style={{ backgroundColor: "var(--primary)", color: "var(--primary-fg)" }}
+                >
+                  {shell.promo.button_label}
+                </a>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}
@@ -444,43 +455,43 @@ function CollapsedNav({
   apps: boolean;
   growth: { journey: boolean; rewards: boolean };
 }) {
-  const item = (on: boolean) => `flex size-11 items-center justify-center rounded-[var(--radius-control,12px)] transition duration-200 ${on ? "bg-[var(--primary-soft)] text-[var(--primary)]" : "text-black/60 hover:bg-black/[0.05] hover:text-black"}`;
+  const item = "portal-menu-item flex size-11 items-center justify-center rounded-[var(--radius-control,12px)] transition duration-200";
   return (
-    <nav aria-label="Community" className="flex flex-col items-center gap-1 px-2 pb-4">
-      <Link href={homeHref} title="Feed" aria-label="Feed" className={item(tab === "community")}>
+    <nav aria-label="Community" className="flex flex-col items-center gap-1 px-2 pb-3">
+      <Link href={homeHref} title="Feed" aria-label="Feed" aria-current={tab === "community" ? "page" : undefined} className={item}>
         <Rss className="size-5" aria-hidden="true" />
       </Link>
       {home.unread_chats != null ? (
-        <Link href={`${base}/messages`} title="Messages" aria-label="Messages" className={item(tab === "chats")}>
+        <Link href={`${base}/messages`} title="Messages" aria-label="Messages" aria-current={tab === "chats" ? "page" : undefined} className={item}>
           <MessageCircle className="size-5" aria-hidden="true" />
         </Link>
       ) : null}
-      <Link href={`${base}/members`} title="Members" aria-label="Members" className={item(tab === "members")}>
+      <Link href={`${base}/members`} title="Members" aria-label="Members" aria-current={tab === "members" ? "page" : undefined} className={item}>
         <Users className="size-5" aria-hidden="true" />
       </Link>
-      <Link href={`${base}/groups`} title="Groups" aria-label="Groups" className={item(tab === "groups")}>
+      <Link href={`${base}/groups`} title="Groups" aria-label="Groups" aria-current={tab === "groups" ? "page" : undefined} className={item}>
         <MessagesSquare className="size-5" aria-hidden="true" />
       </Link>
-      <Link href={`${base}/challenges`} data-nav-challenges title="Challenges" aria-label="Challenges" className={item(tab === "challenges")}>
+      <Link href={`${base}/challenges`} data-nav-challenges title="Challenges" aria-label="Challenges" aria-current={tab === "challenges" ? "page" : undefined} className={item}>
         <Target className="size-5" aria-hidden="true" />
       </Link>
       {growth.journey ? (
-        <Link href={`${base}/journey`} data-nav-journey title="My journey" aria-label="My journey" className={item(tab === "journey")}>
+        <Link href={`${base}/journey`} data-nav-journey title="My journey" aria-label="My journey" aria-current={tab === "journey" ? "page" : undefined} className={item}>
           <Route className="size-5" aria-hidden="true" />
         </Link>
       ) : null}
       {growth.rewards ? (
-        <Link href={`${base}/rewards`} data-nav-rewards title="Rewards" aria-label="Rewards" className={item(tab === "rewards")}>
+        <Link href={`${base}/rewards`} data-nav-rewards title="Rewards" aria-label="Rewards" aria-current={tab === "rewards" ? "page" : undefined} className={item}>
           <Gift className="size-5" aria-hidden="true" />
         </Link>
       ) : null}
       {recordings ? (
-        <Link href={`${base}/recordings`} data-nav-recordings title="Recordings" aria-label="Recordings" className={item(tab === "recordings")}>
+        <Link href={`${base}/recordings`} data-nav-recordings title="Recordings" aria-label="Recordings" aria-current={tab === "recordings" ? "page" : undefined} className={item}>
           <Clapperboard className="size-5" aria-hidden="true" />
         </Link>
       ) : null}
       {apps ? (
-        <Link href={`${base}/apps`} data-nav-apps title="Apps" aria-label="Apps" className={item(tab === "apps")}>
+        <Link href={`${base}/apps`} data-nav-apps title="Apps" aria-label="Apps" aria-current={tab === "apps" ? "page" : undefined} className={item}>
           <AppWindow className="size-5" aria-hidden="true" />
         </Link>
       ) : null}

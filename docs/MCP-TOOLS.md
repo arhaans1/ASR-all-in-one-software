@@ -1044,11 +1044,14 @@ Routine writes (`set_product_tier`, `set_member_tier`) apply at once. The older 
 
 | Tool | What it does |
 |---|---|
-| `get_portal_theme` | `live` (null: drawn from the Branding colours), `draft`, `effective` and contrast checks. |
-| `set_portal_theme` | The whole theme as a draft: `preset`, `colors` (`#rrggbb`; unknown keys refused), `background`, `radius`, `font`. Failing contrast is refused unless `accept_contrast_warnings: true` (after the admin agrees). |
+| `get_portal_theme` | `live` (null, or only `menus`: drawn from the Branding colours), `draft`, `effective`, `menus` (both menus' whole look) and contrast checks of both. |
+| `set_portal_theme` | The whole theme as a draft: `preset`, `colors` (`#rrggbb`; unknown keys refused), `background`, `radius`, `font`. The menu styling stays (`menus` in the theme is merged into it). Failing contrast is refused unless `accept_contrast_warnings: true` (after the admin agrees). |
 | `list_portal_theme_presets` | Warm Beige, Soft Blush, Crisp White, Futuristic Dark with their full values. |
-| `apply_portal_theme_preset` | Starts the theme from a preset (draft). |
+| `apply_portal_theme_preset` | Starts the theme from a preset (draft); the menu styling stays. |
 | `check_portal_theme_contrast` | WCAG checks of colours; changes nothing. |
+| `get_portal_menu_style` | The left and top menus' look, `live` and `draft`: `set` (only what was changed), `menus` (with defaults filled in) and contrast; plus `defaults` and `limits`. |
+| `set_portal_menu_style` | Changes any of `left` / `top` (draft): `background` (on/off), `backgroundColor`, `radius` 0-24, `font`, `size` (left 13-18, top 13-17), `color`, `bold`, `italic`, `underline`, `activeBackground`, `activeColor`. Only what's passed changes; null puts a field back. Sizes out of range are moved into it (`adjusted`); `contrast_warnings` lists text below 4.5:1. |
+| `reset_portal_menu_style` | `menu`: `left`, `top` or `both` (default) back to the default styling (draft); the theme's colours stay. |
 | `list_portal_menu_tabs` / `set_portal_menu_tabs` | The extra top-bar tabs (up to 12: label, https:// or /page link, Lucide icon, new tab); set is a draft. |
 | `list_community_tiers` | Tiers lowest first: badge, description, `group_ids`, `course_ids`, members, products; `draft` when unpublished. |
 | `create_community_tier` / `update_community_tier` / `reorder_community_tiers` / `delete_community_tier` | Change the tier list (drafts). A higher tier includes the lower ones' groups and courses. |

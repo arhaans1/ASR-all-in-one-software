@@ -6,6 +6,7 @@ import {
   draftChannels,
   draftDeleteUpgradePage,
   draftGroupVisibility,
+  draftMenuStyles,
   draftMenuTabs,
   draftSidebarLinks,
   draftSidebarPromo,
@@ -19,7 +20,7 @@ import {
   UserFacingError,
   type PortalScope,
 } from "@asr/core";
-import { checkThemeContrast, parsePortalTheme } from "@asr/core/portal-theme";
+import { checkThemeContrast, parsePortalTheme, type MenusPatch } from "@asr/core/portal-theme";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionState } from "@/lib/actions";
@@ -68,6 +69,20 @@ export async function saveThemeDraftAction(sub: string, _: ActionState, form: Fo
     }
     await asUser((tx) => draftTheme(tx, s, input));
     return drafted(sub, "The theme");
+  });
+}
+
+/** The left and top menus' styling: only the fields sent change; null puts one (or a whole menu) back to its default. */
+export async function saveMenuStyleAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const patch = json(form) as MenusPatch;
+    if (!patch || typeof patch !== "object" || !Object.keys(patch).length) throw new UserFacingError("Nothing to save.");
+    const { changes, adjusted } = await asUser((tx) => draftMenuStyles(tx, s, patch));
+    const saved = drafted(sub, "The menu styling");
+    // A reset with nothing live leaves nothing to publish.
+    if (!changes.some((c) => c.key === "theme")) return { message: "The menus are back to the defaults." };
+    return adjusted.length ? { message: `${saved.message} Kept in range: ${adjusted.join("; ")}.` } : saved;
   });
 }
 
