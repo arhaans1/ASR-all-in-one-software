@@ -175,8 +175,8 @@ You can **Edit** or delete a campaign while it is still a draft.
 Statuses: **Draft**, **Creating in Meta…**, **Meta is preparing the video**, **In Meta, paused**, **Active** and
 **Failed**.
 
-Once a campaign exists in Meta, its settings can't change here: change them in Ads Manager, or click **Duplicate** to
-make an editable copy.
+Once a campaign exists in Meta, its settings can't change on this page: change them in Ads Manager or from a connected
+AI app (below), or click **Duplicate** to make an editable copy.
 
 If Meta refuses a step, the page shows Meta's own explanation, the step, the field Meta blamed and a trace id for Meta
 support. Fix the problem and click **Try again**: it carries on from the failed step and never makes duplicates.
@@ -297,6 +297,13 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 - `create_meta_campaign`: build a campaign and create it in Meta, paused (or save a draft).
 - `launch_meta_campaign`: create a saved draft in Meta, or carry on after a failure.
 - `set_meta_campaign_active`: activate or pause a campaign (the AI should ask you first).
+- `list_live_meta_campaigns`, `list_live_meta_adsets` and `list_live_meta_ads`: everything in a linked ad account as Meta
+  has it now, including campaigns made in Ads Manager.
+- `set_meta_object_status`: turn any campaign, ad set or ad on or off (the AI should ask you before turning one on).
+- `update_meta_campaign` and `update_meta_adset`: change the name, budget, spend cap, bid, end date, goal or audience of
+  any campaign or ad set. Amounts are in the ad account's currency.
+- `create_meta_adset` and `create_meta_ad`: add an ad set to any campaign, or an ad from the Library to any ad set. Both
+  start paused.
 - `delete_meta_campaign_draft`: delete a draft that was never created in Meta.
 - `list_linkable_meta_ad_accounts`, `link_meta_ad_account` and `unlink_meta_ad_account`: link or unlink ad accounts
   (admins).
@@ -322,6 +329,9 @@ The same permissions apply as in the app. Tokens are never returned.
 - **"Your agency manages your Meta ad accounts. Ask them to link one."** The account is managed by your agency, so only
   the agency connects Meta and links or unlinks ad accounts. Ask your agency, or ask them to make the account
   self-managed.
+- **"…the connection is missing the ads_management permission for this ad account…"** Reconnect Meta (Meta Ads →
+  Settings, or your agency's Meta Ads page if it uses the agency's connection) with a token that includes
+  ads_management, and give it full control of the ad account and Page.
 - **"You don't have permission to activate Meta campaigns here."** You need "Create and activate Meta ad campaigns".
 - **"This campaign is already in Meta, so its settings can't change here. Duplicate it to make a new one."** Use
   **Duplicate**, or change it in Ads Manager.

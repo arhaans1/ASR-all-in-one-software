@@ -274,6 +274,7 @@ export * from "./meta-ads-agency";
 export * from "./meta-ads-metrics";
 export * from "./meta-ads-launch-spec";
 export * from "./meta-ads-launch";
+export * from "./meta-ads-manage";
 export * from "./meta-ads-auth";
 export * from "./meta-ad-accounts";
 export * from "./meta-ads-summary";
