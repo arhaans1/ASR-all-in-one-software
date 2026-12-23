@@ -22,6 +22,7 @@ export function GatewayManage({
   help,
   webhookUrl,
   events,
+  popup,
   missingSecret,
   replace,
   disconnect,
@@ -33,6 +34,7 @@ export function GatewayManage({
   help: string;
   webhookUrl: string;
   events: string;
+  popup: { how: string; steps: string[] };
   missingSecret: boolean;
   replace: Action;
   disconnect: Action;
@@ -67,6 +69,21 @@ export function GatewayManage({
               No webhook secret saved: subscriptions and instalments can&apos;t be sold until you add one under Replace keys.
             </p>
           ) : null}
+        </section>
+
+        <section className="border-t border-line pt-5" data-gateway-popup>
+          <h3 className="font-medium text-ink">Payment window on your page</h3>
+          <p className="mt-0.5 text-muted">{popup.how}</p>
+          {popup.steps.length ? (
+            <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-ink">
+              {popup.steps.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-2 text-xs text-muted">Nothing to change in {name}.</p>
+          )}
+          <p className="mt-2 text-xs text-muted">If the window can&apos;t open on a buyer&apos;s phone, they go to {name}&apos;s own payment page instead.</p>
         </section>
 
         <section className="border-t border-line pt-5">

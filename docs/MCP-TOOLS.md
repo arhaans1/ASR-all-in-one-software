@@ -289,7 +289,7 @@ Admin-only, with the Payments module.
 
 | Tool | What it does |
 |---|---|
-| `connect_payment_gateway` | `provider` razorpay (`key_id` rzp_test_… / rzp_live_… and `key_secret`) or stripe (`key_secret` sk_… / rk_…), optional `webhook_secret`. Connecting again replaces the keys. |
+| `connect_payment_gateway` | `provider` razorpay (`key_id` rzp_test_… / rzp_live_… and `key_secret`) or stripe (`key_secret` sk_… / rk_…, and `key_id` pk_…, the publishable key, so payments open on the checkout page; on a connected Stripe it can be sent alone), optional `webhook_secret`. Connecting again replaces the keys. |
 | `get_payment_gateway_status` | For Razorpay and Stripe: `connected`, `mode` (test / live) and `keyLast4` only. |
 
 The keys go through `connectPaymentAccount`, the same function as the Payments page's Connect: they are checked with

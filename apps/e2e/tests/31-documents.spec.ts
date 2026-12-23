@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { gatewayWindows, inWindow, lastWindow } from "./gateway-windows";
 import { db, eventually, newWorkspace, sentTo, tick, unique } from "./helpers";
 
 async function clientLink(page: Page) {
@@ -60,6 +61,7 @@ test("documents: a proposal is accepted, the contract signed, and its invoice pa
   await expect.poll(async () => (await db`select total from billing_documents where id = ${proposalId}`)[0]!.total).toBe(5_900_000);
 
   const client = await browser.newPage();
+  await gatewayWindows(client);
   await client.goto(await clientLink(page));
   await expect(client.getByText("Five pages, mobile first, in four weeks.")).toBeVisible();
   await expect(client.getByText(/59,000/).first()).toBeVisible();
@@ -100,10 +102,10 @@ test("documents: a proposal is accepted, the contract signed, and its invoice pa
   // 3. The client pays the signed contract online; its invoice is made, paid, and emailed by the jobs tick.
   await client.reload();
   await client.getByRole("button", { name: /Pay ₹59,000\.00 online/ }).click();
-  await client.waitForURL(/localhost:4010\/rzp\//);
-  await expect(client.locator("[data-amount]")).toHaveText("INR 59000.00");
-  await client.getByRole("link", { name: "Pay now" }).click();
-  await client.waitForURL((u) => !u.href.includes("localhost:4010"));
+  // Razorpay's window opens on the document.
+  expect((await lastWindow(client)).options).toMatchObject({ amount: 5_900_000, currency: "INR" });
+  await inWindow(client, "Pay").click();
+  await client.waitForURL(/\/pay\/return/);
   const invoice = await eventually(async () => (await db`select id, status, number, paid_at, payment_method from billing_documents where source_document_id = ${contractId} and kind = 'invoice'`)[0], "the paid invoice");
   expect(invoice).toMatchObject({ status: "paid", payment_method: "razorpay" });
   await tick();

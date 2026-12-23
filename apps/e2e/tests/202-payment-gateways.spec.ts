@@ -55,15 +55,16 @@ test("Cashfree (test mode): connect, a one-time product, checkout to the payment
   await expect(buyer.locator("[data-amount]")).toHaveText("INR 750.00");
   await expect(buyer.locator("[data-phone]")).toHaveText("9845012347");
 
-  const [order] = await db`select id, status, provider_ref from orders where sub_account_id = ${subAccountId} and customer->>'email' = ${email}`;
-  expect(order).toMatchObject({ status: "pending", provider_ref: String(order!.id).replace(/-/g, "") });
+  const [order] = await db`select id, status, provider_ref, fallback_ref from orders where sub_account_id = ${subAccountId} and customer->>'email' = ${email}`;
+  // Cashfree's window (its script is blocked here) had its own order; the payment link is the fallback made after it.
+  expect(order).toMatchObject({ status: "pending", provider_ref: expect.stringMatching(/^asr_[0-9a-f]{32}_[0-9a-f]{6}$/), fallback_ref: String(order!.id).replace(/-/g, "") });
 
   // Cashfree's webhook (the payment link was paid), signed with the secret key: a bad signature is refused.
   const body = JSON.stringify({
     type: "PAYMENT_LINK_EVENT",
     version: 1,
     event_time: new Date().toISOString(),
-    data: { link_id: order!.provider_ref, link_status: "PAID", link_amount: "750.00", link_amount_paid: "750.00", order: { order_id: "CFPay_e2e_1", order_amount: "750.00", transaction_status: "SUCCESS" } },
+    data: { link_id: order!.fallback_ref, link_status: "PAID", link_amount: "750.00", link_amount_paid: "750.00", order: { order_id: "CFPay_e2e_1", order_amount: "750.00", transaction_status: "SUCCESS" } },
   });
   const ts = String(Date.now());
   const headers = (secret: string) => ({ "content-type": "application/json", "x-webhook-timestamp": ts, "x-webhook-signature": createHmac("sha256", secret).update(ts + body).digest("base64") });

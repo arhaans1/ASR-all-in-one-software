@@ -27,7 +27,9 @@ import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors
 import { GST_STATES } from "./gst-states";
 import { isValidGstin } from "./gst";
 import { createCheckout, createRazorpayPlan, createRecurringCheckout, isRecurringProvider, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
-import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
+import { gatewayCredentials, paymentWebhookUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
+import { checkoutBrand, fallbackUrl, resumePopup, retryRef, startPayment, type PopupRequest } from "./payment-popups";
+import type { CheckoutPopup } from "./payment-provider-base";
 import { formatMoney } from "./payments";
 import type { EmailPresentation } from "./email-layout";
 import { appOrigin } from "./trigger-links";
@@ -1118,39 +1120,55 @@ type CheckoutRow = {
  * the database marks the document paid (and makes the paid invoice for an estimate or contract). Returns where to go.
  */
 export async function startDocumentPayment(service: UserTx, token: string, origin: string, f: typeof fetch = fetch): Promise<string> {
+  return (await startDocumentCheckout(service, token, origin, {}, f)).url;
+}
+
+/** The same for our own page, which can open the gateway's window (`popup`; docs/PAYMENTS.md "Checkout pop-ups"). */
+export async function startDocumentCheckout(
+  service: UserTx,
+  token: string,
+  origin: string,
+  opts: { popup?: boolean } = {},
+  f: typeof fetch = fetch,
+): Promise<{ url: string; orderId?: string; popup?: CheckoutPopup | null }> {
   const id = verifyDocumentToken(token);
   if (!id) throw new UserFacingError("This link isn't valid.");
   const [r] = await service.execute<CheckoutRow>(sql`select * from app.document_checkout(${id})`);
   if (!r) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
-  if (r.pending_url) return r.pending_url;
   const base = origin.replace(/\/+$/, "");
-  if (r.recurring) return startDocumentSubscription(service, r, token, base, f);
+  if (r.recurring) return { url: r.pending_url ?? (await startDocumentSubscription(service, r, token, base, f)) };
+  const request = async (orderId: string): Promise<PopupRequest> => ({
+    orderId,
+    amount: r.amount,
+    currency: r.currency,
+    productName: r.label,
+    description: null,
+    customer: r.customer,
+    returnUrl: `${base}/pay/return?order=${orderId}`,
+    cancelUrl: `${base}/doc/${token}`,
+    notifyUrl: paymentWebhookUrl(base, r.provider, r.sub_account_id),
+    startUrl: payuStartUrl(base, orderId),
+    ...popupUrls(base, orderId),
+    brand: await checkoutBrand(service, r.sub_account_id),
+  });
+  const creds = await gatewayCredentials(service, r.sub_account_id, r);
+  if (r.pending_url) {
+    if (!opts.popup || !r.pending_order_id) return { url: r.pending_url };
+    const [o] = await service.execute<{ provider_ref: string }>(sql`select provider_ref from app.get_order(${r.pending_order_id}::uuid)`);
+    const popup = o ? await resumePopup(creds, await retryRef(service, creds, r.pending_order_id, o.provider_ref, f), await request(r.pending_order_id), f).catch(() => null) : null;
+    return { url: r.pending_url, orderId: r.pending_order_id, popup };
+  }
   const orderId = randomUUID();
   let result;
   try {
-    result = await createCheckout(
-      await gatewayCredentials(service, r.sub_account_id, r),
-      {
-        orderId,
-        amount: r.amount,
-        currency: r.currency,
-        productName: r.label,
-        description: null,
-        customer: r.customer,
-        returnUrl: `${base}/pay/return?order=${orderId}`,
-        cancelUrl: `${base}/doc/${token}`,
-        notifyUrl: paymentWebhookUrl(base, r.provider, r.sub_account_id),
-        startUrl: payuStartUrl(base, orderId),
-      },
-      f,
-    );
+    result = await startPayment(creds, await request(orderId), { popup: opts.popup === true, fallback: fallbackUrl(base, orderId) }, f);
   } catch (error) {
     if (error instanceof ProviderError) throw new UserFacingError(`Payment couldn't start: ${error.message}`);
     console.error("payment provider unreachable", error);
     throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
   }
   await service.execute(sql`select app.create_document_order(${orderId}, ${id}, ${r.provider}, ${result.providerRef}, ${result.url})`);
-  return result.url;
+  return { url: result.url, orderId, popup: result.popup };
 }
 
 /**

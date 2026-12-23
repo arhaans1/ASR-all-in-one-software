@@ -81,6 +81,8 @@ export * from "./calendar-event-title";
 export * from "./appointment-booking";
 export * from "./appointment-view";
 export * from "./payment-providers";
+export * from "./payment-popups";
+export * from "./order-payments";
 export * from "./payments";
 export * from "./payment-options";
 export * from "./payment-records";

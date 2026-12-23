@@ -383,7 +383,7 @@ Calendar → Settings has two optional settings for what a visitor sees once boo
   bookings go straight there instead of the confirmation (the Meta Schedule event still fires first).
   When the booking widget is embedded on another site, the whole window goes there if the site
   allows it, otherwise the frame does. Moving a booking through the manage link never redirects.
-- Paid bookings ignore it: the visitor goes to the payment page, then to the product's own page
+- Paid bookings ignore it: the visitor pays in the gateway's window on the booking page, then goes to the product's own page
   after paying (Payments → product → redirect), or the booking's manage page.
 - MCP connector: `redirect_url` on `create_calendar` / `update_calendar` (`null` turns it off).
 - Database: `calendars.redirect_url`, https only and up to 500 characters
@@ -410,7 +410,7 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
   with them: booking.js's `<meta name="asr-next-step" data-asr-own>` adds `asr_c` on the account's other address too,
   `/api/book` checks the account's domains with `isAccountPage`, and a details form on the booking page still stays put
   when it points at the next step on either address (`formSkipsBooking`).
-- Paid bookings go to the payment page, then **to the funnel's next step once paid** (with `?asr_ty=` for the Purchase
+- Paid bookings open the payment window on the page (docs/PAYMENTS.md "Checkout pop-ups"), then go **to the funnel's next step once paid** (with `?asr_ty=` for the Purchase
   event). The booking API keeps the next step on the booking (`appointments.after_url`: a link on the site they booked
   on or on one of the account's active site domains, `paidBookingNextUrl`; checked again by
   `app.appointment_set_after_url`, migrations 0917 and 1438), and `/pay/return` reads it with `app.appointment_after`

@@ -244,3 +244,14 @@ describe("Stripe: one click", () => {
     expect(await orderRow(main)).toMatchObject({ status: "paid" });
   });
 });
+
+describe("offers in the gateway's own window (docs/PAYMENTS.md \"Checkout pop-ups\")", () => {
+  it("yes to an upsell opens Razorpay's window for the offer's price, with the buyer filled in", async () => {
+    const p = fakeProviders();
+    const f = (async (url: string, init?: RequestInit) => (url.endsWith("/v1/orders") ? Response.json({ id: "order_offer1", status: "created" }) : p.f(url, init))) as unknown as typeof fetch;
+    const main = await paidMain(ticket, p);
+    const r = await visitor((tx) => acceptOffer(tx, offerToken(main, "upsell"), ORIGIN, f, { popup: true }));
+    expect(r).toMatchObject({ popup: { gateway: "razorpay", options: { order_id: "order_offer1", amount: 99900, description: "VIP recordings", prefill: { name: "Asha Iyer", email: "asha@buyer.test", contact: "+919876543210" } } } });
+    expect((await offerOrder(main, "upsell"))!.providerRef).toBe("order_offer1");
+  });
+});

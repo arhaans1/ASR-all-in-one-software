@@ -2,6 +2,7 @@ import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { pushAppointment } from "./calendar-sync";
 import { UserFacingError } from "./errors";
+import type { CheckoutPopup } from "./payment-provider-base";
 import { startCheckout } from "./payments";
 import type { TrackingValues } from "./tracking";
 
@@ -24,7 +25,7 @@ export async function bookingPrice(service: UserTx, calendarId: string): Promise
  * Starts the checkout for a held booking and ties the order to it. If the provider can't be reached, the slot is freed
  * straight away and the visitor sees why.
  */
-export async function startBookingCheckout(
+export async function startBookingPayment(
   service: Service,
   input: {
     appointmentId: string;
@@ -33,20 +34,28 @@ export async function startBookingCheckout(
     origin: string;
     cancelUrl: string;
     tracking?: TrackingValues;
+    /** The visitor's page can open the gateway's own window (docs/PAYMENTS.md "Checkout pop-ups"). */
+    popup?: boolean;
   },
   f: typeof fetch = fetch,
-): Promise<string> {
+): Promise<{ orderId: string; url: string; popup: CheckoutPopup | null }> {
   try {
     return await service(async (tx) => {
-      const { orderId, url } = await startCheckout(tx, input.productId, { ...input.customer, cancelUrl: input.cancelUrl, tracking: input.tracking }, input.origin, f);
+      const started = await startCheckout(tx, input.productId, { ...input.customer, cancelUrl: input.cancelUrl, tracking: input.tracking, popup: input.popup }, input.origin, f);
+      const { orderId, url } = started;
       const [linked] = await tx.execute<{ ok: boolean }>(sql`select app.link_booking_order(${input.appointmentId}, ${orderId}) as ok`);
       if (!linked?.ok) throw new UserFacingError("That time isn't held for you any more. Please pick it again.");
-      return url;
+      return { orderId, url, popup: "popup" in started ? started.popup : null };
     });
   } catch (error) {
     await service((tx) => tx.execute(sql`select app.cancel_booking_hold(${input.appointmentId})`)).catch((e) => console.error("booking hold not released", e));
     throw error;
   }
+}
+
+/** The same, for callers that can only follow a link: the gateway's payment page. */
+export async function startBookingCheckout(service: Service, input: Omit<Parameters<typeof startBookingPayment>[1], "popup">, f: typeof fetch = fetch): Promise<string> {
+  return (await startBookingPayment(service, input, f)).url;
 }
 
 /** The booking a paid order confirmed (null when the order isn't a paid booking). */

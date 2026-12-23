@@ -19,6 +19,7 @@ import {
   runDocumentEmails,
   saveBillingSettings,
   saveTaxProfile,
+  startDocumentCheckout,
   startDocumentPayment,
   type TransportFactory,
 } from "../src";
@@ -176,5 +177,25 @@ describe("paying a document online", () => {
     await expect(as((tx) => tx.execute(sql`select * from app.documents_email_due(5)`))).rejects.toThrow();
     await expect(as((tx) => tx.execute(sql`select app.document_mark_emailed(${d!.id})`))).rejects.toThrow();
     await expect(as((tx) => tx.execute(sql`select app.document_paid_invoice(${d!.id})`))).rejects.toThrow();
+  });
+});
+
+describe("the gateway's own window", () => {
+  it("opens in Razorpay's window, and pressing Pay again opens the same payment", async () => {
+    const id = await as((tx) => createDocument(tx, scope(), { kind: "invoice", contactId, lines, paymentLink: true }));
+    const token = tokenOf(await as((tx) => publishDocument(tx, subAccountId, id, ORIGIN)));
+    let made = 0;
+    const f = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/orders")) return Response.json({ id: `order_doc${++made}`, status: "created" });
+      if (/v1\/orders\/order_doc\d+$/.test(url)) return Response.json({ id: "order_doc1", status: "created", amount: 5_900_000 });
+      if (/v1\/orders\/order_doc\d+\/payments$/.test(url)) return Response.json({ items: [] });
+      return fakeRzp(url, init);
+    }) as unknown as typeof fetch;
+    const open = () => service((tx) => startDocumentCheckout(tx, token, ORIGIN, { popup: true }, f));
+    const first = await open();
+    expect(first).toMatchObject({ popup: { gateway: "razorpay", options: { order_id: "order_doc1", amount: 5_900_000, name: "ASR Media", prefill: { name: "Ravi Kumar", email: "ravi@client.test", contact: "+919811111111" } } } });
+    const second = await open();
+    expect(second).toMatchObject({ orderId: first.orderId, popup: { options: { order_id: "order_doc1" } } });
+    expect(made).toBe(1);
   });
 });

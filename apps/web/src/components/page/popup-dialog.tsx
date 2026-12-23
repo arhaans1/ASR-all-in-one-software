@@ -8,7 +8,8 @@ import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useRef, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { GATEWAY_WINDOW_EVENT } from "@/lib/checkout-popup";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
@@ -115,12 +116,24 @@ export function PopupDialog({
   // The title in the form theme's heading font (docs/FORMS.md "Design").
   const titleFont = look?.headingFont ? { fontFamily: fontStack(look.headingFont) } : undefined;
 
+  // While a gateway's payment window is open over the order form, this pop-up lets go of the keyboard, clicks and scrolling
+  // (they belong to that window) but stays on the page with everything the buyer filled in.
+  const [paying, setPaying] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => setPaying((e as CustomEvent<{ open?: boolean }>).detail?.open === true);
+    window.addEventListener(GATEWAY_WINDOW_EVENT, on);
+    return () => window.removeEventListener(GATEWAY_WINDOW_EVENT, on);
+  }, []);
+  const held = open && paying;
+
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-      <DialogPrimitive.Portal>
+    <DialogPrimitive.Root open={open && !paying} onOpenChange={(next) => (held ? undefined : setOpen(next))}>
+      <DialogPrimitive.Portal forceMount={held || undefined}>
+        {held ? <div className="fixed inset-0 z-[60] bg-black/50" /> : null}
         <DialogPrimitive.Overlay className={cn("fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] animate-in", corner && "sm:bg-transparent sm:backdrop-blur-none")} />
         <DialogPrimitive.Content
           ref={fitRef}
+          forceMount={held || undefined}
           data-own-scrollbars=""
           aria-describedby={popup.subheading ? "popup-sub" : undefined}
           onOpenAutoFocus={(e) => {

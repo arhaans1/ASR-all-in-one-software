@@ -85,9 +85,21 @@ On each product row you also have **Duplicate** (a copy with its own checkout li
 
 ### What buyers see at checkout
 
-The checkout page asks for **Your name**, **Email** and **Phone**, shows the order bump tick-box and the coupon box when they apply, and a pay button such as "Pay ₹4,999.00" or "Subscribe for ₹999.00 / month". The buyer pays on Razorpay's or Stripe's own page. When the payment is confirmed they see your thank-you message or are sent to your redirect.
+The checkout page asks for **Your name**, **Email** and **Phone**, shows the order bump tick-box and the coupon box when they apply, and a pay button such as "Pay ₹4,999.00" or "Subscribe for ₹999.00 / month". The payment opens in your gateway's own window on top of the page, with their name, email and phone already filled in (Stripe fills in the email). When the payment is confirmed they see your thank-you message or are sent to your redirect.
 
 The price always comes from your product, never from the buyer's browser. A payment only counts once the provider confirms it.
+
+If they close the window or the payment fails, they stay on your checkout with everything filled in and can try again. If the window can't open on their phone or browser, they go to the gateway's payment page instead. Payment links you already sent keep working.
+
+### Set up the payment window
+
+Open **Connect Gateway**, choose **Manage** on your gateway and read **Payment window on your page**. What to change there:
+
+- **Razorpay**: in Account & Settings › Webhooks, tick `order.paid` and `payment.captured`, and keep `payment_link.paid` ticked. For live payments, add every address your checkout is on (also your own domain) under Business website details.
+- **Stripe**: add your **publishable key** (`pk_…`) in **Manage** › **Replace keys**. Without it, buyers go to Stripe's own page.
+- **Cashfree**: for live payments, add every domain your checkout is on under Developers › Whitelisting.
+- **PayU**: if buyers keep going to PayU's own page, ask PayU to turn on Bolt for your merchant key.
+- **Instamojo**: nothing to change.
 
 When a payment is confirmed:
 
@@ -118,7 +130,7 @@ Offers shown after a one-time product is paid, before its thank-you page.
 How it works for the buyer:
 
 - With **Stripe**, "Yes" charges the card they just used in one click. If the card needs extra checks or is declined, a normal Stripe checkout opens instead.
-- With **Razorpay**, a checkout opens with their name, email and phone filled in.
+- With **Razorpay**, its payment window opens with their name, email and phone filled in.
 - "No thanks" shows the downsell, or goes to the thank-you page.
 - An offer can be taken for two hours after the main payment, and each offer can only be bought once per order.
 - Offers aren't shown after purchases made from the member portal.

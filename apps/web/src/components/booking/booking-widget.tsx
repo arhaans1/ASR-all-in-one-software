@@ -11,6 +11,7 @@ import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, D
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { autoEventName, browserTracking, firePixelEvent, identifyVisitor } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
+import { canReopen, GATEWAY_NAMES, pay, payMessage, paymentPageHref, type StartedPayment } from "../../lib/checkout-popup";
 import { cn } from "../ui/cn";
 import { TimeZonePicker, zoneLabel } from "./time-zone-picker";
 import { useViewerTimeZone } from "./viewer-time-zone";
@@ -263,6 +264,9 @@ export function BookingWidget({
   }, [preview, moving, calendar.bookingQuestions]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A paid booking: its payment, opened again when the visitor closed the window, and the gateway's page instead. */
+  const payment = useRef<{ key: string; at: number; p: StartedPayment } | null>(null);
+  const [payPage, setPayPage] = useState<{ href: string; name: string } | null>(null);
   const [done, setDone] = useState<Date | null>(null);
   const [manageUrl, setManageUrl] = useState<string | null>(null);
   const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
@@ -319,6 +323,18 @@ export function BookingWidget({
     );
   }
 
+  /** Opens the payment; closed or failed, the visitor is back here with everything filled in. */
+  const payNow = async (next: { key: string; at: number; p: StartedPayment }) => {
+    payment.current = next;
+    setPayPage(null);
+    setBusy(true);
+    const outcome = await pay(next.p, { color });
+    if (outcome === "leaving") return;
+    setBusy(false);
+    setError(payMessage(outcome));
+    if (next.p.popup) setPayPage({ href: paymentPageHref(next.p), name: GATEWAY_NAMES[next.p.popup.gateway] });
+  };
+
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (preview || !slot) return;
@@ -326,8 +342,12 @@ export function BookingWidget({
     const answers = Object.fromEntries((calendar.bookingQuestions ?? []).map((q) => [q.id, String(fd.get(`q_${q.id}`) ?? "")]));
     // On a funnel page: its next step on this address. Paid bookings go there once paid (kept on the booking).
     const nextStep = !reschedule && calendar.nextStepUrl && /^https?:\/\//.test(calendar.nextStepUrl) ? onThisAddress(calendar.nextStepUrl) : null;
-    setBusy(true);
     setError(null);
+    // Back from a closed payment window with nothing changed: the same booking (its slot is still held) and the same payment.
+    const bookingKey = JSON.stringify([slot.toISOString(), calendar.durationMinutes, chosenHost?.id, ...["name", "email", "phone", "notes"].map((k) => fd.get(k)), answers]);
+    const last = payment.current;
+    if (last && last.key === bookingKey && Date.now() - last.at < 25 * 60_000 && canReopen(last.p)) return void payNow(last);
+    setBusy(true);
     try {
       const tracking = browserTracking();
       // In a frame on one of our pages: the page's own visit (its ad click, Meta cookies and address) is the one that counts.
@@ -337,9 +357,9 @@ export function BookingWidget({
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep, ...(knownToken ? { contact_token: knownToken } : {}) }),
+        body: JSON.stringify({ popup: true, startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep, ...(knownToken ? { contact_token: knownToken } : {}) }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string; am?: unknown; ak?: unknown };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string; payment?: StartedPayment; am?: unknown; ak?: unknown };
       if (res.ok) onBooked?.();
       // Advanced matching: the Pixel's Schedule (and later events) carry the same person as the server's (docs/FUNNELS.md "Meta events").
       if (res.ok) identifyVisitor(body.am, body.ak);
@@ -350,7 +370,8 @@ export function BookingWidget({
           return;
         }
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
-        window.location.href = body.checkoutUrl; // the slot is held while they pay
+        // The slot is held while they pay, in the gateway's window on this page (or on its payment page).
+        await payNow({ key: bookingKey, at: Date.now(), p: body.payment ?? { url: body.checkoutUrl } });
         return;
       }
       // In a frame on a funnel step: the page sends the Pixel event (this event id, like the server's Schedule) and goes
@@ -563,6 +584,13 @@ export function BookingWidget({
         ))}
         <label className="block text-sm font-medium">Anything we should know?<textarea name="notes" rows={3} className={cn(inputCls, "mt-1.5")} /></label>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
+        {error && payPage ? (
+          <p className="text-sm">
+            <a href={payPage.href} className="font-medium underline underline-offset-2 opacity-80">
+              Window not working? Pay on {payPage.name}&apos;s page
+            </a>
+          </p>
+        ) : null}
         {/* Always in reach on a phone: it stays at the bottom of the screen while the questions scroll. */}
         <div className="sticky bottom-0 z-10 -mx-1 px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" style={{ background: "linear-gradient(to top, var(--bk-solid) 75%, transparent)" }}>
           <button type="submit" disabled={busy} className="asr-bk-btn inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold shadow-sm disabled:opacity-60">

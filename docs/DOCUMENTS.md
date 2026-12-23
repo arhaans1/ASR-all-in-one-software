@@ -135,7 +135,7 @@ transfers stay the norm; turn on **Show bank details** too to offer both). A con
 - The client sees **Pay ₹X online** once an invoice is sent, an estimate is accepted or a contract signed, as long as
   it isn't paid or void and the account has connected Razorpay (or Stripe) in Payments settings. The payment goes to
   the account's own Razorpay, so the fees are theirs.
-- Pressing it makes a Razorpay payment link for the document's total (an order with `document_id`, no product).
+- Pressing it opens the gateway's window (docs/PAYMENTS.md "Checkout pop-ups"; a payment link if it can't) for the document's total (an order with `document_id`, no product).
   Pressing it again within 7 days opens the same link.
 - When Razorpay confirms it (the return page or the webhook, the same as checkout orders), the document is marked
   paid by Razorpay with the payment id as the reference. An invoice turns **Paid**. An estimate or contract gets its
