@@ -98,7 +98,7 @@ export async function PortalShell({
   const mainTab = `${tabClass} @min-[36rem]:shrink-0`;
   const tabIcon = "size-4 shrink-0 @max-[36rem]:hidden";
   const menuLink = (t: (typeof menuTabs)[number]) => ({ href: t.href, target: t.new_tab ? "_blank" : undefined, rel: t.new_tab || t.external ? "noopener noreferrer" : undefined });
-  const phoneTab = "portal-menu-item my-1 flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl transition duration-200";
+  const phoneTab = "portal-menu-item my-1 flex min-h-12 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl transition duration-200";
   const iconButton = "relative flex size-11 items-center justify-center rounded-full text-black/60 transition duration-200 hover:bg-black/[0.05] hover:text-black";
 
   const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} recordings={recordings} apps={apps} growth={growth} />;
@@ -211,7 +211,8 @@ export async function PortalShell({
         </div>
         {/* Phones and tablets: the main tabs at the bottom, above the home bar. */}
         <nav aria-label="Portal" data-portal-bottom-tabs data-portal-menu="top" className="portal-menu-bar fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.07] pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
-          <div className="mx-auto grid max-w-xl grid-cols-5 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+          {/* Columns fit their labels, so "Leaderboard" isn't cut on a 320 px phone. */}
+          <div className="mx-auto grid max-w-xl grid-cols-[repeat(5,auto)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
             {mainTabs.map((t) => {
               const on = t.key === mainTabOf(tab);
               return (

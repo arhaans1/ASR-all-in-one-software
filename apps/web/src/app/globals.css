@@ -638,7 +638,7 @@ main[aria-busy="true"] {
   background-color: var(--m-panel);
 }
 .portal-menu-bar .portal-menu-item {
-  font-size: min(var(--menu-top-phone-size), 3vw); /* "Leaderboard" fits a fifth of a 320 px phone */
+  font-size: var(--menu-top-phone-size);
   line-height: 1.3;
 }
 

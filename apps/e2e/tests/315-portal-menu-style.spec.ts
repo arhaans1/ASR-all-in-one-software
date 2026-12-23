@@ -127,9 +127,17 @@ test("Portal menus: readable by default, styled from the Design tab, and tidy at
     await p.goto(base);
     const tabs = p.locator("[data-portal-bottom-tabs]");
     await expect(tabs).toBeVisible();
-    expect((await tabs.getByRole("link", { name: "Leaderboard" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await p.evaluate(() => document.fonts.ready);
-    expect(await whole(tabs.getByRole("link", { name: "Leaderboard" }).locator(".portal-menu-label")), `${width}: Leaderboard isn't cut`).toBe(true);
+    const tidy = async (font: string) => {
+      for (const name of ["Feed", "Courses", "Events", "Leaderboard"]) {
+        const link = tabs.getByRole("link", { name });
+        const box = (await link.boundingBox())!;
+        expect(Math.min(box.width, box.height), `${width}, ${font}: ${name} is easy to tap`).toBeGreaterThanOrEqual(44);
+        expect(await whole(link.locator(".portal-menu-label")), `${width}, ${font}: ${name} isn't cut`).toBe(true);
+      }
+      expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    };
+    await tidy("Montserrat");
     await p.screenshot({ path: `${SHOTS}/${width}.png` });
     await p.locator("[data-portal-header]").getByRole("button", { name: "Open menu" }).click();
     const drawer = p.locator("#portal-drawer");
@@ -138,6 +146,9 @@ test("Portal menus: readable by default, styled from the Design tab, and tidy at
     expect(await drawer.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await p.screenshot({ path: `${SHOTS}/${width}-drawer.png`, animations: "disabled" });
+    // A wide fallback font, as before the theme's font has loaded.
+    await p.addStyleTag({ content: ".portal-menu-bar .portal-menu-item { font-family: monospace !important }" });
+    await tidy("fallback");
     await phone.close();
   }
 

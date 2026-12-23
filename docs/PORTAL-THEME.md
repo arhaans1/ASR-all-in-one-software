@@ -61,8 +61,8 @@ The **left menu** (Feed and its channels, Messages, Members, groups, links; the 
 - **Contrast** (`checkMenuContrast`): the text on its background (or the page, or the top bar, when there's none) and
   the highlighted text on its highlight, 4.5:1. A warning, not a block. A background image can't be checked.
 - **Layout**: labels are cut with an ellipsis (the full name on hover). The top menu stays on one line: on a narrow bar
-  the menu tabs move under More, then the padding and the icons go. Phone tabs use 10–12 px (the size less 4, a
-  little less on a 320 px phone), whatever is set.
+  the menu tabs move under More, then the padding and the icons go. Phone tabs use 10–12 px (the size less 4),
+  whatever is set, in columns that fit their labels.
 
 It's drawn by the `.portal-menu-…` rules in `globals.css` from the variables `--menu-left-…` / `--menu-top-…`
 (`menuCssVars`); the Design tab's preview uses the same rules. Never give a menu item its own colour or size.

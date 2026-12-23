@@ -357,7 +357,7 @@ function ThemePreview({ theme }: { theme: PortalThemeSpec }) {
             </div>
           </div>
         </div>
-        <div data-portal-menu="top" className="portal-menu-bar grid grid-cols-5 border-t" style={{ borderColor: c.border }}>
+        <div data-portal-menu="top" className="portal-menu-bar grid grid-cols-[repeat(5,auto)] border-t" style={{ borderColor: c.border }}>
           {["Feed", "Courses", "Events", "Leaderboard", "More"].map((t) => (
             <span key={t} aria-current={t === "Feed" ? "page" : undefined} className="portal-menu-item my-1 flex min-h-9 min-w-0 items-center justify-center rounded-xl">
               <span className="portal-menu-label max-w-full truncate">{t}</span>

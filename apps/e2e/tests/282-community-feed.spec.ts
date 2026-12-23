@@ -123,11 +123,17 @@ test("Community feed v2: tags, reactions, comments with mentions, saved posts, r
   await d.goto(`${base}/community/${s.general}/p/${s.glaze}`);
   await expect(d.locator("[data-post-page]")).toBeVisible();
   const box = d.getByRole("textbox", { name: "Write a comment" });
-  await box.fill("Gorgeous colour @Mee");
   const people = d.getByRole("listbox", { name: "People to mention" });
-  await expect(people.getByRole("option", { name: /Meera Iyer/ })).toBeVisible();
+  // Typed again if the page wasn't interactive yet (what was typed before that is lost).
+  await expect(async () => {
+    await box.fill("");
+    await box.fill("Gorgeous colour @Mee");
+    await expect(people.getByRole("option", { name: /Meera Iyer/ })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   await people.getByRole("option", { name: /Meera Iyer/ }).click();
   await expect(box).toHaveValue(/@Meera Iyer /);
+  // Picking a name puts the caret after it in the next frame: letters typed before that would land out of order.
+  await box.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await box.pressSequentially("how thick did you apply it?");
   await d.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(d.getByText("how thick did you apply it?")).toBeVisible();
