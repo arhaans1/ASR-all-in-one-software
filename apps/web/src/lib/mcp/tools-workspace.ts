@@ -114,7 +114,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       "funnel_type: one of the agency's types (list_agency_funnel_types; the old project_template values VSL, Webinar and CAM still work); a managed client account without one gets the agency's first type. " +
       "A managed client account gets its project launched from the funnel type straight away (\"<Type> Funnel\", in Onboarding, with its tasks, managed by you); " +
       "the funnel type and project are skipped when the account has no Projects module. " +
-      "onboarding_lock: locked keeps the client on the Onboarding tab until onboarding is complete (managed client accounts). " +
+      "onboarding_lock: locked keeps the client on the Onboarding tab, Team Chat and the Library until onboarding is complete (managed client accounts). " +
       "owner_email (and owner_name) invites the account's owner as Account owner and emails them the invitation; the link is returned too. " +
       "plan_id puts the account on one of the agency's client plans (list_client_plans), template_id starts it from a template (list_templates).",
     {

@@ -1490,14 +1490,14 @@ call runs as you; the database checks the role again.
 
 ## Onboarding lock
 
-A managed client account can keep its client's own logins on the Onboarding tab until onboarding is complete
+A managed client account can keep its client's own logins on the Onboarding tab, Team Chat and the Library until onboarding is complete
 (docs/ONBOARDING-REVAMP.md "Onboarding lock"). While it's locked, a client's own connector sees Client onboarding only
 (the database refuses the rest); the agency team always sees everything.
 
 | Tool | What it does |
 |---|---|
 | `get_onboarding_lock` | `lock` (`open` or `locked`), whether the account can be locked (`lockable`: managed client accounts), `lockedForClient` and when the client finished onboarding (`onboardingCompletedAt`). |
-| `set_onboarding_lock` | `lock: "locked"` keeps the client on the Onboarding tab (needs "Edit client accounts" or "Create client accounts" at the agency); `lock: "open"` unlocks it by hand (also the team's people who edit projects there). It opens by itself once the client submits the form with every required step done. Ask first. |
+| `set_onboarding_lock` | `lock: "locked"` keeps the client on the Onboarding tab, Team Chat and the Library (needs "Edit client accounts" or "Create client accounts" at the agency); `lock: "open"` unlocks it by hand (also the team's people who edit projects there). It opens by itself once the client submits the form with every required step done. Ask first. |
 | `get_onboarding_video` | An agency's onboarding video (`videoUrl`, null for none): it plays over the app the first time a client of a locked account signs in, with "Continue to onboarding" under it. Also `posterUrl` (the still before a video file plays) and `posterShown` (only video files show it), and whether client delivery is set up. |
 | `set_onboarding_video` | Sets it (`video_url`: a YouTube, Vimeo, Loom or Bunny link, a public Google Drive video, or a Library video's `url` from the agency's own account via `pick_library_media`) or removes it (null or empty). Optional `poster_url`: an https image (e.g. a Library image's `url`) shown before a video file plays; left out keeps it, null or empty removes it (YouTube, Vimeo, Loom and Bunny show their own thumbnail). Needs "Client delivery setup" and client delivery started. |
 

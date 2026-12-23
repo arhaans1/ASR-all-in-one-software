@@ -158,11 +158,12 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
 - **Enforced in the app.** `requireSubAccount` (every page and server action of the account) sends a locked client to
   `/s/<id>/dashboard/onboarding?locked=1` from any other page of the account, with the note "Complete your onboarding
   first to continue." (the proxy's `x-asr-path` names the page; server actions post to their own page). Allowed:
-  the Onboarding tab, its old `/onboarding` address and Team Chat only (`onboardingLockAllows`; Help waits too). Addresses under `/s/<id>/` that
+  the Onboarding tab, its old `/onboarding` address, Team Chat and the Library's page (`/media`, nothing under it) only
+  (`onboardingLockAllows`; Docs, Sheets and Help wait too). Addresses under `/s/<id>/` that
   aren't pages (typos, made-up links such as `/dashboard/contacts`) go through the account's catch-all page
   (`app/s/[subAccountId]/[...rest]`), so a locked client is sent to Onboarding there too; everyone else gets the 404.
-  Each redirect also shows the note as a toast. The sidebar shows Onboarding first and every other item with a lock
-  (the Dashboard not at all, no upgrade prompts); the Dashboard's tab bar shows Onboarding only. The Onboarding tab's
+  Each redirect also shows the note as a toast. The sidebar shows Onboarding first and every other item but Team Chat and the
+  Library with a lock (the Dashboard not at all, no upgrade prompts); the Dashboard's tab bar shows Onboarding only. The Onboarding tab's
   banner always says the app is locked, counts the checklist as "N of M onboarding tasks done" (not the form's
   sections) and lists the agency's link and custom steps to tick, above the form. In the account switcher (top left) the
   client's own people in an account the agency manages show "Client" under its name, locked or not (not Admin or Team
@@ -184,6 +185,14 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
   they can ask the agency about the worksheet. It needs no permission `app.can` would refuse: the Comm Hub's
   functions check the conversation (`app.comm_can_read_conversation`, `app.comm_can_post` via
   `app.can_access_sub_account`), and every other module stays refused.
+- **The Library stays open.** The locked client keeps the Library (`/s/<id>/media`, no lock in the menu) when they can
+  use it (`canUseLibrary`), so they can add logos, coach images, testimonials, case studies, screenshots, audio or any
+  other file before onboarding is complete. The database already allowed it (`app.library_can` takes Client onboarding);
+  nothing else opens. With no folder in the address it opens the template's **02 Client Assets** tab (`system_key`
+  `client_assets`; the first tab when the agency has none or hid it), under a short hint of what to upload. "Generate
+  images", New doc / New sheet, "Open in Docs" and the docs and sheets in the folders are left out while locked, since
+  those pages are. Files added to Logos, Coach Images, Testimonials or Case Studies tick their onboarding steps as
+  always ("Files from the Library"). Tests: `242-onboarding-lock.spec.ts`, `packages/core/test/onboarding-lock.test.ts`.
 - **Team Chat coachmark.** While the account is locked for them, the menu's Team Chat item is highlighted
   (`NavItem.highlight`: a soft brand background, a ring and a dot) and `TeamChatCoachmark`
   (`components/shell/team-chat-coachmark.tsx`) points at it: a pulsing ring around the item and a brand-coloured

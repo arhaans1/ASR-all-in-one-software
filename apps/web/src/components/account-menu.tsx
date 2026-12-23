@@ -80,7 +80,7 @@ export function OnboardingLockField({ id, defaultValue = "open" }: { id?: string
         <option value="locked">Lock app until onboarding is complete</option>
       </SelectField>
       <p className="mt-1 text-xs text-muted">
-        Locked: the client&apos;s own logins only see the Onboarding tab until they finish it; then the whole app opens. Your team always sees everything. Managed client accounts only.
+        Locked: the client&apos;s own logins only see Onboarding, Team Chat and the Library until they finish onboarding; then the whole app opens. Your team always sees everything. Managed client accounts only.
       </p>
     </div>
   );

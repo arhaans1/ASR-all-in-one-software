@@ -65,13 +65,13 @@ export function OnboardingLockNote({ checklist, onTick, video }: { checklist: On
   );
 }
 
-/** The team's view of a locked account: the client is held on this tab; open it by hand if needed. */
+/** The team's view of a locked account: the client is held on this tab, Team Chat and the Library; open it by hand if needed. */
 export function TeamLockBanner({ unlock }: { unlock: ((state: ActionState, form: FormData) => Promise<ActionState>) | null }) {
   return (
     <div role="status" data-testid="team-lock-banner" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-ink">
       <Lock className="size-4 shrink-0 text-warning" aria-hidden />
       <span className="min-w-0 flex-1">
-        The app is locked for your client until onboarding is complete: they only see this Onboarding tab. It opens by itself once they submit the form with every required step done.
+        The app is locked for your client until onboarding is complete: they only see Onboarding, Team Chat and the Library (to add their files). It opens by itself once they submit the form with every required step done.
       </span>
       {unlock ? (
         <ActionForm action={unlock} successMessage="Unlocked: your client has the whole app now">

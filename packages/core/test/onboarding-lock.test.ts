@@ -22,10 +22,10 @@ import {
 
 describe("onboarding lock: which pages a locked client may open", () => {
   const sub = "11111111-2222-4333-8444-555555555555";
-  it("lets the Onboarding tab, its old address and Team Chat through, and nothing else of the account (Help waits too)", () => {
-    for (const ok of [`/s/${sub}/dashboard/onboarding`, `/s/${sub}/dashboard/onboarding?locked=1`, `/s/${sub}/onboarding`, `/s/${sub}/team-chat`, `/s/${sub}/team-chat?topic=x`, `/api/library/upload`, "/account", `/s/other/contacts`])
+  it("lets the Onboarding tab, its old address, Team Chat and the Library through, and nothing else of the account (Help waits too)", () => {
+    for (const ok of [`/s/${sub}/dashboard/onboarding`, `/s/${sub}/dashboard/onboarding?locked=1`, `/s/${sub}/onboarding`, `/s/${sub}/team-chat`, `/s/${sub}/team-chat?topic=x`, `/s/${sub}/media`, `/s/${sub}/media/`, `/s/${sub}/media?f=${sub}`, `/s/${sub}/media?archived=1`, `/api/library/upload`, "/account", `/s/other/contacts`])
       expect(onboardingLockAllows(ok, sub), ok).toBe(true);
-    for (const no of [`/s/${sub}`, `/s/${sub}/`, `/s/${sub}/dashboard`, `/s/${sub}/dashboard/project`, `/s/${sub}/contacts`, `/s/${sub}/media`, `/s/${sub}/profile`, `/s/${sub}/help`, `/s/${sub}/help/articles/x`, `/s/${sub}/dashboard/onboardingx`, `/s/${sub}/dashboard/contacts`, `/s/${sub}/team-chatx`])
+    for (const no of [`/s/${sub}`, `/s/${sub}/`, `/s/${sub}/dashboard`, `/s/${sub}/dashboard/project`, `/s/${sub}/contacts`, `/s/${sub}/media/x`, `/s/${sub}/mediax`, `/s/${sub}/docs`, `/s/${sub}/docs/x`, `/s/${sub}/sheets`, `/s/${sub}/sheets/x`, `/s/${sub}/project-studio`, `/s/${sub}/profile`, `/s/${sub}/help`, `/s/${sub}/help/articles/x`, `/s/${sub}/dashboard/onboardingx`, `/s/${sub}/dashboard/contacts`, `/s/${sub}/team-chatx`])
       expect(onboardingLockAllows(no, sub), no).toBe(false);
     expect(onboardingLockHref(sub)).toBe(`/s/${sub}/dashboard/onboarding?locked=1`);
   });

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  CLIENT_ASSETS_KEY,
   archiveMedia,
   createAgency,
   createLibraryFolder,
@@ -16,6 +17,8 @@ import {
   intakeUploadKindOf,
   libraryDocPath,
   listIntakeUploads,
+  libraryView,
+  listLibraryFilesPage,
   listLibraryFolders,
   loadClientWorkspace,
   moveLibraryFiles,
@@ -68,6 +71,22 @@ describe("which Library folders hold onboarding files", () => {
   });
 });
 
+describe("where the Library opens", () => {
+  const f = (id: string, systemKey: string | null, position: number, hidden = false) => ({ id, parentId: null, name: id, systemKey, funnelId: null, position, hidden });
+  const held = { agency: false, responsesTabId: null, startKey: CLIENT_ASSETS_KEY };
+  it("starts a held client in Client Assets, else in the first tab they see", () => {
+    const tabs = [f("ads", "ads", 0), f("assets", "client_assets", 1)];
+    expect(libraryView({}, tabs, held)).toEqual({ kind: "folder", id: "assets" });
+    expect(libraryView({ f: "ads" }, tabs, held)).toEqual({ kind: "folder", id: "ads" });
+    expect(libraryView({ archived: "1" }, tabs, held)).toEqual({ kind: "archived" });
+    expect(libraryView({}, tabs, { ...held, startKey: null })).toEqual({ kind: "folder", id: "ads" });
+    // Hidden from the client, or no such folder, or no template at all.
+    expect(libraryView({}, [tabs[0]!, f("assets", "client_assets", 1, true)], held)).toEqual({ kind: "folder", id: "ads" });
+    expect(libraryView({}, [tabs[0]!], held)).toEqual({ kind: "folder", id: "ads" });
+    expect(libraryView({}, [], held)).toEqual({ kind: "unfiled" });
+  });
+});
+
 let t: TestDb;
 let owner: string;
 let client: string;
@@ -111,6 +130,28 @@ describe("files the team puts straight into the Library (database)", () => {
     expect(ws.locked).toBe(true);
     expect(ws.checklist.filter((c) => !c.done).map((c) => c.key).sort()).toEqual(["upload_images", "upload_logo", "upload_testimonials"]);
     expect(await as(client, (tx) => listIntakeUploads(tx, sub))).toEqual([]);
+  });
+
+  it("lets the held client list, upload into and add folders in Client Assets, while everything else stays refused", async () => {
+    const seen = await as(client, (tx) => listLibraryFolders(tx, sub));
+    const assets = seen.find((f) => f.systemKey === CLIENT_ASSETS_KEY)!;
+    expect(assets).toMatchObject({ parentId: null, name: "02 Client Assets", hidden: false });
+    expect(seen.filter((f) => f.parentId === assets.id).map((f) => f.systemKey)).toEqual(["client_assets/logos", "client_assets/coach_images", "client_assets/testimonials", "client_assets/case_studies"]);
+    // Held: every other module's permission is refused, docs and sheets too.
+    for (const key of ["contacts.view", "conversations.view", "funnels.view", "project_studio.view", "docs.view", "docs.edit", "media.view"]) {
+      expect(await as(client, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can(${sub}::uuid, ${key}) as ok`))[0]!.ok), key).toBe(false);
+    }
+    const inner = await as(client, (tx) => createLibraryFolder(tx, scopeOf(client), { parentId: assets.id, name: "Screenshots" }));
+    expect(inner).toMatchObject({ parentId: assets.id, name: "Screenshots", systemKey: null });
+    const logos = seen.find((f) => f.systemKey === "client_assets/logos")!;
+    const logo = await as(client, (tx) => registerMediaUpload(tx, scopeOf(client), { path: png("brand"), name: "Client logo.png", mime: "image/png", sizeBytes: 2048, folder: "brand", folderId: logos.id }));
+    expect((await as(client, (tx) => listLibraryFilesPage(tx, sub, { folderId: logos.id, archived: false }))).files.map((f) => f.name)).toEqual(["Client logo.png"]);
+    // It ticks the logo step as the client, and doesn't open the account while other steps are left.
+    expect(await as(client, (tx) => syncOnboardingFiles(tx, sub))).toEqual({ ticked: ["upload_logo"], unlocked: false });
+    expect((await as(owner, (tx) => getOnboardingLock(tx, sub)))!.lock).toBe("locked");
+    // Back to how it was, for the tests below.
+    await t.admin.execute(sql`delete from public.media_assets where id = ${logo}::uuid`);
+    await t.admin.execute(sql`update public.project_tasks set done = false where project_id = ${projectId}::uuid and task_key = 'upload_logo'`);
   });
 
   it("lists a logo in Logos and a photo in a folder inside Coach Images for the client, and catches the steps up on the next read", async () => {

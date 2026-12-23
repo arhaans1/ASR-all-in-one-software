@@ -24,7 +24,7 @@ export function onboardingLockTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_onboarding_lock",
-    "Whether a client account is locked until onboarding is complete: lock 'locked' keeps the client's own logins on the Onboarding tab (the agency team always sees everything) " +
+    "Whether a client account is locked until onboarding is complete: lock 'locked' keeps the client's own logins on the Onboarding tab, Team Chat and the Library (the agency team always sees everything) " +
       "until they submit the onboarding form with every required step done; 'open' doesn't. Also when the client finished onboarding. Managed client accounts only (lockable).",
     { sub_account_id: z.uuid().optional() },
     async ({ sub_account_id }) => {

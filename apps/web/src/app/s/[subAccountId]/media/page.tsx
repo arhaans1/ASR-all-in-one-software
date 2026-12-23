@@ -9,7 +9,8 @@ export const metadata = { title: "Library" };
 export default async function LibraryRoute({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<LibrarySearch> }) {
   const { subAccountId } = await params;
   const [ctx, search] = await Promise.all([requireMediaLibrary(subAccountId), searchParams]);
-  const studio = ctx.modules.includes("project_studio");
+  // Project Studio waits while the client is held on onboarding (docs/ONBOARDING-REVAMP.md "Onboarding lock").
+  const studio = ctx.modules.includes("project_studio") && !ctx.onboardingLocked;
   return (
     <>
       <PageHeader
