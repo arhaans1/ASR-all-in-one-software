@@ -58,6 +58,32 @@ export type CommPane = {
 export const CommPaneContext = createContext<CommPane | null>(null);
 export const useCommPane = () => useContext(CommPaneContext);
 
+/**
+ * One message's own box (docs/COMM-HUB.md "How messages look"): its text and files, as wide as they need, so messages
+ * sent one after another by the same person never read as one. `faint`: a deleted message (outline only).
+ */
+export function MessageBubble({ faint, children }: { faint?: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn("w-fit max-w-full min-w-0 rounded-xl border px-2.5 py-1.5 transition-colors sm:px-3", faint ? "border-dashed border-line" : "border-line bg-surface-muted/70 group-hover:border-line-strong")}
+      data-comm-bubble
+    >
+      {children}
+    </div>
+  );
+}
+
+/** When a message with no header of its own was sent: the clock beside its first line, under the sender's picture. */
+export function GutterTime({ at }: { at: string }) {
+  const full = timeOf(at);
+  return (
+    <time dateTime={at} title={full} className="block pt-[7px] text-center text-[10px] leading-[1.4375rem] whitespace-nowrap text-muted tabular-nums" suppressHydrationWarning>
+      <span aria-hidden>{full.replace(/\s*[ap]\.?m\.?$/i, "")}</span>
+      <span className="sr-only">{full}</span>
+    </time>
+  );
+}
+
 const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 
 /** A message's text: line breaks kept, links clickable, @mentions of people in the chat highlighted. */

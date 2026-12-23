@@ -23,7 +23,7 @@ import {
 import { Composer } from "./composer";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
-import { CommPaneContext, dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
+import { CommPaneContext, dayKey, dayLabel, GutterTime, MessageBubble, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -451,14 +451,15 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   const isReplyShown = !!m.parentId;
   return (
     <article
-      className={cn("group relative flex min-w-0 gap-2.5 rounded-lg px-2 transition-colors hover:bg-surface-muted/60 [@media(hover:none)]:pr-16", grouped ? "py-0.5" : "pt-2 pb-0.5", m.pending && "opacity-60")}
+      className={cn("group relative flex min-w-0 gap-2 rounded-lg py-0.5 sm:gap-2.5 sm:px-2 [@media(hover:none)]:pr-16", !grouped && "pt-2", m.pending && "opacity-60")}
       data-message-id={m.id}
+      data-grouped={grouped || undefined}
       aria-busy={m.pending || undefined}
     >
-      <div className="w-8 shrink-0">{grouped ? null : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
+      <div className="w-8 shrink-0">{grouped ? (m.pending ? null : <GutterTime at={m.createdAt} />) : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
       <div className="min-w-0 flex-1">
         {grouped ? null : (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <div className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-2">
             <PersonMenu person={person} conv={conv} me={me} label={name}><span className="min-w-0 text-sm font-semibold break-words text-ink hover:underline">{name}</span></PersonMenu>
             {person?.label ? <span className={cn("min-w-0 text-xs break-words", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
             {m.pending ? <span className="text-xs text-subtle">Sending…</span> : <time dateTime={m.createdAt} className="min-w-0 shrink-0 text-xs whitespace-nowrap text-subtle">{timeOf(m.createdAt)}</time>}
@@ -466,7 +467,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
         )}
         {isReplyShown ? <p className="text-xs text-muted">replied in a thread</p> : null}
         {m.deleted ? (
-          <p className="text-sm text-subtle italic">This message was deleted.</p>
+          <MessageBubble faint><p className="text-sm text-muted italic">This message was deleted.</p></MessageBubble>
         ) : editing ? (
           <form
             className="space-y-2"
@@ -482,13 +483,13 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
             </div>
           </form>
         ) : (
-          <>
+          <MessageBubble>
             {m.body ? <MessageText body={m.body} people={people} me={me} /> : null}
-            {m.editedAt ? <span className="text-xs text-subtle">(edited)</span> : null}
+            {m.editedAt ? <span className="text-xs text-muted">(edited)</span> : null}
             <MessageFiles files={m.files} />
             {m.pendingFiles ? <p className="text-xs text-subtle">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
             {m.pending && grouped ? <p className="text-xs text-subtle">Sending…</p> : null}
-          </>
+          </MessageBubble>
         )}
         {m.movedFromName ? <p className="mt-0.5 text-xs text-subtle">Moved from #{m.movedFromName}</p> : null}
         {!m.parentId && m.replyCount ? (

@@ -676,3 +676,5 @@ main[aria-busy="true"] {
 
 /* Client Hub: a message opened from a ticket's "View chat message" (?m=) lights up for a moment. */
 .comm-flash { background-color: color-mix(in oklab, var(--color-warning) 18%, transparent); }
+/* The message's own bubble lets the highlight through. */
+.comm-flash [data-comm-bubble] { background-color: transparent; border-color: color-mix(in oklab, var(--color-warning) 60%, transparent); }

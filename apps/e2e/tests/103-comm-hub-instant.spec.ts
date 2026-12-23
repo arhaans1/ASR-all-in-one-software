@@ -36,6 +36,14 @@ test("Client Hub: messages, thread replies and deletes show at once on a slow se
   const order = await list.locator("article").allInnerTexts();
   expect(order.findIndex((t) => t.includes("Quick one"))).toBeLessThan(order.findIndex((t) => t.includes("And another")));
 
+  // Sent one after another by one person: one header, but each message has its own bubble with a gap, and its own time.
+  await expect(quick).not.toHaveAttribute("data-grouped");
+  await expect(another).toHaveAttribute("data-grouped", "true");
+  await expect(another.locator("time")).toBeVisible();
+  const [first, second] = [await quick.locator("[data-comm-bubble]").boundingBox(), await another.locator("[data-comm-bubble]").boundingBox()];
+  expect(second!.y - (first!.y + first!.height)).toBeGreaterThanOrEqual(3);
+  await expect(another.locator("[data-comm-bubble]")).toHaveCSS("border-top-width", "1px");
+
   // A thread reply shows at once in the thread.
   await quick.hover();
   await quick.getByRole("button", { name: "Reply in thread" }).click();

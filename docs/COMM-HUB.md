@@ -99,6 +99,18 @@ permission still lets a role use the project actions).
   next can be typed meanwhile. Delete shows "This message was deleted." at once (`patchMessage`) and puts the message
   back with an error if the server refuses. e2e 103.
 
+## How messages look
+
+Every chat (client chats, the client's own Team Chat, Internal Team, groups, DMs) and the thread panel draw messages with
+the same `MessageRow` (`chat-pane.tsx`), so they look alike everywhere.
+
+- **One bubble per message** (`MessageBubble` in `message-parts.tsx`): a light fill and hairline border around that
+  message's text and files, only as wide as they need. A deleted message is a dashed outline. The reply count and the
+  ticket, meeting and callback cards sit under the bubble; while a message is being edited its box takes the full width.
+- **Grouping**: messages by the same person within 5 minutes of the one before (same day, not thread replies) show the
+  picture and name once. Each later one has its own bubble, 4px apart, and its time in the gutter beside its first line
+  (`GutterTime`: `10:45`; the full `10:45 pm` on hover and for screen readers). Thread replies always have the header.
+
 ## Messages and files
 
 All writes go through SECURITY DEFINER functions (`app.comm_post_message`, `comm_edit_message`,
