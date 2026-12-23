@@ -10,7 +10,7 @@ import {
 } from "@asr/core/comm-webhooks-client";
 import { KeyRound, Pencil, Plus, Send, Trash2, Webhook } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useOptimistic, useState, useTransition, type FormEvent } from "react";
 import { CopyLink } from "@/components/copy-link";
 import { Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Input, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
@@ -74,10 +74,12 @@ function When({ at }: { at: string }) {
 function WebhookRow({ agencyId, webhook: w, clients, onEdit, onSecret }: { agencyId: string; webhook: CommWebhook; clients: Client[]; onEdit: () => void; onSecret: (secret: string) => void }) {
   const router = useRouter();
   const [busy, start] = useTransition();
+  const [on, setOn] = useOptimistic(w.enabled); // the switch moves at once; back if it's refused
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   /** Runs one action; its error (or `done`'s words) shows under the row. */
-  const act = <T,>(run: () => Promise<{ ok: true; data: T } | { ok?: false; error: string }>, done?: (data: T) => { ok: boolean; text: string } | null) =>
+  const act = <T,>(run: () => Promise<{ ok: true; data: T } | { ok?: false; error: string }>, done?: (data: T) => { ok: boolean; text: string } | null, first?: () => void) =>
     start(async () => {
+      first?.();
       setNote(null);
       const r = await run();
       setNote("error" in r ? { ok: false, text: r.error } : (done?.(r.data) ?? null));
@@ -102,9 +104,9 @@ function WebhookRow({ agencyId, webhook: w, clients, onEdit, onSecret }: { agenc
             {w.lastDeliveredAt ? <> · Last sent <When at={w.lastDeliveredAt} />: <span className={failed ? "text-danger" : undefined}>{w.lastError ?? `HTTP ${w.lastStatusCode}`}</span></> : null}
           </p>
         </div>
-        <Checkbox label="On" aria-label={`${w.name} on`} checked={w.enabled} disabled={busy} onChange={(e) => {
+        <Checkbox label="On" aria-label={`${w.name} on`} checked={on} disabled={busy} onChange={(e) => {
           const enabled = e.currentTarget.checked;
-          act(() => updateWebhookAction(agencyId, w.id, { enabled }));
+          act(() => updateWebhookAction(agencyId, w.id, { enabled }), undefined, () => setOn(enabled));
         }} />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
