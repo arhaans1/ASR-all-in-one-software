@@ -68,6 +68,8 @@ export const pages = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("pages_created_by_idx").on(t.createdBy),
     index("pages_website_idx").on(t.websiteId),
     foreignKey({
       name: "pages_sub_account_fk",

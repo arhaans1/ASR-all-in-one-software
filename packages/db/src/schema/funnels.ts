@@ -87,6 +87,8 @@ export const funnelSteps = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("funnel_steps_sub_account_idx").on(t.subAccountId),
     foreignKey({ name: "funnel_steps_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "funnel_steps_funnel_fk", columns: [t.funnelId, t.subAccountId], foreignColumns: [funnels.id, funnels.subAccountId] }).onDelete("cascade"),
     unique("funnel_steps_key").on(t.funnelId, t.key),

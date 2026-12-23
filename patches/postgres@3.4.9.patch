@@ -1,5 +1,5 @@
 diff --git a/cf/src/connection.js b/cf/src/connection.js
-index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..a3b0feefa8dbbe3be0dd239d675b461e2d9b3cc3 100644
+index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..77e115c3725429ed08bb6a4831cac43f3d73c84f 100644
 --- a/cf/src/connection.js
 +++ b/cf/src/connection.js
 @@ -223,6 +223,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
@@ -46,7 +46,33 @@ index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..a3b0feefa8dbbe3be0dd239d675b461e
        statementId = Math.random().toString(36).slice(2)
        statementCount = 1
        lifeTimer.start()
-@@ -537,6 +556,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -449,8 +468,23 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     socket.removeAllListeners()
+     socket = null
+ 
+-    if (initial)
+-      return reconnect()
++    // ASR: a server that closes the connection before the sign-in finishes (a pooler that is full or restarting) made
++    // this reconnect at once, forever: the query never settled and a busy pooler got hundreds of new connections a
++    // second. Now it tries twice more, waiting longer each time, then the query fails like any other lost connection.
++    if (initial) {
++      const lost = Errors.connection('CONNECTION_CLOSED', options, socket)
++      query && queryError(query, lost)
++      query = errorResponse = null
++      closedTime = performance.now()
++      options.shared.retries++
++      delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
++      initial.closes = (initial.closes || 0) + 1
++      if (initial.closes < 3 && !terminated)
++        return reconnect()
++
++      errored(lost)
++      return onclose(connection, lost)
++    }
+ 
+     !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
+     closedTime = performance.now()
+@@ -537,6 +571,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
    function ReadyForQuery(x) {
      if (query) {
        if (errorResponse) {
@@ -54,7 +80,22 @@ index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..a3b0feefa8dbbe3be0dd239d675b461e
          query.retried
            ? errored(query.retried)
            : query.prepared && retryRoutines.has(errorResponse.routine)
-@@ -632,6 +652,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -562,8 +597,12 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       }
+ 
+       if (needsTypes) {
+-        initial.reserve && (initial = null)
+-        return fetchArrayTypes()
++        const reserve = initial.reserve ? initial : null
++        reserve && (initial = null)
++        // ASR: this query is the driver's own, so nobody awaits it: when it failed (the pooler had no connection to give)
++        // the rejection was unhandled, which ends a server function. The query that opened the connection is rejected
++        // by errored() or tried again by closed(); the types are read again on the next connection.
++        return fetchArrayTypes().catch(err => reserve && reserve.reject(err))
+       }
+ 
+       initial && !initial.reserve && execute(initial)
+@@ -632,6 +671,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
        !query.statement.types[i] && (query.statement.types[i] = x.readUInt32BE(7 + i * 4))
  
      query.prepare && (statements[query.signature] = query.statement)
@@ -62,7 +103,7 @@ index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..a3b0feefa8dbbe3be0dd239d675b461e
      query.describeFirst && !query.onlyDescribe && (write(prepared(query)), query.describeFirst = false)
    }
  
-@@ -778,6 +799,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -778,6 +818,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
        order by b.oid
      `], [], execute)
      types.forEach(({ oid, typarray }) => addArrayType(oid, typarray))
@@ -71,7 +112,7 @@ index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..a3b0feefa8dbbe3be0dd239d675b461e
  
    function addArrayType(oid, typarray) {
 diff --git a/cjs/src/connection.js b/cjs/src/connection.js
-index 07f6716702ac888215c86ad6e0071aaf55ae519c..7092ac61377e9a7636fe7932136f81b482a9719e 100644
+index 07f6716702ac888215c86ad6e0071aaf55ae519c..b0ca360d8eba8dd130a2ef4846c96f10009e4aa8 100644
 --- a/cjs/src/connection.js
 +++ b/cjs/src/connection.js
 @@ -221,6 +221,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
@@ -118,7 +159,33 @@ index 07f6716702ac888215c86ad6e0071aaf55ae519c..7092ac61377e9a7636fe7932136f81b4
        statementId = Math.random().toString(36).slice(2)
        statementCount = 1
        lifeTimer.start()
-@@ -535,6 +554,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -447,8 +466,23 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     socket.removeAllListeners()
+     socket = null
+ 
+-    if (initial)
+-      return reconnect()
++    // ASR: a server that closes the connection before the sign-in finishes (a pooler that is full or restarting) made
++    // this reconnect at once, forever: the query never settled and a busy pooler got hundreds of new connections a
++    // second. Now it tries twice more, waiting longer each time, then the query fails like any other lost connection.
++    if (initial) {
++      const lost = Errors.connection('CONNECTION_CLOSED', options, socket)
++      query && queryError(query, lost)
++      query = errorResponse = null
++      closedTime = performance.now()
++      options.shared.retries++
++      delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
++      initial.closes = (initial.closes || 0) + 1
++      if (initial.closes < 3 && !terminated)
++        return reconnect()
++
++      errored(lost)
++      return onclose(connection, lost)
++    }
+ 
+     !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
+     closedTime = performance.now()
+@@ -535,6 +569,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
    function ReadyForQuery(x) {
      if (query) {
        if (errorResponse) {
@@ -126,7 +193,22 @@ index 07f6716702ac888215c86ad6e0071aaf55ae519c..7092ac61377e9a7636fe7932136f81b4
          query.retried
            ? errored(query.retried)
            : query.prepared && retryRoutines.has(errorResponse.routine)
-@@ -630,6 +650,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -560,8 +595,12 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       }
+ 
+       if (needsTypes) {
+-        initial.reserve && (initial = null)
+-        return fetchArrayTypes()
++        const reserve = initial.reserve ? initial : null
++        reserve && (initial = null)
++        // ASR: this query is the driver's own, so nobody awaits it: when it failed (the pooler had no connection to give)
++        // the rejection was unhandled, which ends a server function. The query that opened the connection is rejected
++        // by errored() or tried again by closed(); the types are read again on the next connection.
++        return fetchArrayTypes().catch(err => reserve && reserve.reject(err))
+       }
+ 
+       initial && !initial.reserve && execute(initial)
+@@ -630,6 +669,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
        !query.statement.types[i] && (query.statement.types[i] = x.readUInt32BE(7 + i * 4))
  
      query.prepare && (statements[query.signature] = query.statement)
@@ -134,7 +216,7 @@ index 07f6716702ac888215c86ad6e0071aaf55ae519c..7092ac61377e9a7636fe7932136f81b4
      query.describeFirst && !query.onlyDescribe && (write(prepared(query)), query.describeFirst = false)
    }
  
-@@ -776,6 +797,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -776,6 +816,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
        order by b.oid
      `], [], execute)
      types.forEach(({ oid, typarray }) => addArrayType(oid, typarray))
@@ -143,7 +225,7 @@ index 07f6716702ac888215c86ad6e0071aaf55ae519c..7092ac61377e9a7636fe7932136f81b4
  
    function addArrayType(oid, typarray) {
 diff --git a/src/connection.js b/src/connection.js
-index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..6446dd392207e3608e8560defb4567c2c99b89fa 100644
+index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..16018fc4c2aa9ff4fd30d524ae2fe8b309da7b35 100644
 --- a/src/connection.js
 +++ b/src/connection.js
 @@ -221,6 +221,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
@@ -190,7 +272,33 @@ index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..6446dd392207e3608e8560defb4567c2
        statementId = Math.random().toString(36).slice(2)
        statementCount = 1
        lifeTimer.start()
-@@ -535,6 +554,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -447,8 +466,23 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     socket.removeAllListeners()
+     socket = null
+ 
+-    if (initial)
+-      return reconnect()
++    // ASR: a server that closes the connection before the sign-in finishes (a pooler that is full or restarting) made
++    // this reconnect at once, forever: the query never settled and a busy pooler got hundreds of new connections a
++    // second. Now it tries twice more, waiting longer each time, then the query fails like any other lost connection.
++    if (initial) {
++      const lost = Errors.connection('CONNECTION_CLOSED', options, socket)
++      query && queryError(query, lost)
++      query = errorResponse = null
++      closedTime = performance.now()
++      options.shared.retries++
++      delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
++      initial.closes = (initial.closes || 0) + 1
++      if (initial.closes < 3 && !terminated)
++        return reconnect()
++
++      errored(lost)
++      return onclose(connection, lost)
++    }
+ 
+     !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
+     closedTime = performance.now()
+@@ -535,6 +569,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
    function ReadyForQuery(x) {
      if (query) {
        if (errorResponse) {
@@ -198,7 +306,22 @@ index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..6446dd392207e3608e8560defb4567c2
          query.retried
            ? errored(query.retried)
            : query.prepared && retryRoutines.has(errorResponse.routine)
-@@ -630,6 +650,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -560,8 +595,12 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       }
+ 
+       if (needsTypes) {
+-        initial.reserve && (initial = null)
+-        return fetchArrayTypes()
++        const reserve = initial.reserve ? initial : null
++        reserve && (initial = null)
++        // ASR: this query is the driver's own, so nobody awaits it: when it failed (the pooler had no connection to give)
++        // the rejection was unhandled, which ends a server function. The query that opened the connection is rejected
++        // by errored() or tried again by closed(); the types are read again on the next connection.
++        return fetchArrayTypes().catch(err => reserve && reserve.reject(err))
+       }
+ 
+       initial && !initial.reserve && execute(initial)
+@@ -630,6 +669,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
        !query.statement.types[i] && (query.statement.types[i] = x.readUInt32BE(7 + i * 4))
  
      query.prepare && (statements[query.signature] = query.statement)
@@ -206,7 +329,7 @@ index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..6446dd392207e3608e8560defb4567c2
      query.describeFirst && !query.onlyDescribe && (write(prepared(query)), query.describeFirst = false)
    }
  
-@@ -776,6 +797,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -776,6 +816,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
        order by b.oid
      `], [], execute)
      types.forEach(({ oid, typarray }) => addArrayType(oid, typarray))

@@ -56,7 +56,7 @@ Each answer is parsed with `parseClarityInsights` and saved by `app.clarity_sync
 
 The numbers are refreshed in three ways:
 
-- The jobs tick reads up to 3 due accounts per run (`runClaritySync`).
+- Every 15 minutes the jobs tick reads up to 20 due accounts (`runClaritySync`).
 - Opening the Clarity tab reads a stale account once the page is sent.
 - **Refresh** reads on demand, subject to the cooldown above.
 

@@ -2,6 +2,7 @@ export * from "./errors";
 export * from "./modules";
 export * from "./tenancy";
 export * from "./db-warm";
+export * from "./tick-schedule";
 export * from "./account-lifecycle";
 export * from "./contacts";
 export * from "./contact-ai";

@@ -118,6 +118,9 @@ export const communityMemberTiers = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_member_tiers_contact_fk_idx").on(t.contactId),
+    index("community_member_tiers_sub_account_idx").on(t.subAccountId),
     subFk("community_member_tiers_sub_account_fk", t),
     foreignKey({ name: "community_member_tiers_tier_fk", columns: [t.tierId, t.portalId], foreignColumns: [communityTiers.id, communityTiers.portalId] }).onDelete("cascade"),
     foreignKey({ name: "community_member_tiers_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),

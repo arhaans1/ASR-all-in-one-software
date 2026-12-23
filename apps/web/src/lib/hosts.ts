@@ -19,14 +19,19 @@ export function requestHost(headers: Headers) {
 
 /**
  * The client account whose verified domain this host is (null on the app's own addresses and unknown hosts).
- * Cached briefly per instance: the domain list rarely changes.
+ * Cached briefly per instance: the domain list rarely changes. A lookup that fails isn't remembered.
  */
 const clientDomainCache = new Map<string, { subAccountId: string | null; expires: number }>();
 export async function clientDomainAccount(host: string): Promise<string | null> {
   if (isAppHost(host) || isPagesHost(host)) return null;
   const hit = clientDomainCache.get(host);
   if (hit && hit.expires > Date.now()) return hit.subAccountId;
-  const site = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host)).catch(() => null);
+  let site: Awaited<ReturnType<typeof resolveDomain>>;
+  try {
+    site = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host));
+  } catch {
+    return null;
+  }
   if (clientDomainCache.size > 5000) clientDomainCache.clear();
   clientDomainCache.set(host, { subAccountId: site?.subAccountId ?? null, expires: Date.now() + 60_000 });
   return site?.subAccountId ?? null;

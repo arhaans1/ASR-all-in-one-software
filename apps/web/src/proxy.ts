@@ -7,12 +7,14 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
 import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_ID_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
+import { isBotProbe } from "@/lib/bot-probe";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { pagesHostEmbed, pagesHostResponse } from "@/lib/pages-host";
 import { isPagesHost } from "@/lib/pages-origin";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { getClaimsFast } from "@/lib/supabase/jwks";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
+import { withDeadline } from "@/lib/with-deadline";
 import { authErrorKind } from "./lib/auth-error";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
@@ -131,27 +133,49 @@ function cachedRewrite(request: NextRequest, pathname: string, visit: PageVisit)
   return res;
 }
 
+/** A visitor doesn't wait longer than this for one lookup (a full pooler keeps a query waiting 15 seconds and more). */
+const LOOKUP_MS = 5000;
+
 /**
  * A per-instance memo of a database lookup, for `ms`, so busy pages don't hit the database on every request. A lookup that
  * fails (the database busy or unreachable) answers `fallback` and isn't remembered: the next visit asks again, instead of
  * every visit on this instance getting the fallback (a 404, say) for the memo's whole lifetime.
  */
-async function remembered<T>(cache: Map<string, { value: T; expires: number }>, key: string, ms: number, max: number, fallback: T, lookup: () => Promise<T>): Promise<T> {
+async function remembered<T>(cache: Map<string, { value: T; expires: number }>, key: string, ms: number, max: number, fallback: T | (() => never), lookup: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
   let value: T;
   try {
-    value = await lookup();
+    value = await withDeadline(lookup(), LOOKUP_MS);
   } catch {
-    return fallback;
+    return typeof fallback === "function" ? (fallback as () => never)() : fallback;
   }
   if (cache.size > max) cache.clear();
   cache.set(key, { value, expires: Date.now() + ms });
   return value;
 }
 
-const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
-const lookupDomain = (host: string) => remembered(domainCache, host, 60_000, 1000, null, () => withAnon(getDatabase(), (tx) => resolveDomain(tx, host)));
+type Site = Awaited<ReturnType<typeof resolveDomain>>;
+class DomainUnknown extends Error {}
+const domainCache = new Map<string, { value: Site; expires: number }>();
+/**
+ * The account a host belongs to. From its home page's edge-cached answer (siteRoute: every address with nothing live on
+ * it, scanners' guesses included, used to cost a database lookup here), else from the database. Throws DomainUnknown
+ * when neither could say.
+ */
+const lookupDomain = (host: string) =>
+  remembered<Site>(domainCache, host, 60_000, 1000, () => { throw new DomainUnknown(); }, async () => {
+    const home = await siteRoute(host, HOME_ROUTE_SLUG);
+    if (home) return home.subAccountId ? { subAccountId: home.subAccountId, homeSlug: home.slug, purpose: home.portal ? "portal" : "site", portalId: home.portal ? (home.portalId ?? home.subAccountId) : null } : null;
+    return withAnon(getDatabase(), (tx) => resolveDomain(tx, host));
+  });
+
+/** A page visit on a host nobody could place for now: the browser tries again by itself, search engines come back later. */
+const busyPage = () =>
+  new NextResponse('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>One moment</title><p style="font-family:system-ui;margin:20vh auto;text-align:center">This page is taking longer than usual. Trying again in a few seconds.</p>', {
+    status: 503,
+    headers: { "content-type": "text/html; charset=utf-8", "retry-after": "5", "cache-control": "no-store" },
+  });
 
 // Website pages (whole HTML documents) are served raw from /site/…; the rest render from sections.
 // Cached briefly: a page that just went live may render once through /p, which frames it.
@@ -250,6 +274,8 @@ const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 export async function proxy(request: NextRequest) {
   // The isolated pages host: public pages and what they embed only, never the app or a client's domain.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
+  // Scanners: answered before the session, the database or a redirect to /login (which they followed, each time a render).
+  if (isBotProbe(request.nextUrl.pathname, isAppHost(host))) return new NextResponse("Not found", { status: 404, headers: { "cache-control": "public, max-age=86400" } });
   if (isPagesHost(host)) return pagesHostResponse(request, host) ?? pagesHostEmbed(request, await answer(request));
   return answer(request);
 }
@@ -290,7 +316,14 @@ async function answer(request: NextRequest) {
         return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
       }
     }
-    const site = notClientDomain ? null : await lookupDomain(host);
+    let site: Site = null;
+    try {
+      if (!notClientDomain) site = await lookupDomain(host);
+    } catch {
+      // Not known whose this is. The app's own addresses (signing in on an agency's domain) go on; a page visit gets a
+      // short "try again" instead of the app's sign-in page on a client's website.
+      if (!/^\/(?:login|auth|api|_next)(?:\/|$)/.test(path)) return busyPage();
+    }
     const portal = site?.purpose === "portal" ? portalRewrite(request, site.subAccountId, site.portalId ?? site.subAccountId) : null;
     if (portal) return portal;
     if (site && site.purpose !== "portal") {
@@ -384,7 +417,7 @@ async function answer(request: NextRequest) {
       return NextResponse.rewrite(url, { request: { headers } });
     };
     if (!isAppHost(host)) {
-      const site = await lookupDomain(host);
+      const site = await lookupDomain(host).catch(() => null);
       if (site?.purpose === "portal" && (site.portalId ?? site.subAccountId) === key) {
         headers.set(PORTAL_HEADER, key);
         headers.set(PORTAL_ID_HEADER, key);

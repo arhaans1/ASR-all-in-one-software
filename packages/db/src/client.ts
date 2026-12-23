@@ -48,6 +48,9 @@ export function idleTimeout(env: string | undefined = process.env.DB_IDLE_TIMEOU
   return Number.isFinite(n) && n >= 5 && n <= 600 ? n : DEFAULT_IDLE_TIMEOUT;
 }
 
+/** Seconds a new connection may take to sign in (postgres.js waits 30 by default; a page's visitor doesn't). */
+export const CONNECT_TIMEOUT = 10;
+
 /** `keepAlive`: seconds of silence before the system checks that the other end is still there; `connectTimeout`: seconds. */
 export type DatabaseOptions = { max?: number; keepAlive?: number; connectTimeout?: number; idleTimeout?: number };
 
@@ -59,7 +62,7 @@ export function createDatabase(url: string, options: DatabaseOptions = {}): Data
     max: options.max ?? poolMax(),
     idle_timeout: options.idleTimeout ?? idleTimeout(),
     ...(options.keepAlive ? { keep_alive: options.keepAlive } : {}),
-    ...(options.connectTimeout ? { connect_timeout: options.connectTimeout } : {}),
+    connect_timeout: options.connectTimeout ?? CONNECT_TIMEOUT,
   });
   return drizzle(client);
 }
@@ -76,6 +79,72 @@ export function getDatabase(): Database {
   return globalForDb.__asrDb;
 }
 
+/** Limits the database itself keeps for one transaction (milliseconds): a statement, waiting for a lock, and silence from us. */
+export type TxLimits = { statementMs: number; lockMs?: number; idleMs: number };
+
+const limitMs = (env: string | undefined, fallback: number) => {
+  const n = Number.parseInt(env ?? "", 10);
+  return Number.isFinite(n) && n >= 1000 && n <= 120_000 ? n : fallback;
+};
+
+/**
+ * How long one statement may run, and how long a transaction may sit idle, for each kind of request. The database's own
+ * limit is 2 minutes for a statement and none for an idle transaction, and Supabase's per-role limits only apply to a
+ * login, not to a role assumed inside a transaction. So one slow page held one of the pooler's few server connections
+ * long after its visitor had gone, and a server function that was stopped mid-transaction could hold it for good
+ * (docs/ARCHITECTURE.md "Time limits"). DB_STATEMENT_TIMEOUT_MS, DB_ANON_STATEMENT_TIMEOUT_MS,
+ * DB_SERVICE_STATEMENT_TIMEOUT_MS and DB_IDLE_TX_TIMEOUT_MS (1000-120000) change them.
+ */
+export function defaultLimits(kind: "user" | "anon" | "service", env: Record<string, string | undefined> = process.env): TxLimits {
+  const idleMs = limitMs(env.DB_IDLE_TX_TIMEOUT_MS, 60_000);
+  if (kind === "anon") return { statementMs: limitMs(env.DB_ANON_STATEMENT_TIMEOUT_MS, 10_000), idleMs };
+  if (kind === "service") return { statementMs: limitMs(env.DB_SERVICE_STATEMENT_TIMEOUT_MS, 55_000), idleMs };
+  return { statementMs: limitMs(env.DB_STATEMENT_TIMEOUT_MS, 30_000), idleMs };
+}
+
+/** The limits as more columns of the statement that sets the role: no round trip of their own, gone with the transaction. */
+function limitColumns(limits: TxLimits) {
+  const set = (name: string, ms: number) => sql.raw(`, set_config('${name}', '${Math.round(ms)}', true)`);
+  return sql`${set("statement_timeout", limits.statementMs)}${set("idle_in_transaction_session_timeout", limits.idleMs)}${limits.lockMs === undefined ? sql`` : set("lock_timeout", limits.lockMs)}`;
+}
+
+const BUSY_CODES = new Set([
+  // postgres.js: the connection couldn't be made, or was lost.
+  "CONNECT_TIMEOUT", "CONNECTION_CLOSED", "CONNECTION_ENDED", "CONNECTION_DESTROYED", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE",
+  // Postgres: too many connections, shutting down or starting up, and a statement or idle transaction over its limit.
+  "53300", "57P01", "57P02", "57P03", "57014", "25P03",
+]);
+// Supabase's pooler reports its own trouble as XX000 with one of these in the message.
+const BUSY_MESSAGE = /ECHECKOUTTIMEOUT|EMAXCONN|unable to check ?out connection|max clients? (?:connections? )?reached|authentication did not complete/i;
+
+/**
+ * Whether an error means the database is busy or out of reach for now (the pooler had no connection to give, the
+ * connection was lost, a statement ran over its limit), not that the request was wrong. Trying again later may work, so
+ * a route answers it with 503. Looks through `cause`: Drizzle wraps the driver's error.
+ */
+export function isDatabaseBusy(error: unknown): boolean {
+  for (let e = error, depth = 0; e && typeof e === "object" && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    const { code, message } = e as { code?: unknown; message?: unknown };
+    if (typeof code === "string" && BUSY_CODES.has(code)) return true;
+    // Drizzle's own message quotes the query and its values, so only the driver's error is read for words.
+    if (typeof message === "string" && !message.startsWith("Failed query") && BUSY_MESSAGE.test(message)) return true;
+  }
+  return false;
+}
+
+/** What a page's error screen gets to know about a busy database (Next passes an error's `digest`, never its message). */
+export const DATABASE_BUSY_DIGEST = "DATABASE_BUSY";
+
+/** A transaction whose "database busy" failures carry DATABASE_BUSY_DIGEST. */
+async function begin<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  try {
+    return await db.transaction(fn);
+  } catch (error) {
+    if (isDatabaseBusy(error) && Object.isExtensible(error)) (error as { digest?: string }).digest ??= DATABASE_BUSY_DIGEST;
+    throw error;
+  }
+}
+
 /**
  * Run queries as a signed-in user, with Postgres row-level security enforced.
  *
@@ -86,14 +155,14 @@ export function getDatabase(): Database {
  */
 export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: UserTx) => Promise<T>): Promise<T> {
   if (!claims.sub) throw new Error("withUser: claims.sub is required");
-  return db.transaction(async (tx) => {
+  return begin(db, async (tx) => {
     // One statement (one round trip fewer): set_config('role', ..., true) is the same as SET LOCAL ROLE.
     // request.jwt.claim.sub holds the same id as the claims' "sub". auth.uid() reads it first, so it no longer parses the
     // claims JSON on every call. Row-level security calls auth.uid() for every row it checks, so this made each row
     // cost about twice as much. Nothing a person can call changes the claims inside this transaction: the one function
     // that does is app.resolve_api_token, which only anon can run (withAnon). packages/db/test/claim-sub.test.ts checks this.
     await tx.execute(
-      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('request.jwt.claim.sub', ${claims.sub}, true), set_config('role', 'authenticated', true)`,
+      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('request.jwt.claim.sub', ${claims.sub}, true), set_config('role', 'authenticated', true)${limitColumns(defaultLimits("user"))}`,
     );
     // An impersonated request only runs while its session is live (checked in the database).
     if (claims.imp) await tx.execute(sql`select app.assert_impersonation()`);
@@ -106,15 +175,12 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
  * published content through SECURITY DEFINER functions granted to anon. No tables are readable.
  */
 export async function withAnon<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
+  return begin(db, async (tx) => {
     // One statement, as in withUser (set_config('role', ..., true) is SET LOCAL ROLE).
-    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true)`);
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true)${limitColumns(defaultLimits("anon"))}`);
     return fn(tx);
   });
 }
-
-/** Limits the database itself keeps for one transaction (milliseconds): a statement, waiting for a lock, and silence from us. */
-export type TxLimits = { statementMs: number; lockMs: number; idleMs: number };
 
 /**
  * Run trusted server-side steps as `app_service`: reading a client's encrypted payment keys,
@@ -122,13 +188,9 @@ export type TxLimits = { statementMs: number; lockMs: number; idleMs: number };
  * check. Never call it with unverified input deciding what changes. No tables are readable.
  */
 export async function withService<T>(db: Database, fn: (tx: UserTx) => Promise<T>, limits?: TxLimits): Promise<T> {
-  // In the same statement, for this transaction only.
-  const kept = limits
-    ? sql`, set_config('statement_timeout', ${String(limits.statementMs)}, true), set_config('lock_timeout', ${String(limits.lockMs)}, true), set_config('idle_in_transaction_session_timeout', ${String(limits.idleMs)}, true)`
-    : sql``;
-  return db.transaction(async (tx) => {
+  return begin(db, async (tx) => {
     // One statement, as in withUser. Assuming app_service is still checked the same way: only logins granted it can.
-    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)${kept}`);
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)${limitColumns(limits ?? defaultLimits("service"))}`);
     return fn(tx);
   });
 }
@@ -142,8 +204,8 @@ const ROLLED_BACK = Symbol("rolled back");
 export async function withServiceRolledBack<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
   let out: { value: T } | undefined;
   try {
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)`);
+    await begin(db, async (tx) => {
+      await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)${limitColumns(defaultLimits("service"))}`);
       out = { value: await fn(tx) };
       throw ROLLED_BACK;
     });

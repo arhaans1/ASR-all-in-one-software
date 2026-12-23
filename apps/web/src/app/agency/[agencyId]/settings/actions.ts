@@ -21,6 +21,7 @@ import {
   UserFacingError,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import { purgeAppDomainBrands } from "@/lib/app-domain";
 import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, assertAgencySection } from "@/lib/session";
@@ -35,6 +36,7 @@ async function requireOwner(agencyId: string) {
 }
 
 function refresh(agencyId: string) {
+  purgeAppDomainBrands();
   // Branding shows on every page of the agency and its client accounts.
   revalidatePath("/", "layout");
   revalidatePath(`/agency/${agencyId}/settings`);

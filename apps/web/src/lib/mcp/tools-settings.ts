@@ -20,6 +20,7 @@ import {
 } from "@asr/core";
 import { emailLogoPreview } from "@asr/core/email-footer";
 import { z } from "zod";
+import { purgeAppDomainBrands } from "@/lib/app-domain";
 import type { McpCtx, ToolFn } from "./context";
 
 /**
@@ -148,6 +149,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
       const now = agencySettings(before.agency);
       if (name !== undefined || primary_color !== undefined) {
         await ctx.as((tx) => updateAgencySettings(tx, agency_id, { name: name ?? now.name, primaryColor: primary_color ?? now.primaryColor }));
+        purgeAppDomainBrands();
       }
       if (meta_business_id !== undefined || welcome_video_url !== undefined || meta_instructions !== undefined || meta_video_url !== undefined) {
         await ctx.as((tx) =>
@@ -171,6 +173,7 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
       const before = await agency(agency_id);
       if (before.role !== "owner" && before.role !== "platform_admin") throw new UserFacingError("Only agency owners can change these settings.");
       await ctx.as((tx) => setAgencyLogo(tx, agency_id, url, variant));
+      purgeAppDomainBrands();
       return agencySettings((await agency(agency_id)).agency);
     },
   );

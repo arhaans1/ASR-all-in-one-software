@@ -58,6 +58,9 @@ export const driveImportJobs = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("drive_import_jobs_created_by_idx").on(t.createdBy),
+    index("drive_import_jobs_folder_idx").on(t.folderId),
     foreignKey({ name: "drive_import_jobs_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "drive_import_jobs_folder_fk", columns: [t.folderId], foreignColumns: [mediaFolders.id] }).onDelete("set null"),
     check("drive_import_jobs_status_check", sql`${t.status} in (${list(DRIVE_JOB_STATUSES)})`),
@@ -100,6 +103,9 @@ export const driveImportItems = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("drive_import_items_sub_account_idx").on(t.subAccountId),
+    index("drive_import_items_media_asset_idx").on(t.mediaAssetId),
     foreignKey({ name: "drive_import_items_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("drive_import_items_status_check", sql`${t.status} in (${list(DRIVE_ITEM_STATUSES)})`),
     uniqueIndex("drive_import_items_file_key").on(t.jobId, t.driveFileId, t.folderPath),

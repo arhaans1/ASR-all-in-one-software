@@ -87,6 +87,8 @@ export const conversations = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("conversations_assigned_user_idx").on(t.assignedUserId),
     foreignKey({ name: "conversations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "conversations_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
     unique("conversations_contact_key").on(t.contactId),

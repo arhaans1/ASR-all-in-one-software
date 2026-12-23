@@ -84,7 +84,7 @@ Google.
   days (GA4 keeps processing them), then one backfill step of 30 days, back to `GA_BACKFILL_DAYS`. `app.ga_sync_save`
   replaces that range's rows; `app.ga_sync_fail` keeps the error and waits (15 minutes after a quota error, which also
   stops the run; 6 hours when the token or access was refused; 1 hour otherwise). Numbers already saved stay.
-- Run by the jobs tick (`/api/jobs/tick`, up to 3 properties a tick while there's time left) and, stale-while-revalidate,
+- Run by the jobs tick (`/api/jobs/tick`, every 5 minutes, up to 15 properties a tick while there's time left) and, stale-while-revalidate,
   after Reporting → Google Analytics is sent (`refreshGaSync`, `after()`): only for the client account whose link the
   person's own read returned, if its numbers are older than 15 minutes.
 
