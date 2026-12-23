@@ -62,7 +62,7 @@ function wire(f){if(f.__asrB)return;f.__asrB=1;var id=f.getAttribute('data-asr-b
 f.addEventListener('change',function(e){if(e.target&&e.target.name==='duration_minutes')picker(f,id)});
 f.addEventListener('submit',function(e){e.preventDefault();if(f.hasAttribute('data-asr-loading'))return;var v=values(f);
 if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]');if(ns)next=ns.getAttribute('content')}if(next){try{v.next=(A&&A.out(next))||new URL(next,location.href).href}catch(x){}}
-err(f,'');f.setAttribute('data-asr-loading','');
+err(f,'');f.setAttribute('data-asr-loading','');v.popup='page';
 book(id,v).then(function(r){f.removeAttribute('data-asr-loading');
 try{f.dispatchEvent(new CustomEvent('asr:booked',{detail:r}))}catch(x){}
 if(r.checkoutUrl&&/^https?:\\/\\//.test(r.checkoutUrl))return go(r.checkoutUrl);

@@ -110,6 +110,36 @@ export function storedPhone(raw: string): string {
 }
 
 /**
+ * A buyer's number for a payment gateway's pop-up, in full: "+" and the country code once, digits only
+ * ("+919876543210"). Repairs a country code that's there twice ("+91 +91 98765…", "+91919876543210") or a leading 0 after it
+ * ("+91 098765…"). "" when it can't be a phone number, so the gateway asks instead of showing a wrong one.
+ */
+export function gatewayE164(raw: string | null | undefined, country: CountryCode = DEFAULT_COUNTRY): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "";
+  const r = normalizePhone(v, country);
+  if (r.ok) return r.e164;
+  const digits = v.replace(/\D/g, "").replace(/^00/, "");
+  // The country code typed twice: drop the first copy, for the number's own country and the default one.
+  for (const cc of new Set([phoneDial(digits), getCountryCallingCode(country)])) {
+    if (!cc || !digits.startsWith(cc)) continue;
+    let rest = digits;
+    while (rest.startsWith(cc)) {
+      rest = rest.slice(cc.length);
+      const again = normalizePhone(`+${cc}${rest.replace(/^0+/, "")}`, country);
+      if (again.ok) return again.e164;
+    }
+  }
+  return "";
+}
+
+/** The dialling code a string of digits starts with (null: none). */
+function phoneDial(digits: string): string | null {
+  for (const n of [1, 2, 3]) if (getCountries().some((c) => getCountryCallingCode(c) === digits.slice(0, n))) return digits.slice(0, n);
+  return null;
+}
+
+/**
  * A saved number as people read it: "+919876543210" → "+91 98765 43210", "+14155550123" → "+1 415 555 0123".
  * Anything that isn't a valid +country number is shown exactly as saved.
  */

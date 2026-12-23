@@ -1,11 +1,12 @@
 import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runGroupCourseSchedule, runModuleUnlockEmails, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, prunePopupVisits, purgeArchived, purgeOrphanFiles, purgeOrphanR2Files,
-  emptyStorageTrash, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runMetaInsightsSync, runGaSync, runClaritySync, runGoogleAdsInsightsSync, runTeamAlerts, runIntakeAlerts, runPushNotifications, runCommPush, runWebinarReminders, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
+  emptyStorageTrash, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runPaymentChecks, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runMetaInsightsSync, runGaSync, runClaritySync, runGoogleAdsInsightsSync, runTeamAlerts, runIntakeAlerts, runPushNotifications, runCommPush, runWebinarReminders, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
 import { getDatabase, isDatabaseBusy, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
 import { busyAs503 } from "@/lib/database-busy";
 import { deploymentId, kickDeployWarm, purgePublicCache, warmAccountPages } from "@/lib/public-cache";
 import { appUrl } from "@/lib/app-url";
+import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -52,6 +53,8 @@ async function tick(request: Request) {
   // Date reminders (birthdays, renewals…) enroll their contacts first, once a day per workflow.
   if (due("dateTriggers")) await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
   if (due("staleDealTriggers")) await runStaleDealTriggers(run).catch((error) => console.error("stale deal triggers failed", error));
+  // Payments whose buyer closed the tab and no webhook told us: counted before anyone is called an abandoned checkout.
+  await runPaymentChecks(run, inviteOnboardedOwner, { limit: 10, deadline: Date.now() + 12_000 }).catch((error) => console.error("payment checks failed", error instanceof Error ? error.message : "error"));
   if (due("abandonedCheckoutTriggers")) await runAbandonedCheckoutTriggers(run).catch((error) => console.error("abandoned checkout triggers failed", error));
   if (due("invoiceOverdueTriggers")) await runInvoiceOverdueTriggers(run).catch((error) => console.error("invoice overdue triggers failed", error));
   await runTaskDueTriggers(run).catch((error) => console.error("task due triggers failed", error));

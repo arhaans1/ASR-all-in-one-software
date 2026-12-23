@@ -2,6 +2,7 @@
 
 import {
   connectPaymentAccount,
+  saveStripePublishableKey,
   createCoupon,
   createProduct,
   disconnectPaymentAccount,
@@ -47,11 +48,17 @@ export async function connectAccountAction(subAccountId: string, provider: Provi
     const secret = formText(form, "secret");
     const webhookSecret = formText(form, "webhookSecret") || undefined;
     const mode = formText(form, "mode") as "test" | "live";
+    // Only the publishable key was filled in: added to the connected Stripe account, its secret key stays.
+    if (provider === "stripe" && !secret && formText(form, "publicKey")) {
+      await asUser((tx) => saveStripePublishableKey(tx, subAccountId, formText(form, "publicKey")));
+      revalidatePath(`${path(subAccountId)}/gateways`);
+      return { message: "Publishable key saved." };
+    }
     const input =
       provider === "razorpay"
         ? { provider, publicKey: formText(form, "publicKey"), secret, webhookSecret }
         : provider === "stripe"
-          ? { provider, secret, webhookSecret }
+          ? { provider, publicKey: formText(form, "publicKey"), secret, webhookSecret }
           : provider === "instamojo"
             ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret: webhookSecret ?? "" }
             : { provider, mode, publicKey: formText(form, "publicKey"), secret };

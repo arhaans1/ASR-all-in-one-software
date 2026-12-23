@@ -310,8 +310,8 @@ export const orders = pgTable(
     currency: text("currency").notNull(),
     provider: text("provider").notNull(),
     /**
-     * Razorpay payment link id, Stripe checkout session id, PayU transaction id (txnid), Cashfree link id or
-     * Instamojo payment request id.
+     * Razorpay order id (pop-up) or payment link id, Stripe checkout session id, PayU transaction id (txnid), Cashfree
+     * order id (pop-up, "asr_…") or link id, or Instamojo payment request id.
      */
     providerRef: text("provider_ref").notNull(),
     providerPaymentId: text("provider_payment_id"),
@@ -343,6 +343,13 @@ export const orders = pgTable(
     parentOrderId: uuid("parent_order_id"),
     offerStep: text("offer_step"),
     checkoutUrl: text("checkout_url"),
+    /**
+     * The gateway's own payment page made as the fallback of an on-page pop-up (docs/PAYMENTS.md "Checkout pop-ups"):
+     * its reference, so a payment made on either is this order's. Whichever was paid ends up as `providerRef`.
+     */
+    fallbackRef: text("fallback_ref"),
+    /** When the jobs tick last asked the gateway whether this pending order was paid. */
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
     /** Paid online from a proposal, estimate, contract or invoice's page (docs/DOCUMENTS.md); key in the custom migration. */
     documentId: uuid("document_id"),
     /** A client plan paid for an existing client account (see subscriptions.targetSubAccountId). */
@@ -356,6 +363,9 @@ export const orders = pgTable(
     check("orders_offer_check", sql`(${t.parentOrderId} is null) = (${t.offerStep} is null) and (${t.offerStep} is null or ${t.offerStep} in ('upsell', 'downsell'))`),
     foreignKey({ name: "orders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("orders_provider_ref_key").on(t.provider, t.providerRef),
+    uniqueIndex("orders_fallback_ref_key").on(t.provider, t.fallbackRef).where(sql`${t.fallbackRef} is not null`),
+    // The jobs tick's payment checks look at recent pending orders only.
+    index("orders_pending_idx").on(t.createdAt).where(sql`${t.status} = 'pending'`),
     unique("orders_id_sub_account_key").on(t.id, t.subAccountId),
     foreignKey({ name: "orders_subscription_fk", columns: [t.subscriptionId, t.subAccountId], foreignColumns: [subscriptions.id, subscriptions.subAccountId] }),
     index("orders_subscription_idx").on(t.subscriptionId),

@@ -1,4 +1,4 @@
-import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
+import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingPayment, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
@@ -6,6 +6,7 @@ import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
 import { sendBookingMessagesNow } from "@/lib/booking-messages";
 import { corsPreflight, PUBLIC_CORS } from "@/lib/cors";
 import { visitorOrigin } from "@/lib/pages-frame";
+import { startedPayment } from "@/lib/started-payment";
 import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
@@ -98,15 +99,20 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
       // Cancelling on the provider's page comes back to where they booked (this site only).
       const referer = request.headers.get("referer");
       const cancelUrl = referer && referer.startsWith(`${origin}/`) ? referer : `${origin}/book/${calendarId}`;
-      const checkoutUrl = await startBookingCheckout((fn) => withService(db, fn), {
+      // The booking page opens the gateway's window itself (popup: true); booking.js goes to the order's own page, which does
+      // ("page"); anything else gets the gateway's payment page.
+      const popup = body.popup === true || body.popup === "page";
+      const payment = await startBookingPayment((fn) => withService(db, fn), {
         appointmentId,
         productId: price.productId,
         customer: { name, email, phone },
         origin,
         cancelUrl,
         tracking,
+        popup,
       });
-      return Response.json({ ok: true, checkoutUrl, eventId: tracking.event_id, ...(visitor ?? {}) });
+      const started = startedPayment(payment, origin);
+      return Response.json({ ok: true, checkoutUrl: body.popup === "page" ? (started.pageUrl ?? started.url) : started.url, ...(body.popup === true ? { payment: started } : {}), eventId: tracking.event_id, ...(visitor ?? {}) });
     }
     const { manageUrl, meetingUrl } = await finishFreeBooking(appointmentId, origin, tracking);
     // The confirmation email goes out now (with the Meet link made above), not at the next jobs tick.

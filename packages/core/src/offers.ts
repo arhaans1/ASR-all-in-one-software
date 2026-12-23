@@ -2,7 +2,9 @@ import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { UserFacingError } from "./errors";
-import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
+import { gatewayCredentials, paymentWebhookUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
+import { checkoutBrand, fallbackUrl, resumePopup, retryRef, startPayment, type PopupRequest } from "./payment-popups";
+import type { CheckoutPopup } from "./payment-provider-base";
 import {
   checkPaid,
   confirmSavedCardPayment,
@@ -124,7 +126,7 @@ type Secrets = { sub_account_id: string; encrypted_secret: string | null; public
  * provider's checkout. The order is recorded (pending) before any money moves, and is marked paid only
  * on the provider's word.
  */
-export async function acceptOffer(tx: UserTx, token: string, origin: string, f: typeof fetch = fetch): Promise<{ url: string }> {
+export async function acceptOffer(tx: UserTx, token: string, origin: string, f: typeof fetch = fetch, opts: { popup?: boolean } = {}): Promise<{ url: string; orderId?: string; popup?: CheckoutPopup | null }> {
   const v = verifyOfferToken(token);
   if (!v) throw new UserFacingError("This offer link isn't valid.");
   const o = await offerRow(tx, v.orderId, v.step);
@@ -137,14 +139,38 @@ export async function acceptOffer(tx: UserTx, token: string, origin: string, f: 
   const creds: Credentials = await gatewayCredentials(tx, acct.sub_account_id, { provider: o.parent.provider, public_key: acct.public_key, encrypted_secret: acct.encrypted_secret });
   const markPaid = (ref: string, paymentId: string | null) => tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${creds.provider}, ${ref}, ${paymentId})`);
 
+  const request = async (orderId: string): Promise<PopupRequest> => {
+    const c = o.parent.customer;
+    return {
+      orderId,
+      amount: o.offer.amount,
+      currency: o.offer.currency,
+      productName: o.offer.name,
+      description: null,
+      customer: { name: c.name || "Customer", email: c.email || "", phone: c.phone || "" },
+      returnUrl: ret(orderId),
+      cancelUrl: `${origin}/pay/offer/${token}`,
+      notifyUrl: paymentWebhookUrl(origin, creds.provider, o.sub_account_id),
+      startUrl: payuStartUrl(origin, orderId),
+      ...popupUrls(origin, orderId),
+      brand: await checkoutBrand(tx, o.sub_account_id),
+    };
+  };
+
   // Said yes before and left the checkout open: paid since? Else the same checkout page again.
   if (o.existing?.status === "pending") {
-    const res = await checkPaid(creds, o.existing.provider_ref, f).catch(() => null);
-    if (res?.paid) {
-      await markPaid(o.existing.provider_ref, res.paymentId);
+    const [d] = await tx.execute<{ ref: string | null }>(sql`select app.order_payment_details(${o.existing.id}::uuid) ->> 'fallbackRef' as ref`);
+    for (const ref of [o.existing.provider_ref, d?.ref]) {
+      const res = ref ? await checkPaid(creds, ref, f).catch(() => null) : null;
+      if (!ref || !res?.paid) continue;
+      await markPaid(ref, res.paymentId);
       return { url: ret(o.existing.id) };
     }
-    if (o.existing.checkout_url && Date.now() - new Date(o.existing.created_at).getTime() < CHECKOUT_REUSE_MS) return { url: o.existing.checkout_url };
+    if (o.existing.checkout_url && Date.now() - new Date(o.existing.created_at).getTime() < CHECKOUT_REUSE_MS) {
+      const ref = await retryRef(tx, creds, o.existing.id, o.existing.provider_ref, f);
+      const popup = opts.popup ? await resumePopup(creds, ref, await request(o.existing.id), f).catch(() => null) : null;
+      return { url: o.existing.checkout_url, orderId: o.existing.id, popup };
+    }
   }
 
   const orderId = o.existing?.id ?? randomUUID();
@@ -170,25 +196,9 @@ export async function acceptOffer(tx: UserTx, token: string, origin: string, f: 
         // The card needs the buyer (3-D Secure) or was declined: a normal checkout below instead.
       }
     }
-    const c = o.parent.customer;
-    const checkout = await createCheckout(
-      creds,
-      {
-        orderId,
-        amount: o.offer.amount,
-        currency: o.offer.currency,
-        productName: o.offer.name,
-        description: null,
-        customer: { name: c.name || "Customer", email: c.email || "", phone: c.phone || "" },
-        returnUrl: ret(orderId),
-        cancelUrl: `${origin}/pay/offer/${token}`,
-        notifyUrl: paymentWebhookUrl(origin, creds.provider, o.sub_account_id),
-        startUrl: payuStartUrl(origin, orderId),
-      },
-      f,
-    );
+    const checkout = await startPayment(creds, await request(orderId), { popup: opts.popup === true, fallback: fallbackUrl(origin, orderId) }, f);
     await record(checkout.providerRef, checkout.url);
-    return { url: checkout.url };
+    return { url: checkout.url, orderId, popup: checkout.popup };
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
     if (error instanceof ProviderError) throw new UserFacingError(`Payment couldn't start: ${error.message}`);

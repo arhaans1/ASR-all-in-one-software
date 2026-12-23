@@ -4,6 +4,9 @@ import { Loader2, Lock, Minus, Plus, Tag } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isCountryCode, type CountryCode } from "@asr/core/phone";
 import { PhoneInput } from "@/components/forms/phone-input";
+import { PayNotice, usePay } from "@/components/use-pay";
+import { detailsToRestore, saveDetails, type SavedDetails } from "@/lib/checkout-details";
+import { canReopen, PAY_FAILED_PARAM, payMessage, warmGateway, type StartedPayment } from "@/lib/checkout-popup";
 import { openRazorpayCheckout, type RazorpayOptions } from "@/lib/razorpay-checkout";
 import { browserTracking } from "@/lib/tracker-client";
 
@@ -41,6 +44,7 @@ export function CheckoutForm({
   phoneCountry,
   handoff,
   planFor,
+  gateway,
 }: {
   productId: string;
   amount: number;
@@ -66,8 +70,15 @@ export function CheckoutForm({
   phoneCountry?: string | null;
   handoff?: CheckoutHandoffPrefill;
   planFor?: CheckoutPlanFor;
+  /** One-time payments: the gateway whose window opens on this page (its script is loaded as the buyer starts typing). */
+  gateway?: string;
 }) {
-  const [busy, setBusy] = useState(false);
+  const { start, busy, setBusy, notice, setNotice } = usePay(color);
+  /** The payment already made for these details: a closed window opens the same one again, not a second order. */
+  const last = useRef<{ key: string; at: number; p: StartedPayment } | null>(null);
+  const [saved, setSaved] = useState<SavedDetails | null>(null);
+  const from = handoff?.token ?? "";
+  const form = useRef<HTMLFormElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [withBump, setWithBump] = useState(false);
   const [couponOpen, setCouponOpen] = useState(!!initialCoupon);
@@ -101,6 +112,26 @@ export function CheckoutForm({
   };
 
   useEffect(() => {
+    // Back from a payment that left the page and wasn't paid: everything as they left it.
+    void detailsToRestore(productId, from).then((back) => {
+      const typed = [...(form.current?.querySelectorAll<HTMLInputElement>("input[name=name], input[name=email]") ?? [])].some((i) => i.value !== i.defaultValue);
+      if (!back || typed) return;
+      setSaved(back);
+      qtyRef.current = Math.min(Math.max(1, back.quantity), maxQty);
+      setQty(qtyRef.current);
+      setWithBump(back.bump && !!bump);
+      if (back.coupon && !initialCoupon) {
+        setCoupon(back.coupon);
+        setCouponOpen(true);
+      }
+      if ((back.coupon && !initialCoupon) || back.bump || back.quantity > 1) void getQuote(back.bump && !!bump, initialCoupon || back.coupon);
+    });
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(PAY_FAILED_PARAM) === "failed") {
+      setNotice({ text: payMessage("failed") });
+      url.searchParams.delete(PAY_FAILED_PARAM);
+      window.history.replaceState(window.history.state, "", url);
+    }
     if (initialCoupon || quoteOnLoad) void getQuote(false, initialCoupon);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -120,32 +151,41 @@ export function CheckoutForm({
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    // In a page's "Buy now" pop-up, Razorpay's own window can't be used under the pop-up's focus trap: go to its page.
+    // In a page's "Buy now" pop-up, Razorpay's subscription window can't be used under the pop-up's focus trap: go to its page.
     const inPopup = Boolean(e.currentTarget.closest("[role=dialog]"));
-    setBusy(true);
+    const details = { name: String(fd.get("name") ?? ""), email: prefill?.email ?? String(fd.get("email") ?? ""), phone: String(fd.get("phone") ?? "") };
+    const order = { ...details, quantity: qty, bump: withBump, coupon: applied, back, handoff: handoff?.token, for: planFor?.token };
     setError(null);
-    try {
-      const res = await fetch(`/api/pay/${productId}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), quantity: qty, bump: withBump, coupon: applied, back, tracking: browserTracking(), handoff: handoff?.token, for: planFor?.token }),
-      });
-      const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
-      if (res.ok && body.razorpay && !inPopup && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
-      if (res.ok && body.url) {
-        window.location.href = body.url;
-        return;
+    await start(async () => {
+      const key = JSON.stringify(order);
+      if (last.current && last.current.key === key && Date.now() - last.current.at < 15 * 60_000 && canReopen(last.current.p)) return last.current.p;
+      try {
+        const res = await fetch(`/api/pay/${productId}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...order, popup: true, tracking: browserTracking() }),
+        });
+        const body = (await res.json().catch(() => ({}))) as Partial<StartedPayment> & { razorpay?: RazorpayOptions; error?: string };
+        // Subscriptions: Razorpay's own window for a subscription (its hosted page is `url`).
+        if (res.ok && body.razorpay && !inPopup && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return "opened";
+        if (res.ok && body.url) {
+          const p = body as StartedPayment;
+          last.current = { key, at: Date.now(), p };
+          // Kept only once there's a payment to come back from (not when the server refused these details).
+          saveDetails(productId, { from, ...details, bump: withBump, coupon: applied, quantity: qty, orderId: p.orderId });
+          return p;
+        }
+        setError(body.error ?? "Couldn't start the payment. Please try again.");
+      } catch {
+        setError("Couldn't start the payment. Check your connection.");
       }
-      setError(body.error ?? "Couldn't start the payment. Please try again.");
-    } catch {
-      setError("Couldn't start the payment. Check your connection.");
-    }
-    setBusy(false);
+      return null;
+    });
   };
 
   return (
-    <form onSubmit={submit} className="space-y-4" style={{ "--cp": color } as React.CSSProperties}>
-      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name ?? handoff?.name ?? (planFor?.ownerName || undefined)} className={inputCls} /></label>
+    <form ref={form} onSubmit={submit} onFocusCapture={() => warmGateway(gateway)} className="space-y-4" style={{ "--cp": color } as React.CSSProperties}>
+      <label className="block text-sm font-medium">Your name<input key={saved ? "saved" : "new"} name="name" required autoComplete="name" defaultValue={saved?.name || (prefill?.name ?? handoff?.name ?? (planFor?.ownerName || undefined))} className={inputCls} /></label>
       {prefill ? (
         <p className="text-sm">
           <span className="font-medium">Email</span>
@@ -153,9 +193,9 @@ export function CheckoutForm({
           <span className="mt-1 block text-xs text-[var(--ck-muted,rgb(0_0_0/0.5))]">Access is added to this account.</span>
         </p>
       ) : (
-        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" defaultValue={handoff?.email ?? (planFor?.ownerEmail || undefined)} className={inputCls} /></label>
+        <label className="block text-sm font-medium">Email<input key={saved ? "saved" : "new"} name="email" type="email" required autoComplete="email" defaultValue={saved?.email || (handoff?.email ?? (planFor?.ownerEmail || undefined))} className={inputCls} /></label>
       )}
-      <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} defaultCountry={isCountryCode(phoneCountry) ? (phoneCountry!.toUpperCase() as CountryCode) : null} defaultValue={handoff?.phone} />
+      <PhoneInput key={saved ? "saved" : "new"} id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} defaultCountry={isCountryCode(phoneCountry) ? (phoneCountry!.toUpperCase() as CountryCode) : null} defaultValue={saved?.phone || handoff?.phone} />
 
       {maxQty > 1 ? (
         <div data-quantity className="flex items-center justify-between gap-3">
@@ -244,6 +284,7 @@ export function CheckoutForm({
       ) : null}
 
       {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
+      <PayNotice notice={notice} />
       <button type="submit" disabled={busy || quoting} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--ck-btn-r,0.75rem)] px-5 py-3 font-semibold text-[var(--ck-btn-text,#fff)] disabled:opacity-60" style={{ background: `var(--ck-btn-bg, ${color})` }}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} {payLabel ?? (total === 0 ? "Get it free" : `Pay ${money(total, currency)}`)}
       </button>

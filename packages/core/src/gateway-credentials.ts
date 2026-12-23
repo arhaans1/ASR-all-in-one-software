@@ -23,6 +23,16 @@ export async function gatewayCredentials(
 /** Where a gateway sends its server-to-server notices for this account (the same URL the Payments page shows). */
 export const paymentWebhookUrl = (origin: string, provider: ProviderKey, subAccountId: string) => `${origin.replace(/\/+$/, "")}/api/payments/webhook/${provider}/${subAccountId}`;
 
+/** Where a pop-up's gateway posts the result, when it posts one (PayU; Razorpay in apps' own browsers). */
+export const popupUrls = (origin: string, orderId: string, back?: string | null) => ({
+  razorpayCallbackUrl: `${origin.replace(/\/+$/, "")}/api/pay/razorpay/order/${orderId}${back ? `?back=${encodeURIComponent(back)}` : ""}`,
+  payuReturnUrl: payuReturnUrl(origin, orderId, back),
+});
+
+/** Where PayU posts the result of an order (surl and furl). */
+export const payuReturnUrl = (origin: string, orderId: string, back?: string | null) =>
+  `${origin.replace(/\/+$/, "")}/api/pay/payu/return/${orderId}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
+
 /** PayU: our page that posts the signed payment form for this order to PayU. */
 export const payuStartUrl = (origin: string, orderId: string, back?: string | null) =>
   `${origin.replace(/\/+$/, "")}/api/pay/payu/start/${orderId}${back ? `?back=${encodeURIComponent(back)}` : ""}`;

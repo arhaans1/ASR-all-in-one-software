@@ -27,6 +27,9 @@
  *
  * - Microsoft Clarity's Data Export API (www.clarity.ms): one day of UX numbers for the e2e token, 401 for any other.
  *
+ * - Checkout pop-ups (docs/PAYMENTS.md "Checkout pop-ups"): Razorpay orders, Cashfree orders, Stripe's embedded checkout
+ *   sessions, Instamojo payment requests and PayU transactions; the stand-in windows (tests/gateway-windows.ts) pay one
+ *   with POST /__mock/window-pay { gateway, ref } and get back what the real window would tell the page.
  * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai|clarity.
  */
 import { execFileSync } from "node:child_process";
@@ -45,6 +48,9 @@ type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string;
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
 type CfLink = { id: string; amount: number; currency: string; returnUrl: string; purpose: string; phone: string; status: "ACTIVE" | "PAID"; orderId: string | null };
 
+/** A payment made in a gateway's own window: what the app created at the gateway, and whether it was paid. */
+type WindowPay = { gateway: string; ref: string; amount: number; currency: string; secret: string; paymentId: string | null; page: string };
+
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
 function snsKeys() {
   const dir = mkdtempSync(join(tmpdir(), "e2e-sns-"));
@@ -56,6 +62,8 @@ export function startMocks(port: number) {
   const recorded: Recorded[] = [];
   const links = new Map<string, Link>();
   const cfLinks = new Map<string, CfLink>();
+  const windows = new Map<string, WindowPay>();
+  const openWindow = (w: Omit<WindowPay, "paymentId">) => void windows.set(w.ref, { ...w, paymentId: null });
   // ASR's own plans for agencies (PLATFORM_RAZORPAY_PLAN_*), made once in ASR's Razorpay dashboard.
   const plans = new Map<string, { amount: number; currency: string }>(Object.entries(PLATFORM_PLANS));
   const subs = new Map<string, Sub>();
@@ -101,6 +109,19 @@ export function startMocks(port: number) {
       if (!l) return json(res, 404, { error: { description: "not found" } });
       return json(res, 200, { id: l.id, status: l.status, amount: l.amount, amount_paid: l.status === "paid" ? l.amount : 0, payments: l.paymentId ? [{ payment_id: l.paymentId, status: "captured", amount: l.amount }] : null });
     }
+    if (req.method === "POST" && path === "/v1/orders") {
+      const b = JSON.parse(raw) as { amount: number; currency: string; receipt?: string };
+      const id = `order_${randomBytes(7).toString("hex")}`;
+      openWindow({ gateway: "razorpay", ref: id, amount: b.amount, currency: b.currency, secret, page: "" });
+      return json(res, 200, { id, entity: "order", amount: b.amount, currency: b.currency, receipt: b.receipt, status: "created" });
+    }
+    const order = /^\/v1\/orders\/(order_\w+)(\/payments)?$/.exec(path);
+    if (req.method === "GET" && order) {
+      const w = windows.get(order[1]!);
+      if (!w) return json(res, 400, { error: { description: "The id provided does not exist" } });
+      if (order[2]) return json(res, 200, { items: w.paymentId ? [{ id: w.paymentId, order_id: w.ref, status: "captured", amount: w.amount, currency: w.currency }] : [] });
+      return json(res, 200, { id: w.ref, status: w.paymentId ? "paid" : "created", amount: w.amount, currency: w.currency });
+    }
     if (req.method === "POST" && path === "/v1/plans") {
       const b = JSON.parse(raw) as { item: { amount: number; currency: string } };
       const id = `plan_${randomBytes(7).toString("hex")}`;
@@ -135,12 +156,14 @@ export function startMocks(port: number) {
     if (req.method === "GET" && pay) {
       const sub = [...subs.values()].find((x) => x.payments.includes(pay[1]!));
       if (sub) return json(res, 200, { id: pay[1], status: "captured", amount: sub.amount, currency: sub.currency, method: "upi" });
+      const w = [...windows.values()].find((x) => x.paymentId === pay[1]);
+      if (w) return json(res, 200, { id: pay[1], order_id: w.ref, status: "captured", amount: w.amount, currency: w.currency, method: "upi" });
       const l = [...links.values()].find((x) => x.paymentId === pay[1]);
       return json(res, l ? 200 : 404, l ? { id: pay[1], status: "captured", amount: l.amount, currency: l.currency, method: "upi" } : { error: { description: "not found" } });
     }
     const refund = /^\/v1\/payments\/(pay_\w+)\/refund$/.exec(path);
     if (req.method === "POST" && refund) {
-      const l = [...links.values()].find((x) => x.paymentId === refund[1]);
+      const l = [...links.values(), ...windows.values()].find((x) => x.paymentId === refund[1]);
       if (!l) return json(res, 400, { error: { description: "The id provided does not exist" } });
       const b = JSON.parse(raw) as { amount?: number; notes?: Record<string, string> };
       return json(res, 200, { id: `rfnd_${randomBytes(7).toString("hex")}`, entity: "refund", payment_id: refund[1], amount: b.amount ?? l.amount, currency: l.currency, notes: b.notes ?? {}, status: "processed" });
@@ -167,6 +190,18 @@ export function startMocks(port: number) {
       if (link[2]) return json(res, 200, l.orderId ? [{ order_id: l.orderId, order_status: "PAID", order_amount: l.amount }] : []);
       return json(res, 200, { link_id: l.id, link_status: l.status, link_amount: l.amount, link_amount_paid: l.status === "PAID" ? l.amount : 0, link_currency: l.currency });
     }
+    if (req.method === "POST" && path === "/pg/orders") {
+      const b = JSON.parse(raw) as { order_id: string; order_amount: number; order_currency: string; customer_details: { customer_phone?: string } };
+      if (!b.customer_details?.customer_phone) return json(res, 400, { message: "customer_details.customer_phone : is missing in the request", type: "invalid_request_error" });
+      openWindow({ gateway: "cashfree", ref: b.order_id, amount: Math.round(b.order_amount * 100), currency: b.order_currency, secret, page: "" });
+      return json(res, 200, { order_id: b.order_id, order_status: "ACTIVE", payment_session_id: `session_${b.order_id}` });
+    }
+    const order = /^\/pg\/orders\/(asr_\w+)$/.exec(path);
+    if (req.method === "GET" && order) {
+      const w = windows.get(order[1]!);
+      if (!w) return json(res, 404, { message: "Order Reference Id does not exist", type: "invalid_request_error" });
+      return json(res, 200, { order_id: w.ref, order_status: w.paymentId ? "PAID" : "ACTIVE", order_amount: w.amount / 100, payment_session_id: `session_${w.ref}` });
+    }
     const refund = /^\/pg\/orders\/([\w-]+)\/refunds$/.exec(path);
     if (req.method === "POST" && refund) {
       const b = JSON.parse(raw) as { refund_amount: number; refund_id: string };
@@ -185,9 +220,34 @@ export function startMocks(port: number) {
     if (!/^Bearer imtok_/.test(String(req.headers.authorization ?? ""))) return json(res, 401, { success: false, message: "Authentication credentials were not provided." });
     if (req.method === "POST" && path === "/v2/payment_requests/") {
       const id = randomBytes(16).toString("hex");
-      return json(res, 201, { id, status: "Pending", longurl: `${publicUrl}/im/${id}`, amount: new URLSearchParams(raw).get("amount") });
+      const amount = new URLSearchParams(raw).get("amount");
+      openWindow({ gateway: "instamojo", ref: id, amount: Math.round(Number(amount) * 100), currency: "INR", secret: "", page: `${publicUrl}/im/${id}` });
+      return json(res, 201, { id, status: "Pending", longurl: `${publicUrl}/im/${id}`, amount });
     }
+    const payment = /^\/v2\/payments\/(MOJO\w+)\/$/.exec(path);
+    if (req.method === "GET" && payment) return json(res, 200, { id: payment[1], status: [...windows.values()].some((x) => x.paymentId === payment[1]) });
+    const request = /^\/v2\/payment_requests\/(\w+)\/$/.exec(path);
+    const w = request && windows.get(request[1]!);
+    if (req.method === "GET" && w)
+      return json(res, 200, { id: w.ref, status: w.paymentId ? "Completed" : "Pending", longurl: w.page, amount: (w.amount / 100).toFixed(2), payments: w.paymentId ? [`https://test.instamojo.com/v2/payments/${w.paymentId}/`] : [] });
     return json(res, 400, { success: false, message: `mock instamojo: ${req.method} ${path} isn't implemented` });
+  }
+
+  /** Stripe (test): the key check, embedded checkout sessions and their hosted stand-ins (`/stripe/<id>`). */
+  function stripe(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (!/^Bearer sk_test_/.test(String(req.headers.authorization ?? ""))) return json(res, 401, { error: { message: "Invalid API Key provided" } });
+    if (path === "/v1/balance") return json(res, 200, { object: "balance" });
+    if (req.method === "POST" && path === "/v1/checkout/sessions") {
+      const b = new URLSearchParams(raw);
+      const id = `cs_test_${randomBytes(9).toString("hex")}`;
+      const embedded = b.get("ui_mode") === "embedded";
+      openWindow({ gateway: "stripe", ref: id, amount: Number(b.get("line_items[0][price_data][unit_amount]")), currency: "USD", secret: "", page: b.get("return_url") ?? b.get("success_url") ?? "" });
+      return json(res, 200, embedded ? { id, ui_mode: "embedded", client_secret: `${id}_secret_e2e` } : { id, url: `${publicUrl}/stripe/${id}` });
+    }
+    const session = /^\/v1\/checkout\/sessions\/(cs_test_[0-9a-f]+)(\/expire)?$/.exec(path);
+    const w = session && windows.get(session[1]!);
+    if (w) return json(res, 200, { id: w.ref, status: w.paymentId ? "complete" : session[2] ? "expired" : "open", ui_mode: "embedded", client_secret: `${w.ref}_secret_e2e`, payment_status: w.paymentId ? "paid" : "unpaid", payment_intent: w.paymentId, amount_total: w.amount });
+    return json(res, 400, { error: { message: `mock stripe: ${req.method} ${path} isn't implemented` } });
   }
 
   /** PayU (test): postservice commands; the salt "wrong" makes every hash fail. */
@@ -197,6 +257,9 @@ export function startMocks(port: number) {
     if (!b.get("key") || !b.get("hash") || b.get("key") === "wrong") return json(res, 200, { status: 0, msg: "Invalid Hash." });
     if (b.get("command") === "verify_payment") {
       const txnid = b.get("var1") ?? "";
+      // Paid in the Bolt window (the app never tells PayU about a transaction before that).
+      const w = windows.get(txnid);
+      if (w) return json(res, 200, { status: 1, msg: "1 out of 1 Transactions Fetched Successfully", transaction_details: { [txnid]: { mihpayid: w.paymentId, status: w.paymentId ? "success" : "failure", amt: (w.amount / 100).toFixed(2) } } });
       return json(res, 200, { status: 0, msg: "0 out of 1 Transactions Fetched Successfully", transaction_details: { [txnid]: { mihpayid: "Not Found", status: "Not Found" } } });
     }
     return json(res, 200, { status: 0, msg: `mock payu: ${b.get("command")} isn't implemented` });
@@ -633,6 +696,7 @@ export function startMocks(port: number) {
         if (service === "cashfree") return cashfree(req, res, path, raw);
         if (service === "instamojo") return instamojo(req, res, path, raw);
         if (service === "payu") return payu(req, res, path, raw);
+        if (service === "stripe") return stripe(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
@@ -719,6 +783,36 @@ export function startMocks(port: number) {
         return res.end(
           `<!doctype html><title>Razorpay test checkout</title><form method="post" action="${callback.replace(/"/g, "&quot;")}">${field("razorpay_payment_id", paymentId)}${field("razorpay_subscription_id", sub.id)}${field("razorpay_signature", sig)}</form><script>document.forms[0].submit()</script>`,
         );
+      }
+
+      // The payment page of Stripe's or Instamojo's stand-in, when the window couldn't open.
+      const hosted = /^\/(?:stripe|im)\/(\w+)$/.exec(url.pathname);
+      if (hosted) {
+        const w = windows.get(hosted[1]!);
+        if (!w) return json(res, 404, { error: "unknown payment" });
+        res.writeHead(200, { "content-type": "text/html" });
+        return res.end(`<!doctype html><title>Test payment page</title><h1>${w.gateway}</h1><p data-amount>${w.currency} ${(w.amount / 100).toFixed(2)}</p>`);
+      }
+      // A stand-in window (tests/gateway-windows.ts, on the app's page) pays: what the gateway's own window would answer.
+      if (url.pathname === "/__mock/window-pay") {
+        const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
+        if (req.method === "OPTIONS") {
+          res.writeHead(204, cors);
+          return res.end();
+        }
+        const b = JSON.parse(raw) as { gateway: string; ref: string; amount?: number; fail?: boolean };
+        // PayU's transactions start in its window.
+        if (b.gateway === "payu") openWindow({ gateway: "payu", ref: b.ref, amount: b.amount ?? 0, currency: "INR", secret: "", page: "" });
+        const w = windows.get(b.ref);
+        if (!w) return json(res, 404, { error: "unknown payment" }, cors);
+        if (b.fail) return json(res, 200, {}, cors);
+        w.paymentId ??= `${w.gateway === "instamojo" ? "MOJO" : "pay_"}${randomBytes(7).toString("hex")}`;
+        return json(res, 200, {
+          page: w.page,
+          razorpay_payment_id: w.paymentId,
+          razorpay_order_id: w.ref,
+          razorpay_signature: createHmac("sha256", w.secret).update(`${w.ref}|${w.paymentId}`).digest("hex"),
+        }, cors);
       }
 
       if (url.pathname === "/__mock/health") return json(res, 200, { ok: true });

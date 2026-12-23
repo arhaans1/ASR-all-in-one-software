@@ -33,6 +33,37 @@ export type CheckoutRequest = {
 };
 export type CheckoutResult = { providerRef: string; url: string };
 
+/** How a client account looks on its checkout: the name, logo and colour shown on a gateway's pop-up. */
+export type CheckoutBrand = { name: string; logoUrl: string | null; color: string | null };
+
+/** Options for Razorpay Standard Checkout on an order (the browser adds the window's callbacks). */
+export type RazorpayOrderOptions = {
+  key: string;
+  order_id: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  image?: string;
+  prefill: { name?: string; email?: string; contact?: string };
+  notes: { order_id: string };
+  theme?: { color: string };
+  retry: { enabled: boolean };
+  /** Where Razorpay posts the result in apps' own browsers (Instagram, Facebook), with `redirect: true`. */
+  callback_url: string;
+};
+
+/**
+ * What the browser needs to open a gateway's own window on our page (docs/PAYMENTS.md "Checkout pop-ups"). Only public
+ * values: key ids, session ids and signed hashes, never a key secret or salt.
+ */
+export type CheckoutPopup =
+  | { gateway: "razorpay"; options: RazorpayOrderOptions }
+  | { gateway: "stripe"; publishableKey: string; clientSecret: string; brand: CheckoutBrand }
+  | { gateway: "cashfree"; sessionId: string; mode: "sandbox" | "production" }
+  | { gateway: "payu"; mode: "test" | "live"; fields: Record<string, string> }
+  | { gateway: "instamojo"; url: string };
+
 export type RefundRequest = { paymentId: string; amount: number; refundId: string; reason: string | null };
 
 export class ProviderError extends Error {}

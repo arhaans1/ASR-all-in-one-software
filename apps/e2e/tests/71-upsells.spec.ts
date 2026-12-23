@@ -1,22 +1,23 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { gatewayWindows, inWindow, lastWindow } from "./gateway-windows";
 import { db, newWorkspace, unique } from "./helpers";
 
-/** Buys a product on its checkout page and pays on the fake Razorpay page. */
+/** Buys a product on its checkout page and pays in Razorpay's window (a stand-in). */
 async function buy(browser: Browser, productId: string, name: string, email: string, phone: string) {
   const buyer = await (await browser.newContext()).newPage();
+  await gatewayWindows(buyer);
   await buyer.goto(`/pay/${productId}`);
   await buyer.getByLabel("Your name").fill(name);
   await buyer.getByLabel("Email").fill(email);
   await buyer.getByLabel("Phone").fill(phone);
   await buyer.getByRole("button", { name: /^Pay/ }).click();
-  await payOnRazorpay(buyer, "INR 2000.00");
+  await payOnRazorpay(buyer, 200_000);
   return buyer;
 }
 
-async function payOnRazorpay(buyer: Page, amount: string) {
-  await buyer.waitForURL(/localhost:4010\/rzp\//);
-  await expect(buyer.locator("[data-amount]")).toHaveText(amount);
-  await buyer.getByRole("link", { name: "Pay now" }).click();
+async function payOnRazorpay(buyer: Page, amount: number) {
+  expect((await lastWindow(buyer)).options).toMatchObject({ amount, currency: "INR", prefill: { contact: "+919845044441" } });
+  await inWindow(buyer, "Pay").click();
 }
 
 test("Upsell and downsell: after paying, the upsell; no thanks shows the downsell; yes opens a filled-in checkout; then the thank-you page", async ({ page, browser }) => {
@@ -68,7 +69,7 @@ test("Upsell and downsell: after paying, the upsell; no thanks shows the downsel
   await expect(b1.getByRole("heading", { name: "Not ready for VIP? Get the replay for ₹299" })).toBeVisible();
   const downsellUrl = b1.url();
   await b1.getByRole("button", { name: "Yes, add it for ₹299.00" }).click();
-  await payOnRazorpay(b1, "INR 299.00");
+  await payOnRazorpay(b1, 29_900);
   await b1.waitForURL(/\/pay\/return/);
   await expect(b1.getByText(/thank|payment received|paid/i).first()).toBeVisible();
   // Back on the offer after paying: straight on to the thank-you page, no second charge.
@@ -86,7 +87,7 @@ test("Upsell and downsell: after paying, the upsell; no thanks shows the downsel
   await b2.waitForURL(/\/pay\/offer\//);
   const upsellUrl = b2.url();
   await b2.getByRole("button", { name: "Yes, add it for ₹999.00" }).click();
-  await payOnRazorpay(b2, "INR 999.00");
+  await payOnRazorpay(b2, 99_900);
   await b2.waitForURL(/\/pay\/return/);
   await expect(b2).not.toHaveURL(/\/pay\/offer\//);
   const orders2 = await db<{ product_name: string; status: string }[]>`

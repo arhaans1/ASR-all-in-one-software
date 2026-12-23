@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { gatewayWindows, inWindow, lastWindow } from "./gateway-windows";
 import { db, newWorkspace, nextDay, unique, openBooking } from "./helpers";
 
 test("paid booking: the slot is held while the visitor pays on Razorpay, then confirmed; tagged contacts can't book", async ({ page, browser }) => {
@@ -58,6 +59,7 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
 
   // A visitor picks a time and is sent to pay; the time is held meanwhile.
   const visitor = await browser.newPage();
+  await gatewayWindows(visitor);
   const email = `${unique("payer")}@gmail.com`;
   await openBooking(visitor, calendarId);
   const slots = visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
@@ -71,8 +73,13 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
   await visitor.getByLabel("Email").fill(email);
   await visitor.getByLabel("Phone (WhatsApp)").fill("98450 44444");
   await visitor.getByRole("button", { name: /Confirm booking|Continue to payment|Pay/ }).click();
-  await visitor.waitForURL(/localhost:4010\/rzp\//);
-  await expect(visitor.locator("[data-amount]")).toHaveText("INR 500.00");
+  // Razorpay's window opens on the booking page. Closed: the time is still theirs, and the same payment opens again.
+  const first = (await lastWindow(visitor)).options;
+  expect(first).toMatchObject({ amount: 50_000, currency: "INR", prefill: { name: "Lakshmi Nair", email, contact: "+919845044444" } });
+  await inWindow(visitor, "Close").click();
+  await expect(visitor.getByRole("alert").first()).toContainText("You closed the payment window");
+  await visitor.getByRole("button", { name: /Confirm booking|Continue to payment|Pay/ }).click();
+  expect((await lastWindow(visitor)).options.order_id).toBe(first.order_id);
   const [held] = await db`select a.id, a.status from appointments a join contacts c on c.id = a.contact_id where a.calendar_id = ${calendarId} and c.email = ${email}`;
   expect(held).toMatchObject({ status: "pending_payment" });
   const other = await browser.newPage();
@@ -86,8 +93,8 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
   await expect(other.getByRole("button", { name: chosen, exact: true })).toHaveCount(0);
 
   // Paid → booked, with a paid order.
-  await visitor.getByRole("link", { name: "Pay now" }).click();
-  await visitor.waitForURL((u) => !u.host.startsWith("localhost:4010"));
+  await inWindow(visitor, "Pay").click();
+  await visitor.waitForURL((u) => !u.pathname.startsWith(`/book/${calendarId}`));
   await expect(visitor.getByText(/You're booked|booked|thank|paid/i).first()).toBeVisible();
   await expect.poll(async () => (await db`select status from appointments where id = ${held!.id}`)[0]!.status).toBe("booked");
   const [order] = await db`select o.status, o.amount from orders o join contacts c on c.id = o.contact_id where o.sub_account_id = ${subAccountId} and c.email = ${email}`;

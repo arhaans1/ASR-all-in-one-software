@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { gatewayWindows, inWindow, lastWindow } from "./gateway-windows";
 import { db, newWorkspace, unique } from "./helpers";
 
 /** Razorpay (the e2e stub) connected, and a one-time product. */
@@ -53,6 +54,7 @@ test("pages: a Buy now pop-up shows an order form, and a buyer pays from it", as
 
   // The live page: the button opens the order form in a pop-up, and the buyer pays.
   const buyer = await browser.newPage();
+  await gatewayWindows(buyer);
   await buyer.goto(`/p/${subAccountId}/coaching-popup`);
   await buyer.getByText("Buy my call").click();
   const popup = buyer.getByRole("dialog", { name: "Coaching call" });
@@ -61,8 +63,13 @@ test("pages: a Buy now pop-up shows an order form, and a buyer pays from it", as
   await popup.getByLabel(/name/i).first().fill("Ravi Menon");
   await popup.getByLabel(/email/i).first().fill(email);
   await popup.getByRole("button", { name: "Pay ₹750.00" }).click();
-  await buyer.waitForURL(/localhost:4010\/rzp\//);
-  await buyer.getByRole("link", { name: "Pay now" }).click();
+  // Razorpay's window opens over our pop-up. Closed: the pop-up is still there, filled in, to try again.
+  expect((await lastWindow(buyer)).options).toMatchObject({ amount: 75_000, prefill: { name: "Ravi Menon", email } });
+  await inWindow(buyer, "Close").click();
+  await expect(popup.locator("[data-pay-notice]")).toContainText("You closed the payment window");
+  await expect(popup.getByLabel(/email/i).first()).toHaveValue(email);
+  await popup.getByRole("button", { name: "Pay ₹750.00" }).click();
+  await inWindow(buyer, "Pay").click();
   await buyer.waitForURL(/\/pay\/return/);
   await expect
     .poll(async () => (await db`select o.status from orders o join contacts c on c.id = o.contact_id where o.product_id = ${productId} and c.email = ${email}`).map((o) => o.status))

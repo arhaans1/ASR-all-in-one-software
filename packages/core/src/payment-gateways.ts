@@ -1,5 +1,6 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ProviderError, type CheckoutRequest, type CheckoutResult, type Credentials, type RefundRequest } from "./payment-provider-base";
+import { gatewayE164 } from "./phone";
 
 /**
  * PayU, Cashfree and Instamojo: hosted one-time checkouts with the client's own keys (plain fetch, no SDKs), next to
@@ -39,6 +40,9 @@ const paise = (v: unknown) => Math.round(Number(v ?? 0) * 100);
 
 /** A 10-digit Indian mobile number from what the buyer typed (+91…, 0…), or the digits as they are. */
 export function gatewayPhone(phone: string) {
+  // Also when the country code is there twice ("+91 +91 98765…").
+  const full = gatewayE164(phone);
+  if (full.startsWith("+91")) return full.slice(3);
   const d = (phone ?? "").replace(/\D/g, "");
   if (d.length === 12 && d.startsWith("91")) return d.slice(2);
   if (d.length === 11 && d.startsWith("0")) return d.slice(1);
@@ -147,8 +151,57 @@ async function cashfreeCheckout(c: Credentials, req: CheckoutRequest, f: Fetch):
   return { providerRef: String(b.link_id ?? linkId), url: b.link_url };
 }
 
+/** Orders made for the pop-up start with this, which tells them from payment links. */
+const CF_ORDER = "asr_";
+const cashfreeMode = (c: Credentials) => (mode(c) === "test" ? ("sandbox" as const) : ("production" as const));
+
+/** Cashfree's phone: ten digits for India, in full with "+" for anywhere else. */
+function cashfreePhone(c: Credentials, phone: string) {
+  const full = gatewayE164(phone);
+  return full && !full.startsWith("+91") ? full : phoneFor(c, phone);
+}
+
+/** An order for Cashfree's own window (JS SDK v3): its reference and the payment session the browser opens. */
+export async function cashfreeOrder(c: Credentials, req: CheckoutRequest, f: Fetch): Promise<{ providerRef: string; sessionId: string; mode: "sandbox" | "production" }> {
+  const phone = cashfreePhone(c, req.customer.phone);
+  const compact = req.orderId.replace(/-/g, "");
+  // An offer paid again a day later keeps our order id, so Cashfree's carries a few characters of its own (at most 45).
+  const id = `${CF_ORDER}${compact}_${randomBytes(3).toString("hex")}`;
+  const notify = httpsOnly(req.notifyUrl);
+  const b = await reply(
+    await f(`${cfBase(c)}/orders`, {
+      method: "POST",
+      headers: cfHeaders(c, { "Content-Type": "application/json", "x-idempotency-key": id }),
+      body: JSON.stringify({
+        order_id: id,
+        order_amount: Number(rupees(req.amount)),
+        order_currency: req.currency.toUpperCase(),
+        order_note: req.productName.slice(0, 200),
+        customer_details: { customer_id: compact, customer_phone: phone, customer_name: req.customer.name.slice(0, 100), ...(req.customer.email ? { customer_email: req.customer.email } : {}) },
+        order_meta: { return_url: req.returnUrl.slice(0, 250), ...(notify ? { notify_url: notify } : {}) },
+        order_tags: { order_id: req.orderId },
+      }),
+    }),
+    "cashfree",
+  );
+  if (typeof b.payment_session_id !== "string") throw new ProviderError("Cashfree didn't return a payment session.");
+  return { providerRef: String(b.order_id ?? id), sessionId: b.payment_session_id, mode: cashfreeMode(c) };
+}
+
+/** The payment session of an order that isn't paid yet, to open its window again (null: paid, expired or a link). */
+export async function cashfreeSession(c: Credentials, ref: string, f: Fetch): Promise<{ sessionId: string; mode: "sandbox" | "production" } | null> {
+  if (!ref.startsWith(CF_ORDER)) return null;
+  const b = await reply(await f(`${cfBase(c)}/orders/${encodeURIComponent(ref)}`, { headers: cfHeaders(c) }), "cashfree");
+  return b.order_status === "ACTIVE" && typeof b.payment_session_id === "string" ? { sessionId: b.payment_session_id, mode: cashfreeMode(c) } : null;
+}
+
 /** A link is paid when its status is PAID; the payment id we keep is the Cashfree order behind it (refunds need it). */
 async function cashfreeCheckPaid(c: Credentials, linkId: string, f: Fetch) {
+  if (linkId.startsWith(CF_ORDER)) {
+    const order = await reply(await f(`${cfBase(c)}/orders/${encodeURIComponent(linkId)}`, { headers: cfHeaders(c) }), "cashfree");
+    const paid = order.order_status === "PAID";
+    return { paid, paymentId: paid ? linkId : null };
+  }
   const link = await reply(await f(`${cfBase(c)}/links/${encodeURIComponent(linkId)}`, { headers: cfHeaders(c) }), "cashfree");
   if (link.link_status !== "PAID") return { paid: false, paymentId: null };
   const orders = await reply(await f(`${cfBase(c)}/links/${encodeURIComponent(linkId)}/orders`, { headers: cfHeaders(c) }), "cashfree").catch(() => ({ items: [] }));
@@ -206,7 +259,9 @@ function parseCashfree(secret: string, rawBody: string, headers: Headers, now: n
     // The order behind a payment link carries the link in its tags (when the account sends payment events too).
     const order = (data.order ?? {}) as { order_id?: string; order_tags?: Record<string, unknown> | null };
     const payment = (data.payment ?? {}) as { payment_status?: string };
-    const link = order.order_tags?.link_id;
+    // An order made for the pop-up is its own reference.
+    const own = typeof order.order_id === "string" && order.order_id.startsWith(CF_ORDER) ? order.order_id : null;
+    const link = own ?? order.order_tags?.link_id;
     return payment.payment_status === "SUCCESS" && typeof link === "string" ? { kind: "paid", providerRef: link, paymentId: order.order_id ?? null } : { kind: "ignored" };
   }
   if (body.type === "REFUND_STATUS_WEBHOOK") {
@@ -273,6 +328,12 @@ async function instamojoCheckout(c: Credentials, req: CheckoutRequest, f: Fetch)
   );
   if (typeof b.id !== "string" || typeof b.longurl !== "string") throw new ProviderError("Instamojo didn't return a payment page.");
   return { providerRef: b.id, url: b.longurl };
+}
+
+/** The payment page of a request that isn't paid yet, for Instamojo's own window (null: paid or gone). */
+export async function instamojoPage(c: Credentials, requestId: string, f: Fetch): Promise<string | null> {
+  const b = await reply(await f(`${imBase(c)}/v2/payment_requests/${encodeURIComponent(requestId)}/`, { headers: await imAuth(c, f) }), "instamojo");
+  return b.status !== "Completed" && typeof b.longurl === "string" ? b.longurl : null;
 }
 
 /** A payment request's payments are links (".../v2/payments/MOJO…/") or objects, depending on the account. */
@@ -396,6 +457,13 @@ async function payuCheckPaid(c: Credentials, txnid: string, f: Fetch) {
   const details = ((b.transaction_details ?? {}) as Record<string, { status?: string; mihpayid?: unknown }>)[txnid];
   const paid = details?.status === "success";
   return { paid, paymentId: paid && details?.mihpayid ? String(details.mihpayid) : null };
+}
+
+/** Whether PayU has seen this transaction id fail or be cancelled: it won't take the same one again. */
+export async function payuUsed(c: Credentials, txnid: string, f: Fetch): Promise<boolean> {
+  const b = await payuCommand(c, "verify_payment", [txnid], f);
+  const status = ((b.transaction_details ?? {}) as Record<string, { status?: string }>)[txnid]?.status;
+  return status === "failure" || status === "failed" || status === "cancelled" || status === "userCancelled" || status === "dropped" || status === "bounced";
 }
 
 async function payuRefund(c: Credentials, req: RefundRequest, f: Fetch) {

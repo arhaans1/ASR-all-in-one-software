@@ -17,6 +17,7 @@ import {
   orderBooking,
   runBookingHolds,
   startBookingCheckout,
+  startBookingPayment,
   syncPaidBooking,
   updateCalendar,
 } from "../src";
@@ -100,6 +101,16 @@ describe("paid bookings", () => {
     expect(await service((tx) => syncPaidBooking(tx, row!.orderId!, fakeRzp))).toBe(id); // no calendar connected: nothing to push
     const notes = await t.admin.select({ body: contactNotes.body }).from(contactNotes).where(eq(contactNotes.contactId, row!.contactId!));
     expect(notes.some((n) => n.body.includes("booking confirmed"))).toBe(true);
+  });
+
+  it("a page that can open Razorpay's window gets its order; no window (order refused): the payment page", async () => {
+    const pay = async (at: string, f: typeof fetch) =>
+      startBookingPayment(service, { appointmentId: (await hold(at, `pop${Date.parse(at)}@buyer.test`)).id, productId, customer: { name: "Neha Shah", email: "neha@buyer.test", phone: "+919876543210" }, origin: "https://app.test", cancelUrl: `https://app.test/book/${calendarId}`, popup: true }, f);
+    const withOrders = (async (url: string, init?: RequestInit) => (url.endsWith("/v1/orders") ? Response.json({ id: "order_book1", status: "created" }) : fakeRzp(url, init))) as unknown as typeof fetch;
+    const r = await pay(slot(10), withOrders);
+    expect(r).toMatchObject({ url: `https://app.test/api/pay/fallback/${r.orderId}`, popup: { gateway: "razorpay", options: { order_id: "order_book1", amount: 99900, name: "Coach Neel", prefill: { contact: "+919876543210" } } } });
+    const noOrders = (async (url: string, init?: RequestInit) => (url.endsWith("/v1/orders") ? Response.json({ error: { description: "Not allowed" } }, { status: 400 }) : fakeRzp(url, init))) as unknown as typeof fetch;
+    expect(await pay(slot(12), noOrders)).toMatchObject({ popup: null, url: expect.stringMatching(/^https:\/\/rzp\.io\/i\//) });
   });
 
   it("a held time can't be booked by someone else; a checkout that can't start frees it straight away", async () => {

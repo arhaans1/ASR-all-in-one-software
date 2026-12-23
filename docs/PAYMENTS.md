@@ -14,7 +14,7 @@ only (see "PayU, Cashfree and Instamojo"); subscriptions and instalments use Raz
    tick-box and the coupon box. The server (`withService`) reads the product through
    `app.get_checkout` and `app.get_checkout_extras`.
 3. **Start**: `POST /api/pay/<productId>` → `startCheckout`. The database prices the order
-   (`app.price_checkout`), the server creates a payment link (Razorpay) or checkout session (Stripe)
+   (`app.price_checkout`), the server creates the payment for the gateway's own window (see "Checkout pop-ups"), or a payment link (Razorpay) or checkout session (Stripe)
    for that amount, then records the pending order with `app.create_checkout_order`, which prices it
    again and refuses it if the amount differs ("the price changed, please try again").
 4. **Paid**: only when the provider says so: the buyer's return or a signed webhook
@@ -43,6 +43,77 @@ page's cookies reach (another domain). So the form's redirect carries a signed h
   contact by email. Someone else paying through a forwarded link is not linked.
 - So the Purchase event (Conversions API) has the same `fbp` / `fbc` and UTMs as the Lead event from the form.
 
+## Checkout pop-ups
+
+One-time payments (product checkouts, order forms on pages and in pop-ups, paid bookings, upsells and downsells,
+proposals, estimates, contracts and invoices, the member portal's buy page) open the gateway's own window on top of the
+page the buyer is on. Their name, email and phone are already in it, so they aren't asked for them again.
+
+| Gateway | Window | What we create | Filled in | Notes |
+|---|---|---|---|---|
+| **Razorpay** | Standard Checkout (`checkout.razorpay.com/v1/checkout.js`) | An order (`POST /v1/orders`, `payment.capture: automatic`) | Name, email, phone | Business name, logo, colour, description and total in the window |
+| **Cashfree** | JS SDK v3, `redirectTarget: "_modal"` | An order (`POST /pg/orders`, id `asr_<order id>_<6 hex>`) and its payment session | Name, email, phone | Logo and colour come from the Cashfree dashboard. Live needs the domains whitelisted |
+| **PayU** | Bolt (`jssdk.payu.in`, test `jssdk-uat.payu.in`) | Nothing: the signed fields go to the window | Name, email, phone | A transaction id works once, so another try after a failed one gets a new one (`app.order_new_ref`) |
+| **Instamojo** | `js.instamojo.com/v1/checkout.js` | A payment request | Name, email, phone | |
+| **Stripe** | Embedded Checkout, in a window of ours (`stripe-window.ts`) | A Checkout Session with `ui_mode: embedded` (API version pinned to 2024-06-20) | Email. Stripe can't be given the phone and doesn't ask for it; the name on a card is typed there | Needs the **publishable key**. Without it, Stripe's hosted page as before |
+
+There's no PhonePe or PayPal integration in the app. Subscriptions and instalments are unchanged (Razorpay's
+subscription window, Stripe's page).
+
+**Server** (`packages/core/src/payment-popups.ts`, `order-payments.ts`). `startCheckout(…, { popup: true })` prices the
+order as always (bump, coupon, quantity, GST) and `startPayment` creates it at the gateway. The answer has `popup` (what
+the browser needs; never a secret: PayU's salt only signs the hash) and `url` (`/api/pay/fallback/<order>`). Callers that
+don't ask for `popup` (older pages, the MCP connector, anything that only wants a link) get a payment link, unchanged.
+The buyer's number goes through `gatewayE164` (`phone.ts`): one country code, whatever was typed or stored.
+
+**Browser** (`apps/web/src/lib/checkout-popup.ts`, `components/use-pay.tsx`):
+
+- The gateway's script starts loading while the form is filled in. The window opens in the page, not in a new tab, so
+  pop-up blockers don't apply.
+- **Apps' own browsers** (Instagram, Facebook and others): Razorpay gets `redirect: true` and `callback_url`
+  (`/api/pay/razorpay/order/<order>`), as it asks for there; a failed payment comes back to the same page.
+- **In a frame on another site** the whole window goes to `/pay/order/<order>`, the payment's own page: UPI apps and
+  bank pages don't open from frames.
+- **Closed or failed:** they stay on the page with everything filled in, a line says what happened, and the pay button
+  opens the same payment again (no second order). `/api/pay/status/<order>` is asked first, in case they paid in a UPI
+  app and then closed the window. What they typed is also kept in that tab for an hour (`checkout-details.ts`,
+  sessionStorage; never on the shared pages host), for payments that leave the page.
+- There's no Content-Security-Policy on the app, pages or client domains that would block the scripts.
+
+**Fallback.** When a window can't open (script blocked, failed or slower than 10 seconds, or the gateway refuses), the
+browser goes to `/api/pay/fallback/<order>`, which makes the payment link once and redirects to it. If the gateway
+refuses to create the window's payment at all, the checkout answers with the payment link straight away. The page also
+has a "Window not working? Pay on Razorpay's page" link after a closed or failed try. The link's id is kept in
+`orders.fallback_ref`; whichever of the two is paid becomes `provider_ref`, so refunds find the payment.
+
+**Counting a payment once.** What the window tells the page is a hint. `/pay/return` checks Razorpay's signature
+(`order_id|payment_id` with the key secret) and that the payment is captured for the full amount, or asks the gateway;
+the webhook (`order.paid`, `payment.captured`, `payment_link.paid`, `checkout.session.completed`, Cashfree's
+`PAYMENT_SUCCESS_WEBHOOK`, PayU's and Instamojo's) does the same without the buyer. All end in `app.mark_order_paid`,
+which changes a pending order once, finds it by either reference, and never reopens a refunded one. A Razorpay payment
+that was only authorised is captured for the full amount.
+
+**Closed tabs.** The jobs tick asks the gateways about pending orders (`runPaymentChecks`, `app.orders_to_check`), so a
+payment is counted even if the buyer closed the tab and no webhook is set up. It runs before the abandoned checkout
+triggers, so a paid order isn't treated as abandoned. Abandoned checkouts, `payment_started`, Meta events, tags, access
+and invoices all hang on the order as before.
+
+**What clients change** (also on Payments → Connect Gateway → Manage → "Payment window on your page"):
+
+- **Razorpay:** tick `order.paid` and `payment.captured` on the webhook, and keep `payment_link.paid` for links already
+  sent. In live mode, add every checkout address under Business website details.
+- **Stripe:** add the publishable key (`pk_…`). For Apple Pay and Google Pay on a custom domain, add it under Payment
+  method domains.
+- **Cashfree:** in live mode, whitelist every checkout domain (Developers → Whitelisting).
+- **PayU:** ask PayU to turn on Bolt for the merchant key if buyers keep going to PayU's page.
+- **Instamojo:** nothing.
+
+Database (migration `1508_checkout_popups`): `orders.fallback_ref`, `orders.checked_at`, and the `app_service` functions
+`order_payment_details`, `order_set_fallback`, `orders_to_check` and `order_new_ref`. Tests:
+`packages/core/test/checkout-popups.test.ts`, `apps/web/test/checkout-popup.test.ts` and
+`apps/e2e/tests/312-checkout-popups.spec.ts` (stand-in windows, `gateway-windows.ts`; every other spec has the scripts
+blocked, so they go through the fallback). No test reaches a real gateway.
+
 ## Thank-you page and redirect
 
 Both providers send the buyer back, and the server verifies the payment before showing the
@@ -50,7 +121,8 @@ product's thank-you message or sending them to its redirect URL (`/pay/return`, 
 
 | Checkout | How the buyer comes back | How it's verified |
 |---|---|---|
-| Razorpay one-time (with or without bump or coupon) | The payment link's `callback_url` (GET) → `/pay/return?order=<id>&razorpay_payment_id=…&razorpay_payment_link_id=…&razorpay_payment_link_reference_id=…&razorpay_payment_link_status=…&razorpay_signature=…` | HMAC-SHA256 of `link_id\|reference_id\|status\|payment_id` with the client's key secret, for **this order's** link and status `paid`. If the parameters are missing or don't check out, the server asks Razorpay (`GET /v1/payment_links/<id>`) instead |
+| Razorpay one-time, in its window | The page goes to `/pay/return?order=<id>&razorpay_payment_id=…&razorpay_order_id=…&razorpay_signature=…` (in apps' own browsers through `/api/pay/razorpay/order/<id>`) | HMAC-SHA256 of `order_id\|payment_id` with the client's key secret, for this order, and `GET /v1/payments/<id>` captured for the full amount; else the server asks Razorpay for the order's payments |
+| Razorpay one-time, payment link (the fallback, and links sent before) | The payment link's `callback_url` (GET) → `/pay/return?order=<id>&razorpay_payment_id=…&razorpay_payment_link_id=…&razorpay_payment_link_reference_id=…&razorpay_payment_link_status=…&razorpay_signature=…` | HMAC-SHA256 of `link_id\|reference_id\|status\|payment_id` with the client's key secret, for **this order's** link and status `paid`. If the parameters are missing or don't check out, the server asks Razorpay (`GET /v1/payment_links/<id>`) instead |
 | Razorpay subscription or instalments | Razorpay Checkout (`checkout.js`, opened by the checkout page with `subscription_id`, `callback_url` and `redirect: true`) posts to `/api/pay/razorpay/callback/<subscriptionId>`, which redirects (303) to `/pay/return?subscription=<id>` | HMAC-SHA256 of `payment_id\|subscription_id` with the client's key secret, the Razorpay subscription must be this one, and `GET /v1/payments/<id>` must say `captured`. Then the first charge is recorded (`subscription_charged`, idempotent with the `subscription.charged` webhook). If the script can't load, the buyer is sent to the hosted subscription page and the webhook records the charge |
 | Stripe (all) | `success_url` → `/pay/return?order=<id>` or `?subscription=<id>` | The server asks Stripe for the session |
 | Cashfree | The payment link's `return_url` → `/pay/return?order=<id>` | The server asks Cashfree (`GET /links/<id>`: `PAID`) |
@@ -119,6 +191,8 @@ card shows the webhook URL, `/api/payments/webhook/<payu|cashfree|instamojo>/<su
 
 How each one runs (`packages/core/src/payment-gateways.ts`, reached through `createCheckout`, `checkPaid`,
 `createRefund`, `verifyCredentials` and `parseWebhook` in `payment-providers.ts`):
+
+How each one opens on our page is in "Checkout pop-ups"; these are their payment pages, still the fallback:
 
 - **Cashfree**: a payment link (`POST /links`): `link_id` = our order id without dashes (the order's `provider_ref`),
   the amount in rupees, `link_notify` off (we send our own emails), and the buyer's phone, which Cashfree requires: the
@@ -232,7 +306,7 @@ message or redirect.
     that card, records the pending order (`app.create_offer_order`), then confirms it off-session.
     Succeeded: the order is marked paid right away (`mark_order_paid`). If the card needs the buyer
     (3-D Secure) or is declined, a normal Stripe checkout opens instead.
-  - **Razorpay** (no saved cards): a payment link opens with the buyer's name, email and phone filled
+  - **Razorpay** (no saved cards): its window opens with the buyer's name, email and phone filled
     in; it comes back to `/pay/return` like any order.
   - The offer's order has `parent_order_id` and `offer_step`; there is one per main order and step
     (a unique key), the database prices it again, and it copies the buyer and their tracking from the

@@ -13,9 +13,12 @@ import { PaymentsTabs } from "../payments-tabs";
 export const metadata = { title: "Connect Gateway" };
 
 /** The key fields of a gateway's Connect form (also Manage → Replace keys). */
-function KeyFields({ p, testMode }: { p: ProviderKey; testMode: boolean | null }) {
+function KeyFields({ p, testMode, publishableKey }: { p: ProviderKey; testMode: boolean | null; publishableKey?: string | null }) {
   const g = GATEWAY_SETUP[p];
   const hosted = isHostedGateway(p);
+  const stripe = p === "stripe";
+  // Stripe that's already connected: the publishable key can be added on its own.
+  const keepSecret = stripe && testMode !== null;
   return (
     <>
       {hosted ? (
@@ -24,8 +27,8 @@ function KeyFields({ p, testMode }: { p: ProviderKey; testMode: boolean | null }
           <option value="live">Live</option>
         </SelectField>
       ) : null}
-      {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
-      <Field label={g.secretLabel} name="secret" type="password" required autoComplete="off" placeholder={g.secretPlaceholder} />
+      {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required={!stripe} hint={stripe ? "opens the payment on your page" : undefined} defaultValue={publishableKey ?? undefined} placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
+      <Field label={g.secretLabel} name="secret" type="password" required={!keepSecret} hint={keepSecret ? "leave empty to keep the current one" : undefined} autoComplete="off" placeholder={g.secretPlaceholder} />
       {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
       {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
       <p className="text-xs text-muted">
@@ -131,6 +134,7 @@ export default async function GatewaysPage({ params }: { params: Promise<{ subAc
                   <p className="mt-2 text-xs text-muted">
                     {acc ? `Key ending ${acc.keyHint}` : hosted ? "One-time payments" : "One-time, subscriptions and instalments"}
                     {acc && !hosted && !acc.hasWebhookSecret ? <span className="text-warning"> · webhook secret missing</span> : null}
+                    {acc && p === "stripe" && !acc.publicKey ? <span className="text-warning"> · add the publishable key to take payments on your page</span> : null}
                   </p>
                   <div className="mt-auto pt-5">
                     {acc ? (
@@ -141,11 +145,12 @@ export default async function GatewaysPage({ params }: { params: Promise<{ subAc
                         help={g.help}
                         webhookUrl={`${origin}/api/payments/webhook/${p}/${subAccountId}`}
                         events={g.events}
+                        popup={g.popup}
                         missingSecret={!hosted && !acc.hasWebhookSecret}
                         replace={connectAccountAction.bind(null, subAccountId, p)}
                         disconnect={disconnectAccountAction.bind(null, subAccountId, p)}
                       >
-                        <KeyFields p={p} testMode={!!acc.testMode} />
+                        <KeyFields p={p} testMode={!!acc.testMode} publishableKey={p === "stripe" ? acc.publicKey : null} />
                       </GatewayManage>
                     ) : (
                       <FormDialog

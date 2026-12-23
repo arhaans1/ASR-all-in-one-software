@@ -1,5 +1,5 @@
 import "server-only";
-import { connectPaymentAccount, listPaymentAccounts, PROVIDER_KEYS, UserFacingError, type ProviderKey } from "@asr/core";
+import { connectPaymentAccount, saveStripePublishableKey, listPaymentAccounts, PROVIDER_KEYS, UserFacingError, type ProviderKey } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -30,13 +30,13 @@ function status(provider: Provider, row: { keyHint: string | null; testMode: num
 export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "connect_payment_gateway",
-    "Connect a client account's payment gateway: Razorpay (key id + key secret), Stripe (secret key), or for one-time payments only PayU (merchant key + salt), Cashfree (App ID + secret key) or Instamojo (client ID + client secret + private salt as webhook_secret). PayU, Cashfree and Instamojo also need mode test (sandbox) or live. The keys are checked with the provider, then stored encrypted; they can't be read back by any tool. Connecting again replaces the keys. For Razorpay / Stripe add the webhook secret so subscriptions and instalments can be sold; the reply gives the webhook URL to set in the provider's dashboard. Returns only connected / mode / key last 4.",
+    "Connect a client account's payment gateway: Razorpay (key id + key secret), Stripe (secret key, and the publishable key as key_id so one-time payments open on the checkout page itself instead of Stripe's page; a connected Stripe can be given key_id alone), or for one-time payments only PayU (merchant key + salt), Cashfree (App ID + secret key) or Instamojo (client ID + client secret + private salt as webhook_secret). PayU, Cashfree and Instamojo also need mode test (sandbox) or live. The keys are checked with the provider, then stored encrypted; they can't be read back by any tool. Connecting again replaces the keys. For Razorpay / Stripe add the webhook secret so subscriptions and instalments can be sold; the reply gives the webhook URL to set in the provider's dashboard. Returns only connected / mode / key last 4.",
     {
       ...subArg,
       provider: z.enum(PROVIDER_KEYS).default("razorpay"),
       mode: z.enum(["test", "live"]).optional().describe("PayU, Cashfree and Instamojo: test (sandbox, no real money) or live"),
-      key_id: z.string().max(100).optional().describe("Razorpay: rzp_test_… or rzp_live_…; PayU: merchant key; Cashfree: App ID; Instamojo: client ID"),
-      key_secret: z.string().min(1).max(200).describe("Razorpay key secret, Stripe secret key (sk_… / rk_…), PayU salt, Cashfree secret key or Instamojo client secret"),
+      key_id: z.string().max(100).optional().describe("Razorpay: rzp_test_… or rzp_live_…; Stripe: publishable key (pk_…, optional); PayU: merchant key; Cashfree: App ID; Instamojo: client ID"),
+      key_secret: z.string().min(1).max(200).optional().describe("Required, except to add a publishable key to a connected Stripe. Razorpay key secret, Stripe secret key (sk_… / rk_…), PayU salt, Cashfree secret key or Instamojo client secret"),
       webhook_secret: z.string().max(200).optional().describe("Razorpay / Stripe: the secret you set on the provider's webhook (recommended). Instamojo: the private salt (required). Not used for PayU / Cashfree (they sign with the salt / secret key)"),
     },
     async ({ sub_account_id, provider, mode, key_id, key_secret, webhook_secret }) => {
@@ -47,16 +47,20 @@ export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
       if (keyMessage && !key_id) throw new UserFacingError(keyMessage);
       if (MODE_GATEWAYS.includes(p) && !mode) throw new UserFacingError("Say mode: test (sandbox keys) or live.");
       if (p === "instamojo" && !webhook_secret) throw new UserFacingError("Instamojo needs the private salt (webhook_secret) to check its payment notices.");
+      if (!key_secret && !(p === "stripe" && key_id)) throw new UserFacingError("Give the key_secret.");
+      const secret = key_secret ?? "";
       const input =
         p === "razorpay"
-          ? { provider: p, publicKey: key_id ?? "", secret: key_secret, webhookSecret: webhook_secret || undefined }
+          ? { provider: p, publicKey: key_id ?? "", secret, webhookSecret: webhook_secret || undefined }
           : p === "stripe"
-            ? { provider: p, secret: key_secret, webhookSecret: webhook_secret || undefined }
+            ? { provider: p, publicKey: key_id || undefined, secret, webhookSecret: webhook_secret || undefined }
             : p === "instamojo"
-              ? { provider: p, mode: mode!, publicKey: key_id ?? "", secret: key_secret, webhookSecret: webhook_secret ?? "" }
-              : { provider: p, mode: mode!, publicKey: key_id ?? "", secret: key_secret };
+              ? { provider: p, mode: mode!, publicKey: key_id ?? "", secret, webhookSecret: webhook_secret ?? "" }
+              : { provider: p, mode: mode!, publicKey: key_id ?? "", secret };
       try {
-        await ctx.as((tx) => connectPaymentAccount(tx, a.scope, input));
+        // Only the publishable key: added to the connected Stripe account.
+        if (!key_secret) await ctx.as((tx) => saveStripePublishableKey(tx, a.scope.subAccountId, key_id ?? ""));
+        else await ctx.as((tx) => connectPaymentAccount(tx, a.scope, input));
       } catch (error) {
         if (error instanceof UserFacingError) throw error;
         // The input's own checks say which field is wrong, never its value.

@@ -293,10 +293,15 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   await quitter.getByRole("link", { name: "Cancel payment" }).click();
   await quitter.waitForURL(/\/pay\/return/);
   await expect(quitter.getByRole("heading", { name: "Payment didn't go through" })).toBeVisible();
-  // No form before this checkout (no signed hand-off): "Try again" opens it empty, and nothing about anyone is shown.
+  // No form before this checkout (no signed hand-off): "Try again" opens it with what they typed in this tab, kept in the
+  // browser only. The same address anywhere else opens empty: nothing about anyone is shown.
   await quitter.getByTestId("pay-retry").click();
   await quitter.waitForURL((u) => u.pathname === `/pay/${productId}` && !u.searchParams.has("asr_h"));
-  await expect(quitter.getByLabel("Email")).toHaveValue("");
+  await expect(quitter.getByLabel("Email")).toHaveValue(quitterEmail);
+  const someoneElse = await (await browser.newContext()).newPage();
+  await someoneElse.goto(quitter.url());
+  await expect(someoneElse.getByLabel("Email")).toHaveValue("");
+  await someoneElse.close();
   await quitter.getByLabel("Your name").fill("Ravi Kumar");
   await quitter.getByLabel("Email").fill(quitterEmail);
   await quitter.locator("#co-phone").fill("98450 66666");

@@ -504,7 +504,7 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   claims due enrollments with `FOR UPDATE SKIP LOCKED` and a 5-minute lease, so overlapping runs
   never do the same step twice. Trigger.dev remains an option if volume ever needs it.
 - **The tick's schedule** (`packages/core/src/tick-schedule.ts`): what someone waits for (automations, messages, broadcasts,
-  bookings, notifications) runs every minute. The rest runs every 5 or 15 minutes, or hourly, each at its own minute, so
+  bookings, notifications, payments whose buyer closed the tab) runs every minute. The rest runs every 5 or 15 minutes, or hourly, each at its own minute, so
   no minute asks for everything: about 60 questions a minute, nearly all answered "nothing", was the other big part of the
   database's time. Each job's batch is bigger to match. `?all=1` runs every job (tests, or by hand, with the same secret).
   A new job goes in the schedule unless someone is waiting for it. When the first question finds the database busy, the run

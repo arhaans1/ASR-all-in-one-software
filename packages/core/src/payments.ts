@@ -16,7 +16,6 @@ import {
   changeRecurringPlan,
   checkPaid,
   checkRecurringCheckout,
-  createCheckout,
   createRazorpayPlan,
   createRecurringCheckout,
   createRefund,
@@ -32,13 +31,17 @@ import {
   verifyCredentials,
   verifyPayuResponseHash,
   verifyRazorpayLinkCallback,
+  verifyRazorpayOrderCallback,
   verifyRazorpaySubscriptionCallback,
   type BillingInterval,
+  type Credentials,
   type ProviderKey,
   type RazorpayLinkCallback,
+  type RazorpayOrderCallback,
 } from "./payment-providers";
 import { descNullsLast } from "./sql-order";
-import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
+import { gatewayCredentials, paymentWebhookUrl, payuReturnUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
+import { checkoutBrand, fallbackUrl, startPayment } from "./payment-popups";
 import { requirePlanCheckoutTarget } from "./saas-plan-link";
 
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo" } as const satisfies Record<ProviderKey, string>;
@@ -108,6 +111,8 @@ export const paymentAccountInput = z.discriminatedUnion("provider", [
   }),
   z.object({
     provider: z.literal("stripe"),
+    // Opens Stripe on the checkout page itself; without it buyers go to Stripe's page (docs/PAYMENTS.md "Checkout pop-ups").
+    publicKey: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().trim().regex(/^pk_(test|live)_\w{10,}$/, "Stripe publishable keys start with pk_test_ or pk_live_").optional()),
     secret: z.string().trim().regex(/^(sk|rk)_(test|live)_\w{10,}$/, "Stripe secret keys start with sk_test_, sk_live_ or rk_"),
     webhookSecret: z.string().trim().max(200).optional(),
   }),
@@ -164,6 +169,16 @@ export async function defaultOneTimeGateway(tx: UserTx, subAccountId: string): P
   return DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p)) ?? "razorpay";
 }
 
+/** Adds (or changes) a connected Stripe account's publishable key, without asking for its secret key again. */
+export async function saveStripePublishableKey(tx: UserTx, subAccountId: string, raw: string) {
+  const key = raw.trim();
+  if (!/^pk_(test|live)_\w{10,}$/.test(key)) throw new UserFacingError("Stripe publishable keys start with pk_test_ or pk_live_");
+  const row = (await listPaymentAccounts(tx, subAccountId)).find((a) => a.provider === "stripe");
+  if (!row) throw new UserFacingError("Connect Stripe with its secret key first.");
+  if (/_test_/.test(key) !== !!row.testMode) throw new UserFacingError("The publishable key and the secret key must both be test keys, or both live keys.");
+  await tx.update(paymentAccounts).set({ publicKey: key }).where(and(eq(paymentAccounts.subAccountId, subAccountId), eq(paymentAccounts.provider, "stripe")));
+}
+
 /** Checks the keys with the provider, then stores them encrypted (replacing any earlier ones). */
 export async function connectPaymentAccount(
   tx: UserTx,
@@ -172,9 +187,12 @@ export async function connectPaymentAccount(
   verify: typeof verifyCredentials = verifyCredentials,
 ) {
   const data = paymentAccountInput.parse(input);
-  const publicKey = "publicKey" in data ? data.publicKey : null;
+  const publicKey = ("publicKey" in data ? data.publicKey : null) ?? null;
+  if (data.provider === "stripe" && publicKey && /_test_/.test(publicKey) !== /_test_/.test(data.secret)) {
+    throw new UserFacingError("The publishable key and the secret key must both be test keys, or both live keys.");
+  }
   // Razorpay and Stripe keys say whether they're test keys; the other gateways are told (Test / Live).
-  const testMode = "mode" in data ? data.mode === "test" : /_test_/.test(publicKey ?? data.secret);
+  const testMode = "mode" in data ? data.mode === "test" : /_test_/.test(data.provider === "razorpay" ? data.publicKey : data.secret);
   // PayU and Cashfree sign their webhooks with the salt / secret key itself; Instamojo with its private salt.
   const webhookSecret = data.provider === "payu" || data.provider === "cashfree" ? data.secret : data.webhookSecret;
   try {
@@ -1130,6 +1148,8 @@ export async function startCheckout(
     handoff?: CheckoutHandoff | null;
     /** The signed `?for=` token: a client plan paid for an existing client account (docs/HIERARCHY.md). */
     planFor?: unknown;
+    /** The caller can open the gateway's own window (docs/PAYMENTS.md "Checkout pop-ups"); otherwise its payment page. */
+    popup?: boolean;
   },
   origin: string,
   f: typeof fetch = fetch,
@@ -1192,12 +1212,12 @@ export async function startCheckout(
     await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
     const [done] = await tx.execute<{ id: string | null }>(sql`select app.complete_free_order(${orderId}) as id`);
     if (!done?.id) throw new UserFacingError("This order couldn't be completed. Please try again.");
-    return { orderId, url: ret };
+    return { orderId, url: ret, popup: null };
   }
   const creds = await gatewayCredentials(tx, r.sub_account_id, { provider: r.provider, public_key: r.public_key, encrypted_secret: r.encrypted_secret });
   let result;
   try {
-    result = await createCheckout(
+    result = await startPayment(
       creds,
       {
         orderId,
@@ -1212,7 +1232,10 @@ export async function startCheckout(
         saveCard: r.provider === "stripe" && !back && (await productHasOffers(tx, productId)),
         notifyUrl: paymentWebhookUrl(origin, r.provider, r.sub_account_id),
         startUrl: payuStartUrl(origin, orderId, back),
+        ...popupUrls(origin, orderId, back),
+        brand: await checkoutBrand(tx, r.sub_account_id, r.business_name),
       },
+      { popup: input.popup === true, fallback: fallbackUrl(origin, orderId, back) },
       f,
     );
   } catch (error) {
@@ -1228,7 +1251,7 @@ export async function startCheckout(
   await link(orderId);
   await setTarget(orderId, null);
   await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
-  return { orderId, url: result.url };
+  return { orderId, url: result.url, popup: result.popup };
 }
 
 /**
@@ -1325,7 +1348,7 @@ async function guardedOrder<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-type OrderRow = {
+export type OrderRow = {
   id: string;
   sub_account_id: string;
   status: string;
@@ -1347,6 +1370,21 @@ type OrderRow = {
  */
 export type AfterPaid = (ref: string, kind?: "order" | "subscription") => Promise<void>;
 
+/** The reference of a pending order's payment page, when its pop-up fell back to one (withService). */
+async function orderFallbackRef(tx: UserTx, orderId: string): Promise<string | null> {
+  const [r] = await tx.execute<{ ref: string | null }>(sql`select app.order_payment_details(${orderId}::uuid) ->> 'fallbackRef' as ref`);
+  return r?.ref ?? null;
+}
+
+/** The first of an order's references its gateway says was paid (null: none, or the gateway can't be reached). */
+export async function firstPaidRef(creds: Credentials, refs: string[], f: typeof fetch = fetch): Promise<{ ref: string; paymentId: string | null } | null> {
+  for (const ref of refs) {
+    const r = await checkPaid(creds, ref, f).catch(() => null);
+    if (r?.paid) return { ref, paymentId: r.paymentId };
+  }
+  return null;
+}
+
 /**
  * After the visitor returns from checkout: asks the provider whether it was paid (never trusts
  * the return URL alone) and marks the order paid if so.
@@ -1367,12 +1405,19 @@ export async function confirmOrder(
     // Razorpay's payment link sends the buyer back with a signed result. A valid signature for
     // this order's link is proof of payment; otherwise we ask Razorpay (as for Stripe).
     const signed = o.provider === "razorpay" ? razorpayLinkCallback(callback) : null;
-    const res =
-      signed && signed.linkId === o.provider_ref && signed.status === "paid" && verifyRazorpayLinkCallback(creds.secret, signed)
-        ? { paid: true, paymentId: signed.paymentId }
-        : await checkPaid(creds, o.provider_ref, f).catch(() => null);
-    if (res?.paid) {
-      await tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${o.provider}, ${o.provider_ref}, ${res.paymentId})`);
+    // A pop-up's payment page fallback is this order's too: either one can have been paid.
+    const refs = [o.provider_ref, await orderFallbackRef(tx, orderId)].filter((r): r is string => !!r);
+    let res: { ref: string; paymentId: string | null } | null = null;
+    if (signed && refs.includes(signed.linkId) && signed.status === "paid" && verifyRazorpayLinkCallback(creds.secret, signed)) res = { ref: signed.linkId, paymentId: signed.paymentId };
+    // Razorpay's pop-up: the signature ties the payment to this order; it still has to be captured.
+    const popup = o.provider === "razorpay" ? razorpayOrderCallback(callback) : null;
+    if (!res && popup && refs.includes(popup.orderRef) && verifyRazorpayOrderCallback(creds.secret, popup)) {
+      const p = await getRazorpayPayment(creds, popup.paymentId, f).catch(() => null);
+      if (p?.status === "captured" && p.amount === o.amount) res = { ref: popup.orderRef, paymentId: popup.paymentId };
+    }
+    res ??= await firstPaidRef(creds, refs, f);
+    if (res) {
+      await tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${o.provider}, ${res.ref}, ${res.paymentId})`);
       status = "paid";
       await afterPaid?.(o.id);
     }
@@ -1393,7 +1438,7 @@ export async function confirmOrder(
 // ── PayU (a browser form post instead of an API call) ───────────────────────────────
 
 /** A member-portal page to come back to, passed through PayU's return (checked again by /pay/return). */
-const portalBack = (back: string | null | undefined) => (back && /^\/learn\/[0-9a-f-]{36}(\/[A-Za-z0-9_-]+)*$/i.test(back) ? back : null);
+export const portalBack = (back: string | null | undefined) => (back && /^\/learn\/[0-9a-f-]{36}(\/[A-Za-z0-9_-]+)*$/i.test(back) ? back : null);
 
 /**
  * PayU's start page for a pending order (withService): the signed form the buyer's browser posts to PayU. Null when
@@ -1407,8 +1452,7 @@ export async function payuStartForm(service: UserTx, orderId: string, origin: st
   const [payer] = await service.execute<{ c: { name?: string; email?: string; phone?: string } | null }>(sql`select app.pending_order_payer(${orderId}) as c`);
   if (!payer?.c) return null;
   const creds = await gatewayCredentials(service, o.sub_account_id, { provider: o.provider, public_key: o.public_key, encrypted_secret: o.encrypted_secret });
-  const b = portalBack(back);
-  const ret = `${origin.replace(/\/+$/, "")}/api/pay/payu/return/${orderId}${b ? `?back=${encodeURIComponent(b)}` : ""}`;
+  const ret = payuReturnUrl(origin, orderId, portalBack(back));
   return payuPaymentForm(creds, {
     txnid: o.provider_ref,
     amount: o.amount,
@@ -1432,12 +1476,19 @@ export async function confirmPayuReturn(service: UserTx, orderId: string, fields
   const [o] = await service.execute<OrderRow>(sql`select * from app.get_order(${orderId})`);
   if (!o || o.provider !== "payu" || !o.encrypted_secret) return false;
   const salt = decryptSecret(o.encrypted_secret);
-  if (fields.txnid !== o.provider_ref || fields.udf1 !== orderId || !verifyPayuResponseHash(salt, fields)) return false;
+  // The last transaction id, or the one before it (another try was started meanwhile).
+  if ((fields.txnid !== o.provider_ref && fields.txnid !== (await orderFallbackRef(service, orderId))) || fields.udf1 !== orderId || !verifyPayuResponseHash(salt, fields)) return false;
   if (fields.status === "success") await confirmOrder(service, orderId, f, afterPaid);
   return true;
 }
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : Array.isArray(v) ? (v[0] ?? "") : "");
+
+/** What Razorpay's pop-up returned for an order (razorpay_order_id), passed on to the return page. */
+function razorpayOrderCallback(q?: Record<string, string | string[] | undefined>): RazorpayOrderCallback | null {
+  if (!q || !one(q.razorpay_signature) || !one(q.razorpay_order_id)) return null;
+  return { paymentId: one(q.razorpay_payment_id), orderRef: one(q.razorpay_order_id), signature: one(q.razorpay_signature) };
+}
 
 /** The razorpay_* query parameters a payment link adds to its callback URL, when present. */
 function razorpayLinkCallback(q?: Record<string, string | string[] | undefined>): RazorpayLinkCallback | null {

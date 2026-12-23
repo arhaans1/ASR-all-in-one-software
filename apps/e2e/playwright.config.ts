@@ -22,7 +22,12 @@ export default defineConfig({
     trace: process.env.CI ? "on-first-retry" : "off",
     screenshot: "only-on-failure",
     ...devices["Desktop Chrome"],
-    ...(process.env.PW_CHROMIUM_PATH ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH } } : {}),
+    launchOptions: {
+      // The gateways' own scripts never load in tests: a checkout without a stand-in window (tests/gateway-windows.ts)
+      // goes to the payment page, which is the automatic fallback for real buyers too.
+      args: [`--host-resolver-rules=${["checkout.razorpay.com", "js.stripe.com", "sdk.cashfree.com", "*.payu.in", "js.instamojo.com"].map((h) => `MAP ${h} ~NOTFOUND`).join(",")}`],
+      ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
+    },
   },
   webServer: {
     command: "pnpm exec tsx servers/start.ts",

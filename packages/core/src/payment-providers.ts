@@ -19,13 +19,13 @@ function recurringOnly(c: Credentials) {
 
 type Fetch = typeof fetch;
 
-function form(data: Record<string, string | number | undefined>) {
+export function providerForm(data: Record<string, string | number | undefined>) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(data)) if (v !== undefined && v !== "") p.set(k, String(v));
   return p;
 }
 
-async function json(res: Response) {
+export async function providerJson(res: Response) {
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const err = body.error as { description?: string; message?: string } | undefined;
@@ -34,12 +34,12 @@ async function json(res: Response) {
   return body;
 }
 
-const razorpayAuth = (c: Credentials) => `Basic ${Buffer.from(`${c.publicKey}:${c.secret}`).toString("base64")}`;
+export const razorpayAuth = (c: Credentials) => `Basic ${Buffer.from(`${c.publicKey}:${c.secret}`).toString("base64")}`;
 
 export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fetch = fetch): Promise<CheckoutResult> {
   if (isHostedGateway(c.provider)) return gatewayCheckout(c, req, f);
   if (c.provider === "razorpay") {
-    const body = await json(
+    const body = await providerJson(
       await f("https://api.razorpay.com/v1/payment_links", {
         method: "POST",
         headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -58,11 +58,11 @@ export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fe
     );
     return { providerRef: String(body.id), url: String(body.short_url) };
   }
-  const body = await json(
+  const body = await providerJson(
     await f("https://api.stripe.com/v1/checkout/sessions", {
       method: "POST",
       headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: form({
+      body: providerForm({
         mode: "payment",
         success_url: req.returnUrl,
         cancel_url: req.cancelUrl,
@@ -87,27 +87,58 @@ export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = 
   if (isHostedGateway(c.provider)) return gatewayCheckPaid(c, providerRef, f);
   if (c.provider === "razorpay" && providerRef.startsWith("pay_")) {
     // A subscription charge: the order's ref is the payment itself.
-    const body = await json(await f(`https://api.razorpay.com/v1/payments/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
+    const body = await providerJson(await f(`https://api.razorpay.com/v1/payments/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
     return { paid: body.status === "captured", paymentId: body.status === "captured" ? providerRef : null };
   }
+  if (c.provider === "razorpay" && providerRef.startsWith("order_")) return checkRazorpayOrder(c, providerRef, f);
   if (c.provider === "razorpay") {
-    const body = await json(await f(`https://api.razorpay.com/v1/payment_links/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
+    const body = await providerJson(await f(`https://api.razorpay.com/v1/payment_links/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
     const payments = (body.payments as { payment_id?: string; status?: string }[] | null) ?? [];
     const captured = payments.find((p) => p.status === "captured");
     return { paid: body.status === "paid", paymentId: captured?.payment_id ?? null };
   }
   if (providerRef.startsWith("in_")) {
     // A subscription charge: the order's ref is the Stripe invoice.
-    const body = await json(await f(`https://api.stripe.com/v1/invoices/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
+    const body = await providerJson(await f(`https://api.stripe.com/v1/invoices/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
     return { paid: body.status === "paid", paymentId: invoicePaymentId(body) };
   }
   if (providerRef.startsWith("pi_")) {
     // A one-click upsell: charged straight to the saved card.
-    const body = await json(await f(`https://api.stripe.com/v1/payment_intents/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
+    const body = await providerJson(await f(`https://api.stripe.com/v1/payment_intents/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
     return { paid: body.status === "succeeded", paymentId: body.status === "succeeded" ? providerRef : null };
   }
-  const body = await json(await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
+  const body = await providerJson(await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
   return { paid: body.payment_status === "paid", paymentId: (body.payment_intent as string | null) ?? null };
+}
+
+/**
+ * A Razorpay order (Standard Checkout): paid once a payment on it is captured. We ask Razorpay to capture by itself
+ * (createRazorpayOrder); a payment it only authorised so far is captured here, so money is never counted before it's taken
+ * and never left to lapse.
+ */
+async function checkRazorpayOrder(c: Credentials, orderRef: string, f: Fetch): Promise<{ paid: boolean; paymentId: string | null }> {
+  const headers = { Authorization: razorpayAuth(c) };
+  const order = await providerJson(await f(`https://api.razorpay.com/v1/orders/${orderRef}`, { headers }));
+  if (order.status === "created") return { paid: false, paymentId: null };
+  const list = await providerJson(await f(`https://api.razorpay.com/v1/orders/${orderRef}/payments`, { headers }));
+  const payments = (Array.isArray(list.items) ? list.items : []) as { id?: string; status?: string; amount?: number; currency?: string }[];
+  const captured = payments.find((p) => p.status === "captured") ?? (order.status === "paid" ? payments.find((p) => p.status === "refunded") : undefined);
+  if (captured || order.status === "paid") return { paid: true, paymentId: captured?.id ?? null };
+  const held = payments.find((p) => p.status === "authorized" && p.id && p.amount === order.amount);
+  if (!held?.id || !(await captureRazorpayPayment(c, held.id, Number(order.amount), String(order.currency ?? "INR"), f))) return { paid: false, paymentId: null };
+  return { paid: true, paymentId: held.id };
+}
+
+/** Takes an authorised payment. True once it's captured, also when Razorpay (or another request) got there first. */
+async function captureRazorpayPayment(c: Credentials, paymentId: string, amount: number, currency: string, f: Fetch): Promise<boolean> {
+  const res = await f(`https://api.razorpay.com/v1/payments/${paymentId}/capture`, {
+    method: "POST",
+    headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+    body: JSON.stringify({ amount, currency }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { status?: string };
+  if (res.ok) return body.status === "captured";
+  return (await getRazorpayPayment(c, paymentId, f)).status === "captured";
 }
 
 // ── One-click offers (Stripe) ─────────────────────────────────────────────────────────
@@ -117,7 +148,7 @@ export type SavedCard = { customer: string; paymentMethod: string };
 /** The card a paid Stripe checkout kept for later (only when it was started with `saveCard`). */
 export async function stripeSavedCard(c: Credentials, sessionId: string, f: Fetch = fetch): Promise<SavedCard | null> {
   if (c.provider !== "stripe" || !/^cs_\w{4,200}$/.test(sessionId)) return null;
-  const body = await json(
+  const body = await providerJson(
     await f(`https://api.stripe.com/v1/checkout/sessions/${sessionId}?expand[]=payment_intent`, { headers: { Authorization: `Bearer ${c.secret}` } }),
   );
   const pi = body.payment_intent as { payment_method?: unknown; setup_future_usage?: unknown } | null;
@@ -133,11 +164,11 @@ export async function createSavedCardPayment(
   req: { card: SavedCard; amount: number; currency: string; description: string; orderId: string },
   f: Fetch = fetch,
 ): Promise<string> {
-  const body = await json(
+  const body = await providerJson(
     await f("https://api.stripe.com/v1/payment_intents", {
       method: "POST",
       headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `offer-${req.orderId}` },
-      body: form({
+      body: providerForm({
         amount: req.amount,
         currency: req.currency.toLowerCase(),
         customer: req.card.customer,
@@ -158,7 +189,7 @@ export async function confirmSavedCardPayment(c: Credentials, paymentIntentId: s
   const res = await f(`https://api.stripe.com/v1/payment_intents/${paymentIntentId}/confirm`, {
     method: "POST",
     headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `confirm-${paymentIntentId}` },
-    body: form({ payment_method: card.paymentMethod, off_session: "true" }),
+    body: providerForm({ payment_method: card.paymentMethod, off_session: "true" }),
   });
   const body = (await res.json().catch(() => ({}))) as { status?: string; error?: { code?: string } };
   if (res.ok && body.status === "succeeded") return { ok: true, reason: null };
@@ -180,7 +211,7 @@ export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch 
   if (!/^[\w-]{4,200}$/.test(req.paymentId)) throw new ProviderError("This payment can't be found at the provider.");
   if (isHostedGateway(c.provider)) return gatewayRefund(c, req, f);
   if (c.provider === "razorpay") {
-    const body = await json(
+    const body = await providerJson(
       await f(`https://api.razorpay.com/v1/payments/${req.paymentId}/refund`, {
         method: "POST",
         headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -194,11 +225,11 @@ export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch 
     );
     return { id: String(body.id), ok: body.status !== "failed" };
   }
-  const body = await json(
+  const body = await providerJson(
     await f("https://api.stripe.com/v1/refunds", {
       method: "POST",
       headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `refund-${req.refundId}` },
-      body: form({
+      body: providerForm({
         // Subscription charges on older Stripe accounts only have a charge id.
         ...(req.paymentId.startsWith("ch_") ? { charge: req.paymentId } : { payment_intent: req.paymentId }),
         amount: req.amount,
@@ -257,7 +288,7 @@ export async function createRazorpayPlan(
   req: { amount: number; currency: string; interval: BillingInterval; intervalCount: number; productName: string; description: string | null },
   f: Fetch = fetch,
 ): Promise<string> {
-  const body = await json(
+  const body = await providerJson(
     await f("https://api.razorpay.com/v1/plans", {
       method: "POST",
       headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -283,7 +314,7 @@ export async function createRecurringCheckout(
   recurringOnly(c);
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for this price.");
-    const body = await json(
+    const body = await providerJson(
       await f("https://api.razorpay.com/v1/subscriptions", {
         method: "POST",
         headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -318,11 +349,11 @@ export async function createRecurringCheckout(
         : null,
     };
   }
-  const body = await json(
+  const body = await providerJson(
     await f("https://api.stripe.com/v1/checkout/sessions", {
       method: "POST",
       headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: form({
+      body: providerForm({
         mode: "subscription",
         success_url: req.returnUrl,
         cancel_url: req.cancelUrl,
@@ -373,7 +404,7 @@ export async function checkRecurringCheckout(
   f: Fetch = fetch,
 ): Promise<{ paid: boolean; providerSubscriptionId: string | null; charge: SubscriptionCharge | null; trialEnd: Date | null }> {
   if (c.provider !== "stripe" || !/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, providerSubscriptionId: null, charge: null, trialEnd: null };
-  const body = await json(
+  const body = await providerJson(
     await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}?expand[]=invoice&expand[]=subscription`, { headers: { Authorization: `Bearer ${c.secret}` } }),
   );
   const sub = body.subscription;
@@ -387,7 +418,7 @@ export async function checkRecurringCheckout(
 /** Razorpay: a subscription's state, and when its first charge is (a free trial: start_at). */
 export async function getRazorpaySubscription(c: Credentials, subscriptionId: string, f: Fetch = fetch) {
   if (!/^sub_\w{1,60}$/.test(subscriptionId)) throw new ProviderError("Unknown subscription.");
-  const body = await json(await f(`https://api.razorpay.com/v1/subscriptions/${subscriptionId}`, { headers: { Authorization: razorpayAuth(c) } }));
+  const body = await providerJson(await f(`https://api.razorpay.com/v1/subscriptions/${subscriptionId}`, { headers: { Authorization: razorpayAuth(c) } }));
   return { status: String(body.status ?? ""), startAt: unixDate(body.start_at), paidCount: Number(body.paid_count ?? 0) };
 }
 
@@ -396,7 +427,7 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
   recurringOnly(c);
   if (c.provider === "razorpay") {
-    await json(
+    await providerJson(
       await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/cancel`, {
         method: "POST",
         headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -405,12 +436,12 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
     );
     return;
   }
-  await json(
+  await providerJson(
     atPeriodEnd
       ? await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
           method: "POST",
           headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
-          body: form({ cancel_at_period_end: "true" }),
+          body: providerForm({ cancel_at_period_end: "true" }),
         })
       : await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, { method: "DELETE", headers: { Authorization: `Bearer ${c.secret}` } }),
   );
@@ -424,7 +455,7 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
 export async function pauseRecurring(c: Credentials, providerSubscriptionId: string, pause: boolean, f: Fetch = fetch) {
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
   if (c.provider === "razorpay") {
-    await json(
+    await providerJson(
       await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/${pause ? "pause" : "resume"}`, {
         method: "POST",
         headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -433,11 +464,11 @@ export async function pauseRecurring(c: Credentials, providerSubscriptionId: str
     );
     return;
   }
-  await json(
+  await providerJson(
     await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: pause ? form({ "pause_collection[behavior]": "void" }) : new URLSearchParams({ pause_collection: "" }), // form() drops empty values
+      body: pause ? providerForm({ "pause_collection[behavior]": "void" }) : new URLSearchParams({ pause_collection: "" }), // providerForm() drops empty values
     }),
   );
 }
@@ -460,7 +491,7 @@ export async function changeRecurringPlan(
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for the new price.");
     try {
-      await json(
+      await providerJson(
         await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}`, {
           method: "PATCH",
           headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
@@ -479,14 +510,14 @@ export async function changeRecurringPlan(
     return;
   }
   const auth = { Authorization: `Bearer ${c.secret}` };
-  const sub = await json(await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, { headers: auth }));
+  const sub = await providerJson(await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, { headers: auth }));
   const itemId = ((sub.items as { data?: { id?: string }[] } | undefined)?.data ?? [])[0]?.id;
   if (!itemId) throw new ProviderError("This subscription has no price at Stripe.");
-  const price = await json(
+  const price = await providerJson(
     await f("https://api.stripe.com/v1/prices", {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
-      body: form({
+      body: providerForm({
         currency: req.currency.toLowerCase(),
         unit_amount: req.amount,
         "recurring[interval]": req.interval,
@@ -495,11 +526,11 @@ export async function changeRecurringPlan(
       }),
     }),
   );
-  await json(
+  await providerJson(
     await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
-      body: form({
+      body: providerForm({
         "items[0][id]": itemId,
         "items[0][price]": String(price.id),
         proration_behavior: req.mode === "now" ? "always_invoice" : "none",
@@ -516,7 +547,7 @@ export async function verifyCredentials(c: Credentials, f: Fetch = fetch) {
       ? await f("https://api.razorpay.com/v1/payment_links?count=1", { headers: { Authorization: razorpayAuth(c) } })
       : await f("https://api.stripe.com/v1/balance", { headers: { Authorization: `Bearer ${c.secret}` } });
   if (res.status === 401 || res.status === 403) throw new ProviderError("The payment provider rejected these keys.");
-  await json(res);
+  await providerJson(res);
 }
 
 const safeEqual = (a: string, b: string) => {
@@ -541,6 +572,13 @@ export function verifyRazorpayLinkCallback(keySecret: string, cb: RazorpayLinkCa
   return safeEqual(cb.signature, hmacHex(keySecret, `${cb.linkId}|${cb.referenceId}|${cb.status}|${cb.paymentId}`));
 }
 
+/** What Razorpay Checkout returns for an order: signed with the key secret over "<order id>|<payment id>". */
+export type RazorpayOrderCallback = { paymentId: string; orderRef: string; signature: string };
+export function verifyRazorpayOrderCallback(keySecret: string, cb: RazorpayOrderCallback) {
+  if (!cb.signature || !cb.paymentId || !cb.orderRef) return false;
+  return safeEqual(cb.signature, hmacHex(keySecret, `${cb.orderRef}|${cb.paymentId}`));
+}
+
 /** A subscription checkout's callback is signed with the key secret over "<payment id>|<subscription id>". */
 export function verifyRazorpaySubscriptionCallback(keySecret: string, cb: RazorpaySubscriptionCallback) {
   if (!cb.signature || !cb.paymentId || !cb.subscriptionId) return false;
@@ -550,7 +588,7 @@ export function verifyRazorpaySubscriptionCallback(keySecret: string, cb: Razorp
 /** A Razorpay payment's status and amount (captured = the money is taken). */
 export async function getRazorpayPayment(c: Credentials, paymentId: string, f: Fetch = fetch): Promise<{ status: string; amount: number }> {
   if (!/^pay_\w{4,60}$/.test(paymentId)) throw new ProviderError("Unknown payment.");
-  const body = await json(await f(`https://api.razorpay.com/v1/payments/${paymentId}`, { headers: { Authorization: razorpayAuth(c) } }));
+  const body = await providerJson(await f(`https://api.razorpay.com/v1/payments/${paymentId}`, { headers: { Authorization: razorpayAuth(c) } }));
   return { status: String(body.status ?? ""), amount: Number(body.amount ?? 0) };
 }
 
@@ -625,7 +663,8 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
       event?: string;
       payload?: {
         payment_link?: { entity?: { id?: string } };
-        payment?: { entity?: { id?: string } };
+        order?: { entity?: { id?: string } };
+        payment?: { entity?: { id?: string; order_id?: string | null } };
         refund?: { entity?: { id?: string; payment_id?: string; amount?: number; notes?: Record<string, unknown> | unknown[] } };
       };
     };
@@ -672,6 +711,13 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
         return { kind: "subscription_status", ...base, status: "past_due", cancelAtPeriodEnd: null, failure };
       }
       return status ? { kind: "subscription_status", ...base, status, cancelAtPeriodEnd: null } : { kind: "ignored" };
+    }
+    // Standard Checkout (the pop-up): both events name the order. For a payment link's or a subscription's own payment they
+    // name an order of Razorpay's that isn't ours, which matches nothing.
+    if (body.event === "order.paid" || body.event === "payment.captured") {
+      const pay = body.payload?.payment?.entity;
+      const orderRef = body.payload?.order?.entity?.id ?? pay?.order_id;
+      return orderRef ? { kind: "paid", providerRef: orderRef, paymentId: pay?.id ?? null } : { kind: "ignored" };
     }
     if (body.event !== "payment_link.paid") return { kind: "ignored" };
     const ref = body.payload?.payment_link?.entity?.id;

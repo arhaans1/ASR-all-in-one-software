@@ -140,6 +140,7 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
               phoneRequired={p.phoneRequired}
               phoneCountry={phoneCountry}
               handoff={handoff}
+              gateway={recurring ? undefined : p.provider}
               planFor={planFor && "token" in planFor ? { token: planFor.token, ownerName: planFor.ownerName, ownerEmail: planFor.ownerEmail } : undefined}
             />
           ) : (

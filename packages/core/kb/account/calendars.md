@@ -160,7 +160,7 @@ When the booking calendar is on a funnel's page, people who book go straight to 
 - The same calendar's own booking link still shows "You're booked!" (or its **Page after booking**, if set).
 - If there's no published step after the booking page, people see "You're booked!" as usual.
 - On your own domain, people stay on it.
-- Paid bookings go to the payment page first, then to the funnel's next step once paid.
+- Paid bookings open the payment window first, then go to the funnel's next step once paid.
 - The next step shows the booked time at the top ("Your booking", with the date and time in their own time zone) and **Add to calendar** buttons (Google, Outlook, Apple). The same happens on your **Page after booking** if it's one of your pages. The confirmation email or WhatsApp has the link to change the booking.
 
 ## Block off time
