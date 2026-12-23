@@ -222,7 +222,8 @@ export async function readEffectivePlacements(client: MetaClient, adsetId: strin
   return null;
 }
 
-async function uploadImage(client: MetaClient, adAccountId: string, url: string, name: string, f: Fetch): Promise<string> {
+/** Uploads one Library image to the ad account; Meta gives the same picture the same hash, so repeats don't duplicate it. */
+export async function uploadMetaImage(client: MetaClient, adAccountId: string, url: string, name: string, f: Fetch): Promise<string> {
   let bytes: Buffer;
   try {
     const res = await f(url, { signal: AbortSignal.timeout(60_000) });
@@ -238,8 +239,8 @@ async function uploadImage(client: MetaClient, adAccountId: string, url: string,
   return first.hash;
 }
 
-type VideoState = { status: "ready" | "processing" | "error"; message: string | null };
-async function videoState(client: MetaClient, videoId: string): Promise<VideoState> {
+export type MetaVideoState = { status: "ready" | "processing" | "error"; message: string | null };
+async function videoState(client: MetaClient, videoId: string): Promise<MetaVideoState> {
   const row = await client.graph(videoId, { fields: "status" });
   const s = String(row.status?.video_status ?? "processing");
   if (s === "ready") return { status: "ready", message: null };
@@ -247,7 +248,20 @@ async function videoState(client: MetaClient, videoId: string): Promise<VideoSta
   return { status: "processing", message: null };
 }
 
-async function videoThumbnail(client: MetaClient, videoId: string): Promise<string | null> {
+/** Waits (up to `videoWaitMs`, 20 seconds) for Meta to finish preparing a video. */
+export async function waitForMetaVideo(client: MetaClient, videoId: string, deps: LaunchDeps = {}): Promise<MetaVideoState> {
+  const now = deps.now ?? (() => new Date());
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const waitUntil = now().getTime() + (deps.videoWaitMs ?? 20_000);
+  let state = await videoState(client, videoId);
+  while (state.status === "processing" && now().getTime() < waitUntil) {
+    await sleep(3000);
+    state = await videoState(client, videoId);
+  }
+  return state;
+}
+
+export async function metaVideoThumbnail(client: MetaClient, videoId: string): Promise<string | null> {
   try {
     const body = await client.graph(`${videoId}/thumbnails`, { fields: "uri,is_preferred" });
     const list = (body.data ?? []) as Row[];
@@ -266,7 +280,6 @@ async function videoThumbnail(client: MetaClient, videoId: string): Promise<stri
  */
 export async function launchMetaCampaign(run: LaunchRun, subAccountId: string, id: string, deps: LaunchDeps = {}): Promise<LaunchView> {
   const now = deps.now ?? (() => new Date());
-  const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const f = deps.fetch ?? fetch;
 
   // Claim it (one request at a time; a lock older than 5 minutes is from a request that died).
@@ -317,7 +330,7 @@ export async function launchMetaCampaign(run: LaunchRun, subAccountId: string, i
     step = "media";
     let launchMedia: LaunchMedia;
     if (l.ad.format === "image") {
-      if (!row.imageHash) await save({ imageHash: await uploadImage(client, act, media.url, media.name, f), step: "campaign" });
+      if (!row.imageHash) await save({ imageHash: await uploadMetaImage(client, act, media.url, media.name, f), step: "campaign" });
       launchMedia = { kind: "image", imageHash: row.imageHash! };
     } else {
       if (!row.videoId) {
@@ -325,12 +338,7 @@ export async function launchMetaCampaign(run: LaunchRun, subAccountId: string, i
         if (!body.id) throw new UserFacingError("Meta didn't accept the video. Try again.");
         await save({ videoId: String(body.id) });
       }
-      const waitUntil = now().getTime() + (deps.videoWaitMs ?? 20_000);
-      let state = await videoState(client, row.videoId!);
-      while (state.status === "processing" && now().getTime() < waitUntil) {
-        await sleep(3000);
-        state = await videoState(client, row.videoId!);
-      }
+      const state = await waitForMetaVideo(client, row.videoId!, deps);
       if (state.status === "error") {
         await save({ videoId: null });
         throw new UserFacingError(`Meta couldn't process the video${state.message ? `: ${state.message}` : ""}. Check it plays, then retry.`);
@@ -339,7 +347,7 @@ export async function launchMetaCampaign(run: LaunchRun, subAccountId: string, i
         await save({ status: "processing", step: "media", lockedUntil: null });
         return launchView(row);
       }
-      launchMedia = { kind: "video", videoId: row.videoId!, thumbnailUrl: await videoThumbnail(client, row.videoId!) };
+      launchMedia = { kind: "video", videoId: row.videoId!, thumbnailUrl: await metaVideoThumbnail(client, row.videoId!) };
     }
 
     // 2. Campaign

@@ -404,7 +404,7 @@ Then the record is `paused`. **Activate** sets the ad, ad set and campaign to `A
   the field Meta blamed (`error_data.blame_field_specs`) and the `fbtrace_id` for Meta support. The record keeps
   `status=failed`, the step, the error and the detail; **Try again** carries on from that step.
 - Drafts (nothing in Meta yet) can be edited and deleted. Once a campaign exists in Meta its settings are changed in
-  Ads Manager (the page links there); **Duplicate** makes an editable copy.
+  Ads Manager (the page links there) or with the MCP tools below; **Duplicate** makes an editable copy.
 
 ### Data
 
@@ -418,6 +418,40 @@ Then the record is `paused`. **Activate** sets the ad, ad set and campaign to `A
 - The media library opens for Meta Ads (`app.media_can`), since creatives come from it.
 
 Migrations: 0270 (tables/columns), 0271 (permission, policies, triggers, data deletion, media access).
+
+## Managing live campaigns
+
+`packages/core/src/meta-ads-manage.ts`, through the MCP tools (`apps/web/src/lib/mcp/tools-meta-manage.ts`): read and
+change **any** campaign, ad set or ad in a linked ad account, whether the launcher or someone in Ads Manager made it. It
+reuses the launcher's schemas, rules and payloads (`meta-ads-launch-spec.ts`), so both send Meta the same things.
+
+- **Ownership**: an agency's token sees many clients' ad accounts, so every id is read from Meta first
+  (`findLive`) and its `account_id` must be an ad account linked to this client account (with the connection it was
+  linked with). Otherwise nothing is read further or written, and it says the id wasn't found. Ids must be digits. The
+  object's own fields are asked for, so an ad set's id isn't taken as a campaign's. A pixel, Page or Instagram account
+  other than the saved ones must be one the ad account can use.
+- **Who**: looking needs the module; every change needs `meta_ads.launch`, checked by the tool and again in the database
+  (`app.can`) before anything is sent. `meta_ads.manage` (connect and change settings) isn't enough.
+- **Amounts** go in and out in the ad account's currency (`toMinorUnits` / `fromMinorUnits`; no cents for JPY, IDR…).
+  The currency is Meta's, else the saved one, and never guessed.
+- **Budgets**: a campaign budget (CBO) is changed on the campaign and an ad set budget (ABO) on the ad set; the wrong
+  one is refused with where to change it. A daily and a lifetime budget can't be sent together.
+- **Targeting changes** are merged: Meta replaces the whole `targeting` object, so the current one is read, only the
+  parts passed are replaced, and the rest (custom audiences, exclusions…) is sent back.
+- **Bid amount**: works with a bid cap or cost cap strategy. An ABO ad set without a cap is moved to
+  `LOWEST_COST_WITH_BID_CAP` (the answer says so); under a CBO campaign the strategy is the campaign's.
+- **New ad sets and ads** are always `PAUSED`. An ad set follows its campaign's objective, special ad categories and
+  budget. Without an ad yet, manual placements keep video-only positions (Meta leaves image ads out of them).
+- **Videos** for a new ad are uploaded once: the upload's title carries a hash of the Library file, so calling again
+  while Meta prepares it (`PROCESSING`, nothing created yet) finds it.
+- **Launcher records**: turning a launcher campaign on or off here updates its `meta_ad_launches` status too, so its page
+  shows the right button.
+- **Errors**: a missing `ads_management` permission (codes 3, 10, 200–299, 294) says to reconnect Meta and where; anything
+  else is Meta's own explanation. When Meta didn't answer, it says the change may still have gone through (creating
+  isn't retried on its own).
+- **Activity log**: changes to live objects aren't recorded in the app's activity log (they change nothing in the
+  database, except a launcher campaign's status). Meta's own Activity history in Ads Manager shows them under the
+  connection's user.
 
 ## App Review: `ads_management` screencast script
 
@@ -509,6 +543,14 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `create_meta_campaign` | `meta_ads.launch` | the builder's payload (`campaign`, `budget`, `adset`, `ad`, optional `identity`) in the chosen ad account; saved, then created in Meta **paused** (`create_in_meta: false` only saves a draft) |
 | `launch_meta_campaign` | `meta_ads.launch` | create a saved draft in Meta, or carry on after a failure / while a video is processing; safe to repeat |
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
+| `list_live_meta_campaigns` | the module | live campaigns of a linked ad account, Ads Manager's too: status, budgets, `budget_level` (`campaign` = CBO, `adset` = ABO), spend cap, `issues_info`; `status` filter, `limit`, `after` (from `nextCursor`) (in `tools-meta-manage.ts`, as are the next seven; "Managing live campaigns" above) |
+| `list_live_meta_adsets` | the module | live ad sets of the ad account or a `campaign_id`: budgets, goal, bid, pixel event, full targeting, schedule, issues |
+| `list_live_meta_ads` | the module | live ads of the ad account, a `campaign_id` or an `adset_id`: status, creative summary, issues, tracking specs |
+| `set_meta_object_status` | `meta_ads.launch` | `ACTIVE` or `PAUSED` on any `campaign`, `adset` or `ad`; destructive, ask before activating |
+| `update_meta_campaign` | `meta_ads.launch` | name, daily or lifetime budget (CBO), spend cap (`null` removes it), status (destructive) |
+| `update_meta_adset` | `meta_ads.launch` | name, daily or lifetime budget (ABO), bid amount, end time, status, goal, targeting parts, EU names (destructive) |
+| `create_meta_adset` | `meta_ads.launch` | a paused ad set in any existing `campaign_id`, with `create_meta_campaign`'s `adset` settings; `budget` for ABO only |
+| `create_meta_ad` | `meta_ads.launch` | a paused ad in any existing `adset_id` from a Library file, with `create_meta_campaign`'s `ad` settings (Advantage+ creative off, ids in the link by default) |
 | `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`) and every linked ad account with the connection it uses |
 | `get_meta_agency_summary` | agency member | every client's Meta spend and results per currency for a range, next to the app's leads, sales and revenue (in rupees) and ROAS from ads, with totals, refused ad accounts and unlinked clients (the All clients table) |
 | `get_meta_ads_breakdown` | the module | the drill-down: per campaign, ad set, ad or creative (`level`), Meta's stored numbers next to CRM leads, appointments, sales, revenue and won deals by `touch`, with CPL, cost per booking, CAC and true ROAS; `status`, `sort_by` (any catalog metric or custom metric key), `campaign_id`, `adset_id`, `search`, `range` or `since` / `until`; `view` (a preset or saved view) or `columns` (catalog ids or `cm_…` keys) add each row's `metrics` (value and formatted) (in `tools-more.ts`) |
@@ -534,6 +576,7 @@ activating"). Tokens are never returned.
 
 ## Not yet
 
-- Carousels, several ads per ad set, lead forms (instant forms), click-to-WhatsApp/Messenger destinations, catalogue
+- Changing live campaigns, and several ad sets or ads per campaign, in the app itself (the MCP tools do it).
+- Carousels, lead forms (instant forms), click-to-WhatsApp/Messenger destinations, catalogue
   (Advantage+ shopping) campaigns.
 - Heavy video uploads go through `file_url` (Meta downloads from the public media URL), so no worker job is needed.

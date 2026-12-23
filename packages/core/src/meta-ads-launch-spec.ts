@@ -468,6 +468,8 @@ export function checkLaunchInput(input: unknown, now = new Date()): { ok: true; 
 /** Currencies Meta counts in whole units (no cents); every other is sent in cents / paise. */
 const WHOLE_UNIT = new Set(["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"]);
 export const toMinorUnits = (amount: number, currency: string) => Math.round(WHOLE_UNIT.has(currency.toUpperCase()) ? amount : amount * 100);
+/** Meta's minor units (or whole units for currencies without cents) back to an amount in the account's currency. */
+export const fromMinorUnits = (minor: number, currency: string) => (WHOLE_UNIT.has(currency.toUpperCase()) ? minor : minor / 100);
 
 const budgetField = (l: MetaLaunch, currency: string) => ({ [l.budget.type === "daily" ? "daily_budget" : "lifetime_budget"]: toMinorUnits(l.budget.amount, currency) });
 
@@ -535,7 +537,7 @@ export function adsetParams(l: MetaLaunch, campaignId: string, currency: string)
 
 export type LaunchMedia = { kind: "image"; imageHash: string } | { kind: "video"; videoId: string; thumbnailUrl: string | null; thumbnailHash?: string | null };
 
-export function creativeParams(l: MetaLaunch, media: LaunchMedia, name = `${l.ad.name} (creative)`): Record<string, unknown> {
+export function creativeParams(l: Pick<MetaLaunch, "ad" | "identity">, media: LaunchMedia, name = `${l.ad.name} (creative)`): Record<string, unknown> {
   const ad = l.ad;
   const cta = ad.callToAction === "NO_BUTTON" ? null : { type: ad.callToAction, value: { link: ad.url } };
   const story: Record<string, unknown> = { page_id: l.identity.pageId };
@@ -570,7 +572,7 @@ export function creativeParams(l: MetaLaunch, media: LaunchMedia, name = `${l.ad
   };
 }
 
-export function adParams(l: MetaLaunch, adsetId: string, creativeId: string): Record<string, unknown> {
+export function adParams(l: Pick<MetaLaunch, "ad">, adsetId: string, creativeId: string): Record<string, unknown> {
   return { name: l.ad.name, adset_id: adsetId, creative: { creative_id: creativeId }, status: "PAUSED" };
 }
 

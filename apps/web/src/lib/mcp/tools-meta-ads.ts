@@ -44,6 +44,7 @@ import {
 import { metaLaunchInput } from "@asr/core/meta-ads-launch-spec";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+import { metaManageTools } from "./tools-meta-manage";
 
 /** Optional on every Meta Ads tool: which linked ad account (act_… or digits); the first linked one when left out. */
 export const adAccountArg = {
@@ -476,4 +477,6 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
     },
     { destructive: true },
   );
+
+  metaManageTools(tool, ctx, { viewer, launcher, metaErrors });
 }

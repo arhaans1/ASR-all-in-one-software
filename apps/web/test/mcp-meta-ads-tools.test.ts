@@ -13,6 +13,7 @@ let launchStatus: "paused" | "processing" | "failed" = "paused";
 let draftProblems: string[] = [];
 /** app.can_client_meta for the person: false on a client account the agency manages (client-side people). */
 let clientMeta = true;
+let adProcessing = false;
 const view = (status: string) => ({
   id: LAUNCH,
   name: "Spring sale",
@@ -97,6 +98,15 @@ vi.mock("@asr/core", async (importOriginal) => {
     saveMetaLaunchDraft: async (_tx: unknown, scope: unknown, input: unknown, _id: unknown, act: unknown) => (calls.push(["draft", scope, input, act]), { launch: view("draft"), problems: draftProblems }),
     launchMetaCampaign: async (_run: unknown, sub: string, id: string) => (calls.push(["launch", sub, id]), view(launchStatus)),
     setMetaLaunchActive: async (_run: unknown, sub: string, id: string, active: boolean) => (calls.push(["active", sub, id, active]), view(active ? "active" : "paused")),
+    // Live objects (tools-meta-manage.ts): what core is asked for, as [name, account, …arguments].
+    listLiveMetaCampaigns: async (_run: unknown, ...a: unknown[]) => (calls.push(["liveCampaigns", ...a]), { adAccountId: "act_123456", currency: "INR", rows: [{ id: "100", daily_budget: 500 }], nextCursor: "CUR" }),
+    listLiveMetaAdsets: async (_run: unknown, ...a: unknown[]) => (calls.push(["liveAdsets", ...a]), { adAccountId: "act_123456", currency: "INR", rows: [], nextCursor: null }),
+    listLiveMetaAds: async (_run: unknown, ...a: unknown[]) => (calls.push(["liveAds", ...a]), { adAccountId: "act_123456", currency: "INR", rows: [{ id: "300" }], nextCursor: null }),
+    setMetaObjectStatus: async (_run: unknown, ...a: unknown[]) => (calls.push(["liveStatus", ...a]), { id: "300" }),
+    updateMetaCampaign: async (_run: unknown, ...a: unknown[]) => (calls.push(["liveCampaign", ...a]), { updated: true }),
+    updateMetaAdset: async (_run: unknown, ...a: unknown[]) => (calls.push(["liveAdset", ...a]), { updated: true }),
+    createMetaAdset: async (_run: unknown, ...a: unknown[]) => (calls.push(["newAdset", ...a]), { adsetId: "250", status: "PAUSED" }),
+    createMetaAd: async (_run: unknown, ...a: unknown[]) => (calls.push(["newAd", ...a]), adProcessing ? { status: "PROCESSING", videoId: "500" } : { status: "PAUSED", adId: "350" }),
     getAgencyAccess: async (_tx: unknown, _user: string, agencyId: string) => (agencyId === AGENCY ? { role: "owner" } : null),
     agencyMetaAdsSummary: async (_run: unknown, agencyId: string, selection: { preset: string }) => (calls.push(["summary", agencyId, selection.preset]), summary),
   };
@@ -132,6 +142,7 @@ describe("MCP Meta Ads launcher tools", () => {
     launchStatus = "paused";
     draftProblems = [];
     clientMeta = true;
+    adProcessing = false;
   });
 
   it("on an account the agency manages, the client's own admins can't link or unlink; self-managed ones can", async () => {
@@ -247,6 +258,44 @@ describe("MCP Meta Ads launcher tools", () => {
     expect(calls.some((c) => c[0] === "launch" || c[0] === "active" || c[0] === "draft")).toBe(false);
   });
 
+  it("lists live campaigns, ad sets and ads with the module only", async () => {
+    const t = setup({ permissions: [] });
+    expect(await t("list_live_meta_campaigns")({ sub_account_id: SUB, ad_account_id: "act_777777", status: ["ACTIVE"], limit: 10, after: "X" })).toEqual({ adAccountId: "act_123456", currency: "INR", campaigns: [{ id: "100", daily_budget: 500 }], nextCursor: "CUR" });
+    expect(calls).toContainEqual(["liveCampaigns", SUB, { adAccountId: "act_777777", status: ["ACTIVE"], limit: 10, after: "X" }]);
+    await t("list_live_meta_adsets")({ sub_account_id: SUB, campaign_id: "100", limit: 25 });
+    expect(calls).toContainEqual(["liveAdsets", SUB, expect.objectContaining({ campaignId: "100" })]);
+    expect(await t("list_live_meta_ads")({ sub_account_id: SUB, adset_id: "200", limit: 25 })).toMatchObject({ ads: [{ id: "300" }] });
+    expect(calls).toContainEqual(["liveAds", SUB, expect.objectContaining({ adsetId: "200" })]);
+    await expect(setup({ modules: [] })("list_live_meta_ads")({ sub_account_id: SUB })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("changes live objects, passing on only what was asked", async () => {
+    const t = setup();
+    await t("set_meta_object_status")({ sub_account_id: SUB, object_type: "ad", object_id: "300", status: "ACTIVE" });
+    expect(calls).toContainEqual(["liveStatus", SUB, { kind: "ad", id: "300", status: "ACTIVE", adAccountId: undefined }]);
+    await t("update_meta_campaign")({ sub_account_id: SUB, campaign_id: "100", daily_budget: 750, spend_cap: null });
+    expect(calls).toContainEqual(["liveCampaign", SUB, "100", { dailyBudget: 750, spendCap: null }, { adAccountId: undefined }]);
+    await t("update_meta_adset")({ sub_account_id: SUB, ad_account_id: "act_777777", adset_id: "200", bid_amount: 20, end_time: null, targeting: { ageMin: 30 } });
+    expect(calls).toContainEqual(["liveAdset", SUB, "200", { bidAmount: 20, endTime: null, targeting: { ageMin: 30 } }, { adAccountId: "act_777777" }]);
+  });
+
+  it("adds ad sets and ads to existing campaigns, paused, and says to ask before activating", async () => {
+    const t = setup();
+    const set = (await t("create_meta_adset")({ sub_account_id: SUB, campaign_id: "100", adset: input.adset, budget: { type: "daily", amount: 300 } })) as { next: string };
+    expect(calls).toContainEqual(["newAdset", SUB, "100", { adset: input.adset, budget: { type: "daily", amount: 300 } }, { adAccountId: undefined }]);
+    expect(set.next).toMatch(/adset_id 250.*ask before calling set_meta_object_status/);
+    const ad = () => t("create_meta_ad")({ sub_account_id: SUB, adset_id: "200", ad: input.ad }) as Promise<{ next: string }>;
+    expect(await ad()).toMatchObject({ status: "PAUSED", next: expect.stringMatching(/ask before/) });
+    adProcessing = true;
+    expect(await ad()).toMatchObject({ status: "PROCESSING", next: expect.stringMatching(/call create_meta_ad again/) });
+  });
+
+  it("needs meta_ads.launch for every live change", async () => {
+    const noLaunch = setup({ permissions: ["meta_ads.view", "meta_ads.manage"] });
+    for (const name of ["set_meta_object_status", "update_meta_campaign", "update_meta_adset", "create_meta_adset", "create_meta_ad"]) await expect(noLaunch(name)({ sub_account_id: SUB })).rejects.toThrow(/permission/);
+    expect(calls).toEqual([]);
+  });
+
   it("registers schemas an MCP client can list, and never returns the token", async () => {
     const server = new McpServer({ name: "t", version: "1" });
     const ctx = {
@@ -264,6 +313,21 @@ describe("MCP Meta Ads launcher tools", () => {
     const create = tools.find((t) => t.name === "create_meta_campaign")!;
     expect(Object.keys(create.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["campaign", "budget", "adset", "ad", "identity", "create_in_meta"]));
     expect(tools.find((t) => t.name === "set_meta_campaign_active")!.annotations).toMatchObject({ destructiveHint: true });
+    for (const name of ["set_meta_object_status", "update_meta_campaign", "update_meta_adset"]) {
+      const live = tools.find((t) => t.name === name)!;
+      expect(live.annotations).toMatchObject({ destructiveHint: true });
+      expect(live.description).toMatch(/Always ask the user before setting ACTIVE/);
+    }
+    for (const name of ["list_live_meta_campaigns", "list_live_meta_adsets", "list_live_meta_ads"]) expect(tools.find((t) => t.name === name)!.annotations).toMatchObject({ readOnlyHint: true });
+    // A misspelled setting is refused, not dropped; so is a status Meta has but nobody should set here.
+    for (const args of [{ campaign_id: "100", dailyBudget: 5 }, { campaign_id: "100", status: "DELETED" }, { campaign_id: "100/adsets", name: "x" }]) {
+      const bad = await client.callTool({ name: "update_meta_campaign", arguments: { sub_account_id: SUB, ...args } });
+      expect(bad.isError).toBe(true);
+    }
+    expect(calls.some((c) => c[0] === "liveCampaign")).toBe(false);
+    // Advantage+ creative is off unless asked for, and the ids go in the link.
+    await client.callTool({ name: "create_meta_ad", arguments: { sub_account_id: SUB, adset_id: "200", ad: input.ad } });
+    expect(calls.find((c) => c[0] === "newAd")![3]).toMatchObject({ ad: { advantageCreative: { enabled: false, features: {}, music: false }, utm: { ids: true } } });
     const res = await client.callTool({ name: "list_meta_ad_accounts", arguments: { sub_account_id: SUB } });
     const text = (res.content as { text: string }[])[0]!.text;
     expect(JSON.parse(text)).toMatchObject({
