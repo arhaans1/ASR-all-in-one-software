@@ -50,7 +50,7 @@ export function IntakeOverviewView({
         {intake.status === "not_started" && !answered ? (
           <Card>
             <CardBody className="text-sm text-muted">
-              The client hasn&apos;t started the onboarding form yet. They find it under Client onboarding, or you can{" "}
+              The client hasn&apos;t started the onboarding form yet. They find it on the Dashboard&apos;s Onboarding tab, or you can{" "}
               <Link href={`/s/${subAccountId}/dashboard/onboarding`} className="font-medium text-brand hover:underline">open it for them</Link>.
             </CardBody>
           </Card>

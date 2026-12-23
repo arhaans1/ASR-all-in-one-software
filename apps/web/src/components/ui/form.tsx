@@ -65,7 +65,7 @@ export function SelectField({
 export function Checkbox({ label, className, ...props }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className={cn("inline-flex cursor-pointer items-center gap-2 text-sm text-ink", className)}>
-      <input type="checkbox" className="size-4 rounded border-line-strong accent-[var(--brand)]" {...props} />
+      <input type="checkbox" className="size-4 shrink-0 rounded border-line-strong accent-[var(--brand)]" {...props} />
       {label}
     </label>
   );

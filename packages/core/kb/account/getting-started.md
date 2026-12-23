@@ -26,12 +26,13 @@ The sidebar has up to four sections. You only see the sections and items you hav
 This is where the work happens. It lists:
 
 - **Dashboard**: today's work and the account's key numbers. See [Dashboard](/help/dashboard).
-- One item for each module you can open, in this order: **Contacts**, **Opportunities**, **Conversations**, **Calendars**, **All pages** (the Pages & websites module), **Automations**, **Payments**, **Webinars**, **Reporting**, **Courses**, **Community**, **Reputation**, **Social planner**, **Meta Ads**, **Project Studio** and **Docs**.
+- One item for each module you can open, in this order: **Contacts**, **Opportunities**, **Conversations**, **Calendars**, **All pages** (the Pages, Funnels & Forms module), **Automations**, **Social planner**, **Meta Ads**, **Google Ads**, **Webinars**, **Reputation**, **Payments**, **Courses & Community** (one item for both modules), **Project Studio** and **Reporting**. Docs and sheets are in the **Library**.
 - Some items come with the module they belong to:
   - **Funnels**, **Websites** and **Forms** appear right after **All pages** (they use the same permission).
-  - **Broadcasts** appears right after **Conversations** (it uses the Conversations permission).
-  - **Library** (your images, videos and files) appears after Project Studio, Pages & websites, Conversations or Automations, whichever comes first for you. People who only have Client onboarding see it at the end of the list.
-- **Client onboarding** and **Projects** are not sidebar items. They show as the **Onboarding** and **Project overview** tabs at the top of the Dashboard.
+  - **Broadcasts** appears just before **Automations** (it uses the same permission as Conversations).
+  - **Library** (your images, videos and files) appears after Project Studio. It opens with Onboarding, Project Studio, Pages, Conversations, Automations, Social planner or Meta Ads.
+  - **Team Chat** is there for everyone.
+- **Onboarding** and **Project overview** are not sidebar items. They're tabs at the top of the Dashboard.
 
 While a page is loading, the item you clicked lights up and shows a small spinner.
 
@@ -124,22 +125,23 @@ The modules are:
 | --- | --- |
 | Contacts | Your people, companies, custom objects, tags, tasks. See [Contacts](/help/contacts) |
 | Opportunities | Pipelines and deals. See [Opportunities](/help/opportunities) |
-| Conversations | The shared inbox (email, WhatsApp, website chat) and Broadcasts. See [Conversations](/help/conversations) |
+| Conversations & Broadcasts | The shared inbox (email, WhatsApp, website chat) and Broadcasts. See [Conversations](/help/conversations) |
 | Calendars | Booking calendars and appointments. See [Calendars](/help/calendars) |
-| Pages & websites | Pages, funnels, websites and forms. See [Funnels and websites](/help/funnels-and-websites) |
+| Pages, Funnels & Forms | Pages, funnels, websites and forms. See [Funnels and websites](/help/funnels-and-websites) |
 | Automations | Workflows that run steps for you. See [Automations](/help/automations) |
-| Payments | Products, checkouts, orders and subscriptions. See [Payments](/help/payments) |
-| Webinars | Live and evergreen webinars. See [Webinars](/help/webinars) |
-| Reporting | Reports and custom reports. See [Reporting](/help/reporting) |
-| Courses | Online courses and the student portal. See [Courses](/help/courses) |
-| Community | Member communities. See [Community](/help/community) |
-| Reputation | Review requests and reviews. See [Reputation](/help/reputation) |
 | Social planner | Facebook and Instagram posting. See [Social planner](/help/social-planner) |
 | Meta Ads | Facebook and Instagram ad campaigns. See [Meta Ads](/help/meta-ads) |
-| Client onboarding | The onboarding form and checklist (a Dashboard tab). See [Client onboarding and projects](/help/client-onboarding-and-projects) |
-| Projects | Project phases and tasks (a Dashboard tab) |
+| Google Ads | Search, Display, Performance Max and YouTube results from Google Ads |
+| Webinars | Live and evergreen webinars. See [Webinars](/help/webinars) |
+| Reputation | Review requests and reviews. See [Reputation](/help/reputation) |
+| Payments | Products, checkouts, orders and subscriptions. See [Payments](/help/payments) |
+| Courses | Online courses and the student portal. See [Courses](/help/courses) |
+| Community | Member communities. See [Community](/help/community) |
 | Project Studio | Drafts, reviews and approvals. See [Project Studio](/help/project-studio) |
-| Docs | Written documents your team works on together. See [Docs](/help/docs) |
+| Docs & sheets (in Library) | Documents and spreadsheets your team works on together, in the Library. See [Docs](/help/docs) |
+| Reporting | Reports and custom reports. See [Reporting](/help/reporting) |
+| Onboarding | The onboarding form and checklist (a Dashboard tab). See [Client onboarding and projects](/help/client-onboarding-and-projects) |
+| Project overview | Project phases and tasks (a Dashboard tab) |
 
 ## Banners you might see
 
@@ -164,7 +166,7 @@ See [Connect AI apps (MCP)](/help/mcp-connector) for how to connect one.
 
 **Why is a module listed under Upgrade?** The account's plan has it locked. Click it and use **Request upgrade**.
 
-**Where are Client onboarding and Projects?** They're tabs at the top of the Dashboard: **Onboarding** and **Project overview**.
+**Where are Onboarding and Project overview?** They're tabs at the top of the Dashboard.
 
 **How do I go back to the list of my accounts?** Click the account name at the top of the sidebar and choose **All accounts** (or **All workspaces** for agency staff). You can also find it in your user menu.
 

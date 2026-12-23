@@ -127,7 +127,7 @@ Switch to **Custom HTML** to paste a full HTML email (or a fragment), or click *
 
 **"That file is too big. Keep it under 100 KB (Gmail cuts off longer emails)."** Shrink the HTML (remove inline images or unused styles).
 
-**"AI writing uses the account's AI key, which needs access to Funnels & Websites. Ask an admin."** Ask an admin to run it, or give you access to Pages & websites.
+**"AI writing uses the account's AI key, which needs access to Funnels & Websites. Ask an admin."** Ask an admin to run it, or give you access to Pages, Funnels & Forms.
 
 **"Add your AI key first (Settings → AI)."** An admin needs to add an AI key.
 

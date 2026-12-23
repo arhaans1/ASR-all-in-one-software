@@ -638,7 +638,7 @@ export async function copyWebsiteToAccount(
     const [ok] = await tx.execute<{ ok: boolean; code: boolean }>(
       sql`select app.can_manage_sub_account(${targetSubAccountId}::uuid) and app.has_module(${targetSubAccountId}::uuid, 'funnels') as ok, app.can(${targetSubAccountId}::uuid, 'funnels.custom_code') as code`,
     );
-    if (!ok?.ok) throw new UserFacingError("You need to be an admin of that client account, with Pages & websites turned on there.");
+    if (!ok?.ok) throw new UserFacingError("You need to be an admin of that client account, with Pages, Funnels & Forms turned on there.");
     const sitePages = await tx
       .select()
       .from(pages)

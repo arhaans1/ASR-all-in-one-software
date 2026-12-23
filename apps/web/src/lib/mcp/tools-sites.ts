@@ -373,7 +373,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "copy_website_to_account",
-    "Copy a website into another client account of the same agency (admins of both, Pages & websites on there), like Copy to another client account in the app: a draft with copies of its pages (same addresses where free), page folders, menu, footer and look, and the forms its pages show; links to its own pages point at the copies. Booking calendars and products belong to the first account, so they're cleared; menu links to pages outside the site are left out; page code is left out without the custom code permission there. `gaps` lists what to set again in the other account.",
+    "Copy a website into another client account of the same agency (admins of both, Pages, Funnels & Forms on there), like Copy to another client account in the app: a draft with copies of its pages (same addresses where free), page folders, menu, footer and look, and the forms its pages show; links to its own pages point at the copies. Booking calendars and products belong to the first account, so they're cleared; menu links to pages outside the site are left out; page code is left out without the custom code permission there. `gaps` lists what to set again in the other account.",
     { ...subArg, website_id: z.uuid(), target_sub_account_id: z.uuid().describe("The client account to copy it to (from list_workspaces)") },
     async ({ sub_account_id, website_id, target_sub_account_id }) => {
       const a = await account(sub_account_id);

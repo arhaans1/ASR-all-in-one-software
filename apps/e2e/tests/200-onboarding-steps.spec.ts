@@ -51,13 +51,13 @@ test("onboarding steps per agency: edit the checklist, Meta instructions, the cl
     ["step_sign_the_contract", true],
   ]);
 
-  // The client joins with "Client onboarding" only.
+  // The client joins with "Onboarding" only.
   const email = `${unique("steps")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
-  await inv.getByRole("checkbox", { name: "Client onboarding", exact: true }).check();
+  await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

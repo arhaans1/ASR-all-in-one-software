@@ -20,8 +20,8 @@ Depending on your access, the Dashboard has up to three tabs:
 | Tab | Who sees it | What it is |
 | --- | --- | --- |
 | **Dashboard** | Everyone | The widgets described below |
-| **Onboarding** | People with the Client onboarding or Projects module | The onboarding form and its checklist. A small count (for example **3/7**) shows how many steps are done |
-| **Project overview** | People with the Client onboarding or Projects module | The project's phases and tasks as a list, board or timeline. A lock icon (for the client) or an eye-off icon (for the team) means the client can't open it until onboarding is complete |
+| **Onboarding** | People with the Onboarding or Project overview module | The onboarding form and its checklist. A small count (for example **3/7**) shows how many steps are done |
+| **Project overview** | People with the Onboarding or Project overview module | The project's phases and tasks as a list, board or timeline. A lock icon (for the client) or an eye-off icon (for the team) means the client can't open it until onboarding is complete |
 
 If you only have the Dashboard tab, the tab bar isn't shown. The Onboarding and Project overview tabs are explained in [Client onboarding and projects](/help/client-onboarding-and-projects). The Library has its own item in the menu, under **Workspace** (see [Library](/help/library)).
 
@@ -29,7 +29,7 @@ When the account has a project, the page heading also shows the project's name, 
 
 ## The project card
 
-People with Client onboarding or Projects see a project card above the widgets. It shows where things stand, such as "Let's get your project started", "Onboarding in progress", "We're building your project", "We need your approval" or "Project complete", with a button like **Continue onboarding**, **See onboarding** or **Project overview**.
+People with Onboarding or Project overview see a project card above the widgets. It shows where things stand, such as "Let's get your project started", "Onboarding in progress", "We're building your project", "We need your approval" or "Project complete", with a button like **Continue onboarding**, **See onboarding** or **Project overview**.
 
 Clients also see an **Updates** list with what changed since their last visit ("New since your last visit", or "You're all caught up"). Opening the Dashboard as the client marks those updates as read. The agency team can look without changing that.
 

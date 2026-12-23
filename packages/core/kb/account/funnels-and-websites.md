@@ -5,7 +5,7 @@ area: funnels
 position: 130
 ---
 
-**Pages & websites** is where you build what visitors see: single landing pages, full websites and complete sales funnels. In the left menu, under **Sites**, you'll find four items:
+**Pages, Funnels & Forms** is where you build what visitors see: single landing pages, full websites and complete sales funnels. In the left menu, under **Sites**, you'll find four items:
 
 - **All pages**: every page in the account, grouped by the funnel or website it belongs to. From here you also reach **Domains**, **Tracking** and the **AI connection** (admins).
 - **Funnels**: ready-made funnels that set up pages, forms, automations and a pipeline together, in folders.
@@ -19,8 +19,8 @@ There are two kinds of page:
 
 ## Who can use it
 
-- The account's plan must include the **Pages & websites** module.
-- You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Editing websites, their menus and page folders needs the edit permission. Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
+- The account's plan must include the **Pages, Funnels & Forms** module.
+- You need access to Pages, Funnels & Forms ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Editing websites, their menus and page folders needs the edit permission. Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
 - Creating and changing **funnels**, connecting **domains**, editing **Tracking** and the AI connection are for admins: the account's owner and admins, and your agency's team.
 - Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom code on pages (head/body scripts)" permission. It's on by default; an admin can turn it off for a role or a person. Custom CSS (the page's, a part's own, and a booking calendar's look) never needs it.
 - Writing with AI uses the account's AI connection: its own key, else its agency's (see [AI connection](/help/ai-connection)).

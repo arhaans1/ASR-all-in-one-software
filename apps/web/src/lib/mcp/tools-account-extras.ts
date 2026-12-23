@@ -427,7 +427,7 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_onboarding_form",
-    "The client's onboarding form (Client onboarding): every section that applies with its questions (key, label, kind, options or table columns, required) and the current answers, its status and completion, and the uploaded files (with ids). Fill it with save_onboarding_answers. The onboarding steps are on get_project.",
+    "The client's onboarding form (Onboarding): every section that applies with its questions (key, label, kind, options or table columns, required) and the current answers, its status and completion, and the uploaded files (with ids). Fill it with save_onboarding_answers. The onboarding steps are on get_project.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await onboarding(sub_account_id);

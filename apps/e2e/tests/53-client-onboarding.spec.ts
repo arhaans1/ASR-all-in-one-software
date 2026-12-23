@@ -28,13 +28,13 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await page.goto(`/s/${subAccountId}/dashboard`);
   await expect(page.getByTestId("project-pulse").getByText("2 waiting on the client")).toBeVisible();
 
-  // The client joins with only "Client onboarding".
+  // The client joins with only "Onboarding".
   const email = `${unique("client")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
-  await inv.getByRole("checkbox", { name: "Client onboarding", exact: true }).check();
+  await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

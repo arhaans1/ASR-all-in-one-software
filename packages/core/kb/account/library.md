@@ -19,9 +19,9 @@ You can open the Library if you have any of these in the account:
 
 - the **Library** permission ("Open the Library", `media.view`): account owners and admins, and agency owners, admins,
   managers and staff have it;
-- one of the modules that use images: **Project Studio**, **Pages & websites**, **Conversations**, **Automations**,
+- one of the modules that use images: **Project Studio**, **Pages, Funnels & Forms**, **Conversations & Broadcasts**, **Automations**,
   **Social planner** or **Meta Ads**;
-- the **Client onboarding** module (so clients can see and add their files).
+- the **Onboarding** module (so clients can see and add their files).
 
 Inside the Library everyone with access can view, upload and manage their own folders. The agency's fixed folders have
 extra rules (below). The plan can hide the Library for an account.
