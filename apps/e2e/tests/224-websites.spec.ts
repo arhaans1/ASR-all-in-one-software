@@ -280,7 +280,7 @@ test("Website Domain tab: connect a domain and set its 404 page and favicon ther
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByText("Domain connected. Its root now opens the home page.")).toBeVisible();
   await expect(page.getByText(`404 page and favicon of ${host}`)).toBeVisible();
-  await page.getByLabel("404 page").selectOption({ label: "Oops (not published yet)" });
+  await page.getByLabel("404 page").selectOption({ label: "Oops (/oops · not published · unused)" });
   await page.getByLabel("Favicon").fill("https://cdn.example.com/icon.png");
   await page.getByRole("button", { name: "Save site settings" }).click();
   await expect(page.getByText("Site settings saved.")).toBeVisible();

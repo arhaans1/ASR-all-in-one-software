@@ -27,7 +27,7 @@ test("client domains: redirects (301 / 302, query kept), robots.txt and sitemap.
   await page.getByRole("button", { name: "Add domain" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Domain").fill(host);
-  await dialog.getByLabel("Home page").selectOption({ label: "Smile offers" });
+  await dialog.getByLabel("Home page").selectOption({ label: "Smile offers (/smile-offers · unused)" });
   await dialog.getByRole("button", { name: "Add domain" }).click();
   await expect(dialog).toBeHidden();
 

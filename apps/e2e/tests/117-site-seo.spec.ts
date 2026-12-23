@@ -56,12 +56,12 @@ test("site SEO: share image and hide from search engines per page; a domain's 40
   await page.getByRole("button", { name: "Add domain" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Domain").fill(host);
-  await dialog.getByLabel("Home page").selectOption({ label: "Landing" });
+  await dialog.getByLabel("Home page").selectOption({ label: "Landing (/landing · unused)" });
   await dialog.getByRole("button", { name: "Add domain" }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole("link", { name: `Redirects and SEO for ${host}` }).click();
 
-  await page.getByLabel("404 page").selectOption({ label: "Oops" });
+  await page.getByLabel("404 page").selectOption({ label: "Oops (/oops · unused)" });
   await page.getByLabel("Favicon").fill("ftp://cdn.example.com/icon.png");
   await page.getByRole("button", { name: "Save site settings" }).click();
   await expect(page.getByText("Use an https:// image link for the favicon.")).toBeVisible();

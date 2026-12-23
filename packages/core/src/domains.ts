@@ -1,5 +1,5 @@
-import { domains, pages, type UserTx } from "@asr/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { domains, funnels, funnelSteps, pages, websites, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 
 /** Second-level suffixes where the registrable domain has three labels (e.g. clinic.co.in). */
@@ -77,6 +77,38 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
     .leftJoin(pages, eq(pages.id, domains.homePageId))
     .where(eq(domains.subAccountId, subAccountId))
     .orderBy(asc(domains.hostname));
+}
+
+export type DomainPageChoice = { id: string; title: string; slug: string; published: boolean; /** A funnel step, or a page of a published website (draft ones hold every loose page: migration 0952). */ used: boolean; /** A step of a published funnel. */ live: boolean };
+
+/** How a page reads in a domain's page dropdowns: "Sign-up page (/masterclass)", "Sign-up page (/masterclass-old · not published · unused)". */
+export function domainPageLabel(p: Pick<DomainPageChoice, "title" | "slug" | "published" | "used">): string {
+  return `${p.title} (${[`/${p.slug}`, ...(p.published ? [] : ["not published"]), ...(p.used ? [] : ["unused"])].join(" · ")})`;
+}
+
+/** Published pages first (live funnels' steps, then other used pages, then unused ones), then unpublished ones the same way; else in the order given. */
+export function sortDomainPages<T extends Pick<DomainPageChoice, "published" | "used" | "live">>(list: readonly T[]): T[] {
+  const rank = (p: T) => (p.published ? 0 : 3) + (p.live ? 0 : p.used ? 1 : 2);
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The account's pages for a domain's "Home page" and "404 page" dropdowns, best choices first, each with its label. */
+export async function listDomainPageChoices(tx: UserTx, subAccountId: string): Promise<(DomainPageChoice & { label: string })[]> {
+  const steps = await tx
+    .select({ pageId: funnelSteps.pageId, status: funnels.status })
+    .from(funnelSteps)
+    .innerJoin(funnels, eq(funnels.id, funnelSteps.funnelId))
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), isNotNull(funnelSteps.pageId)));
+  const inFunnel = new Set(steps.map((s) => s.pageId));
+  const inLiveFunnel = new Set(steps.filter((s) => s.status === "published").map((s) => s.pageId));
+  const rows = await tx
+    .select({ id: pages.id, title: pages.title, slug: pages.slug, publishedAt: pages.publishedAt, site: websites.status })
+    .from(pages)
+    .leftJoin(websites, eq(websites.id, pages.websiteId))
+    .where(eq(pages.subAccountId, subAccountId))
+    .orderBy(desc(pages.updatedAt));
+  const list = rows.map((p) => ({ id: p.id, title: p.title, slug: p.slug, published: !!p.publishedAt, used: inFunnel.has(p.id) || p.site === "published", live: inLiveFunnel.has(p.id) }));
+  return sortDomainPages(list).map((p) => ({ ...p, label: domainPageLabel(p) }));
 }
 
 /** What a domain serves: the account's pages and websites, or its member portal (docs/COURSES.md "Portal domain"). */

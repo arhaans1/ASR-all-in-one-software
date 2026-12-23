@@ -16,6 +16,8 @@ import {
   getFunnel,
   getFunnelLook,
   getPage,
+  listDomainPageChoices,
+  publishPage,
   instantiateFunnelTemplate,
   pageFormIds,
   pageTokenVars,
@@ -132,6 +134,7 @@ describe("funnel theme and own pages on steps", () => {
     const oldSlug = landing.slug!;
     const regId = before.assets.forms!.registration!;
     await as((tx) => addDomain(tx, { agencyId, subAccountId }, "lp.example.in", oldPageId));
+    await as((tx) => addDomain(tx, { agencyId, subAccountId }, "other.example.in", before.steps.find((s) => s.key === "watch")!.pageId!));
     const html = await as((tx) =>
       createHtmlPage(tx, scope(), { title: "GPC design", slug: "gpc-source", html: `<!doctype html><title>GPC</title><a class="btn" data-asr-popup="${regId}">Watch for ₹99</a>` }),
     );
@@ -165,6 +168,16 @@ describe("funnel theme and own pages on steps", () => {
     const html2 = await as((tx) => createHtmlPage(tx, scope(), { title: "Other", slug: "gpc-other", html: "<!doctype html><title>2</title>" }));
     const out2 = (await as((tx) => replaceFunnelStepPage(tx, subAccountId, funnelId, landing.id, html2.id, { keepAddress: false })))!;
     expect(out2).toMatchObject({ slug: "gpc-other", previousSlug: oldSlug, forms: [{ formId: regId, shownOnNewPage: false }] });
+    // The domain follows the swap all the same; another domain's home page stays.
+    const homes = async () => Object.fromEntries((await t.admin.select({ hostname: domains.hostname, home: domains.homePageId }).from(domains)).map((x) => [x.hostname, x.home]));
+    expect(await homes()).toMatchObject({ "lp.example.in": html2.id, "other.example.in": watchPage });
+
+    // The Domains page's dropdown: published first, with addresses, unpublished and unused pages marked.
+    await as((tx) => publishPage(tx, subAccountId, html2.id));
+    const choices = await as((tx) => listDomainPageChoices(tx, subAccountId));
+    expect(choices[0]).toMatchObject({ id: html2.id, label: "Other (/gpc-other)", published: true, used: true });
+    expect(choices.find((c) => c.id === html.id)!.label).toBe(`GPC design (/${oldSlug} · not published · unused)`);
+    expect(choices.find((c) => c.id === watchPage)).toMatchObject({ published: false, used: true });
   });
 
   it("only admins can swap a step's page; the look follows page editing", async () => {

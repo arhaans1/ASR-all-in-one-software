@@ -871,7 +871,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "publish_funnel",
-    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while its pages or automation messages still have placeholder text ([EDIT] or the templates' [bracket placeholders]; the error lists each page and automation) unless allow_placeholders (ask the user first: pages would show it to visitors; messages with it are skipped, never sent), or while a webinar funnel has no future date or room link. Returns warning when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is). published: false takes it offline (pages unpublished, forms and automations paused).",
+    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while its pages or automation messages still have placeholder text ([EDIT] or the templates' [bracket placeholders]; the error lists each page and automation) unless allow_placeholders (ask the user first: pages would show it to visitors; messages with it are skipped, never sent), or while a webinar funnel has no future date. Returns warning (tell the user) when the funnel's checkout uses a payment gateway that isn't connected (payments fail until it is), or when a Zoom / Meet webinar has no join link yet (it goes live; add settings.joinLink with update_funnel before the webinar starts, people see a waiting message until then). published: false takes it offline (pages unpublished, forms and automations paused).",
     { ...subArg, funnel_id: z.uuid(), published: z.boolean().default(true), allow_placeholders: z.boolean().optional() },
     async ({ sub_account_id, funnel_id, published, allow_placeholders }) => {
       const a = await ctx.account(sub_account_id);
@@ -960,7 +960,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_funnel_step",
-    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), move it (position 1 = first), or put another page of the account on a page step with page_id (e.g. a website (HTML) page from create_website_page as the landing step: the step keeps its role, and with keep_address (default) the page takes over the step's web address and domain home page, the old page moving to <address>-old). The reply lists the funnel forms the old page showed; on an HTML page, buttons with data-asr-popup=\"<form id>\" open that form as a pop-up in the funnel's look (set_funnel_look) and send people to the next step. Forms always send people to the next step after their page. Step ids come from get_funnel.",
+    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), move it (position 1 = first), or put another page of the account on a page step with page_id (e.g. a website (HTML) page from create_website_page as the landing step: the step keeps its role, and with keep_address (default) the page takes over the step's web address, the old page moving to <address>-old; domains whose home page was the old page open the new one). The reply lists the funnel forms the old page showed; on an HTML page, buttons with data-asr-popup=\"<form id>\" open that form as a pop-up in the funnel's look (set_funnel_look) and send people to the next step. Forms always send people to the next step after their page. Step ids come from get_funnel.",
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -970,7 +970,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       url: z.string().min(1).max(2000).optional().describe("Link and checkout steps: https://… or {{funnel.offer_link}}"),
       position: z.number().int().min(1).optional().describe("Move the step to this position (1 = first)"),
       page_id: z.uuid().optional().describe("Page steps: show this page of the account instead (list_pages); it can't be another funnel's step"),
-      keep_address: z.boolean().optional().describe("With page_id: the new page takes over the step's web address and domain home page (default true)"),
+      keep_address: z.boolean().optional().describe("With page_id: the new page takes over the step's web address (default true). Domains whose home page was the old page always open the new one"),
     },
     async ({ sub_account_id, funnel_id, step_id, name, path, url, position, page_id, keep_address }) => {
       const a = await ctx.account(sub_account_id);

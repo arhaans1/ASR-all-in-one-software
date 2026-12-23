@@ -129,9 +129,16 @@ export function addToCalendarLink(title: string, start: Date, minutes: number, d
   return `https://calendar.google.com/calendar/render?${q.toString()}`;
 }
 
+/** A webinar funnel held on Zoom or Google Meet without its link yet: the platform's name ("Zoom", "Google Meet"), else null. */
+export function missingJoinLink(f: { type: string; settings: Pick<FunnelSettings, "room" | "joinLink">; webinar?: { joinUrl: string | null } | null }): string | null {
+  if (!f.type.includes("webinar") || f.settings.room === "in_app" || f.settings.joinLink || f.webinar?.joinUrl) return null;
+  return f.settings.room === "zoom" ? "Zoom" : "Google Meet";
+}
+
 /**
  * {{funnel.*}} merge fields. `roomLink`: the contact's own webinar room link (in-app room), when known.
- * `trackedJoin`: Zoom / Meet rooms, the linked webinar's tracked join link (used instead of the raw link).
+ * `trackedJoin`: Zoom / Meet rooms, the linked webinar's tracked join link (used instead of the raw link). It's used before
+ * the Zoom / Meet link is added too: it shows a waiting message until then, so messages already sent keep working.
  * event_start reads like "Saturday, 14 March, 7:00 pm IST".
  */
 export function funnelMergeFields(name: string, settings: FunnelSettings, roomLink?: string | null, trackedJoin?: string | null): Record<string, string> {
@@ -143,7 +150,7 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
   const date = fmt({ weekday: "long", day: "numeric", month: "long" });
   const time = fmt({ hour: "numeric", minute: "2-digit" }).replace(/\s?(am|pm)$/i, (m) => ` ${m.trim().toLowerCase()}`);
   const title = settings.eventTitle || name;
-  const join = settings.room === "in_app" ? (roomLink ?? "") : settings.joinLink ? (trackedJoin ?? settings.joinLink) : "";
+  const join = settings.room === "in_app" ? (roomLink ?? "") : (trackedJoin ?? settings.joinLink);
   return {
     name,
     event_title: title,

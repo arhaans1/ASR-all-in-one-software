@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apexOfWww, dnsRecordsFor, isApexDomain, normalizeHostname, pageLiveUrl, primarySiteDomain, registrableDomain, siteDomains, wwwCompanion } from "../src/domains";
+import { apexOfWww, dnsRecordsFor, domainPageLabel, isApexDomain, normalizeHostname, pageLiveUrl, primarySiteDomain, registrableDomain, siteDomains, sortDomainPages, wwwCompanion } from "../src/domains";
 
 describe("domains", () => {
   it("normalises what people paste", () => {
@@ -33,6 +33,23 @@ describe("www. companions", () => {
 
   it("only www.<root domain> belongs to a root domain", () => {
     for (const host of ["example.com", "learn.example.com", "www.learn.example.com", "www.com"]) expect(apexOfWww(host)).toBeNull();
+  });
+});
+
+describe("a domain's page dropdowns", () => {
+  const p = (slug: string, published: boolean, used: boolean, live = false) => ({ title: "Sign-up page", slug, published, used, live });
+
+  it("labels a page with its address, and says when it's not published or unused", () => {
+    expect(domainPageLabel(p("masterclass", true, true))).toBe("Sign-up page (/masterclass)");
+    expect(domainPageLabel(p("masterclass-old", false, false))).toBe("Sign-up page (/masterclass-old · not published · unused)");
+    expect(domainPageLabel(p("draft", false, true))).toBe("Sign-up page (/draft · not published)");
+    expect(domainPageLabel(p("loose", true, false))).toBe("Sign-up page (/loose · unused)");
+  });
+
+  it("lists published pages first, live funnels' steps at the top, and keeps the order otherwise", () => {
+    const list = [p("old", false, false), p("draft-step", false, true), p("loose", true, false), p("used-a", true, true), p("used-b", true, true), p("live", true, true, true)];
+    expect(sortDomainPages(list).map((x) => x.slug)).toEqual(["live", "used-a", "used-b", "loose", "draft-step", "old"]);
+    expect(list[0]!.slug).toBe("old");
   });
 });
 

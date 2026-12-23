@@ -63,6 +63,8 @@ export const roomSettings = z.object({
   reactions: z.boolean().default(true),
   /** Late joiners after this many minutes are sent to the next session (0: anyone can join late). */
   lateJoinMinutes: z.number().int().min(0).max(600).default(0),
+  /** Its funnel holds it on Zoom or Google Meet: without a join link yet, people see a waiting message, not our empty room (`awaitsJoinLink`). */
+  outside: z.enum(["zoom", "meet"]).optional().catch(undefined),
 });
 export type RoomSettings = z.infer<typeof roomSettings>;
 
