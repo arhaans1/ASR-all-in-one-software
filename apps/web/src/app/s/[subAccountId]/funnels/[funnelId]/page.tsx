@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, checkoutLinkOn, dateRangeQuery, pickedDates, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, siteDomains, type DateRange, type FunnelDetail } from "@asr/core";
+import { canEditCustomCode, canManage, checkoutLinkOn, dateRangeQuery, pickedDates, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, siteDomains, type DateRange, type FunnelDetail, missingJoinLink } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -93,6 +93,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
     lists(),
   ]);
   const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
+  const noJoinLink = missingJoinLink(f);
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
@@ -113,7 +114,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
       s.kind === "webinar"
         ? f.settings.room === "in_app"
           ? "Our webinar room: each registrant gets their own link"
-          : fill(s.url) || `Add the ${f.settings.room === "zoom" ? "Zoom" : "Meet"} link in settings`
+          : (!noJoinLink && fill(s.url)) || `Add the ${f.settings.room === "zoom" ? "Zoom" : "Meet"} link in settings`
         : fill(s.url) || (s.url ? `${s.url} (set it in Settings)` : "Add the link"),
     webinarHref: s.kind === "webinar" && f.webinar ? `${base}/webinars/${f.webinar.id}` : null,
   }));
@@ -171,6 +172,18 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
               </>
             ) : null}
             .
+          </p>
+        </div>
+      ) : null}
+      {noJoinLink ? (
+        <div role="status" data-join-link-missing className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
+          <p className="font-medium">Add the {noJoinLink} link before the webinar starts</p>
+          <p className="mt-0.5 text-muted">
+            {f.status === "published" ? "The funnel is live without it." : "You can publish the funnel without it."} Until it&apos;s added in{" "}
+            <Link href={`${base}/funnels/${f.id}?tab=settings`} className="font-medium text-ink underline underline-offset-2">
+              Funnel → Settings
+            </Link>
+            , people who open the join link see a message asking them to check back later.
           </p>
         </div>
       ) : null}

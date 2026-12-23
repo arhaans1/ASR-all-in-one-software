@@ -546,6 +546,102 @@ main[aria-busy="true"] {
   background-size: var(--pattern-size, auto);
   background-repeat: var(--pattern-repeat, repeat);
 }
+/*
+ * The portal's left and top menus (docs/PORTAL-THEME.md "Menu styling"): every colour, size and font comes from the
+ * theme's --menu-left-… and --menu-top-… variables (menuCssVars), in the portal and in the Design tab's preview alike.
+ * The current page's item is the one with aria-current="page".
+ */
+[data-portal-menu="left"] {
+  --m-bg: var(--menu-left-bg);
+  --m-panel: var(--menu-left-panel);
+  --m-radius: var(--menu-left-radius);
+  --m-font: var(--menu-left-font);
+  --m-size: var(--menu-left-size);
+  --m-color: var(--menu-left-color);
+  --m-weight: var(--menu-left-weight);
+  --m-weight-active: var(--menu-left-weight-active);
+  --m-style: var(--menu-left-style);
+  --m-line: var(--menu-left-line);
+  --m-active-bg: var(--menu-left-active-bg);
+  --m-active-color: var(--menu-left-active-color);
+}
+[data-portal-menu="top"] {
+  --m-bg: var(--menu-top-bg);
+  --m-panel: var(--menu-top-panel);
+  --m-radius: var(--menu-top-radius);
+  --m-font: var(--menu-top-font);
+  --m-size: var(--menu-top-size);
+  --m-color: var(--menu-top-color);
+  --m-weight: var(--menu-top-weight);
+  --m-weight-active: var(--menu-top-weight-active);
+  --m-style: var(--menu-top-style);
+  --m-line: var(--menu-top-line);
+  --m-active-bg: var(--menu-top-active-bg);
+  --m-active-color: var(--menu-top-active-color);
+}
+.portal-menu-item {
+  color: var(--m-color);
+  font-family: var(--m-font);
+  font-size: var(--m-size);
+  font-style: var(--m-style);
+  font-weight: var(--m-weight);
+  line-height: 1.4;
+}
+.portal-menu-item.portal-menu-sub {
+  font-size: calc(var(--m-size) - 1px);
+}
+.portal-menu-item[data-has-unread] {
+  font-weight: var(--m-weight-active);
+}
+.portal-menu-item:hover {
+  background-color: color-mix(in srgb, var(--m-color) 8%, transparent);
+}
+.portal-menu-item[aria-current="page"] {
+  background-color: var(--m-active-bg);
+  color: var(--m-active-color);
+  font-weight: var(--m-weight-active);
+}
+.portal-menu-label {
+  text-decoration-line: var(--m-line);
+  text-underline-offset: 3px;
+}
+.portal-menu-heading {
+  color: var(--m-color);
+  font-family: var(--m-font);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.portal-menu-icon {
+  color: color-mix(in srgb, var(--m-color) 75%, transparent);
+}
+.portal-menu-icon:hover {
+  background-color: color-mix(in srgb, var(--m-color) 8%, transparent);
+  color: var(--m-color);
+}
+/* The left menu's card on desktop, and the drawer that holds it on phones. */
+.portal-menu-card {
+  background-color: var(--m-bg);
+  border-radius: var(--m-radius);
+  box-shadow: var(--menu-left-shadow);
+}
+.portal-menu-panel {
+  background-color: var(--m-panel);
+}
+/* The box behind the top menu's tabs on desktop, and the bottom tabs on phones. */
+.portal-menu-strip {
+  background-color: var(--m-bg);
+  border-radius: var(--m-radius);
+  padding: 4px;
+}
+.portal-menu-bar {
+  background-color: var(--m-panel);
+}
+.portal-menu-bar .portal-menu-item {
+  font-size: var(--menu-top-phone-size);
+  line-height: 1.3;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-portal-theme] *,
   [data-portal-theme] *::before,

@@ -115,6 +115,8 @@ export const courseModules = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("course_modules_sub_account_idx").on(t.subAccountId),
     foreignKey({ name: "course_modules_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "course_modules_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     unique("course_modules_id_course_key").on(t.id, t.courseId),
@@ -153,6 +155,8 @@ export const courseLessons = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("course_lessons_sub_account_idx").on(t.subAccountId),
     foreignKey({ name: "course_lessons_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "course_lessons_module_fk", columns: [t.moduleId, t.courseId], foreignColumns: [courseModules.id, courseModules.courseId] }).onDelete("cascade"),
     unique("course_lessons_id_sub_account_key").on(t.id, t.subAccountId),
@@ -181,6 +185,8 @@ export const courseEnrollments = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("course_enrollments_sub_account_idx").on(t.subAccountId),
     foreignKey({ name: "course_enrollments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "course_enrollments_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     unique("course_enrollments_contact_key").on(t.courseId, t.contactId),
@@ -203,6 +209,9 @@ export const lessonProgress = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("lesson_progress_lesson_idx").on(t.lessonId),
+    index("lesson_progress_sub_account_idx").on(t.subAccountId),
     primaryKey({ columns: [t.enrollmentId, t.lessonId] }),
     foreignKey({ name: "lesson_progress_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
   ],

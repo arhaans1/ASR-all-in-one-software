@@ -6,7 +6,12 @@
  * There is one theme per portal and no light/dark switch: a dark theme is simply a theme with dark colours.
  */
 import { fontStack, googleFontHref } from "./fonts";
+import { contrastRatio, HEX, isDarkColor, isHex, mix, nudgeForContrast, readableOn, rgba } from "./portal-colors";
 import { PORTAL_FONTS, type PortalFont } from "./portal-look";
+import { menuCssVars, mergeMenus, resolveMenus, type ThemeMenus } from "./portal-menus";
+
+export { contrastRatio, isDarkColor, isHex, luminance, mix, nudgeForContrast, readableOn } from "./portal-colors";
+export * from "./portal-menus";
 
 export const PORTAL_THEME_PRESETS = ["warm-beige", "soft-blush", "crisp-white", "futuristic-dark"] as const;
 export type PortalThemePreset = (typeof PORTAL_THEME_PRESETS)[number];
@@ -37,6 +42,8 @@ export type PortalThemeSpec = {
   background: PortalThemeBackground;
   radius: { card: number; control: number };
   font: PortalFont;
+  /** The left and top menus' own look: only what the team changed, the rest follows the theme (portal-menus.ts). */
+  menus?: ThemeMenus;
 };
 
 const MEDALS = { gold: "#d4a017", silver: "#a3abb4", bronze: "#b86b3a" };
@@ -95,35 +102,6 @@ export const PORTAL_PRESETS: Record<PortalThemePreset, PortalThemeSpec> = {
     font: "Inter",
   },
 };
-
-// ── Colour maths (WCAG 2.x) ─────────────────────────────────────────────────────────────────────────────────────
-const HEX = /^#[0-9a-f]{6}$/;
-export const isHex = (v: unknown): v is string => typeof v === "string" && HEX.test(v);
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-const toHex = (c: number[]) => `#${c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("")}`;
-export function luminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  }) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-export function contrastRatio(a: string, b: string): number {
-  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
-  return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100;
-}
-/** a mixed toward b by t (0..1). */
-export const mix = (a: string, b: string, t: number) => toHex(rgb(a).map((v, i) => v + (rgb(b)[i]! - v) * t));
-export const isDarkColor = (hex: string) => luminance(hex) < 0.18;
-/** Black or white, whichever reads better on this colour. */
-export const readableOn = (hex: string) => (contrastRatio(hex, "#ffffff") >= contrastRatio(hex, "#0b0b10") ? "#ffffff" : "#0b0b10");
-/** The colour darkened (or lightened, on a dark surface) until it reaches `min` against `on`. */
-export function nudgeForContrast(hex: string, on: string, min = 4.5): string {
-  const toward = isDarkColor(on) ? "#ffffff" : "#000000";
-  let c = hex;
-  for (let i = 1; i <= 20 && contrastRatio(c, on) < min; i++) c = mix(hex, toward, i * 0.05);
-  return c;
-}
 
 /** The pairs the contrast check looks at (WCAG: body text 4.5, large text and controls 3). */
 export const CONTRAST_PAIRS: { fg: ThemeColorKey; bg: ThemeColorKey; min: number; what: string }[] = [
@@ -199,7 +177,7 @@ const unknownKeys = (o: Record<string, unknown>, allowed: readonly string[], whe
 export function parsePortalTheme(input: unknown): { theme: PortalThemeSpec; problems?: undefined } | { theme?: undefined; problems: string[] } {
   const problems: Problem[] = [];
   if (!isObj(input)) return { problems: ["The theme must be an object"] };
-  unknownKeys(input, ["preset", "colors", "background", "radius", "font"], "theme", problems);
+  unknownKeys(input, ["preset", "colors", "background", "radius", "font", "menus"], "theme", problems);
   const preset = input.preset ?? "custom";
   if (preset !== "custom" && !(PORTAL_THEME_PRESETS as readonly string[]).includes(preset as string)) problems.push(`preset must be one of ${[...PORTAL_THEME_PRESETS, "custom"].join(", ")}`);
   const base = PORTAL_PRESETS[(PORTAL_THEME_PRESETS as readonly string[]).includes(preset as string) ? (preset as PortalThemePreset) : "crisp-white"];
@@ -249,21 +227,29 @@ export function parsePortalTheme(input: unknown): { theme: PortalThemeSpec; prob
   unknownKeys(r, ["card", "control"], "radius", problems);
   const radius = { card: r.card === undefined ? base.radius.card : clampInt(r.card, 12, 16, "radius.card", problems), control: r.control === undefined ? base.radius.control : clampInt(r.control, 8, 12, "radius.control", problems) };
   const font = input.font === undefined ? base.font : (PORTAL_FONTS as readonly string[]).includes(input.font as string) ? (input.font as PortalFont) : (problems.push(`font must be one of ${PORTAL_FONTS.join(", ")}`), base.font);
+  const menus = input.menus === undefined ? undefined : mergeMenus(undefined, input.menus);
+  if (menus?.problems) problems.push(...menus.problems);
   if (problems.length) return { problems };
-  return { theme: { preset: preset as PortalThemeSpec["preset"], colors, background, radius, font } };
+  return { theme: { preset: preset as PortalThemeSpec["preset"], colors, background, radius, font, ...(menus?.menus ? { menus: menus.menus } : {}) } };
 }
 
-/** The stored theme if it's sound, else the one from the older Branding fields. */
+/**
+ * Whether a stored theme has only menu styling (`{ menus }`): the portal's colours still come from Branding and the
+ * brand kit, so changing a menu never fixes the rest of the look in place.
+ */
+export const isMenusOnly = (stored: unknown): stored is { menus?: ThemeMenus } => isObj(stored) && !("colors" in stored) && Object.keys(stored).every((k) => k === "menus");
+
+/** The stored theme if it's sound, else the one from the older Branding fields; with the stored menu styling, if any. */
 export function effectiveTheme(stored: unknown, look: Parameters<typeof legacyTheme>[0]): PortalThemeSpec {
-  if (stored) {
-    const parsed = parsePortalTheme(stored);
-    if (parsed.theme) return parsed.theme;
-  }
-  return legacyTheme(look);
+  if (!isObj(stored)) return legacyTheme(look);
+  // Checked apart, so menu styling that can't be read never costs the portal its colours.
+  const { menus: rawMenus, ...rest } = stored;
+  const menus = rawMenus === undefined ? undefined : mergeMenus(undefined, rawMenus).menus;
+  const theme = (isMenusOnly(stored) ? undefined : parsePortalTheme(rest).theme) ?? legacyTheme(look);
+  return menus ? { ...theme, menus } : theme;
 }
 
 // ── Drawing it ──────────────────────────────────────────────────────────────────────────────────────────────────
-const rgba = (hex: string, a: number) => `rgba(${rgb(hex).join(",")},${a})`;
 /** The pattern as CSS background-image layers (no images fetched). */
 export function patternCss(p: NonNullable<PortalThemeBackground["pattern"]>): { image: string; size: string } {
   const c = rgba(p.color, p.opacity);
@@ -288,6 +274,12 @@ export const INDIC_FALLBACK = `"Noto Sans Devanagari"`;
 export const portalFontStack = (font: PortalFont) => `${fontStack(font).replace(/, (sans-serif|serif)$/, "")}, ${INDIC_FALLBACK}, ${/Playfair|Merriweather/.test(font) ? "serif" : "sans-serif"}`;
 /** The Google Fonts stylesheets: the theme's font and Noto Sans Devanagari (its files load only for Devanagari text). */
 export const portalFontHrefs = (font: PortalFont) => [googleFontHref(font), "https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"];
+
+/** Every stylesheet the theme needs: its own font's and the menus' own fonts'. */
+export function themeFontHrefs(theme: PortalThemeSpec): string[] {
+  const m = resolveMenus(theme);
+  return [...new Set([theme.font, m.left.font, m.top.font].flatMap(portalFontHrefs))];
+}
 
 /**
  * The CSS variables the portal is drawn with (the wrapper's style): the theme's own (--bg, --surface, … --pattern), the
@@ -321,6 +313,7 @@ export function themeCssVars(theme: PortalThemeSpec): Record<string, string> {
   vars["--brand"] = c.primary;
   vars["--color-white"] = c.surface;
   vars["--color-black"] = c.text;
+  Object.assign(vars, menuCssVars(theme, portalFontStack));
   return vars;
 }
 

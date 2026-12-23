@@ -187,6 +187,8 @@ export const communityLevels = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_levels_sub_account_idx").on(t.subAccountId),
     subFk("community_levels_sub_account_fk", t),
     portalFk("community_levels_portal_fk", t),
     unique("community_levels_key").on(t.portalId, t.level),
@@ -262,6 +264,9 @@ export const communityMemberBadges = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_member_badges_contact_idx").on(t.contactId),
+    index("community_member_badges_sub_account_idx").on(t.subAccountId),
     primaryKey({ name: "community_member_badges_pkey", columns: [t.badgeId, t.contactId] }),
     subFk("community_member_badges_sub_account_fk", t),
     foreignKey({ name: "community_member_badges_badge_fk", columns: [t.badgeId, t.subAccountId], foreignColumns: [communityBadges.id, communityBadges.subAccountId] }).onDelete("cascade"),

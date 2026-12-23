@@ -4,8 +4,8 @@ import { CalendarClock, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { browserTracking } from "@/lib/tracker-client";
 
-type Answer = { state?: "early" | "open" | "ended"; url?: string; sessionAt?: string; needEmail?: boolean; register?: string; error?: string };
-type View = { kind: "joining" } | { kind: "email"; error?: string } | { kind: "early"; at: string } | { kind: "ended" };
+type Answer = { state?: "early" | "open" | "ended" | "waiting"; url?: string; sessionAt?: string; needEmail?: boolean; register?: string; error?: string };
+type View = { kind: "joining" } | { kind: "email"; error?: string } | { kind: "early"; at: string } | { kind: "waiting"; at: string } | { kind: "ended" };
 
 const when = (iso: string) => new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(iso));
 
@@ -26,6 +26,13 @@ export function JoinClient({ webinarId, token, hasCookie, color, hasPassword, st
       if (a.error || !a.url) return setView({ kind: "email", error: a.error ?? "Something went wrong. Please try again." });
       // Our own room shows its own countdown and replay; outside rooms open only while the session is on.
       if (a.url.startsWith("/w/room/") || a.state === "open") return void window.location.replace(a.url);
+      // On Zoom or Meet, but the host hasn't added the link yet: look again every minute while the page is open.
+      if (a.state === "waiting" && a.sessionAt) {
+        setView({ kind: "waiting", at: a.sessionAt });
+        if (retry.current) clearTimeout(retry.current);
+        retry.current = setTimeout(() => void send(token ? { t: token } : { cookie: true }), 60_000);
+        return;
+      }
       if (a.state === "early" && a.sessionAt) {
         setView({ kind: "early", at: a.sessionAt });
         const wait = new Date(a.sessionAt).getTime() - 15 * 60_000 - Date.now();
@@ -61,14 +68,20 @@ export function JoinClient({ webinarId, token, hasCookie, color, hasPassword, st
         <Loader2 className="size-4 animate-spin" /> Taking you to the webinar…
       </p>
     );
-  if (view.kind === "early")
+  if (view.kind === "early" || view.kind === "waiting")
     return (
       <div className="mt-6 space-y-4">
         <p className="flex items-start gap-2 text-black/80">
           <CalendarClock className="mt-0.5 size-5 shrink-0" style={{ color }} />
-          <span>
-            It starts <strong>{when(view.at)}</strong>. Keep this page open and you&apos;ll go in automatically 15 minutes before, or come back with the same link.
-          </span>
+          {view.kind === "waiting" ? (
+            <span data-join-waiting>
+              The host hasn&apos;t added the webinar join link yet. Please check back shortly before the session starts (<strong>{when(view.at)}</strong>), or keep this page open: you&apos;ll go in once the link is ready.
+            </span>
+          ) : (
+            <span>
+              It starts <strong>{when(view.at)}</strong>. Keep this page open and you&apos;ll go in automatically 15 minutes before, or come back with the same link.
+            </span>
+          )}
         </p>
         <button type="button" onClick={() => last.current && void send(last.current)} className="w-full rounded-xl px-4 py-3 font-semibold text-white" style={{ backgroundColor: color }}>
           Check again

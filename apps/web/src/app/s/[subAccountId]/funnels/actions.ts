@@ -162,7 +162,7 @@ export async function setPaidVslGatewayAction(subAccountId: string, funnelId: st
   });
 }
 
-/** Publishes or unpublishes; the data is a warning to show after publishing (the payment gateway isn't connected), or null. */
+/** Publishes or unpublishes; the data is a warning to show after publishing (the payment gateway isn't connected, no Zoom / Meet link yet), or null. */
 export async function publishFunnelAction(subAccountId: string, funnelId: string, on: boolean, allowPlaceholders = false): Promise<DataResult<string | null>> {
   return runDataAction(async () => {
     await adminScope(subAccountId);

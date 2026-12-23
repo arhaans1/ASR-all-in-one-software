@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   postgres@3.4.9:
-    hash: 31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2
+    hash: 190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b
     path: patches/postgres@3.4.9.patch
 
 importers:
@@ -36,7 +36,7 @@ importers:
         version: 22.20.5
       postgres:
         specifier: 3.4.9
-        version: 3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2)
+        version: 3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b)
       tsx:
         specifier: ^4.19.0
         version: 4.23.15
@@ -281,7 +281,7 @@ importers:
         version: 9.16.2
       drizzle-orm:
         specifier: 0.45.4
-        version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2))
+        version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b))
       exceljs:
         specifier: 4.4.0
         version: 4.4.0
@@ -360,10 +360,10 @@ importers:
         version: 1.10.0
       drizzle-orm:
         specifier: 0.45.4
-        version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2))
+        version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b))
       postgres:
         specifier: 3.4.9
-        version: 3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2)
+        version: 3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b)
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
@@ -7671,10 +7671,10 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2)):
+  drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b)):
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-      postgres: 3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2)
+      postgres: 3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b)
 
   duck@0.1.12:
     dependencies:
@@ -8768,7 +8768,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.4
 
-  postgres@3.4.9(patch_hash=31702e334ebd2b0d88ce058b61be3cca58b31a9f5bf4dae24a281bb5e9a00ee2): {}
+  postgres@3.4.9(patch_hash=190b5b5a1ff056ae4a9d32609932b96facd7f01e45387df8e58a335beaaa319b): {}
 
   preact-render-to-string@6.8.2(preact@11.2.0):
     dependencies:

@@ -1,0 +1,101 @@
+name: WhatsApp worker images
+
+# Builds the images the WhatsApp worker's server runs (deploy/wa-worker/docker-compose.yml) and pushes them to GitHub
+# Container Registry, so the 1 GB server only pulls them:
+#   ghcr.io/arhaans1/asr-wa-worker      apps/wa-worker (Go)
+#   ghcr.io/arhaans1/asr-social-worker  apps/worker (Node), with packages/core and packages/db inside
+# Tags: latest, and the commit an image was built from. An image whose own files didn't change since its "latest" isn't
+# built again (deploy/wa-worker/images.sh has the lists), so the server doesn't restart WhatsApp for nothing.
+# Run by hand (workflow_dispatch) it always builds both, e.g. for newer base images.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/wa-worker/**
+      - apps/worker/**
+      - deploy/wa-worker/**
+      - .github/workflows/wa-worker-images.yml
+      # Also inside the social publisher's image:
+      - packages/core/src/**
+      - packages/core/package.json
+      - packages/db/src/**
+      - packages/db/package.json
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+      - patches/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    # "latest" is what production runs: only main may move it.
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: worker
+            image: ghcr.io/arhaans1/asr-wa-worker
+            dockerfile: apps/wa-worker/Dockerfile
+          - name: social
+            image: ghcr.io/arhaans1/asr-social-worker
+            dockerfile: apps/worker/Dockerfile
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One build of an image at a time; of the pushes waiting meanwhile, only the newest is built.
+    concurrency:
+      group: wa-worker-images-${{ matrix.name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit "latest" was built from can be old.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Does the image need a build?
+        id: check
+        env:
+          NAME: ${{ matrix.name }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          . deploy/wa-worker/images.sh
+          rev=$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Image}}' |
+            jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' || true)
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && image_has . "$NAME" "$rev" "$GITHUB_SHA"; then
+            echo "$IMAGE:latest (${rev:0:8}) already has this commit's code." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Building $IMAGE from ${GITHUB_SHA:0:8} (latest is from ${rev:-nothing yet})." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/build-push-action@v6
+        if: steps.check.outputs.build == 'true'
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          # A plain single-platform image: the check above reads its labels.
+          provenance: false
+          tags: |
+            ${{ matrix.image }}:latest
+            ${{ matrix.image }}:${{ github.sha }}
+          # The server compares this commit with its checkout (deploy/wa-worker/images.sh).
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=wa-worker-images-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=wa-worker-images-${{ matrix.name }}

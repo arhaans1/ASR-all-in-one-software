@@ -175,10 +175,11 @@ The portal's frame (`_ui/shell.tsx`, `shell-client.tsx`), desktop and phones bui
 
 **Desktop (1024 px and up):** a sticky top bar with the logo (40–48 px; `logo_dark_url` only on a dark theme) and name,
 the tabs **Feed** (`/`), **Courses** (`/learning`), **Events** (`/calendar`), **Leaderboard** (`/leaderboard`) and the
-admin's menu tabs (two shown, the rest under **More**), the active tab a `primary-soft` pill, then search, the bell with
+admin's menu tabs (two shown when they fit, the rest under **More**), the active tab a `primary-soft` pill, then search, the bell with
 its count and the avatar menu (My profile, Install app, Sign out). Under it three columns:
 
-- **Left sidebar** (260 px, collapsible; remembered in `localStorage` `asr_portal_sidebar`): Create post, Feed with the
+- **Left sidebar** (a card, 254 px, collapsible; remembered in `localStorage` `asr_portal_sidebar`; both menus can be
+  styled: docs/PORTAL-THEME.md "Menu styling"): Create post, Feed with the
   main community's channels, Messages (with unread), Members, the **Groups** (the open group expands to its channels with
   unread counts; locked groups shown with a lock that opens their Upgrade page), the sidebar links and the promo card.
 - **Centre** (680 px): the page.
@@ -264,7 +265,7 @@ the cheapest offer). Made by AI through MCP or Design → Upgrade pages, not the
 
 ## Design and drafts
 
-Courses & Community → **Design** (account admins): theme (docs/PORTAL-THEME.md), menu tabs, sidebar links and promo
+Courses & Community → **Design** (account admins): theme and menu styling (docs/PORTAL-THEME.md), menu tabs, sidebar links and promo
 card, tiers, channels, locked groups and Upgrade pages. Every one of these is **structural**: saving keeps it in
 `portal_drafts` (one row per item key: `theme`, `menu_tabs`, `sidebar_links`, `sidebar_promo`, `tiers`,
 `channels:<community>`, `group:<community>`, `upgrade:<community|default>`), and members see only the published state.

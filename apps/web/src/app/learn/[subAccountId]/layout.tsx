@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { isSampleMember, PREVIEW_NEW_MEMBER } from "@asr/core";
-import { effectiveTheme, isDarkTheme, portalFontHrefs, portalPageCss, themeCssVars } from "@asr/core/portal-theme";
+import { effectiveTheme, isDarkTheme, portalPageCss, themeCssVars, themeFontHrefs } from "@asr/core/portal-theme";
 import type { CSSProperties, ReactNode } from "react";
 import { previewStudent } from "@/lib/learn";
 import { brandFor } from "./_ui/load";
@@ -50,7 +50,7 @@ export default async function LearnLayout({ children, params }: { children: Reac
       style={{ ...vars, fontFamily: "var(--font-portal)" } as CSSProperties}
     >
       <style data-portal-page="" dangerouslySetInnerHTML={{ __html: portalPageCss(theme) }} />
-      {portalFontHrefs(theme.font).map((href) => (
+      {themeFontHrefs(theme).map((href) => (
         <link key={href} rel="stylesheet" href={href} precedence="default" />
       ))}
       {children}

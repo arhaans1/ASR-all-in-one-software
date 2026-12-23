@@ -1,5 +1,7 @@
 import { domainCacheTag, getPublishedPage, HOME_ROUTE_SLUG, isRouteHost, isRouteSlug, pageAbRunning, popupProductIds, PUBLIC_PAGE_REVALIDATE, resolveDomain, siteCacheTag, type SiteRoute } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
+import { isAppHost } from "@/lib/hosts";
+import { isPagesHost } from "@/lib/pages-origin";
 import { tagPublicRender } from "@/lib/public-cache";
 
 // An edge-cached answer, refreshed when the account's pages or domains change (docs/FUNNELS.md "Speed").
@@ -19,6 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   const host = decodeURIComponent(p.host).toLowerCase();
   const asked = p.slug;
   if (!isRouteHost(host) || !isRouteSlug(asked)) return Response.json({ subAccountId: null, slug: null, kind: null, dynamic: false } satisfies SiteRoute, { status: 404 });
+  if (isAppHost(host) || isPagesHost(host)) return Response.json({ subAccountId: null, slug: null, kind: null, dynamic: false } satisfies SiteRoute);
   // A database failure throws: the error isn't cached, and the proxy falls back to looking the visit up itself.
   const route = await withAnon(getDatabase(), async (tx): Promise<SiteRoute> => {
     const site = await resolveDomain(tx, host);

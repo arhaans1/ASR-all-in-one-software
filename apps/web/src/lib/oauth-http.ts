@@ -1,5 +1,6 @@
 import "server-only";
 import { ACCESS_TOKEN_TTL_S, OAUTH_SCOPE, OAuthError } from "@asr/core";
+import { isDatabaseBusy } from "@asr/db";
 
 /** The app's public origin for this request (behind Vercel's proxy). */
 export function originOf(request: Request) {
@@ -20,6 +21,7 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
 
 export function oauthErrorResponse(error: unknown) {
   if (error instanceof OAuthError) return json(error.toJSON(), error.status, error.status === 401 ? { "WWW-Authenticate": 'Basic realm="asr"' } : {});
+  if (isDatabaseBusy(error)) return json({ error: "temporarily_unavailable", error_description: "The service is busy. Please try again in a few seconds." }, 503, { "Retry-After": "5" });
   console.error("oauth error", error);
   return json({ error: "server_error", error_description: "Something went wrong" }, 500);
 }

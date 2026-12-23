@@ -85,6 +85,7 @@ import {
   type AgencyAccess,
 } from "@asr/core";
 import { z } from "zod";
+import { purgeAppDomainBrands } from "@/lib/app-domain";
 import { iso, type McpCtx, type ToolFn } from "./context";
 
 /**
@@ -491,6 +492,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
       if (previous && previous !== hostname) await removeDomainFromVercel(previous);
       const check = await addDomainToVercel(hostname);
       if (check) await ctx.as((tx) => setAgencyAppDomainStatus(tx, agency_id, hostname, check));
+      purgeAppDomainBrands();
       return domainView(agency_id, (await member(agency_id)).agency.branding);
     },
   );
@@ -506,6 +508,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
       const check = await checkDomainOnVercel(d.hostname);
       if (!check) return { ...domainView(agency_id, a.agency.branding), note: "Automatic checks aren't set up yet. The domain works once ASR adds it on the hosting side and its DNS record is in place." };
       await ctx.as((tx) => setAgencyAppDomainStatus(tx, agency_id, d.hostname, check));
+      purgeAppDomainBrands();
       return domainView(agency_id, (await member(agency_id)).agency.branding);
     },
   );
@@ -517,6 +520,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ agency_id }) => {
       await domainOwner(agency_id);
       const removed = await ctx.as((tx) => removeAgencyAppDomain(tx, agency_id));
+      purgeAppDomainBrands();
       if (removed) await removeDomainFromVercel(removed);
       return { ok: true, removed };
     },

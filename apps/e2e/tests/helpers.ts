@@ -45,9 +45,9 @@ export async function newWorkspace(page: Page, label: string) {
   return { email, agencyId, subAccountId };
 }
 
-/** Runs the background jobs once, as Supabase's pg_cron would every minute. */
+/** Runs every background job once, whatever the minute (pg_cron's own tick runs some only every 5 or 15 minutes). */
 export async function tick() {
-  const res = await fetch(`${APP_URL}/api/jobs/tick`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
+  const res = await fetch(`${APP_URL}/api/jobs/tick?all=1`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
   expect(res.status, await res.clone().text()).toBeLessThan(300);
   return res.json().catch(() => null);
 }

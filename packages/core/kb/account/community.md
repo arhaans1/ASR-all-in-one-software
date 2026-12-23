@@ -163,7 +163,7 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Chats** (when member chat is on).
 - **Leaderboard**: their progress and what to do next, every level with how to unlock it and who is on it, every badge with how to earn it, and all members ranked for all time, this month or this week, with a search.
 
-At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (photo, headline, bio, location, links and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
+At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (photo, headline, bio, location, links and email settings, subscriptions and documents), **Install app** and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
 
 Members can install the portal as an app on their phone or computer: **Install app** in that menu (or in **My account**) uses your business's name and app icon (**Branding**) and opens straight on your community and courses, on your portal domain too. On iPhone and iPad it shows the Share → **Add to Home Screen** steps.
 
@@ -172,6 +172,25 @@ The magnifying glass at the top of every portal page searches everything at once
 Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. In posts and comments other members see their first name and last initial (the Members tab shows full names and photos), level and what they write, never their email.
 
 Above the posts, **Sort** chooses the order: **New** (newest first), **Active** (posts with the latest comments first, with "Last comment" and its time) or **Top** (most likes first). Pinned posts stay at the top in New and Active. A feed shows 30 posts at a time; **Older posts** (or **More posts**) at the bottom opens the next page, and the channel and sort stay as chosen. Your team's **Feed** tab in **Courses & Community** has the same **Sort** and pages.
+
+### Style the left and top menus
+
+Every community's left menu sits on a card with large, bold text, in your theme's own colours (a dark card on a dark theme). Account admins can change how each menu looks:
+
+1. Open **Courses & Community → Design → Theme** and scroll to **Menu styling**.
+2. Change the **Left menu** (Feed and its channels, Messages, Members, groups) or the **Top menu** (Feed, Courses, Events, Leaderboard and your own tabs):
+   - **Background**: show or hide the card behind the menu, its colour and how round its corners are.
+   - **Text**: font, size, colour, **Bold**, **Italic** and **Underline**.
+   - **The current page**: the highlight's colour and its text colour.
+3. Watch the preview beside it. A red **Hard to read** warning shows when the colours are too close: pick a darker or lighter one until it goes.
+4. Click **Save menu styling as draft**, then **Publish** at the top of the page. Members see nothing until you publish.
+
+Good to know:
+
+- Anything you don't change follows your theme, so changing the theme's colours or preset later keeps your menu styling and updates the rest.
+- Text sizes have limits (left menu 13 to 18 px, top menu 13 to 17 px) so the menu always fits. Long channel names end in "…"; hover to see the whole name. The top menu always stays on one line: on smaller screens your own tabs move under **More**.
+- On phones the left menu is the drawer behind the menu button and the top menu is the row of tabs at the bottom, with smaller text.
+- **Reset to defaults** puts one menu back, or both with the button at the top of the section. Publish to make it live.
 
 ### The Members tab
 
@@ -304,6 +323,8 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `list_communities`: communities and course groups with member and post counts and their portal links.
 - `create_community`: create a group with its channels, optionally as a course's group, and publish it.
 - `update_community`: change a community's name, description, banner image (`cover_image_url`), status, channels and course link.
+- `get_portal_menu_style`, `set_portal_menu_style`, `reset_portal_menu_style`: read, change and reset how the left and top menus look (background, corners, font, size, colours, bold, italic, underline and the current page's highlight). For example: "Make the left menu text 16 px and the highlighted channel dark green." Only what you ask for changes, and the reply warns when text is hard to read. The changes are a draft with the theme: `get_community_draft` shows it and `publish_community_draft` makes it live.
+- `get_portal_theme`, `set_portal_theme`, `apply_portal_theme_preset`: the community's theme (colours, background, corners and font), as a draft too. The menu styling stays.
 - `list_portal_members`: the portal's Members tab as members see it: the Members, Admins and Online counts, filtered, searched and sorted, with each person's full name, role, @handle, photo, location, joined date and when they were last active.
 - `get_portal_member`: one person's portal profile: their card, groups, courses, recent posts and post, comment and like counts.
 - `list_community_roles`, `set_community_role`: see who moderates a community or group, and make contacts moderators (or take it away).

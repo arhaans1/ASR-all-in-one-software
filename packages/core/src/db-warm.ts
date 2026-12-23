@@ -1,4 +1,4 @@
-import { createDatabase, type Database, type UserTx } from "@asr/db";
+import { getDatabase, poolMax, type Database, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { getSubAccountAccess } from "./tenancy";
 
@@ -8,16 +8,21 @@ import { getSubAccountAccess } from "./tenancy";
  * Supabase's pooler hands each transaction one of a few server connections and opens new ones when it needs more. The
  * first query on a new one is slow: Postgres loads its table and function details and plans the access helpers' queries
  * again (the account lookup that opens every page took ~95-115 ms on a fresh connection, 3.7 ms on a warm one). The jobs
- * tick calls this every minute: it holds `count` transactions open at the same time, so each runs on a different server
+ * tick calls this every 5 minutes: it holds `count` transactions open at the same time, so each runs on a different server
  * connection, and runs the same account lookup and access helpers on each one.
  *
  * It runs as `authenticated` with the nil id, which is no one: no membership, agency or platform role has it, so row-level
  * security lets nothing through and every helper answers "no". It reads and writes nothing.
+ *
+ * It costs database time itself, though: six new connections a minute (sign-ins, type lookups and the helpers' first plans
+ * included) took about a fifth of the small database's CPU in December, and kept six of the pooler's ~15 server
+ * connections busy at the top of every minute, when the jobs start. So it warms few, less often, on connections the
+ * server instance keeps anyway.
  */
 export const WARM_NOBODY = "00000000-0000-0000-0000-000000000000";
 
-/** Server connections warmed each minute (DB_WARM_CONNECTIONS, 0–10; 0 turns it off). */
-export const DEFAULT_WARM_CONNECTIONS = 6;
+/** Server connections warmed each time, at most the instance's own pool (DB_WARM_CONNECTIONS, 0–10; 0 turns it off). */
+export const DEFAULT_WARM_CONNECTIONS = 2;
 
 export function warmConnections(env: string | undefined = process.env.DB_WARM_CONNECTIONS): number {
   const n = Number.parseInt(env ?? "", 10);
@@ -70,13 +75,8 @@ export async function warmDatabase(db: Database, count: number, options: { holdM
   return { connections: new Set(pids.filter((p) => p !== null)).size, ms: Date.now() - started };
 }
 
-/** The tick's warm-up: its own short-lived pool of `count` connections, closed again afterwards. */
-export async function warmPoolerConnections(url: string | undefined = process.env.DATABASE_URL, count = warmConnections()): Promise<WarmResult | null> {
-  if (!url || count < 1) return null;
-  const db = createDatabase(url, { max: count });
-  try {
-    return await warmDatabase(db, count);
-  } finally {
-    await db.$client.end({ timeout: 2 }).catch(() => {});
-  }
+/** The tick's warm-up, on the instance's own pool: at most as many transactions at once as it has connections (DB_POOL_MAX). */
+export async function warmPoolerConnections(db: Database = getDatabase(), count = warmConnections()): Promise<WarmResult | null> {
+  if (count < 1) return null;
+  return warmDatabase(db, Math.min(count, poolMax()));
 }

@@ -61,6 +61,8 @@ export const communities = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("communities_sub_account_idx").on(t.subAccountId),
     foreignKey({ name: "communities_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("communities_id_sub_account_key").on(t.id, t.subAccountId),
     check("communities_status_check", sql`${t.status} in ('draft', 'published')`),
@@ -117,6 +119,9 @@ export const communityChannels = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_channels_community_idx").on(t.communityId),
+    index("community_channels_sub_account_idx").on(t.subAccountId),
     check("community_channels_read_lock_check", sql`${t.readLockMode} in ('none', 'points_reward', 'tier')`),
     check("community_channels_read_tiers_check", sql`cardinality(${t.readTierIds}) <= 50 and array_position(${t.readTierIds}, null) is null`),
     check("community_channels_description_check", sql`${t.description} is null or char_length(${t.description}) <= 300`),
@@ -147,6 +152,8 @@ export const communityMembers = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_members_sub_account_idx").on(t.subAccountId),
     foreignKey({ name: "community_members_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_members_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
     unique("community_members_contact_key").on(t.communityId, t.contactId),
@@ -184,6 +191,9 @@ export const communityPosts = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_posts_sub_account_idx").on(t.subAccountId),
+    index("community_posts_author_contact_idx").on(t.authorContactId),
     foreignKey({ name: "community_posts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_posts_channel_fk", columns: [t.channelId, t.communityId], foreignColumns: [communityChannels.id, communityChannels.communityId] }).onDelete("cascade"),
     // A post belongs to its community's account (docs/COMMUNITY.md): nobody can hang one on another account's community.
@@ -343,6 +353,8 @@ export const communityComments = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Foreign keys no other index starts with (migration 1506).
+    index("community_comments_sub_account_idx").on(t.subAccountId),
     unique("community_comments_id_sub_account_key").on(t.id, t.subAccountId),
     foreignKey({ name: "community_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_comments_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),

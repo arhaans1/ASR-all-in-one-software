@@ -1,6 +1,5 @@
 "use client";
 
-import { googleFontHref } from "@asr/core/form-theme";
 import { PORTAL_FONTS } from "@asr/core/portal-look";
 import {
   BACKGROUND_TYPES,
@@ -12,6 +11,7 @@ import {
   PRESET_LABELS,
   THEME_COLOR_KEYS,
   themeCssVars,
+  themeFontHrefs,
   type PortalThemeSpec,
   type ThemeColorKey,
 } from "@asr/core/portal-theme";
@@ -21,6 +21,7 @@ import { useId, useState, type CSSProperties, type DragEvent, type ReactNode } f
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import type { ActionState } from "@/lib/actions";
 import { Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
+import { MenuStyleEditor, useMenuEdits } from "./menu-style-editor";
 
 type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
 
@@ -151,10 +152,14 @@ const COLOR_LABELS: Record<ThemeColorKey, string> = {
 
 /**
  * The portal's one custom theme (docs/PORTAL-THEME.md): a preset to start from, every colour, the background, corner
- * radius and font, a live preview and contrast warnings. Saving keeps it as a draft until published.
+ * radius and font, a live preview and contrast warnings; and the left and top menus' styling, which has its own Save
+ * and only sends what changed. Saving keeps it as a draft until published.
  */
-export function ThemeEditor({ action, initial }: { action: Action; initial: PortalThemeSpec }) {
+export function ThemeEditor({ action, menusAction, initial: { menus: savedMenus, ...initial } }: { action: Action; menusAction: Action; initial: PortalThemeSpec }) {
+  // Without the menus: the server keeps them when the theme is saved.
   const [theme, setTheme] = useState<PortalThemeSpec>(initial);
+  const menuEdits = useMenuEdits(savedMenus);
+  const withMenus: PortalThemeSpec = { ...theme, menus: menuEdits.menus };
   const [confirm, setConfirm] = useState(false);
   const checks = checkThemeContrast(theme.colors);
   const failing = checks.filter((c) => !c.ok);
@@ -285,18 +290,21 @@ export function ThemeEditor({ action, initial }: { action: Action; initial: Port
         <JsonForm action={action} value={{ ...theme, background: theme.background.type === "image" ? clean({ ...theme.background }) : theme.background }} testId="save-theme">
           {failing.length ? <Checkbox name="confirm" label="Save anyway: I've checked these colours are readable enough" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> : null}
         </JsonForm>
+        <MenuStyleEditor action={menusAction} theme={withMenus} saved={savedMenus} edits={menuEdits} />
       </div>
-      <ThemePreview theme={theme} />
+      <ThemePreview theme={withMenus} />
     </div>
   );
 }
 
-/** A small portal in the theme: top bar, sidebar, a post card and the leaderboard. */
+/** A small portal in the theme: top bar, left menu, a post card, the leaderboard and the phone's bottom tabs. */
 function ThemePreview({ theme }: { theme: PortalThemeSpec }) {
   const c = theme.colors;
   return (
     <aside aria-label="Theme preview" className="xl:sticky xl:top-4 xl:self-start">
-      <link rel="stylesheet" href={googleFontHref(theme.font)} />
+      {themeFontHrefs(theme).map((href) => (
+        <link key={href} rel="stylesheet" href={href} />
+      ))}
       <div
         data-portal-theme="custom"
         data-portal-dark={isDarkTheme(theme) ? "" : undefined}
@@ -308,14 +316,29 @@ function ThemePreview({ theme }: { theme: PortalThemeSpec }) {
         <div className="flex items-center gap-2 border-b px-3 py-2" style={{ background: c.surface, borderColor: c.border }}>
           <span className="flex size-6 items-center justify-center rounded-md text-[11px] font-bold" style={{ background: c.primary, color: c.primaryFg }}>A</span>
           <span className="font-semibold">Academy</span>
-          <span className="ml-auto rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: c.primarySoft, color: c.primary }}>Feed</span>
-          <span className="px-1 text-[11px]" style={{ color: c.muted }}>Courses</span>
+          <div data-portal-menu="top" className="ml-auto min-w-0">
+            <div className="portal-menu-strip flex items-center">
+              {["Feed", "Courses", "Events"].map((t) => (
+                <span key={t} aria-current={t === "Feed" ? "page" : undefined} className="portal-menu-item flex h-8 min-w-0 items-center rounded-full px-2.5">
+                  <span className="portal-menu-label truncate">{t}</span>
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="grid grid-cols-[90px_1fr] gap-2 p-2">
-          <div className="grid content-start gap-1 text-[11px]">
-            <span className="rounded px-1.5 py-1 font-semibold" style={{ background: c.primarySoft, color: c.primary }}># General</span>
-            <span className="px-1.5 py-1" style={{ color: c.muted }}># Wins</span>
-            <span className="px-1.5 py-1" style={{ color: c.muted }}>🔒 Inner circle</span>
+        <div className="grid grid-cols-[164px_minmax(0,1fr)] gap-2 p-2">
+          <div data-portal-menu="left" className="min-w-0">
+            <div className="portal-menu-card grid content-start gap-0.5 p-1.5">
+              {(["Feed", "# General", "# Wins and celebrations", "Messages", "Members"] as const).map((t) => (
+                <span key={t} aria-current={t === "# General" ? "page" : undefined} className={`portal-menu-item flex min-h-8 min-w-0 items-center px-2 ${t.startsWith("#") ? "portal-menu-sub ml-2" : ""}`} style={{ borderRadius: theme.radius.control }}>
+                  <span className="portal-menu-label truncate">{t}</span>
+                </span>
+              ))}
+              <span className="portal-menu-heading mt-2 px-2 tracking-wider uppercase">Groups</span>
+              <span className="portal-menu-item flex min-h-8 min-w-0 items-center px-2">
+                <span className="portal-menu-label truncate opacity-80">Inner circle 🔒</span>
+              </span>
+            </div>
           </div>
           <div className="grid gap-2">
             <div className="p-2.5" style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: theme.radius.card }}>
@@ -334,7 +357,15 @@ function ThemePreview({ theme }: { theme: PortalThemeSpec }) {
             </div>
           </div>
         </div>
+        <div data-portal-menu="top" className="portal-menu-bar grid grid-cols-[repeat(5,auto)] border-t" style={{ borderColor: c.border }}>
+          {["Feed", "Courses", "Events", "Leaderboard", "More"].map((t) => (
+            <span key={t} aria-current={t === "Feed" ? "page" : undefined} className="portal-menu-item my-1 flex min-h-9 min-w-0 items-center justify-center rounded-xl">
+              <span className="portal-menu-label max-w-full truncate">{t}</span>
+            </span>
+          ))}
+        </div>
       </div>
+      <p className="mt-2 text-xs text-muted">Top menu, left menu and, at the bottom, the tabs phones show.</p>
     </aside>
   );
 }

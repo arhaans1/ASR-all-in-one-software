@@ -450,9 +450,9 @@ export function pageFormIds(content: unknown): string[] {
 /**
  * Puts another page of the account on a page step (docs/FUNNELS.md "Use your own page for a step"), e.g. a custom HTML
  * landing page in place of the template's section page. The step keeps its place, name and role (a Paid VSL's landing
- * step stays the landing step). With `keepAddress` (the default) the new page takes over the step's web address and the
- * domains whose home page it was, and the old page moves to "<address>-old" (it's kept under Pages); otherwise the new
- * page keeps its own address. The funnel's forms are re-pointed. Returns the funnel forms the old page showed and
+ * step stays the landing step). Domains whose home page was the old page open the new one. With `keepAddress` (the
+ * default) the new page also takes over the step's web address, and the old page moves to "<address>-old" (it's kept
+ * under Pages); otherwise the new page keeps its own address. The funnel's forms are re-pointed. Returns the funnel forms the old page showed and
  * whether the new page shows them, so a pop-up form can be wired (data-asr-popup="<form id>") on an HTML page.
  */
 export async function replaceFunnelStepPage(tx: UserTx, subAccountId: string, funnelId: string, stepId: string, pageId: string, opts: { keepAddress?: boolean } = {}) {
@@ -483,12 +483,13 @@ export async function replaceFunnelStepPage(tx: UserTx, subAccountId: string, fu
       const a = await tx.update(pages).set({ slug: moved }).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, old.id))).returning({ id: pages.id });
       if (a.length === 0) throw new UserFacingError(ADMIN_ONLY);
       await tx.update(pages).set({ slug: old.slug }).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, page.id)));
-      await tx.update(domains).set({ homePageId: page.id }).where(and(eq(domains.subAccountId, subAccountId), eq(domains.homePageId, old.id)));
       slug = old.slug;
       previousSlug = moved;
     }
     const rows = await tx.update(funnelSteps).set({ pageId: page.id }).where(and(eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.id, step.id))).returning({ id: funnelSteps.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    // Domains that opened the old page at / open the new one, whichever address it keeps.
+    if (old) await tx.update(domains).set({ homePageId: page.id }).where(and(eq(domains.subAccountId, subAccountId), eq(domains.homePageId, old.id)));
     await syncFunnelFormRedirects(tx, subAccountId, funnelId);
     const funnelForms = new Set((funnel.assets?.formIds ?? []).map((f) => f.toLowerCase()));
     const oldForms = pageFormIds(old?.content).filter((f) => funnelForms.has(f));

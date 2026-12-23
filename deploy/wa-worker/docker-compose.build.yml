@@ -1,0 +1,15 @@
+# Fallback: build the images here instead of pulling them (GitHub Container Registry or Actions is down, or to try a
+# change on your own computer). Not on the 1 GB server unless you have to: building there is what filled its memory.
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# The next plain "docker compose up -d" (or update.sh) goes back to the published images.
+services:
+  worker:
+    image: asr-wa-worker:local
+    build:
+      context: ../..
+      dockerfile: apps/wa-worker/Dockerfile
+  social:
+    image: asr-social-worker:local
+    build:
+      context: ../..
+      dockerfile: apps/worker/Dockerfile

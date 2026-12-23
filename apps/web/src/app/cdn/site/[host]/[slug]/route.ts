@@ -21,6 +21,8 @@ import { getDatabase, withAnon } from "@asr/db";
 import { fetchCdn } from "@/lib/cdn-internal";
 import { isLightPage, litePageDocument } from "@/lib/page-lite-document";
 import { abScript, movedDocument } from "@/lib/edge-docs";
+import { isAppHost } from "@/lib/hosts";
+import { isPagesHost } from "@/lib/pages-origin";
 import { tagPublicRender } from "@/lib/public-cache";
 import { siteHeaders } from "@/lib/site-html";
 import { siteHtmlDocument } from "@/lib/site-page-html";
@@ -48,6 +50,7 @@ type Found =
  * domain's own redirect or its 404 page.
  */
 async function find(host: string, asked: string): Promise<Found> {
+  if (isAppHost(host) || isPagesHost(host)) return { kind: "app" }; // the app's own address: nothing to look up
   return withAnon(getDatabase(), async (tx): Promise<Found> => {
     const site = await resolveDomain(tx, host);
     if (!site) return { kind: "app" };

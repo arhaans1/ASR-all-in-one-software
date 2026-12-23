@@ -360,7 +360,11 @@ export async function webinarRoom(tx: UserTx, token: string): Promise<WebinarRoo
 /** The join link for messages: with a registration, people go straight in; without one, they type their email first. */
 export const webinarJoinPath = (webinarId: string, registrationId?: string | null) => `/w/join/${webinarId}${registrationId ? `?t=${roomToken(registrationId)}` : ""}`;
 
-export type JoinResult = { state: "early" | "open" | "ended"; url: string; sessionAt: string; token: string };
+/** Held on Zoom / Meet by its funnel, but the link isn't added yet (and there's no video for our own room): people wait. */
+export const awaitsJoinLink = (w: { kind: string; join_url?: string | null; video_url: string | null; room: unknown }) => w.kind === "live" && !w.join_url && !w.video_url && !!parseRoomSettings(w.room).outside;
+
+/** `waiting`: the Zoom / Meet link isn't added yet; `url` is then the join link itself, to try again. */
+export type JoinResult = { state: "early" | "open" | "ended" | "waiting"; url: string; sessionAt: string; token: string };
 
 /**
  * Someone with a signed link (or the join cookie) opens the join page: logs attendance when the
@@ -373,6 +377,14 @@ export type JoinResult = { state: "early" | "open" | "ended"; url: string; sessi
 export async function joinWebinar(tx: UserTx, webinarId: string, token: string, tracking: Record<string, string> = {}): Promise<JoinResult | null> {
   const id = verifyRoomToken(token);
   if (!id || !/^[0-9a-f-]{36}$/i.test(webinarId)) return null;
+  // No Zoom / Meet link yet: nobody can get in, so nobody is marked as attended.
+  const room = await one<RawRoom>(tx, sql`app.webinar_room(${id})`);
+  if (room && room.webinar.id === webinarId.toLowerCase() && awaitsJoinLink(room.webinar)) {
+    if (Object.keys(tracking).length) await saveConversionTracking(tx, "webinar_registration", id, tracking);
+    const status = parseLiveState(room.webinar.live_state).status;
+    const over = status === "ended" || (status !== "live" && Date.now() > Date.parse(room.session_at) + room.webinar.duration_minutes * 60_000);
+    return { state: over ? "ended" : "waiting", url: webinarJoinPath(webinarId, id), sessionAt: room.session_at, token };
+  }
   const r = await one<{ state: JoinResult["state"]; join_url: string | null; session_at: string }>(tx, sql`app.webinar_join(${id}::uuid, ${webinarId}::uuid)`);
   if (!r) return null;
   if (Object.keys(tracking).length) await saveConversionTracking(tx, "webinar_registration", id, tracking);

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withService, withUser, type UserTx } from "../src/client";
@@ -220,5 +221,30 @@ describe("a level's look", () => {
     expect(await set("description", "x".repeat(201))).toBe("23514");
     expect(await set("reward", "x".repeat(121))).toBe("23514");
     expect(await set("badge_image_url", "https://example.com/a.png")).toBeUndefined();
+  });
+});
+
+// 1507 reads the portal's levels once instead of seven times: the answer stays the same as the version in 1497.
+describe("a member's points and level (app.student_engagement)", () => {
+  it("answers as the version before it, for every member, with the portal's own levels and the ready-made ones", async () => {
+    const old = await readFile(new URL("../migrations/1497_community_levels_board.sql", import.meta.url), "utf8");
+    const from = old.indexOf("CREATE OR REPLACE FUNCTION app.student_engagement(");
+    const body = old.slice(from, old.indexOf("--> statement-breakpoint", from));
+    await run(sql.raw(body.replace("app.student_engagement(", "app.student_engagement_1497(")));
+    const compare = async () => {
+      const levels = new Set<number>();
+      for (const c of people) {
+        const [r] = await run(sql`select app.student_engagement(${subId}, ${c}) as now, app.student_engagement_1497(${subId}, ${c}) as before`);
+        expect(r!.now).toEqual(r!.before);
+        expect(r!.now).not.toBeNull();
+        levels.add((r!.now as { level: number }).level);
+      }
+      return levels.size;
+    };
+    await run(sql`insert into community_leaderboard_prefs (${own}, portal_id, contact_id, last_level_seen) values (${agencyId}, ${subId}, ${subId}, ${people[11]!}, 1)
+      on conflict (portal_id, contact_id) do update set last_level_seen = 1`);
+    expect(await compare()).toBeGreaterThan(1);
+    await run(sql`delete from community_levels where portal_id = ${subId}`);
+    expect(await compare()).toBeGreaterThan(1);
   });
 });

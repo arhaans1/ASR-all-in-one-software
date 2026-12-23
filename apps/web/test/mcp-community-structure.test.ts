@@ -1,5 +1,5 @@
 import { contactIdByEmail, createAgency, createCommunity, createCourse, createSubAccount, enrollByEmail, ensureGeneralCommunity, portalLook, portalShell, setCommunityStatus, studentSpace, updateCourse } from "@asr/core";
-import { subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { brandKits, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
@@ -43,23 +43,22 @@ afterAll(async () => {
   await t?.cleanup();
 });
 
-function setup(userId: string, opts: { level?: string; agencyMember?: boolean } = {}) {
+function setup(userId: string, opts: { level?: string; agencyMember?: boolean; sub?: string } = {}) {
+  const sub = opts.sub ?? subAccountId;
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
   const ctx = {
     userId,
     origin: "https://crm.example.test",
     as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn),
-    service: async () => {
-      throw new Error("not used");
-    },
-    account: async () => ({ level: opts.level ?? "admin", modules: ["community", "courses"], features: {}, agencyMember: opts.agencyMember ?? true, scope: { agencyId, subAccountId, userId } }),
+    service: server,
+    account: async () => ({ level: opts.level ?? "admin", modules: ["community", "courses"], features: {}, agencyMember: opts.agencyMember ?? true, scope: { agencyId, subAccountId: sub, userId } }),
   };
   communityStructureTools(tool, ctx as never);
   const call = (name: string, args: Record<string, unknown> = {}) => {
     const run = tools.get(name);
     if (!run) throw new Error(`no tool ${name}`);
-    return run({ sub_account_id: subAccountId, ...args }) as Promise<Record<string, unknown>>;
+    return run({ sub_account_id: sub, ...args }) as Promise<Record<string, unknown>>;
   };
   return Object.assign(call, { names: [...tools.keys()] });
 }
@@ -73,6 +72,9 @@ describe("Community Phase 1 MCP tools", () => {
       "list_portal_theme_presets",
       "apply_portal_theme_preset",
       "check_portal_theme_contrast",
+      "get_portal_menu_style",
+      "set_portal_menu_style",
+      "reset_portal_menu_style",
       "list_portal_menu_tabs",
       "set_portal_menu_tabs",
       "list_community_tiers",
@@ -131,6 +133,54 @@ describe("Community Phase 1 MCP tools", () => {
     const pub = await agency("publish_community_draft", { keys: ["theme"] });
     expect(pub.published).toEqual(["theme"]);
     expect(((await server((tx) => portalLook(tx, subAccountId)))!.theme as { colors: { primary: string } }).colors.primary).toBe("#9d174d");
+  });
+
+  it("reads, changes, resets and publishes the menu styling, field by field, with contrast warnings", async () => {
+    type Menus = { left: Record<string, unknown>; top: Record<string, unknown> };
+    type Style = { set: Partial<Menus>; menus: Menus; contrast_warnings: string[] };
+    const call = setup(owner);
+    const read = async () => (await call("get_portal_menu_style")) as unknown as { live: Style; draft: Style | null; defaults: Menus; limits: { left: { size: { max: number } } } };
+
+    const start = await read();
+    expect(start).toMatchObject({ live: { set: {}, contrast_warnings: [] }, draft: null, limits: { left: { size: { max: 18 } } } });
+    expect(start.live.menus).toEqual(start.defaults);
+
+    const first = await call("set_portal_menu_style", { left: { size: 99, backgroundColor: "#FFFFFF", color: "#cccccc" } });
+    expect(first).toMatchObject({ draft: true, set: { left: { size: 18, backgroundColor: "#ffffff", color: "#cccccc" } } });
+    expect((first.adjusted as string[])[0]).toMatch(/left.size: 99 became 18/);
+    expect((first.contrast_warnings as string[])[0]).toMatch(/Left menu: text on its background is 1\.\d+:1/);
+    // Only what's passed changes, over several calls and tools; null puts a field back.
+    await call("set_portal_menu_style", { left: { color: null }, top: { bold: false } });
+    await call("set_portal_theme", { theme: { preset: "soft-blush", colors: { primary: "#9d174d" } } });
+    await call("apply_portal_theme_preset", { preset: "warm-beige" });
+    const now = await read();
+    expect(now.draft).toMatchObject({ set: { left: { size: 18, backgroundColor: "#ffffff" }, top: { bold: false } }, contrast_warnings: [] });
+    expect(now.live.set).toEqual({});
+
+    await expect(call("set_portal_menu_style", {})).rejects.toThrow(/left and \/ or top/);
+    await expect(call("set_portal_menu_style", { left: { color: "blue" } })).rejects.toThrow(/left.color must be a colour/);
+    await expect(setup(helper, { level: "user" })("set_portal_menu_style", { left: { bold: true } })).rejects.toThrow(/admins/);
+
+    await call("publish_community_draft", { keys: ["theme"] });
+    expect(await read()).toMatchObject({ live: { set: { left: { size: 18 }, top: { bold: false } } }, draft: null });
+    await call("reset_portal_menu_style", { menu: "left" });
+    expect((await read()).draft!.set).toEqual({ top: { bold: false } });
+    await call("reset_portal_menu_style");
+    await call("publish_community_draft", { keys: ["theme"] });
+    const end = await read();
+    expect(end.live).toMatchObject({ set: {}, menus: end.defaults });
+    expect((await call("get_portal_theme")).live).toMatchObject({ preset: "warm-beige" });
+  });
+
+  it("works the menus out from the brand kit's colours on a portal without its own", async () => {
+    const other = await as((tx) => createSubAccount(tx, { agencyId, name: "Loom Studio" }));
+    await t.admin.insert(brandKits).values({ agencyId, subAccountId: other, colors: ["#0f766e"] }).onConflictDoUpdate({ target: brandKits.subAccountId, set: { colors: ["#0f766e"] } });
+    const call = setup(owner, { sub: other });
+    expect(((await call("get_portal_theme")).effective as { colors: { primary: string } }).colors.primary).toBe("#0f766e");
+    const out = await call("set_portal_menu_style", { top: { size: 16 } });
+    expect((out.menus as { left: { activeColor: string } }).left.activeColor).toBe("#0f766e");
+    // A reset with nothing live leaves nothing to publish.
+    expect(await call("reset_portal_menu_style")).toMatchObject({ draft: false, unpublished_changes: [], set: {} });
   });
 
   it("drafts tiers, channels, a hidden group, an Upgrade page, menu tabs and the sidebar; publishes them together", async () => {

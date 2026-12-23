@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, listWebsites, oneByOne, pickedDates, siteDomains, unassignedPages, websiteStats, type DateRange } from "@asr/core";
+import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listWebsites, oneByOne, pickedDates, siteDomains, unassignedPages, websiteStats, type DateRange, listDomainPageChoices } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -162,7 +162,7 @@ async function DomainSiteSettings({ subAccountId, domainId, hostname }: { subAcc
   const [settings, all] = await asUser((tx) =>
     oneByOne(
       () => getDomainSiteSettings(tx, subAccountId, domainId),
-      () => listPages(tx, subAccountId),
+      () => listDomainPageChoices(tx, subAccountId),
     ),
   );
   return (
@@ -172,7 +172,7 @@ async function DomainSiteSettings({ subAccountId, domainId, hostname }: { subAcc
         <CardBody className="space-y-3">
           <DomainSiteSettingsForm
             action={saveSiteSettingsAction.bind(null, subAccountId, domainId)}
-            pages={all.map((p) => ({ id: p.id, title: p.title, published: !!p.publishedAt }))}
+            pages={all.map((p) => ({ id: p.id, label: p.label }))}
             notFoundPageId={settings?.notFoundPageId ?? null}
             faviconUrl={settings?.faviconUrl ?? null}
           />
