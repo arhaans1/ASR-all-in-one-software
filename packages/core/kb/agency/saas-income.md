@@ -79,9 +79,9 @@ A pause you make by hand stays until you resume it: a payment doesn't undo it.
 **SaaS income** shows what you earn from products in your own workspace that sell a client plan. Amounts include GST,
 and days are India time.
 
-**Choose the dates.** Pick **Last 7 days**, **Last 30 days** (the default), **Last 90 days**, **This month**, **Last
-month**, **Last 12 months**, **This financial year** or **Last financial year**, or set **From** and **To** and click
-**Apply** (up to 3 years). Every figure is compared with the period just before.
+**Choose the dates.** Pick **Today**, **Yesterday**, **This week**, **Last 7 days**, **Last 30 days** (the default), **Last 90 days**, **This month**, **Last
+month**, **Last 12 months**, **This financial year** or **Last financial year**, or click
+**Custom dates…** and set **From** and **To** (up to 3 years). Every figure is compared with the period just before.
 
 **Top tiles:**
 

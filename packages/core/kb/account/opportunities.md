@@ -119,10 +119,10 @@ Up to 500 deals at a time. Automations for stage and status changes run as they 
 Click **Filters** above the board or list:
 
 - **Owner** (or **No owner**), the contact's **tag**, and the contact's **source** (or **No source**).
-- **Added** in the last 7, 30 or 90 days or the last year.
+- **Added**: **Any time**, **Today**, **Yesterday**, **This week** (from Monday), **Last 7 days**, **This month**, **Last month**, **Last 30 days**, **Last 90 days**, **Last year** or **Custom dates…** (a first and a last day, both included). Days follow the account's time zone.
 - **Min ₹** and **Max ₹** value (either can be empty).
 
-The stage totals, the header count and the list's bulk bar all follow the filters. The button shows how many are set, for example **Filters (2)**. **Clear filters** removes them. Filters stay while you're on the page.
+The stage totals, the header count and the list's bulk bar all follow the filters. The button shows how many are set, for example **Filters (2)**. **Clear filters** removes them. Filters stay while you're on the page; the dates are also in the page's address, and **Export** downloads only those deals.
 
 ## Set up pipelines (admins)
 

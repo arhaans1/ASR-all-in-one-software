@@ -44,6 +44,7 @@ import {
 } from "@asr/core";
 import { z } from "zod";
 import { purgeAccountPages } from "@/lib/public-cache";
+import { argDates, rangeArgs } from "./date-args";
 import { requireModuleAccess } from "./access";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -570,11 +571,11 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_website_stats",
-    "A website's views and unique visitors over the last days (default 30, the account's time zone): totals, per day and per page.",
-    { ...subArg, website_id: z.uuid(), days: z.number().int().min(1).max(365).default(30) },
-    async ({ sub_account_id, website_id, days }) => {
+    "A website's views and unique visitors over the last days (or `range`, or `from` and `to`; default 30, the account's time zone): totals, per day and per page.",
+    { ...subArg, website_id: z.uuid(), days: z.number().int().min(1).max(365).default(30), ...rangeArgs },
+    async ({ sub_account_id, website_id, days, range, from, to }) => {
       const a = await account(sub_account_id);
-      return ctx.as((tx) => websiteStats(tx, a.scope.subAccountId, website_id, days));
+      return ctx.as((tx) => websiteStats(tx, a.scope.subAccountId, website_id, argDates(a, { range, from, to, days })));
     },
     { readOnly: true },
   );

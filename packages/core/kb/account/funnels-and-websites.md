@@ -159,7 +159,7 @@ Every page of a new funnel starts in your brand kit's main colour and font, and 
 
 ### Funnels list and folders
 
-The **Funnels** list shows each funnel with its first page, steps, domain, status and the last 30 days' visitors, opt-ins and sales. Search by funnel name, a step's name or address, or the domain; filter by status and type; sort by last updated, name, visitors or sales; and switch between the list and a grid of thumbnails.
+The **Funnels** list shows each funnel with its first page, steps, domain, status, and its visitors, opt-ins and sales for the dates picked above the list (the last 30 days at first). Search by funnel name, a step's name or address, or the domain; filter by status and type; sort by last updated, name, visitors or sales; and switch between the list and a grid of thumbnails.
 
 **Folders** keep funnels tidy (for example one per client offer or launch):
 
@@ -176,8 +176,8 @@ A funnel has seven tabs: **Steps · Stats · Sales · Tracking · Settings · A/
 
 - **Steps**: the funnel's steps on the left and the selected step's details on the right (see "The Steps tab" below).
 - **Settings**: **What this funnel created** (pages, forms, automations, pipeline, tags, webinar), the **Funnel look**, the funnel's **Domain** (admins: **Automatic**, or one of your live domains for the funnel's page and checkout links; a member portal's domain can't be used, and if the domain is removed the funnel goes back to Automatic), **Delete funnel**, and event title, date and time, length, time zone, webinar room and its **Zoom link** or **Google Meet link**, **Replay link**, **WhatsApp group link**, **Host name**, **Offer link** and **Price shown**, the **Booking calendar** and the **Product**. These fill `{{funnel.*}}` merge fields in pages and messages and are saved to the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`. Changing the booking calendar, product or WhatsApp channel only changes where the funnel's automations point (their triggers and "before the call" waits, or the channel on their WhatsApp steps); your messages, waits, deal names, tags and extra steps stay as they are, and you're asked first if a step would be added or removed (for example when WhatsApp moves from QR to the API or is turned off). To change the webinar room, unpublish first. **Reset automations to template** (under the funnel's automations) builds them again from the template, replacing your edits; it only runs when you click it and type RESET. For the WhatsApp API channel, the tab lists the **WhatsApp templates to submit** for Meta's approval.
-- **Stats**: per step, for 7, 30 or 90 days (see "Stats" below).
-- **Sales**: **The funnel's product**, the **Checkout and offer steps**, each step's sales and revenue for the last 30 days, and the funnel's **Orders** (see "Sales" below).
+- **Stats**: per step, for the dates you pick (see "Stats" below).
+- **Sales**: **The funnel's product**, the **Checkout and offer steps**, each step's sales and revenue for the dates you pick, and the funnel's **Orders** (see "Sales" below).
 - **Tracking**: the funnel's own Meta dataset (or **Use the site's dataset**), head / body code and automatic events.
 - **A/B tests**: each page step's split test, with its results. See "A/B tests" below.
 - **Publishing**: **Publish funnel** or **Unpublish**, every page's address and state, and the **Setup checklist**.
@@ -239,7 +239,7 @@ A website is a set of pages that share one **menu** (header), **footer** and **l
 
 ### Websites list
 
-Each website shows its status (**Draft**, **Live** or **Unpublished changes**), domain, number of pages and views in the last 30 days. Search by name, a page's name or address, or domain, and **Sort** by recently updated, name, most pages or most views. Folders work as on the Funnels list: **+** next to **Folders** to add one, drag a website row onto a folder (or tick websites, or every website shown with the box at the top, to **Move to folder**, **Publish** or **Delete…** them together; Delete keeps their pages unless you tick **Also delete their pages**), and **All websites**, **Live websites**, **Drafts** and **Not in a folder** are always there. Deleting a folder keeps its websites.
+Each website shows its status (**Draft**, **Live** or **Unpublished changes**), domain, number of pages and views for the dates picked above the list (the last 30 days at first). Search by name, a page's name or address, or domain, and **Sort** by recently updated, name, most pages or most views. Folders work as on the Funnels list: **+** next to **Folders** to add one, drag a website row onto a folder (or tick websites, or every website shown with the box at the top, to **Move to folder**, **Publish** or **Delete…** them together; Delete keeps their pages unless you tick **Also delete their pages**), and **All websites**, **Live websites**, **Drafts** and **Not in a folder** are always there. Deleting a folder keeps its websites.
 
 **New website** asks for a name. A website's menu (⋯) has **Rename**, **Open live site** (the home page, or another live page if the home page isn't live yet; greyed out with a hint until something is live), **Publish** (the menu, footer and look go live on every page, with any pages that have unpublished changes) and **Duplicate**, which makes a draft copy with a copy of every page, its page folders, menu, footer and look; the copy has no domain and nothing in it is live until you publish. **Copy to another client account…** (if you're an admin of another client account of the same agency) makes the same draft there, with copies of the forms its pages show. Booking calendars and products belong to this account, so they're cleared on the copied pages; menu links to pages outside the website are left out; and page tracking code comes along only if you may add custom code there. The message after copying lists what to set again. Your existing pages that weren't in a funnel were already put into a draft "<Business> website" for you, so start there if you have one.
 
@@ -261,7 +261,7 @@ Each website shows its status (**Draft**, **Live** or **Unpublished changes**), 
 
 ## Stats
 
-A funnel's **Stats** tab shows each step for the last 7, 30 or 90 days, in the account's time zone:
+A funnel's **Stats** tab shows each step for the dates you pick, in the account's time zone:
 
 | Column | Counts |
 |---|---|
@@ -276,7 +276,7 @@ Robots, the app's previews and draft pages aren't counted. Checkout steps count 
 
 ## Sales
 
-The **Orders** card on a funnel's **Sales** tab lists the funnel's payments for the last 7, 30 or 90 days, newest first:
+The **Orders** card on a funnel's **Sales** tab lists the funnel's payments for the dates you pick, newest first:
 
 - orders for the funnel's products (its checkout steps' products, else the funnel's product),
 - orders by people who opened one of the funnel's pages before paying,

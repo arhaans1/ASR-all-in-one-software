@@ -1,8 +1,9 @@
-import { canExportDeals, canManage, contactsWithDuplicateOpenDeals, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, dealProductOptions, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactsWithDuplicateOpenDeals, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, dealProductOptions, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne, dateRangeValue, pickedDates, resolveDateFilter } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import { cookies } from "next/headers";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
+import type { DateSearch } from "@/lib/report-dates";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { Board } from "./board";
 import { BoardTotals, BoardTotalsProvider } from "./board-totals";
@@ -22,10 +23,12 @@ export default async function OpportunitiesPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ pipeline?: string; status?: string; view?: string; deal?: string }>;
+  searchParams: Promise<{ pipeline?: string; status?: string; view?: string; deal?: string } & DateSearch>;
 }) {
   const { subAccountId } = await params;
-  const { pipeline: askedPipeline, status: statusParam, view: viewParam, deal: dealParam } = await searchParams;
+  const { pipeline: askedPipeline, status: statusParam, view: viewParam, deal: dealParam, ...dateParams } = await searchParams;
+  // Deals added in these dates (docs/CONTACTS.md "Deal filters"); the database works the days out in the account's time zone.
+  const added = dateRangeValue(resolveDateFilter(dateParams, { tz: "Asia/Kolkata" }));
   const view = viewParam === "list" ? "list" : "board";
   // A link to one deal (`?deal=`, e.g. from a custom object record) opens its pipeline and status with the deal open.
   const dealAt = dealParam ? await asUser((tx) => dealLocation(tx, subAccountId, dealParam)).catch(() => null) : null;
@@ -48,13 +51,13 @@ export default async function OpportunitiesPage({
       ),
     ),
   );
-  const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam ?? remembered, status)).catch(() => null));
+  const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam ?? remembered, status, added)).catch(() => null));
   const boardData = startLoading(
     (async () => {
       const [[pipelines, dealFields, prefs, canExport, lostReasons], guess] = await Promise.all([listsLoad(), guessLoad()]);
       const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? defaultPipeline(pipelines, remembered);
       if (!pipeline) return null;
-      const loaded = guess?.pipelineId === pipeline.id ? guess : await asUser((tx) => loadBoard(tx, subAccountId, pipeline.id, status));
+      const loaded = guess?.pipelineId === pipeline.id ? guess : await asUser((tx) => loadBoard(tx, subAccountId, pipeline.id, status, added));
       if (!loaded) return null;
       const { board, openBoard } = loaded;
       return { pipelines, pipeline, board, openBoard, dealFields, canExport, lostReasons, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
@@ -107,7 +110,7 @@ export default async function OpportunitiesPage({
     .map((c) => ({ id: c.id, name: contactDisplayName(c) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const href = (s: DealStatus, v: "board" | "list") =>
-    `?${new URLSearchParams({ pipeline: pipeline.id, ...(s !== "open" ? { status: s } : {}), ...(v === "list" ? { view: "list" } : {}) })}`;
+    `?${new URLSearchParams({ pipeline: pipeline.id, ...(s !== "open" ? { status: s } : {}), ...(v === "list" ? { view: "list" } : {}), ...added })}`;
   const statusHref = (s: DealStatus) => href(s, view);
 
   return (
@@ -129,7 +132,7 @@ export default async function OpportunitiesPage({
             </ButtonLink>
             {canExport ? (
               <a
-                href={`/s/${subAccountId}/opportunities/export?${new URLSearchParams({ pipeline: pipeline.id, status })}`}
+                href={`/s/${subAccountId}/opportunities/export?${new URLSearchParams({ pipeline: pipeline.id, status, ...added })}`}
                 className={buttonClass("ghost")}
                 title={`Download the ${STATUSES.find((s) => s.key === status)!.label.toLowerCase()} deals of ${pipeline.name} as a CSV file`}
                 data-deal-export
@@ -137,7 +140,7 @@ export default async function OpportunitiesPage({
                 <Download /> Export
               </a>
             ) : null}
-            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} view={view} canManage={manager} rememberAs={pipelineCookie(subAccountId)} />
+            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} view={view} dates={added} canManage={manager} rememberAs={pipelineCookie(subAccountId)} />
             {manager ? (
               <PipelineEditor
                 subAccountId={subAccountId}
@@ -162,6 +165,7 @@ export default async function OpportunitiesPage({
         timeZone={ctx.subAccount.timezone}
         view={view}
         status={status}
+        added={pickedDates(resolveDateFilter(dateParams, { tz: ctx.subAccount.timezone || "Asia/Kolkata" }))}
         people={bulk?.[0].map((p) => ({ value: p.userId, label: p.name }))}
         knownTags={bulk?.[1].map((t) => t.tag)}
         workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}

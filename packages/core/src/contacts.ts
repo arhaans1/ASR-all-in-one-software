@@ -7,6 +7,7 @@ import { isLifecycleStage, type ContactLifecycle, type LifecycleStage } from "./
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
+import { dateFilterWhere } from "./report-window";
 import { descNullsLast } from "./sql-order";
 
 const optionalText = (max: number) =>
@@ -49,9 +50,6 @@ export function toPrefixQuery(q: string): string | null {
 
 /** The list's filters (contact-filter.ts) plus the old single-tag filter from the address (`tag=`). */
 export type ContactQuery = ContactFilter & { tag?: string };
-
-/** "2026-12-31" as the start of that day in India (contacts' dates are shown in India time). */
-const istDay = (d: string, plusDays = 0) => sql`((${d}::date + ${plusDays}::int)::timestamp at time zone 'Asia/Kolkata')`;
 
 function fieldValue(key: string): SQL {
   switch (key) {
@@ -113,8 +111,10 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
   if (opts.tagsAny?.length) filters.push(sql`${lowered(contacts.tags)} && ${lowered(textArray(opts.tagsAny))}`);
   if (opts.tagsNone?.length) filters.push(sql`not (${lowered(contacts.tags)} && ${lowered(textArray(opts.tagsNone))})`);
   if (opts.source) filters.push(sql`lower(${contacts.source}) = lower(${opts.source})`);
-  if (opts.createdFrom) filters.push(sql`${contacts.createdAt} >= ${istDay(opts.createdFrom)}`);
-  if (opts.createdTo) filters.push(sql`${contacts.createdAt} < ${istDay(opts.createdTo, 1)}`);
+  // When it was added, in the account's own days: a preset, and / or from and to (each its own limit).
+  if (opts.createdPreset) filters.push(...dateFilterWhere(subAccountId, contacts.createdAt, { range: opts.createdPreset }));
+  if (opts.createdFrom) filters.push(...dateFilterWhere(subAccountId, contacts.createdAt, { from: opts.createdFrom }));
+  if (opts.createdTo) filters.push(...dateFilterWhere(subAccountId, contacts.createdAt, { to: opts.createdTo }));
   if (opts.createdWithinDays) filters.push(sql`${contacts.createdAt} >= now() - make_interval(days => ${opts.createdWithinDays}::int)`);
   for (const h of opts.has ?? []) filters.push(sql`coalesce(btrim(${h === "email" ? contacts.email : contacts.phone}), '') <> ''`);
   for (const m of opts.missing ?? []) filters.push(sql`coalesce(btrim(${m === "email" ? contacts.email : contacts.phone}), '') = ''`);

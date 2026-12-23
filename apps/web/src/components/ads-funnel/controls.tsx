@@ -1,10 +1,11 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import type { DateOption } from "@asr/core/date-range";
+import { PRESETS } from "@asr/core/meta-ads-metrics";
+import { usePathname, useSearchParams } from "next/navigation";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { IntentLink as Link } from "@/components/intent-link";
-import { Button, cn } from "@/components/ui";
-import { DateField } from "@/components/ui/date-field";
+import { cn } from "@/components/ui";
 
 /** The page's address with some query values set (null removes one); every other value is kept. */
 export function useHref() {
@@ -20,8 +21,6 @@ export function useHref() {
     return s ? `${pathname}?${s}` : pathname;
   };
 }
-
-const pill = (on: boolean) => cn("rounded-full border px-3 py-1 text-xs font-medium", on ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink");
 
 /** First touch / Last touch: which ad click a lead or sale is counted for (`?touch=`). */
 export function AdsTouchToggle({ touch }: { touch: "first" | "last" }) {
@@ -42,57 +41,25 @@ export function AdsTouchToggle({ touch }: { touch: "first" | "last" }) {
   );
 }
 
-/** Pick any two days (`?since=&until=`; the preset is dropped). */
-export function CustomRange({ since, until, active }: { since: string; until: string; active: boolean }) {
-  const href = useHref();
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState(since);
-  const [to, setTo] = useState(until);
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to;
+/**
+ * The date picker of the ads and Google Analytics screens: their own presets and `since` / `until` in the address.
+ * "Last N days" ends yesterday there, as in Ads Manager and Google Analytics. `range`: the preset's name in the address.
+ */
+export function AdsDatePicker({ options = PRESETS, selection, range = "range", label, prefix }: { options?: DateOption[]; selection: { preset: string; since: string; until: string }; range?: string; label?: string; prefix?: string }) {
   return (
-    <span className="relative inline-flex">
-      <button type="button" className={pill(active || open)} aria-expanded={open} aria-current={active ? "page" : undefined} onClick={() => setOpen((v) => !v)} data-custom-range="">
-        Custom
-      </button>
-      {open ? (
-        <form
-          className="absolute left-0 top-full z-20 mt-2 flex w-72 flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-lg"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!valid) return;
-            setOpen(false);
-            router.push(href({ range: null, since: from, until: to }));
-          }}
-        >
-          <label className="text-xs font-medium text-muted">
-            From
-            <DateField value={from} onChange={setFrom} aria-label="From" className="mt-1" />
-          </label>
-          <label className="text-xs font-medium text-muted">
-            To
-            <DateField value={to} onChange={setTo} min={from || undefined} aria-label="To" className="mt-1" />
-          </label>
-          <Button type="submit" size="sm" disabled={!valid} className="mt-1">
-            Show these dates
-          </Button>
-        </form>
-      ) : null}
+    <span className="inline-flex max-w-full" data-ads-dates="">
+      <DateRangePicker
+        options={options}
+        value={{ range: selection.preset, from: selection.since || undefined, to: selection.until || undefined }}
+        names={{ range, from: "since", to: "until" }}
+        // The report's own dates stay when the ads have theirs.
+        drop={range === "range" ? ["page", "from", "to"] : ["page"]}
+        keepDays={range !== "range"}
+        label={label}
+        prefix={prefix}
+        note="“Last … days” ends yesterday."
+        align="start"
+      />
     </span>
-  );
-}
-
-/** The Meta Ads date presets and Custom, keeping the page's other query values. */
-export function AdsRangeNav({ presets, selection, className, label = "Date range" }: { presets: { id: string; label: string }[]; selection: { preset: string; since: string; until: string }; className?: string; label?: string }) {
-  const href = useHref();
-  return (
-    <nav className={cn("flex flex-wrap gap-1.5 print:hidden", className)} aria-label={label}>
-      {presets.map((p) => (
-        <Link key={p.id} href={href({ range: p.id, since: null, until: null })} aria-current={selection.preset === p.id ? "page" : undefined} className={pill(selection.preset === p.id)}>
-          {p.label}
-        </Link>
-      ))}
-      <CustomRange since={selection.since} until={selection.until} active={selection.preset === "custom"} />
-    </nav>
   );
 }

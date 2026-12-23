@@ -208,7 +208,7 @@ one strip that shows **every objective side by side** for the chosen dates, what
 tracker saw (`first_*` fields) or the latest. For orders, last touch uses the order's own tracking when it has one,
 like the Attribution report (`orderTouchOf`, `metaTouch` in `packages/core/src/attribution.ts`).
 
-Dates: the Meta Ads presets (Today, Yesterday, Last 7 / 14 / 30 days, This month, Last month, Lifetime) and
+Dates: the Meta Ads presets (Today, Yesterday, This week, Last 7 / 14 days, This month, Last month, Last 30 / 90 / 365 days, Lifetime) and
 **Custom** (any two days, `?since=&until=`). Everything is read as the signed-in person (RLS), so a module they can't
 open counts as zero. Code: `adsFunnelCrm` / `adsFunnel` in `packages/core/src/ads-funnel.ts`, the strip in
 `apps/web/src/components/ads-funnel/`, `loadAdsFunnel` in `apps/web/src/lib/ads-funnel.ts`. MCP:

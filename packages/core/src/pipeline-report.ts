@@ -1,10 +1,10 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
  * The pipeline report (docs/REPORTING.md "Pipeline"), GHL's opportunity / stage conversion report: for one pipeline
- * and the last 7, 30 or 90 days, how many deals reached each stage, how many of those moved on to a later stage (or
+ * and a date range, how many deals reached each stage, how many of those moved on to a later stage (or
  * were won), and how long deals stayed in each stage, next to the open deals there now. Built from deal_stage_moves
  * (a row each time a deal enters a stage); deals added before that history began count as entering their current
  * stage when they were added. Read as the signed-in person (RLS: the Opportunities module and their data scope).
@@ -25,7 +25,7 @@ export type PipelineStageRow = {
   avgDays: number | null;
 };
 export type PipelineReport = {
-  days: ReportDays;
+  days: number;
   pipelines: { id: string; name: string }[];
   pipelineId: string | null;
   stages: PipelineStageRow[];
@@ -38,7 +38,8 @@ export const stageConversion = (r: Pick<PipelineStageRow, "reached" | "movedOn">
 const n = (v: unknown) => Number(v ?? 0);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function pipelineReport(tx: UserTx, subAccountId: string, days: ReportDays, pipelineId?: string | null): Promise<PipelineReport> {
+export async function pipelineReport(tx: UserTx, subAccountId: string, range: ReportRange, pipelineId?: string | null): Promise<PipelineReport> {
+  const { days, since, until } = reportWindow(subAccountId, range);
   const list = (await tx.execute<{ id: string; name: string; has_deals: boolean }>(
     sql`select pl.id, pl.name, exists (select 1 from opportunities o where o.pipeline_id = pl.id) as has_deals
       from pipelines pl where pl.sub_account_id = ${subAccountId} order by pl.created_at, pl.id`,
@@ -48,10 +49,6 @@ export async function pipelineReport(tx: UserTx, subAccountId: string, days: Rep
   const picked = pipelines.find((p) => p.id === pipelineId) ?? list.find((r) => r.has_deals) ?? pipelines[0];
   if (!picked || !uuid.test(picked.id)) return { days, pipelines, pipelineId: null, stages: [], won: { deals: 0, value: 0 } };
   const p = picked.id;
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
-  const today = sql`(now() at time zone ${tz})::date`;
-  const since = sql`((${today} - (${days} - 1))::timestamp at time zone ${tz})`;
-  const until = sql`((${today} + 1)::timestamp at time zone ${tz})`;
   const rows = (await tx.execute(sql`
     with st as (select id, name, position, created_at from pipeline_stages where pipeline_id = ${p}),
     deals as (select id, stage_id, status, value, created_at from opportunities where pipeline_id = ${p} and sub_account_id = ${subAccountId}),

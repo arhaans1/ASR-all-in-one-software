@@ -14,6 +14,8 @@ export * from "./task-repeat";
 export * from "./companies";
 export * from "./chat-widget";
 export * from "./custom-objects";
+export * from "./date-range";
+export * from "./report-window";
 export * from "./opportunities";
 export * from "./deal-history";
 export * from "./deal-bulk";

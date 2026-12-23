@@ -1319,7 +1319,7 @@ module; changes need `community.moderate` (or managing the account), as in 1442.
 
 ## Engagement analytics
 
-**Courses & Community → Analytics → Engagement** (7, 30 or 90 days on the account's clock): active members, points given,
+**Courses & Community → Analytics → Engagement** (the dates picked, on the account's clock): active members, points given,
 check-ins, badges, RSVPs, attendance, challenge joins and finishes, streaks, daily active members, points by rule, top
 members, and the **upgrade funnel** (`community_funnel_events`: saw locked content → opened an Upgrade page → started
 checkout → bought, split by tier; `app.record_funnel_event`). Hooks for the Upgrade page view and checkout start are a

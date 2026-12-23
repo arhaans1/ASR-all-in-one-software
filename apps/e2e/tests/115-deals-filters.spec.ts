@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, pickCustomDates, pickDates } from "./helpers";
 
 // docs/CONTACTS.md "Deal filters": owner, contact tag, source, value and date added, on the board and the list.
 test("Deals: filter the board and the list by owner, tag, source, value and date added", async ({ page }) => {
@@ -43,9 +43,25 @@ test("Deals: filter the board and the list by owner, tag, source, value and date
   await page.getByLabel("Minimum value").fill("10000");
   await page.getByLabel("Minimum value").press("Enter");
   await expect(cards).toHaveCount(2);
-  await page.getByLabel("Filter by date added").selectOption({ label: "Added in the last 30 days" });
+  // The date is in the address (the server loads those deals); the other filters stay.
+  await pickDates(page, "30d", "Filter by date added");
+  await expect(page).toHaveURL(/range=30d/);
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText("Website");
+  await expect(page.getByRole("button", { name: "Filters (2)" })).toBeVisible();
+  // The board, list and status links, and the export, keep the dates.
+  await expect(page.locator("[data-deal-export]")).toHaveAttribute("href", /range=30d/);
+
+  // Custom dates: the 40 day old deal's own day, both ends included.
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() - 40 * 86_400_000));
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(cards).toHaveCount(3);
+  await expect(page).not.toHaveURL(/range=/);
+  await pickCustomDates(page, day, day, "Filter by date added");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("Ads");
+  await page.reload();
+  await expect(cards).toHaveCount(1);
 
   // The list view filters too.
   await page.goto(`/s/${subAccountId}/opportunities?view=list`);

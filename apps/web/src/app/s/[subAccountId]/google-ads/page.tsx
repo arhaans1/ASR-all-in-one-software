@@ -9,14 +9,13 @@ import {
   googleAdsLevel,
   listGoogleAdsLinkedAccounts,
   MANAGED_GOOGLE_ADS_DENIED,
-  PRESETS,
   selectionFrom,
 } from "@asr/core";
 import { MousePointerClick } from "lucide-react";
 import { Suspense } from "react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { PillTabs } from "@/components/pill-tabs";
-import { AdsRangeNav } from "@/components/ads-funnel/controls";
+import { AdsDatePicker } from "@/components/ads-funnel/controls";
 import { cn, EmptyState, PageHeader } from "@/components/ui";
 import { refreshGoogleAdsInsights } from "@/lib/google-ads";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -120,7 +119,9 @@ export default async function GoogleAdsPage({ params, searchParams }: { params: 
     <>
       <PageHeader title="Google Ads" description={picked ? name(picked) : accounts.length > 1 ? `${accounts.length} Google Ads accounts` : name(accounts[0]!)} actions={tabs} />
       <AccountFilter accounts={accounts.map((a) => ({ id: a.id, name: name(a) }))} selected={picked?.id ?? null} href={(account) => q({ account })} />
-      <AdsRangeNav presets={PRESETS} selection={selection} className="mb-3" />
+      <div className="mb-4">
+        <AdsDatePicker selection={selection} />
+      </div>
       <nav className="mb-5 flex flex-wrap gap-1.5" aria-label="Campaign type">
         {GOOGLE_ADS_CHANNELS.map((c) => (
           <Link key={c.id} href={q({ channel: c.id })} aria-current={channel === c.id ? "page" : undefined} className={pill(channel === c.id)}>

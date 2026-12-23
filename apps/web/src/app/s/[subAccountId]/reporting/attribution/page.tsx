@@ -1,11 +1,12 @@
-import { ATTRIBUTION_GROUPS, ATTRIBUTION_MODELS, attributionGroup, attributionModel, attributionReport, formatMoney, reportDays, type AttributionGroup, type AttributionModel } from "@asr/core";
+import { ATTRIBUTION_GROUPS, ATTRIBUTION_MODELS, attributionGroup, attributionModel, attributionReport, formatMoney, dateRangeQuery, pickedDates, type AttributionGroup, type AttributionModel } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RankedBars, StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Attribution" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -14,18 +15,17 @@ const num = (v: number) => v.toLocaleString("en-IN");
  * Where leads, sales and won deals came from (docs/REPORTING.md "Attribution"), by their first or last tracked touch,
  * grouped by source, source / medium, campaign or ad.
  */
-export default async function AttributionPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string; model?: string; by?: string }> }) {
+export default async function AttributionPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch & { model?: string; by?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
-  const days = reportDays(sp.days);
   const model = attributionModel(sp.model);
   const group = attributionGroup(sp.by);
-  const load = startLoading(asUser((tx) => attributionReport(tx, subAccountId, days, { model, group })));
+  const load = startReport(subAccountId, sp, (range) => asUser((tx) => attributionReport(tx, subAccountId, range, { model, group })));
   await requireModule(subAccountId, "reporting");
-  const r = await load();
+  const { data: r, dates } = await load();
   const base = `/s/${subAccountId}/reporting/attribution`;
-  const href = (p: { days?: number; model?: AttributionModel; by?: AttributionGroup }) =>
-    `${base}?days=${p.days ?? days}&model=${p.model ?? model}&by=${p.by ?? group}`;
+  const href = (p: { model?: AttributionModel; by?: AttributionGroup }) =>
+    `${base}?${dateRangeQuery(dates)}&model=${p.model ?? model}&by=${p.by ?? group}`;
   const money = (v: number) => formatMoney(v, r.currency);
   const t = r.totals;
   const o = r.outcomes;
@@ -36,12 +36,12 @@ export default async function AttributionPage({ params, searchParams }: { params
         title="Attribution"
         description="Where your leads, sales and won deals came from, by the ad click or campaign visit the tracker saw."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={`model=${model}&by=${group}`} /><PrintReportButton /></div>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DateRangePicker value={pickedDates(dates)} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <PillTabs label="Attribution model" tabs={(Object.keys(ATTRIBUTION_MODELS) as AttributionModel[]).map((m) => ({ href: href({ model: m }), label: ATTRIBUTION_MODELS[m], on: m === model }))} />
         <PillTabs label="Group by" tabs={(Object.keys(ATTRIBUTION_GROUPS) as AttributionGroup[]).map((g) => ({ href: href({ by: g }), label: ATTRIBUTION_GROUPS[g], on: g === group }))} />
-        <a href={`${base}/export?days=${days}&model=${model}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
+        <a href={`${base}/export?${dateRangeQuery(dates)}&model=${model}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
           Download CSV
         </a>
       </div>

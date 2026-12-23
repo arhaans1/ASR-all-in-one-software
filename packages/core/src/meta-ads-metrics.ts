@@ -2,6 +2,7 @@
  * Meta ad performance: types, labels, date ranges and number formats shared by the server report
  * and the dashboards (safe to import in the browser). Ported from the ASR project-management app.
  */
+import { DATE_PRESETS, datePreset, isDay, presetDays, type DayPreset } from "./date-range";
 
 /** purchase / schedule: only ad sets optimising for the chosen events. auto: every ad set, each counting its own result. */
 export type ResultType = "purchase" | "schedule" | "auto";
@@ -99,16 +100,23 @@ export const RESULT_MODES: { id: ResultType; label: string; note: string }[] = [
 
 // ── Dates (yyyy-mm-dd, India calendar for "today") ──────────────────────────────────────
 
-export type PresetId = "today" | "yesterday" | "last_7d" | "last_14d" | "last_30d" | "this_month" | "last_month" | "maximum" | "custom";
+/** The ad reports' presets (date-range.ts), under the ids Ads Manager's API and saved links use. */
+const AD_PRESETS = {
+  today: "today",
+  yesterday: "yesterday",
+  this_week: "this_week",
+  last_7d: "7d",
+  last_14d: "14d",
+  this_month: "this_month",
+  last_month: "last_month",
+  last_30d: "30d",
+  last_90d: "90d",
+  last_365d: "365d",
+} as const satisfies Record<string, DayPreset>;
+export type PresetId = keyof typeof AD_PRESETS | "maximum" | "custom";
 
 export const PRESETS: { id: Exclude<PresetId, "custom">; label: string }[] = [
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "last_7d", label: "Last 7 days" },
-  { id: "last_14d", label: "Last 14 days" },
-  { id: "last_30d", label: "Last 30 days" },
-  { id: "this_month", label: "This month" },
-  { id: "last_month", label: "Last month" },
+  ...(Object.keys(AD_PRESETS) as (keyof typeof AD_PRESETS)[]).map((id) => ({ id, label: DATE_PRESETS[AD_PRESETS[id]] })),
   { id: "maximum", label: "Lifetime" },
 ];
 
@@ -135,40 +143,28 @@ export const rangeLength = (since: string, until: string) => Math.round((parse(u
 
 /** "Last N days" ends yesterday, the same as Ads Manager. */
 export function presetRange(preset: Exclude<PresetId, "custom">, now = new Date()): DateSelection {
-  const today = todayIso(now);
-  const day = (offset: number) => addDaysIso(today, offset);
-  const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
-  switch (preset) {
-    case "today":
-      return { preset, since: today, until: today };
-    case "yesterday":
-      return { preset, since: day(-1), until: day(-1) };
-    case "last_7d":
-      return { preset, since: day(-7), until: day(-1) };
-    case "last_14d":
-      return { preset, since: day(-14), until: day(-1) };
-    case "last_30d":
-      return { preset, since: day(-30), until: day(-1) };
-    case "this_month":
-      return { preset, since: monthStart(today), until: today };
-    case "last_month": {
-      const lastDay = addDaysIso(monthStart(today), -1);
-      return { preset, since: monthStart(lastDay), until: lastDay };
-    }
-    case "maximum":
-      return { preset, since: "", until: "" };
-  }
+  if (preset === "maximum") return { preset, since: "", until: "" };
+  const d = presetDays(AD_PRESETS[preset], todayIso(now), { lastNDaysEnd: "yesterday" });
+  return { preset, since: d.fromDay, until: d.toDay };
 }
 
 export const presetLabel = (preset: PresetId) => PRESETS.find((p) => p.id === preset)?.label ?? "Custom";
 
+/** Ad presets by any spelling the rest of the app uses ("7d", "all"). */
+function adPreset(v: string | undefined): Exclude<PresetId, "custom"> | null {
+  const exact = PRESETS.find((p) => p.id === v)?.id;
+  if (exact) return exact;
+  const p = datePreset(v);
+  return p === "all" ? "maximum" : ((Object.keys(AD_PRESETS) as (keyof typeof AD_PRESETS)[]).find((k) => AD_PRESETS[k] === p) ?? null);
+}
+
 /** Reads a selection from URL parameters (falls back to the last 30 days). */
-export function selectionFrom(params: { range?: string; since?: string; until?: string }, now = new Date()): DateSelection {
-  const preset = PRESETS.find((p) => p.id === params.range)?.id;
+export function selectionFrom(params: { range?: string; since?: string; until?: string; from?: string; to?: string }, now = new Date()): DateSelection {
+  const preset = adPreset(params.range);
   if (preset) return presetRange(preset, now);
-  if (params.since && params.until && ISO_DATE.test(params.since) && ISO_DATE.test(params.until) && params.since <= params.until && rangeLength(params.since, params.until) <= 1150) {
-    return { preset: "custom", since: params.since, until: params.until };
-  }
+  const since = params.since ?? params.from;
+  const until = params.until ?? params.to;
+  if (isDay(since) && isDay(until) && since <= until && rangeLength(since, until) <= 1150) return { preset: "custom", since, until };
   return presetRange("last_30d", now);
 }
 

@@ -1,4 +1,4 @@
-import { listPortalMembers, PORTAL_MEMBERS_EXPORT_MAX, portalMemberFilters, toCsv } from "@asr/core";
+import { dayBounds, listPortalMembers, PORTAL_MEMBERS_EXPORT_MAX, portalMemberFilters, resolveDateFilter, toCsv } from "@asr/core";
 import type { NextRequest } from "next/server";
 import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../../access";
@@ -12,7 +12,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const ctx = await requireLearning(subAccountId);
   const sp = request.nextUrl.searchParams;
   const status = sp.get("status");
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
+  const joined = resolveDateFilter(Object.fromEntries(sp), { tz });
   const filters = portalMemberFilters.parse({
+    joined: joined.preset === "all" ? undefined : dayBounds(joined, tz),
     q: sp.get("q") ?? undefined,
     group: sp.get("group") ?? undefined,
     course: sp.get("course") ?? undefined,
@@ -25,7 +28,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { members } = await asPortalUser(ctx.portal.id, (tx) => listPortalMembers(tx, subAccountId, filters, new Date(), PORTAL_MEMBERS_EXPORT_MAX));
 
   // Days in the account's time zone (the server runs in UTC).
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.subAccount.timezone || "Asia/Kolkata" });
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
   const d = (v: Date | null) => (v ? day.format(v) : "");
   const header = [
     "Name",

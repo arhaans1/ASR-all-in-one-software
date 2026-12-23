@@ -1,11 +1,11 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
- * The appointment report (docs/REPORTING.md "Appointments"): a client account's bookings over the last 7, 30 or 90
- * days by what happened to them (upcoming, not marked yet, showed, no-show, cancelled), grouped by calendar, team
+ * The appointment report (docs/REPORTING.md "Appointments"): a client account's bookings over a date
+ * range by what happened to them (upcoming, not marked yet, showed, no-show, cancelled), grouped by calendar, team
  * member or where they were booked from. Read-only, as the signed-in person (RLS): without the Calendars module there
  * is nothing to count. Unpaid holds of paid bookings ("pending_payment") aren't bookings yet and aren't counted.
  */
@@ -30,7 +30,7 @@ export type AppointmentCounts = {
   cancelled: number;
 };
 export type AppointmentRow = AppointmentCounts & { label: string };
-export type AppointmentReport = { days: ReportDays; date: AppointmentDate; group: AppointmentGroup; rows: AppointmentRow[]; totals: AppointmentCounts };
+export type AppointmentReport = { days: number; date: AppointmentDate; group: AppointmentGroup; rows: AppointmentRow[]; totals: AppointmentCounts };
 
 /** Showed ÷ (showed + no-show): of the bookings marked either way, how many came. Null when none are marked. */
 export const showRate = (c: AppointmentCounts) => (c.showed + c.noShow ? c.showed / (c.showed + c.noShow) : null);
@@ -44,17 +44,14 @@ const n = (v: unknown) => Number(v ?? 0);
 export async function appointmentReport(
   tx: UserTx,
   subAccountId: string,
-  days: ReportDays,
+  range: ReportRange,
   opts: { date?: AppointmentDate; group?: AppointmentGroup } = {},
 ): Promise<AppointmentReport> {
   const date = opts.date ?? "scheduled";
   const group = opts.group ?? "calendar";
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
-  const today = sql`(now() at time zone ${tz})::date`;
-  const since = sql`((${today} - (${days} - 1))::timestamp at time zone ${tz})`;
-  const until = sql`((${today} + 1)::timestamp at time zone ${tz})`;
-  // Appointment date: bookings whose time falls in the range (up to the end of today). Date booked: bookings made in it.
-  const inRange = date === "scheduled" ? sql`a.starts_at >= ${since} and a.starts_at < ${until}` : sql`a.created_at >= ${since}`;
+  const { days, since, until } = reportWindow(subAccountId, range);
+  // Appointment date: bookings whose time falls in the range (up to its last day). Date booked: bookings made in it.
+  const inRange = date === "scheduled" ? sql`a.starts_at >= ${since} and a.starts_at < ${until}` : sql`a.created_at >= ${since} and a.created_at < ${until}`;
   const key =
     group === "calendar"
       ? sql`c.id::text`

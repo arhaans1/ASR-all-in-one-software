@@ -2,7 +2,9 @@ import { contactNotes, contacts, opportunities, pipelineStages, pipelines, produ
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CustomFieldChanges } from "./contacts";
+import type { DateRangeValue } from "./date-range";
 import { isForeignKeyViolation, UserFacingError } from "./errors";
+import { dateFilterWhere } from "./report-window";
 
 export const opportunityInput = z.object({
   pipelineId: z.uuid(),
@@ -63,6 +65,8 @@ export async function getBoard(
   subAccountId: string,
   pipelineId: string,
   status: DealStatus = "open",
+  /** Only deals added in these dates (the account's time zone). */
+  added?: DateRangeValue,
 ): Promise<BoardStage[]> {
   const stages = await tx
     .select({ id: pipelineStages.id, name: pipelineStages.name })
@@ -101,6 +105,7 @@ export async function getBoard(
         eq(opportunities.subAccountId, subAccountId),
         eq(opportunities.pipelineId, pipelineId),
         eq(opportunities.status, status),
+        ...dateFilterWhere(subAccountId, opportunities.createdAt, added),
       ),
     )
     .orderBy(desc(opportunities.updatedAt));
@@ -168,7 +173,7 @@ export async function dealLocation(tx: UserTx, subAccountId: string, dealId: str
 
 /**
  * The board of the given pipeline, or of the account's first pipeline when none (or not an id) is given, plus its
- * open deals when another status is shown (the stage editor counts those). Null when the account has no pipeline.
+ * open deals when another status or only some dates are shown (the stage editor counts those). Null when the account has no pipeline.
  * The page runs this beside listPipelineSummaries and checks the pipeline against that list.
  */
 export async function loadBoard(
@@ -176,13 +181,14 @@ export async function loadBoard(
   subAccountId: string,
   pipelineId: string | null | undefined,
   status: DealStatus = "open",
+  added?: DateRangeValue,
 ): Promise<{ pipelineId: string; board: BoardStage[]; openBoard: BoardStage[] } | null> {
   const id = pipelineId && UUID.test(pipelineId) ? pipelineId : (
     await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.subAccountId, subAccountId)).orderBy(asc(pipelines.createdAt)).limit(1)
   )[0]?.id;
   if (!id) return null;
-  const board = await getBoard(tx, subAccountId, id, status);
-  const openBoard = status === "open" ? board : await getBoard(tx, subAccountId, id, "open");
+  const board = await getBoard(tx, subAccountId, id, status, added);
+  const openBoard = status === "open" && !(added?.range || added?.from || added?.to) ? board : await getBoard(tx, subAccountId, id, "open");
   return { pipelineId: id, board, openBoard };
 }
 

@@ -707,7 +707,7 @@ Courses and community columns need Community (RLS returns nothing without the mo
 - **Sort** by clicking Person, Progress, Lessons, Watch time, Last active, Active days, Posts (posts and comments),
   Level, Joined (`?sort=&dir=`, a link so it works without JavaScript); names go A to Z and everything else highest
   first by default, and empty values go last either way.
-- **Filters**: search, group, course, role, and the quick filters **Not started** and **Inactive 30 days**.
+- **Filters**: search, group, course, role, the date they joined (docs/DATE-RANGES.md), and the quick filters **Not started** and **Inactive 30 days**.
 - **Export CSV** (`learning/members/export`): everyone matching the filters, in the same order, with every column
   (watch time in minutes, dates in the account's time zone). Streamed in batches of 500, up to 10,000 people; the page
   itself shows the first 2,000. It downloads straight away rather than emailing a link (as the contacts export does).

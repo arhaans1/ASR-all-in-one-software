@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  dateRangeQuery,
   deleteConversationMessage,
   FORM_PURPOSES,
   deleteConversations,
@@ -82,6 +83,7 @@ import {
 import { formSteps } from "@asr/core/form-steps";
 import { bookingLengths, bookingPageSlots, withLength, ymdInZone, type Busy } from "@asr/core/availability";
 import { z } from "zod";
+import { argDates, rangeArgs } from "./date-args";
 import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
 import { sendBookingMessagesNow } from "@/lib/booking-messages";
 import { loadBookingCalendar } from "@/lib/page-forms";
@@ -1032,15 +1034,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_form_stats",
-    "A form's analytics for the last 7, 30 or 90 days: views, people who saw it, started it and sent it, submissions, conversion (submissions out of people who saw it), per day, and for forms with steps how many people reached each step. Views and steps are counted by the form on hosted links, embeds and pages (not previews).",
-    { ...subArg, form_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
-    async ({ sub_account_id, form_id, days }) => {
+    "A form's analytics for the last 7, 30 or 90 days (or `range`, or `from` and `to`): views, people who saw it, started it and sent it, submissions, conversion (submissions out of people who saw it), per day, and for forms with steps how many people reached each step. Views and steps are counted by the form on hosted links, embeds and pages (not previews).",
+    { ...subArg, form_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), ...rangeArgs },
+    async ({ sub_account_id, form_id, days, range, from, to }) => {
       const a = await ctx.account(sub_account_id);
+      const dates = argDates(a, { range, from, to, days });
       return ctx.as(async (tx) => {
         const f = await getForm(tx, a.scope.subAccountId, form_id);
         if (!f) throw new UserFacingError("No form with that id.");
         const steps = formSteps(f.fields, {}, f.settings.layout);
-        const s = await formStats(tx, a.scope.subAccountId, form_id, days, steps.length);
+        const s = await formStats(tx, a.scope.subAccountId, form_id, dates, steps.length);
         const conversion = formConversion(s);
         return {
           days: s.days,
@@ -1052,7 +1055,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
           by_day: s.byDay,
           steps: s.steps.map((x, i) => ({ step: x.step, title: steps[i]?.title ?? null, reached: x.reached })),
           sent_by_counted_visitors: s.submittedVisitors,
-          url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${form_id}/analytics?days=${days}`,
+          url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${form_id}/analytics?${dateRangeQuery(dates)}`,
         };
       });
     },

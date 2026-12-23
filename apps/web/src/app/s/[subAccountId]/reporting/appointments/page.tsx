@@ -1,11 +1,12 @@
-import { APPOINTMENT_DATES, APPOINTMENT_GROUPS, appointmentDate, appointmentGroup, appointmentReport, cancelRate, reportDays, showRate, type AppointmentDate, type AppointmentGroup } from "@asr/core";
+import { APPOINTMENT_DATES, APPOINTMENT_GROUPS, appointmentDate, appointmentGroup, appointmentReport, cancelRate, dateRangeQuery, pickedDates, showRate, type AppointmentDate, type AppointmentGroup } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Appointment report" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -15,17 +16,16 @@ const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%
  * What happened to the account's appointments (docs/REPORTING.md "Appointments"): upcoming, not marked yet, showed,
  * no-show and cancelled, by calendar, team member or where they were booked from.
  */
-export default async function AppointmentReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string; date?: string; by?: string }> }) {
+export default async function AppointmentReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch & { date?: string; by?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
-  const days = reportDays(sp.days);
   const date = appointmentDate(sp.date);
   const group = appointmentGroup(sp.by);
-  const load = startLoading(asUser((tx) => appointmentReport(tx, subAccountId, days, { date, group })));
+  const load = startReport(subAccountId, sp, (range) => asUser((tx) => appointmentReport(tx, subAccountId, range, { date, group })));
   await requireModule(subAccountId, "reporting");
-  const r = await load();
+  const { data: r, dates } = await load();
   const base = `/s/${subAccountId}/reporting/appointments`;
-  const href = (p: { date?: AppointmentDate; by?: AppointmentGroup }) => `${base}?days=${days}&date=${p.date ?? date}&by=${p.by ?? group}`;
+  const href = (p: { date?: AppointmentDate; by?: AppointmentGroup }) => `${base}?${dateRangeQuery(dates)}&date=${p.date ?? date}&by=${p.by ?? group}`;
   const t = r.totals;
   return (
     <>
@@ -33,12 +33,12 @@ export default async function AppointmentReportPage({ params, searchParams }: { 
         title="Appointments"
         description="What happened to your bookings: who came, who didn't, and what was cancelled."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={`date=${date}&by=${group}`} /><PrintReportButton /></div>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DateRangePicker value={pickedDates(dates)} /><PrintReportButton /></div>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <PillTabs label="Count by" tabs={(Object.keys(APPOINTMENT_DATES) as AppointmentDate[]).map((d) => ({ href: href({ date: d }), label: APPOINTMENT_DATES[d], on: d === date }))} />
         <PillTabs label="Group by" tabs={(Object.keys(APPOINTMENT_GROUPS) as AppointmentGroup[]).map((g) => ({ href: href({ by: g }), label: APPOINTMENT_GROUPS[g], on: g === group }))} />
-        <a href={`${base}/export?days=${days}&date=${date}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
+        <a href={`${base}/export?${dateRangeQuery(dates)}&date=${date}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
           Download CSV
         </a>
       </div>

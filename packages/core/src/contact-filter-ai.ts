@@ -46,6 +46,7 @@ Keys:
 - q: text to search in name, email, phone and company (only for a specific name, email, number or company)
 - tagsAll / tagsAny / tagsNone: arrays of tags (has all of / any of / none of). Use only tags from the list below, spelled exactly.
 - source: the contact's source, e.g. "Facebook Lead Ads", "Website form"
+- createdPreset: "today", "yesterday", "this_week" (Monday to today), "7d", "this_month", "last_month", "30d", "90d" or "365d" (when it was added)
 - createdFrom / createdTo: dates "YYYY-MM-DD" (added on or after / on or before); createdWithinDays: a number (added in the last N days)
 - has / missing: arrays of "email" and/or "phone"
 - emailable: true for contacts who can get marketing email

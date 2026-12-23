@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createClientAccount, db, newWorkspace } from "./helpers";
+import { createClientAccount, db, newWorkspace, pickCustomDates, pickDates } from "./helpers";
 
 const tile = (page: Page, label: string) =>
   page.locator("div.rounded-xl").filter({ has: page.locator("p", { hasText: new RegExp(`^${label}$`) }) }).locator("p").nth(1);
@@ -25,7 +25,7 @@ test("agency reports: every client account side by side, sortable, by date range
   // Both accounts, with this period's new leads; the total adds them up.
   await page.goto(`/agency/${agencyId}/reports`);
   await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Date range: Last 30 days" })).toBeVisible();
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(2);
   // Printed (or saved as PDF), the table stays and the agency menu doesn't.
@@ -46,22 +46,20 @@ test("agency reports: every client account side by side, sortable, by date range
   await expect(page).toHaveURL(/sort=newContacts/);
   await expect(page.getByRole("link", { name: "New leads ↓" })).toBeVisible();
   await expect(rows.first()).toContainText("Reports Clinic");
-  await page.getByRole("link", { name: "Last 7 days" }).click();
-  await expect(page).toHaveURL(/range=7d&sort=newContacts/);
-  await expect(page.getByRole("link", { name: "Last 7 days" })).toHaveAttribute("aria-current", "page");
+  await pickDates(page, "7d");
+  await expect(page).toHaveURL(/sort=newContacts&range=7d/);
+  await expect(page.getByRole("button", { name: "Date range: Last 7 days" })).toBeVisible();
   await expect(rows.first()).toContainText("Reports Clinic");
 
   // A custom range before these leads existed: nothing counted.
-  await page.getByLabel("From").fill("2025-01-01");
-  await page.getByLabel("To").fill("2025-01-31");
-  await page.getByRole("button", { name: "Apply" }).click();
+  await pickCustomDates(page, "2025-01-01", "2025-01-31");
   await expect(page).toHaveURL(/from=2025-01-01&to=2025-01-31/);
   await expect(tile(page, "New leads")).toHaveText("0");
   await expect(rows).toHaveCount(2);
 
   // Old links (?days=90) still pick the range.
   await page.goto(`/agency/${agencyId}/reports?days=90`);
-  await expect(page.getByRole("link", { name: "Last 90 days" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Date range: Last 90 days" })).toBeVisible();
   await expect(tile(page, "New leads")).toHaveText("3");
 
   // SaaS income counts both client accounts; the CSV downloads.

@@ -711,7 +711,7 @@ function StepStats({ step: s, prev, funnelId, subAccountId }: { step: WorkspaceS
       <p className="text-xs text-muted">
         Views and unique visitors are counted by the published page (robots and previews aren&apos;t). Opt-ins are forms, sign-ups and bookings made on the page; sales are its visitors who paid afterwards.{" "}
         <Link href={`/s/${subAccountId}/funnels/${funnelId}?tab=stats`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
-          <BarChart3 className="size-3.5" /> 7, 30 or 90 days for every step
+          <BarChart3 className="size-3.5" /> Numbers for every step, any dates
         </Link>
       </p>
     </div>

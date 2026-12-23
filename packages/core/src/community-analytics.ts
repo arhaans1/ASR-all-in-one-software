@@ -1,6 +1,7 @@
 import { communityPendingPosts, contacts, type UserTx } from "@asr/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { reportWindow, type ReportRange } from "./report-window";
 
 // Engagement analytics, the upgrade funnel and the moderation queue (docs/COMMUNITY.md "Engagement analytics",
 // "Moderation queue"). Read as the team member (RLS: Community); the team's own portal profiles never earn, so they're
@@ -27,33 +28,32 @@ export type EngagementAnalytics = {
 
 const span = (days: number) => Math.min(Math.max(Math.round(days) || 30, 1), 365);
 
-/** A portal's engagement over the last `days` days (the account's clock). */
-export async function engagementAnalytics(tx: UserTx, subAccountId: string, opts: { portalId?: string; days?: number; timeZone?: string } = {}): Promise<EngagementAnalytics> {
+/** A portal's engagement over the last `days` days, or a first and last day (the account's clock). */
+export async function engagementAnalytics(tx: UserTx, subAccountId: string, opts: { portalId?: string; days?: number; range?: ReportRange } = {}): Promise<EngagementAnalytics> {
   const portalId = opts.portalId ?? subAccountId;
-  const days = span(opts.days ?? 30);
-  const tz = opts.timeZone || "Asia/Kolkata";
-  const sinceSql = sql`((now() at time zone ${tz})::date - ${days - 1}::int)`;
+  const { days, tz, firstDay, lastDay } = reportWindow(subAccountId, opts.range ?? span(opts.days ?? 30));
+  const inDays = (day: SQL) => sql`${day} >= ${firstDay} and ${day} <= ${lastDay}`;
   const [head] = await tx.execute<Record<string, number | string>>(sql`
-    select ${sinceSql}::text as since,
+    select ${firstDay}::text as since,
       (select count(distinct l.contact_id) from public.community_points_ledger l
-        where l.sub_account_id = ${subAccountId} and l.portal_id = ${portalId} and l.day >= ${sinceSql} and l.points > 0)::int as active,
+        where l.sub_account_id = ${subAccountId} and l.portal_id = ${portalId} and ${inDays(sql`l.day`)} and l.points > 0)::int as active,
       coalesce((select sum(l.points) from public.community_points_ledger l
-        where l.sub_account_id = ${subAccountId} and l.portal_id = ${portalId} and l.day >= ${sinceSql}), 0)::int as points,
-      (select count(*) from public.community_checkins c where c.sub_account_id = ${subAccountId} and c.portal_id = ${portalId} and c.day >= ${sinceSql})::int as checkins,
+        where l.sub_account_id = ${subAccountId} and l.portal_id = ${portalId} and ${inDays(sql`l.day`)}), 0)::int as points,
+      (select count(*) from public.community_checkins c where c.sub_account_id = ${subAccountId} and c.portal_id = ${portalId} and ${inDays(sql`c.day`)})::int as checkins,
       (select count(*) from public.community_member_badges b where b.sub_account_id = ${subAccountId} and b.portal_id = ${portalId}
-        and (b.created_at at time zone ${tz})::date >= ${sinceSql})::int as badges,
+        and ${inDays(sql`(b.created_at at time zone ${tz})::date`)})::int as badges,
       (select count(*) from public.community_event_rsvps r join public.community_events ev on ev.id = r.event_id
         join public.communities cm on cm.id = ev.community_id
-        where r.sub_account_id = ${subAccountId} and cm.portal_id = ${portalId} and (r.created_at at time zone ${tz})::date >= ${sinceSql})::int as rsvps,
+        where r.sub_account_id = ${subAccountId} and cm.portal_id = ${portalId} and ${inDays(sql`(r.created_at at time zone ${tz})::date`)})::int as rsvps,
       (select count(*) from public.community_event_attendance a join public.community_events ev on ev.id = a.event_id
         join public.communities cm on cm.id = ev.community_id
         where a.sub_account_id = ${subAccountId} and cm.portal_id = ${portalId} and a.seconds >= 120
-          and (a.first_seen at time zone ${tz})::date >= ${sinceSql})::int as attended,
+          and ${inDays(sql`(a.first_seen at time zone ${tz})::date`)})::int as attended,
       (select count(*) from public.community_challenge_members m join public.community_challenges ch on ch.id = m.challenge_id
-        where m.sub_account_id = ${subAccountId} and ch.portal_id = ${portalId} and (m.created_at at time zone ${tz})::date >= ${sinceSql})::int as joins,
+        where m.sub_account_id = ${subAccountId} and ch.portal_id = ${portalId} and ${inDays(sql`(m.created_at at time zone ${tz})::date`)})::int as joins,
       (select count(*) from public.community_challenge_members m join public.community_challenges ch on ch.id = m.challenge_id
         where m.sub_account_id = ${subAccountId} and ch.portal_id = ${portalId} and m.completed_at is not null
-          and (m.completed_at at time zone ${tz})::date >= ${sinceSql})::int as completions,
+          and ${inDays(sql`(m.completed_at at time zone ${tz})::date`)})::int as completions,
       (select count(*) from public.community_member_streaks s where s.sub_account_id = ${subAccountId} and s.portal_id = ${portalId}
         and s.kind = 'activity' and s.current >= 7 and s.last_day >= (now() at time zone ${tz})::date - 1)::int as streaks`);
   const daily = await tx.execute<{ day: string; active: number; points: number }>(sql`
@@ -62,17 +62,17 @@ export async function engagementAnalytics(tx: UserTx, subAccountId: string, opts
         where x.sub_account_id = ${subAccountId} and x.portal_id = ${portalId} and x.day = d.day::date and x.points > 0)::int as active,
       coalesce((select sum(x.points) from public.community_points_daily x
         where x.sub_account_id = ${subAccountId} and x.portal_id = ${portalId} and x.day = d.day::date), 0)::int as points
-    from generate_series(${sinceSql}, (now() at time zone ${tz})::date, interval '1 day') as d(day)
+    from generate_series(${firstDay}, ${lastDay}, interval '1 day') as d(day)
     order by d.day`);
   const byRule = await tx.execute<{ rule: string; points: number; members: number }>(sql`
     select l.rule_key as rule, sum(l.points)::int as points, count(distinct l.contact_id)::int as members
     from public.community_points_ledger l
-    where l.sub_account_id = ${subAccountId} and l.portal_id = ${portalId} and l.day >= ${sinceSql}
+    where l.sub_account_id = ${subAccountId} and l.portal_id = ${portalId} and ${inDays(sql`l.day`)}
     group by l.rule_key having sum(l.points) <> 0 order by 2 desc`);
   const top = await tx.execute<{ contact_id: string; name: string; points: number }>(sql`
     select x.contact_id, coalesce(nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, 'Member') as name, x.points::int as points
     from (select d.contact_id, sum(d.points) as points from public.community_points_daily d
-          where d.sub_account_id = ${subAccountId} and d.portal_id = ${portalId} and d.day >= ${sinceSql}
+          where d.sub_account_id = ${subAccountId} and d.portal_id = ${portalId} and ${inDays(sql`d.day`)}
           group by d.contact_id having sum(d.points) > 0 order by 2 desc limit 10) x
     join public.contacts c on c.id = x.contact_id
     order by x.points desc`);
@@ -111,13 +111,13 @@ export type UpgradeFunnel = {
 };
 
 /** The upgrade funnel over the last `days` days: distinct members at each step, and the share of the step before. */
-export async function upgradeFunnelAnalytics(tx: UserTx, subAccountId: string, opts: { portalId?: string; days?: number } = {}): Promise<UpgradeFunnel> {
+export async function upgradeFunnelAnalytics(tx: UserTx, subAccountId: string, opts: { portalId?: string; days?: number; range?: ReportRange } = {}): Promise<UpgradeFunnel> {
   const portalId = opts.portalId ?? subAccountId;
-  const days = span(opts.days ?? 30);
+  const { days, since, until } = reportWindow(subAccountId, opts.range ?? span(opts.days ?? 30));
   const rows = await tx.execute<{ step: FunnelStep; members: number; events: number }>(sql`
     select f.step, count(distinct f.contact_id)::int as members, count(*)::int as events
     from public.community_funnel_events f
-    where f.sub_account_id = ${subAccountId} and f.portal_id = ${portalId} and f.created_at >= now() - make_interval(days => ${days})
+    where f.sub_account_id = ${subAccountId} and f.portal_id = ${portalId} and f.created_at >= ${since} and f.created_at < ${until}
     group by f.step`);
   const tiers = await tx.execute<{ tier_id: string | null; tier: string; upgrade_views: number; checkouts: number; purchases: number }>(sql`
     select f.tier_id, coalesce(t.name, 'Any tier') as tier,
@@ -125,7 +125,7 @@ export async function upgradeFunnelAnalytics(tx: UserTx, subAccountId: string, o
       count(distinct f.contact_id) filter (where f.step = 'checkout_start')::int as checkouts,
       count(distinct f.contact_id) filter (where f.step = 'purchase')::int as purchases
     from public.community_funnel_events f left join public.community_tiers t on t.id = f.tier_id
-    where f.sub_account_id = ${subAccountId} and f.portal_id = ${portalId} and f.created_at >= now() - make_interval(days => ${days})
+    where f.sub_account_id = ${subAccountId} and f.portal_id = ${portalId} and f.created_at >= ${since} and f.created_at < ${until}
     group by f.tier_id, t.name order by 5 desc, 3 desc`);
   const steps = FUNNEL_STEPS.map((step, i) => {
     const r = [...rows].find((x) => x.step === step);

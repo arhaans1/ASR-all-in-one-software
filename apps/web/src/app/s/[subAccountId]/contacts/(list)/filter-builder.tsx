@@ -2,9 +2,11 @@
 
 import { cleanFilter, DEAL_STATUS_LABELS, DEAL_STATUSES, FIELD_OP_LABELS, fieldOpsFor, STANDARD_FILTER_FIELDS, VALUELESS_OPS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
 import { LIFECYCLE_LABELS, LIFECYCLE_RULES, LIFECYCLE_STAGES } from "@asr/core/contact-lifecycle";
+import { FILTER_DATE_OPTIONS, type DateRangeValue } from "@asr/core/date-range";
 import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Badge, Button, Input } from "@/components/ui";
 import { Checkbox, Label, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
@@ -113,7 +115,9 @@ export function FilterDialog({
     const cur = conditions[i]!;
     setCondition(i, { key, ...(ops.includes(cur.op) ? {} : { op: ops[0]!, value: "" }) });
   };
-  const days = f.createdWithinDays ? String(f.createdWithinDays) : "";
+  // Filters saved before the presets kept "added in the last N days" (N × 24 hours); it stays until other dates are picked.
+  const within = f.createdWithinDays ? { id: `within-${f.createdWithinDays}`, label: f.createdWithinDays === 1 ? "Last 24 hours" : `Last ${f.createdWithinDays} × 24 hours` } : null;
+  const added: DateRangeValue = f.createdPreset ? { range: f.createdPreset } : f.createdFrom || f.createdTo ? { range: "custom", from: f.createdFrom, to: f.createdTo } : within ? { range: within.id } : {};
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Filter contacts" description="Contacts must match every filter you set." wide>
@@ -138,27 +142,19 @@ export function FilterDialog({
             <TagPicker label="Has none of these tags" value={f.tagsNone ?? []} onChange={(v) => set("tagsNone", v)} />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <Label htmlFor="flt-days">Added in the last</Label>
-              <Select id="flt-days" value={days} onChange={(e) => set("createdWithinDays", e.target.value ? Number(e.target.value) : undefined)}>
-                <option value="">Any time</option>
-                {[1, 7, 14, 30, 90, 365].map((d) => (
-                  <option key={d} value={d}>
-                    {d === 1 ? "24 hours" : `${d} days`}
-                  </option>
-                ))}
-                {days && ![1, 7, 14, 30, 90, 365].includes(Number(days)) ? <option value={days}>{days} days</option> : null}
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="flt-from">Added from</Label>
-              <Input id="flt-from" type="date" value={f.createdFrom ?? ""} onChange={(e) => set("createdFrom", e.target.value || undefined)} />
-            </div>
-            <div>
-              <Label htmlFor="flt-to">Added until</Label>
-              <Input id="flt-to" type="date" value={f.createdTo ?? ""} onChange={(e) => set("createdTo", e.target.value || undefined)} />
-            </div>
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-ink">Added</span>
+            <DateRangePicker
+              options={[...FILTER_DATE_OPTIONS, ...(within ? [within] : [])]}
+              value={added}
+              label="Added"
+              align="start"
+              onChange={(v) => {
+                if (within && v.range === within.id) return;
+                const preset = v.range === "custom" ? undefined : (v.range as ContactFilter["createdPreset"]);
+                setF((x) => ({ ...x, createdPreset: preset, createdFrom: v.from, createdTo: v.to, createdWithinDays: undefined }));
+              }}
+            />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

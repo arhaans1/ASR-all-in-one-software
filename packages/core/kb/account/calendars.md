@@ -231,7 +231,7 @@ The booking page shows the price and the button reads "Continue to payment". Aft
 
 ### Appointment list
 
-Columns: date and time, contact, calendar, assigned person, meeting link, status and created date. Filter by **Upcoming**, **Past**, **Custom dates** or **All dates**, by calendar, by person and by status, or **Search by contact** (name, email or phone; 4 or more digits match a phone number however it was written). Click a column header to sort. 50 per page. **Export CSV** downloads every matching row (up to 20,000).
+Columns: date and time, contact, calendar, assigned person, meeting link, status and created date. Filter by **Upcoming**, **Past**, **Any time**, a preset such as **Today**, **This week** or **Last month**, or **Custom dates…**, by calendar, by person and by status, or **Search by contact** (name, email or phone; 4 or more digits match a phone number however it was written). Click a column header to sort. 50 per page. **Export CSV** downloads every matching row (up to 20,000).
 
 Filters are kept in the page address, so you can bookmark a view or share it with your team.
 

@@ -324,7 +324,7 @@ forms, automations, pipeline and webinar stay.
 
 ## Stats
 
-A funnel's **Stats** tab shows each step's numbers for the last 7, 30 or 90 days, in the account's time zone:
+A funnel's **Stats** tab shows each step's numbers for the dates picked, in the account's time zone:
 
 | Column | Counts |
 |---|---|
@@ -351,8 +351,8 @@ Code: `funnelStats` in `packages/core/src/funnel-stats.ts`. MCP: `get_funnel_sta
 
 ## Sales
 
-The **Sales** tab shows the funnel's product, its checkout and offer steps, each step's sales for 30 days, and
-**Orders**: GoHighLevel's funnel sales list. For 7, 30 or 90 days (the account's time zone), newest first, an order is
+The **Sales** tab shows the funnel's product, its checkout and offer steps, each step's sales for the dates picked, and
+**Orders**: GoHighLevel's funnel sales list. For the dates picked (docs/DATE-RANGES.md; the account's time zone), newest first, an order is
 the funnel's when it was paid (or later refunded) in the range and:
 
 - it is for one of the funnel's products (`product`): a checkout step's product (else the funnel's offer product) or
@@ -364,7 +364,7 @@ the funnel's when it was paid (or later refunded) in the range and:
 Each row has the paid time, the buyer (the order's contact, else the checkout's name and email), product (and
 Upsell / Downsell), amount after refunds, the step, and **Came from**: the order's own tracking (`utm_campaign`, and
 `utm_ad`, else `utm_adset`; else `utm_source`). Totals count every order in the range: orders, refunds and revenue
-after refunds per currency. The page lists the newest 200; **Export CSV** (`/s/<account>/funnels/<id>/sales/export?days=`, always
+after refunds per currency. The page lists the newest 200; **Export CSV** (`/s/<account>/funnels/<id>/sales/export?range=`, always
 shown next to the range, also with no orders, when it has just the header row) has up to 1000, with the order id. Orders are read as the person (RLS): without the Payments module the card says so
 and the CSV is empty.
 

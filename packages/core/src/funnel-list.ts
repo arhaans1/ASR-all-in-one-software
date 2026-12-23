@@ -2,11 +2,12 @@ import { funnels, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { funnelListHealth } from "./funnels";
 import { z } from "zod";
+import { reportWindow } from "./report-window";
 import { isFunnelKind, FUNNEL_KINDS } from "./funnel-settings";
 
 /**
  * The Funnels list (docs/FUNNELS.md "Funnels list"; GHL's funnels list): every funnel with its folder, steps, first
- * page (thumbnail), domain and its numbers over the last N days (the account's time zone): unique visitors across its
+ * page (thumbnail), domain and its numbers over a date range (the account's time zone): unique visitors across its
  * pages, opt-ins made on them (forms, webinar sign-ups and bookings; each visitor once) and sales by those visitors
  * afterwards (after refunds), all in one query. Read as the signed-in person (RLS).
  */
@@ -23,6 +24,8 @@ export const funnelListQuery = z.object({
   folderId: z.string().optional(),
   sort: z.enum(FUNNEL_LIST_SORTS).default("updated"),
   days: z.number().int().min(1).max(365).default(30),
+  /** The first and last day instead of the last `days` days. */
+  range: z.object({ fromDay: z.iso.date(), toDay: z.iso.date() }).optional(),
 });
 export type FunnelListQuery = z.input<typeof funnelListQuery>;
 
@@ -59,7 +62,7 @@ export const funnelConversion = (f: Pick<FunnelListItem, "optIns" | "visitors">)
 
 export async function listFunnelsOverview(tx: UserTx, subAccountId: string, query: FunnelListQuery = {}): Promise<FunnelListItem[]> {
   const q = funnelListQuery.parse(query);
-  const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+  const { firstDay, lastDay, since, until } = reportWindow(subAccountId, q.range ?? q.days);
   const rows = await tx.execute<{
     id: string;
     name: string;
@@ -82,31 +85,30 @@ export async function listFunnelsOverview(tx: UserTx, subAccountId: string, quer
     revenue: Record<string, number> | null;
   }>(sql`
     with w as materialized (
-      select ((now() at time zone ${tz})::date - (${q.days}::int - 1)) as first_day,
-        (((now() at time zone ${tz})::date - (${q.days}::int - 1))::timestamp at time zone ${tz}) as since),
+      select ${firstDay} as first_day, ${lastDay} as last_day, ${since} as since, ${until} as until),
     f as (select * from public.funnels where sub_account_id = ${subAccountId}),
     st as (select s.funnel_id, s.page_id, s.position from public.funnel_steps s where s.sub_account_id = ${subAccountId} and s.funnel_id in (select id from f)),
     pg as (select p.id, p.title, p.slug, lower(p.slug) as lslug, (p.content ->> 'html') is not null as is_html from public.pages p where p.sub_account_id = ${subAccountId} and p.id in (select page_id from st)),
     v as materialized (
       select x.page_id, x.visitor_id::text as vid, x.first_at from public.page_visits x
-      where x.sub_account_id = ${subAccountId} and x.page_id in (select id from pg) and x.day >= (select first_day from w)),
+      where x.sub_account_id = ${subAccountId} and x.page_id in (select id from pg) and x.day >= (select first_day from w) and x.day <= (select last_day from w)),
     fv as (select st.funnel_id, v.vid, min(v.first_at) as first_at from v join st on st.page_id = v.page_id group by st.funnel_id, v.vid),
     ev as (
       select e.vid, e.id, lower(substring(split_part(split_part(e.url, '?', 1), '#', 1) from '([^/]+)/*$')) as slug
       from (
         select s.tracking ->> 'visitor_id' as vid, s.id::text as id, s.tracking ->> 'event_source_url' as url
-          from public.form_submissions s where s.sub_account_id = ${subAccountId} and s.created_at >= (select since from w)
+          from public.form_submissions s where s.sub_account_id = ${subAccountId} and s.created_at >= (select since from w) and s.created_at < (select until from w)
         union all
         select r.tracking ->> 'visitor_id', r.id::text, r.tracking ->> 'event_source_url'
-          from public.webinar_registrations r where r.sub_account_id = ${subAccountId} and r.registered_at >= (select since from w)
+          from public.webinar_registrations r where r.sub_account_id = ${subAccountId} and r.registered_at >= (select since from w) and r.registered_at < (select until from w)
         union all
         select a.tracking ->> 'visitor_id', a.id::text, a.tracking ->> 'event_source_url'
-          from public.appointments a where a.sub_account_id = ${subAccountId} and a.created_at >= (select since from w)
+          from public.appointments a where a.sub_account_id = ${subAccountId} and a.created_at >= (select since from w) and a.created_at < (select until from w)
       ) e where e.url is not null),
     opt as (select st.funnel_id, count(distinct coalesce(ev.vid, ev.id))::int as n from st join pg on pg.id = st.page_id join ev on ev.slug = pg.lslug group by st.funnel_id),
     paid as materialized (
       select o.id, o.currency, (o.amount - o.refunded_amount) as net, o.tracking ->> 'visitor_id' as vid, o.paid_at
-      from public.orders o where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and o.paid_at >= (select since from w)),
+      from public.orders o where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and o.paid_at >= (select since from w) and o.paid_at < (select until from w)),
     bf as (select distinct fv.funnel_id, paid.id, paid.currency, paid.net from fv join paid on paid.vid = fv.vid and paid.paid_at >= fv.first_at),
     sales as (
       select funnel_id, count(*)::int as n, jsonb_object_agg(currency, amount) filter (where currency is not null) as revenue

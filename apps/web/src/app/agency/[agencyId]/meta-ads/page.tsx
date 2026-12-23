@@ -25,7 +25,7 @@ import { Badge, ButtonLink, buttonClass, Card, CardBody, CardHeader, cn, EmptySt
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads/dashboard";
-import { CustomRange } from "@/components/ads-funnel/controls";
+import { AdsDatePicker } from "@/components/ads-funnel/controls";
 import { refreshMetaInsights } from "@/lib/ads-funnel";
 import { BreakdownSkeleton, BreakdownTabs, breakdownHref, breakdownParams, MetaBreakdownView } from "@/components/meta-breakdown/view";
 import { loadMetaView, MetaViews } from "@/components/meta-breakdown/views";
@@ -160,21 +160,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     bp,
   );
 
-  const ranges = (
-    <nav className="flex flex-wrap gap-1.5" aria-label="Date range">
-      {PRESETS.map((p) => (
-        <Link
-          key={p.id}
-          href={hrefFor({ range: p.id })}
-          aria-current={selection.preset === p.id ? "page" : undefined}
-          className={cn("rounded-full border px-3 py-1 text-xs font-medium", selection.preset === p.id ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink")}
-        >
-          {p.label}
-        </Link>
-      ))}
-      <CustomRange since={selection.since} until={selection.until} active={selection.preset === "custom"} />
-    </nav>
-  );
+  const ranges = <AdsDatePicker selection={selection} />;
 
   const connection = (
     <details id="meta-connection" className="group scroll-mt-4" open={!status}>

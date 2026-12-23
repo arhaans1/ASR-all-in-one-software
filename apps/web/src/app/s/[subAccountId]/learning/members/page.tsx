@@ -1,6 +1,7 @@
-import { canRemoveMembers, listBlockedMembers, listCommunities, listCourses, listPortalMembers, oneByOne, portalMemberFilters, type PortalMemberFilters } from "@asr/core";
+import { canRemoveMembers, dateRangeValue, dayBounds, FILTER_DATE_OPTIONS, listBlockedMembers, listCommunities, listCourses, listPortalMembers, oneByOne, pickedDates, portalMemberFilters, resolveDateFilter, type PortalMemberFilters } from "@asr/core";
 import { Download, Users } from "lucide-react";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
+import { DateRangeInput } from "@/components/date-range-picker";
 import { FormDialog } from "@/components/form-dialog";
 import { Button, buttonClass, EmptyState, Input, Label, Select, Textarea } from "@/components/ui";
 import { asPortalUser } from "@/lib/learning-portal";
@@ -18,7 +19,11 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 export default async function MembersPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<Search> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
+  const ctx = await requireLearning(subAccountId);
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
+  const joined = resolveDateFilter({ range: one(sp.range), from: one(sp.from), to: one(sp.to) }, { tz });
   const filters: PortalMemberFilters = portalMemberFilters.parse({
+    joined: joined.preset === "all" ? undefined : dayBounds(joined, tz),
     q: one(sp.q),
     group: one(sp.group),
     course: one(sp.course),
@@ -30,13 +35,12 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   });
   // The filters as search params, for the sort links and the export.
   const query = new URLSearchParams(
-    Object.entries({ q: filters.q, group: filters.group, course: filters.course, role: filters.role, status: one(sp.status) }).filter((e): e is [string, string] => !!e[1]),
+    Object.entries({ q: filters.q, group: filters.group, course: filters.course, role: filters.role, status: one(sp.status), ...dateRangeValue(joined) }).filter((e): e is [string, string] => !!e[1]),
   ).toString();
   const exportParams = new URLSearchParams(query);
   if (filters.sort) exportParams.set("sort", filters.sort);
   if (filters.dir) exportParams.set("dir", filters.dir);
   const exportQuery = exportParams.toString();
-  const ctx = await requireLearning(subAccountId);
   // The community being worked on (docs/MULTI-PORTAL.md "In the CRM"): its members, courses and groups.
   const load = startLoading(
     asPortalUser(ctx.portal.id, (tx) =>
@@ -50,9 +54,8 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
     ),
   );
   const [list, courses, groups, canRemove, blocked] = await load();
-  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const base = `/s/${subAccountId}/learning/members`;
-  const filtered = !!(filters.q || filters.group || filters.course || filters.role || filters.notStarted || filters.inactive);
+  const filtered = !!(filters.q || filters.group || filters.course || filters.role || filters.notStarted || filters.inactive || filters.joined);
   const courseOptions = ctx.courses ? courses.map((c) => ({ id: c.id, label: c.status === "published" ? c.title : `${c.title} (draft)` })) : [];
   const groupOptions = ctx.community ? groups.map((g) => ({ id: g.id, label: g.kind === "general" ? `${g.name} (${ctx.portal.first ? "main community" : "everyone with access"})` : g.status === "published" ? g.name : `${g.name} (draft)` })) : [];
   const canAdd = ctx.manager || ctx.permissions.includes("courses.edit") || ctx.permissions.includes("community.moderate");
@@ -153,6 +156,10 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
             {courseOptions.length ? <option value="not-started">Not started</option> : null}
             <option value="inactive">Inactive 30 days</option>
           </Select>
+        </div>
+        <div className="max-sm:min-w-0 max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)]">
+          <span className="mb-1.5 block text-sm font-medium text-ink">Joined</span>
+          <DateRangeInput options={FILTER_DATE_OPTIONS} value={pickedDates(joined)} label="Joined" align="start" className="max-sm:w-full max-sm:justify-between" />
         </div>
         <Button type="submit" variant="secondary">Filter</Button>
         {filtered ? <a href={base} className="px-2 py-2 text-sm text-muted hover:text-ink">Clear</a> : null}

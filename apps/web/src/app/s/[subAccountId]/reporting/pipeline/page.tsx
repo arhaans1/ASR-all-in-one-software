@@ -1,11 +1,12 @@
-import { formatMoney, pipelineReport, reportDays, stageConversion } from "@asr/core";
+import { formatMoney, pipelineReport, dateRangeQuery, pickedDates, stageConversion } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";
-import { RangeTabs } from "@/components/range-tabs";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Pipeline report" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -18,13 +19,12 @@ const daysText = (v: number | null) => (v == null ? "—" : `${v.toLocaleString(
  * How deals move through a pipeline (docs/REPORTING.md "Pipeline"): for each stage, the deals that reached it in the
  * range, how many went further, and how long they stayed, next to the open deals there now.
  */
-export default async function PipelineReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string; pipeline?: string }> }) {
+export default async function PipelineReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch & { pipeline?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
-  const days = reportDays(sp.days);
-  const load = startLoading(asUser((tx) => pipelineReport(tx, subAccountId, days, sp.pipeline)));
+  const load = startReport(subAccountId, sp, (range) => asUser((tx) => pipelineReport(tx, subAccountId, range, sp.pipeline)));
   await requireModule(subAccountId, "reporting");
-  const r = await load();
+  const { data: r, dates } = await load();
   const base = `/s/${subAccountId}/reporting/pipeline`;
   const first = r.stages[0];
   const open = r.stages.reduce((a, s) => ({ deals: a.deals + s.openDeals, value: a.value + s.openValue }), { deals: 0, value: 0 });
@@ -35,11 +35,11 @@ export default async function PipelineReportPage({ params, searchParams }: { par
         title="Pipeline"
         description="How many deals reach each stage, how many move on, and how long they stay."
         eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
-        actions={<div className="flex flex-wrap items-center gap-2"><RangeTabs base={base} days={days} query={r.pipelineId ? `pipeline=${r.pipelineId}` : undefined} /><PrintReportButton /></div>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DateRangePicker value={pickedDates(dates)} /><PrintReportButton /></div>}
       />
       {r.pipelines.length > 1 && (
         <div className="mb-4">
-          <PillTabs label="Pipeline" tabs={r.pipelines.map((p) => ({ href: `${base}?days=${days}&pipeline=${p.id}`, label: p.name, on: p.id === r.pipelineId }))} />
+          <PillTabs label="Pipeline" tabs={r.pipelines.map((p) => ({ href: `${base}?${dateRangeQuery(dates)}&pipeline=${p.id}`, label: p.name, on: p.id === r.pipelineId }))} />
         </div>
       )}
       {!r.pipelineId ? (

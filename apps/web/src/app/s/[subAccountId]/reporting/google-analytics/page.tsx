@@ -17,7 +17,7 @@ import {
 } from "@asr/core";
 import { BarChart3 } from "lucide-react";
 import type { ReactNode } from "react";
-import { AdsRangeNav } from "@/components/ads-funnel/controls";
+import { AdsDatePicker } from "@/components/ads-funnel/controls";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { GaActionButton, GaPropertyPicker } from "@/components/google-analytics/property-picker";
 import { PillTabs } from "@/components/pill-tabs";
@@ -162,7 +162,7 @@ export default async function GoogleAnalyticsPage({
       {report ? (
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <AdsRangeNav presets={[...GA_PRESETS]} selection={range} label="Google Analytics dates" />
+            <AdsDatePicker options={GA_PRESETS} selection={range} label="Google Analytics dates" />
             <span className="text-xs text-muted">{formatRange(range.since, range.until)}</span>
           </div>
           <Kpis t={report.totals} p={report.previous} />

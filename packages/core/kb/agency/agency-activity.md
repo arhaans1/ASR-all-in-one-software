@@ -52,6 +52,7 @@ Use the filters at the top, then click **Filter**:
   while logged in as someone else.
 - **Client account**: **All accounts**, or one client account.
 - **Action**: **Any change**, **Added**, **Updated** or **Deleted**.
+- **Dates**: **Any time**, a preset such as **Yesterday** or **Last month**, or **Custom dates…** (India time).
 - **Only "log in as"**: tick it to see only changes made while someone was logged in as a team member.
 
 Filters can be combined, for example one person's deletions in one client account. The page address keeps your

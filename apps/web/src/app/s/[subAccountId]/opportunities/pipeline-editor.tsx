@@ -33,6 +33,7 @@ export function PipelineSwitcher({
   currentId,
   status,
   view = "board",
+  dates,
   canManage,
   rememberAs,
 }: {
@@ -41,6 +42,8 @@ export function PipelineSwitcher({
   currentId: string;
   status: string;
   view?: "board" | "list";
+  /** "Date added" in the address, kept when switching. */
+  dates?: Record<string, string>;
   canManage: boolean;
   /** Cookie that remembers the open pipeline, so Opportunities (with no pipeline in the address) opens it next time. */
   rememberAs?: string;
@@ -51,7 +54,7 @@ export function PipelineSwitcher({
     if (rememberAs) document.cookie = `${rememberAs}=${id}; path=/; max-age=31536000; samesite=lax`;
   };
   const current = pipelines.find((p) => p.id === currentId);
-  const href = (id: string) => `?${new URLSearchParams({ pipeline: id, ...(status !== "open" ? { status } : {}), ...(view === "list" ? { view } : {}) })}`;
+  const href = (id: string) => `?${new URLSearchParams({ pipeline: id, ...(status !== "open" ? { status } : {}), ...(view === "list" ? { view } : {}), ...dates })}`;
   return (
     <>
       <DropdownMenu

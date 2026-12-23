@@ -1,11 +1,11 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import type { ReportDays } from "./reports";
+import { reportWindow, type ReportRange } from "./report-window";
 
 /**
  * The conversation report (docs/REPORTING.md "Conversations"; GHL's conversation reporting): a client account's
- * messages over the last 7, 30 or 90 days, received and sent, with how fast the first reply came, grouped by channel or
+ * messages over a date range, received and sent, with how fast the first reply came, grouped by channel or
  * by who sent them. Read-only, as the signed-in person (RLS): without the Conversations module there is nothing to count.
  * Internal notes, scheduled and cancelled messages aren't messages that went anywhere and aren't counted.
  */
@@ -37,15 +37,14 @@ export type ConversationCounts = {
   medianReplySeconds: number | null;
 };
 export type ConversationRow = ConversationCounts & { label: string };
-export type ConversationReport = { days: ReportDays; group: ConversationGroup; rows: ConversationRow[]; totals: ConversationCounts };
+export type ConversationReport = { days: number; group: ConversationGroup; rows: ConversationRow[]; totals: ConversationCounts };
 
 const n = (v: unknown) => Number(v ?? 0);
 const secs = (v: unknown) => (v == null ? null : Math.round(Number(v)));
 
-export async function conversationReport(tx: UserTx, subAccountId: string, days: ReportDays, opts: { group?: ConversationGroup } = {}): Promise<ConversationReport> {
+export async function conversationReport(tx: UserTx, subAccountId: string, range: ReportRange, opts: { group?: ConversationGroup } = {}): Promise<ConversationReport> {
   const group = opts.group ?? "channel";
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
-  const since = sql`(((now() at time zone ${tz})::date - (${days} - 1))::timestamp at time zone ${tz})`;
+  const { days, since, until } = reportWindow(subAccountId, range);
   // Who an outbound message is from: a team member, the AI, the mailbox itself, an automation, or anything else.
   const sender = sql`case when m.sent_by is not null then m.sent_by::text when m.origin = 'ai' then 'ai' when m.origin = 'mailbox' then 'mailbox' when m.workflow_id is not null then 'automation' else 'other' end`;
   const rows = await tx.execute<Record<string, unknown>>(sql`
@@ -58,7 +57,7 @@ export async function conversationReport(tx: UserTx, subAccountId: string, days:
         -- A little earlier too, so a message just inside the range knows what came before it.
         and m.created_at >= ${since} - interval '30 days'
     ),
-    inrange as (select * from m where created_at >= ${since}),
+    inrange as (select * from m where created_at >= ${since} and created_at < ${until}),
     -- Each message from the contact that waited for an answer, and the first reply after it.
     waits as (
       select i.channel, r.sender as replier, extract(epoch from r.created_at - i.created_at) as secs
@@ -113,7 +112,7 @@ export async function conversationReport(tx: UserTx, subAccountId: string, days:
       where m.sub_account_id = ${subAccountId} and m.direction in ('inbound', 'outbound') and m.status not in ('scheduled', 'cancelled')
         and m.created_at >= ${since} - interval '30 days'
     ),
-    inrange as (select * from m where created_at >= ${since}),
+    inrange as (select * from m where created_at >= ${since} and created_at < ${until}),
     waits as (
       select (select extract(epoch from o.created_at - i.created_at) from m o
               where o.conversation_id = i.conversation_id and o.direction = 'outbound' and (o.created_at, o.id) > (i.created_at, i.id)

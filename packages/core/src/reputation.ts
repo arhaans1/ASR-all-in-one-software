@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { reportWindow, type ReportRange } from "./report-window";
 
 // Reputation (docs/REPUTATION.md): ask contacts for a review. Each request carries a private link (/rate/<token>) where
 // the contact rates 1-5 and may leave private feedback; everyone is offered the review site, whatever they rate.
@@ -181,8 +182,8 @@ export async function listReviewRequests(tx: UserTx, subAccountId: string, opts:
 }
 
 /** Counts for the last `days` days: sent, opened, rated, the average and spread of ratings, and clicks to the review site. */
-export async function reviewStats(tx: UserTx, subAccountId: string, days = 30) {
-  const since = new Date(Date.now() - days * 86_400_000);
+export async function reviewStats(tx: UserTx, subAccountId: string, range: ReportRange = 30) {
+  const { since, until } = reportWindow(subAccountId, range);
   const [row] = await tx
     .select({
       sent: sql<number>`count(*)::int`,
@@ -194,7 +195,7 @@ export async function reviewStats(tx: UserTx, subAccountId: string, days = 30) {
       stars: sql<number[]>`array[${sql.join([1, 2, 3, 4, 5].map((n) => sql`count(*) filter (where ${reputationRequests.rating} = ${n})::int`), sql`, `)}]`,
     })
     .from(reputationRequests)
-    .where(and(eq(reputationRequests.subAccountId, subAccountId), gte(reputationRequests.createdAt, since)));
+    .where(and(eq(reputationRequests.subAccountId, subAccountId), sql`${reputationRequests.createdAt} >= ${since}`, sql`${reputationRequests.createdAt} < ${until}`));
   return { sent: row?.sent ?? 0, opened: row?.opened ?? 0, rated: row?.rated ?? 0, average: row?.average ?? null, clicked: row?.clicked ?? 0, feedback: row?.feedback ?? 0, stars: row?.stars ?? [0, 0, 0, 0, 0] };
 }
 

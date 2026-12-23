@@ -1,13 +1,15 @@
-import { getReviewSettings, listReviewRequests, reviewsEmbedCode, reviewStats, reviewsWidgetPath } from "@asr/core";
+import { getReviewSettings, listReviewRequests, pickedDates, reviewsEmbedCode, reviewStats, reviewsWidgetPath } from "@asr/core";
 import { Star } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { QrButton } from "@/components/qr-code";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
 import { requestOrigin } from "@/lib/actions";
 import { Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Textarea, table } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { startReport, type DateSearch } from "@/lib/report-dates";
+import { asUser, requireModule } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { saveReviewSettingsAction, setReviewShownAction } from "./actions";
 
@@ -24,25 +26,25 @@ function Stars({ n }: { n: number }) {
   );
 }
 
-export default async function ReputationPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function ReputationPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<DateSearch> }) {
   const { subAccountId } = await params;
   // Started while the access check runs (RLS applies).
-  const data = startLoading(
+  const data = startReport(subAccountId, await searchParams, (range) =>
     asUser(async (tx) => ({
       settings: await getReviewSettings(tx, subAccountId),
-      stats: await reviewStats(tx, subAccountId, 30),
+      stats: await reviewStats(tx, subAccountId, range),
       requests: await listReviewRequests(tx, subAccountId, { limit: 100 }),
     })),
   );
   const ctx = await requireModule(subAccountId, "reputation");
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
-  const { settings, stats, requests } = await data();
+  const { data: { settings, stats, requests }, dates } = await data();
   const origin = await requestOrigin();
   const shownCount = requests.filter((r) => r.shownAt).length;
   const pct = (n: number) => (stats.sent ? `${Math.round((n / stats.sent) * 100)}%` : "–");
   return (
     <div className="space-y-6">
-      <PageHeader title="Reputation" description="Ask customers for a review. Each request has a private link where they rate you; everyone is then offered your review page, and unhappy customers can tell you privately first." />
+      <PageHeader title="Reputation" description="Ask customers for a review. Each request has a private link where they rate you; everyone is then offered your review page, and unhappy customers can tell you privately first." actions={<DateRangePicker value={pickedDates(dates)} />} />
 
       {!settings.reviewUrl ? (
         <p className="rounded-lg border border-dashed border-line bg-surface p-4 text-sm text-muted">
@@ -50,8 +52,8 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
         </p>
       ) : null}
 
-      <section aria-label="Last 30 days" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <StatTile label="Requests sent" value={String(stats.sent)} hint="Last 30 days" />
+      <section aria-label={dates.label} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <StatTile label="Requests sent" value={String(stats.sent)} hint={dates.label} />
         <StatTile label="Opened" value={String(stats.opened)} hint={pct(stats.opened)} />
         <StatTile label="Rated" value={String(stats.rated)} hint={pct(stats.rated)} />
         <StatTile label="Average rating" value={stats.average === null ? "–" : `${stats.average} ★`} />

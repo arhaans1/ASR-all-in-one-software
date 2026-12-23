@@ -1,8 +1,8 @@
-import { isPlatformOwner, parseRevenueRange, platformRevenueParallel, rangeQuery } from "@asr/core";
+import { isPlatformOwner, parseRevenueRange, platformRevenueParallel, rangeQuery, REVENUE_DATE_OPTIONS } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
-import { RevenueRangePicker } from "@/components/revenue-range-picker";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { RevenuePlans } from "@/components/revenue-sections";
 import { AppShell } from "@/components/shell/app-shell";
 import { ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
@@ -39,7 +39,7 @@ export default async function PlatformRevenuePage({ searchParams }: { searchPara
         actions={<ButtonLink variant="secondary" href={`/admin/revenue/export?${rangeQuery(range)}`} prefetch={false}>Download invoices (CSV)</ButtonLink>}
       />
       <div className="mb-6">
-        <RevenueRangePicker base="/admin/revenue" range={range} />
+        <DateRangePicker options={REVENUE_DATE_OPTIONS} value={{ range: range.preset, from: range.fromDay, to: range.toDay }} align="start" />
       </div>
       {r.unpriced.length ? (
         <p role="status" className="mb-4 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-ink">

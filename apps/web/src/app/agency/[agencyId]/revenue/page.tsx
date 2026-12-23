@@ -1,8 +1,8 @@
-import { agencySaasRevenueParallel, PAUSE_REASONS, parseRevenueRange, rangeQuery } from "@asr/core";
+import { agencySaasRevenueParallel, PAUSE_REASONS, parseRevenueRange, rangeQuery, REVENUE_DATE_OPTIONS } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RankedBars, StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
-import { RevenueRangePicker } from "@/components/revenue-range-picker";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { accountHome } from "@/lib/account-home";
@@ -38,7 +38,7 @@ export default async function AgencyRevenuePage({ params, searchParams }: { para
         actions={<ButtonLink variant="secondary" href={`${base}/export?${rangeQuery(range)}`} prefetch={false}>Download orders (CSV)</ButtonLink>}
       />
       <div className="mb-6">
-        <RevenueRangePicker base={base} range={range} />
+        <DateRangePicker options={REVENUE_DATE_OPTIONS} value={{ range: range.preset, from: range.fromDay, to: range.toDay }} align="start" />
       </div>
       {r.otherCurrencies.length ? (
         <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted px-3 py-2 text-xs text-muted">

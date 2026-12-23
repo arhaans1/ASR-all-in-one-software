@@ -1,6 +1,6 @@
 ---
 title: Dashboard
-summary: The home page of a client account. See today's tasks, appointments, unread conversations, open deals, newest contacts and the last 30 days' numbers, arrange the widgets your way, and reach the Onboarding and Project overview tabs.
+summary: The home page of a client account. See today's tasks, appointments, unread conversations, open deals, newest contacts and your numbers for the dates you pick, arrange the widgets your way, and reach the Onboarding and Project overview tabs.
 area: dashboard
 position: 20
 ---
@@ -37,7 +37,7 @@ Clients also see an **Updates** list with what changed since their last visit ("
 
 | Widget | Module needed | What it shows | Link |
 | --- | --- | --- | --- |
-| **Last 30 days** | Reporting | New leads, appointments booked, sales and revenue, with the change against the 30 days before | **Reporting** |
+| **Your numbers** | Reporting | New leads, appointments booked, sales and revenue for the dates you pick (the last 30 days at first), with the change against the same number of days before | **Reporting** |
 | **My tasks** | Contacts | Your open tasks (given to you): how many are open, due today and overdue, and the next five by due time. Overdue times are shown in red | **All tasks** |
 | **Upcoming appointments** | Calendars | Appointments in the next 7 days (not cancelled or waiting for payment): how many, and the next six with the calendar and the person assigned | **Calendars** |
 | **Unread conversations** | Conversations | How many conversations are waiting for a reply, and the five latest with their unread count. Each opens in the inbox | **Inbox** |
@@ -76,14 +76,14 @@ Pinned reports appear in a **My reports** section under the widgets, for you onl
 
 - **Tasks** come from contacts' Tasks cards and from automations' **Create task** step. See [Contacts](/help/contacts).
 - **Deals** come from [Opportunities](/help/opportunities); **appointments** from [Calendars](/help/calendars); **conversations** from [Conversations](/help/conversations).
-- The **Last 30 days** numbers are the same as the headline numbers in [Reporting](/help/reporting).
+- **Your numbers** are the same as the headline numbers in [Reporting](/help/reporting).
 - [Goals](/help/goals) track targets like monthly revenue and live in their own page.
 
 ## Use it from AI apps (MCP)
 
 There's no Dashboard tool as such, but a connected AI app can get the same information:
 
-- `get_report`: headline numbers for 7, 30 or 90 days (new leads, deals and value won, bookings, payments, messages).
+- `get_report`: headline numbers for 7, 30 or 90 days, a preset or custom dates (new leads, deals and value won, bookings, payments, messages).
 - `list_tasks`: follow-up tasks (for example your open or overdue ones).
 - `list_appointments`, `list_conversations`, `list_opportunities`: appointments, inbox and deals.
 

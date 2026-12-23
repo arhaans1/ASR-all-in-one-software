@@ -86,8 +86,8 @@ Page (no Instagram account)**). New campaigns start with this choice and can cha
 ## Read the dashboard
 
 1. Open **Meta Ads** (the **Dashboard** tab).
-2. Pick a date range: **Today**, **Yesterday**, **Last 7 days**, **Last 14 days**, **Last 30 days**, **This month**,
-   **Last month** or **Lifetime**.
+2. Pick a date range: **Today**, **Yesterday**, **This week**, **Last 7, 14, 30, 90 or 365 days** (ending yesterday), **This month**,
+   **Last month**, **Lifetime** or **Custom dates…**.
 3. With several ad accounts, **All accounts** adds them up; click an account's pill to see one. Amounts in different
    currencies are never added together: each currency gets its own section.
 

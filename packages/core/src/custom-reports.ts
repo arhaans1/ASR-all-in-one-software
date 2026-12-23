@@ -1,8 +1,10 @@
 import { customReports, type UserTx } from "@asr/db";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { DATE_PRESETS, datePreset, daysBetween, daysLabel, isDay, isReportPreset, MAX_REPORT_DAYS, REPORT_PRESETS, resolveDateFilter } from "./date-range";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { DASHBOARD_REPORTS_MAX, getPreferences, savePreferences } from "./preferences";
+import { dateFilterSql, reportWindow } from "./report-window";
 
 /**
  * Custom reports (docs/REPORTING.md "Custom reports"; GoHighLevel's custom report builder). A report picks what to
@@ -63,6 +65,10 @@ export const customReportSchema = z
     groupBy: z.enum(Object.keys(REPORT_GROUPS) as [ReportGroup, ...ReportGroup[]]).default("day"),
     chart: z.enum(Object.keys(REPORT_CHARTS) as [keyof typeof REPORT_CHARTS, ...(keyof typeof REPORT_CHARTS)[]]).default("bar"),
     days: z.union(REPORT_DAYS.map((d) => z.literal(d)) as unknown as [z.ZodLiteral<7>, z.ZodLiteral<30>, z.ZodLiteral<90>, z.ZodLiteral<365>]).default(30),
+    /** A date preset ("this_week") or "custom" with from and to, instead of the last `days` days (date-range.ts). */
+    range: z.enum([...REPORT_PRESETS, "custom"]).optional(),
+    from: z.string().refine(isDay, "Use a date like 2026-12-31").optional(),
+    to: z.string().refine(isDay, "Use a date like 2026-12-31").optional(),
     filters: z
       .object({
         pipelineId: uuid.optional(),
@@ -79,6 +85,7 @@ export const customReportSchema = z
   .superRefine((d, ctx) => {
     if (!SOURCE_GROUPS[d.source].includes(d.groupBy)) ctx.addIssue({ code: "custom", path: ["groupBy"], message: `${REPORT_SOURCES[d.source].label} can't be grouped by ${REPORT_GROUPS[d.groupBy].toLowerCase()}.` });
     if (d.measure === "value" && !VALUE_SOURCES.includes(d.source)) ctx.addIssue({ code: "custom", path: ["measure"], message: `${REPORT_SOURCES[d.source].label} have no value to add up: count them instead.` });
+    if (d.range === "custom" ? !d.from || !d.to || d.from > d.to || daysBetween(d.from, d.to) + 1 > MAX_REPORT_DAYS : d.from || d.to) ctx.addIssue({ code: "custom", path: ["range"], message: "Custom dates need a first and a last day (up to 3 years), with the range set to custom." });
     const f = d.filters;
     const allowed: Record<ReportSource, (keyof typeof f)[]> = { contacts: ["tag"], deals: ["pipelineId", "dealStatus"], appointments: ["calendarId", "appointmentStatus"], payments: ["productId"] };
     for (const k of Object.keys(f) as (keyof typeof f)[]) {
@@ -107,7 +114,8 @@ export function describeReport(d: CustomReportDefinition): string {
   const what = d.measure === "value" ? (d.source === "payments" ? "Payments received" : "Deal value") : REPORT_SOURCES[d.source].label;
   const by = d.groupBy === "none" ? "" : ` by ${REPORT_GROUPS[d.groupBy].toLowerCase()}`;
   const extra = [d.filters.dealStatus, d.filters.appointmentStatus?.replace("_", "-"), d.filters.tag ? `tag ${d.filters.tag}` : null].filter(Boolean);
-  return `${what}${by}, last ${d.days === 365 ? "12 months" : `${d.days} days`}${extra.length ? ` (${extra.join(", ")})` : ""}`;
+  const dates = d.range === "custom" ? daysLabel(d.from, d.to) : d.range ? DATE_PRESETS[d.range].toLowerCase() : `last ${d.days === 365 ? "12 months" : `${d.days} days`}`;
+  return `${what}${by}, ${dates}${extra.length ? ` (${extra.join(", ")})` : ""}`;
 }
 
 type Parts = { from: SQL; at: SQL; where: SQL[]; amount: SQL; group: (g: ReportGroup) => { key: SQL; label: SQL; join?: SQL; lateral?: SQL } };
@@ -191,10 +199,8 @@ function parts(d: CustomReportDefinition, subAccountId: string): Parts {
 export async function runCustomReport(tx: UserTx, subAccountId: string, input: z.input<typeof customReportSchema>): Promise<CustomReportResult> {
   const d = customReportSchema.parse(input);
   const p = parts(d, subAccountId);
-  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
-  const today = sql`(now() at time zone ${tz})::date`;
-  const since = sql`((${today} - (${d.days} - 1))::timestamp at time zone ${tz})`;
-  const until = sql`((${today} + 1)::timestamp at time zone ${tz})`;
+  const w = d.range ? dateFilterSql(subAccountId, d) : reportWindow(subAccountId, d.days);
+  const { tz, firstDay, lastDay, since, until } = w as ReturnType<typeof reportWindow>; // a report always has both ends
   const where = sql.join([...p.where, sql`${p.at} >= ${since}`, sql`${p.at} < ${until}`], sql` and `);
   const measure = d.measure === "value" ? sql`coalesce(sum(${p.amount}), 0)` : sql`count(distinct r.id)`;
   const money = d.measure === "value";
@@ -208,7 +214,7 @@ export async function runCustomReport(tx: UserTx, subAccountId: string, input: z
     // Every period in the range, so quiet days show as 0. Weeks start on Monday.
     const rows = (await tx.execute(sql`
       with periods as (
-        select generate_series(date_trunc(${unit}::text, (${today} - (${d.days} - 1))::timestamp), date_trunc(${unit}::text, ${today}::timestamp), ${`1 ${unit}`}::interval)::date as k
+        select generate_series(date_trunc(${unit}::text, ${firstDay}::timestamp), date_trunc(${unit}::text, ${lastDay}::timestamp), ${`1 ${unit}`}::interval)::date as k
       ),
       x as (
         select date_trunc(${unit}::text, ${p.at} at time zone ${tz})::date as k, ${measure} as v
@@ -319,7 +325,13 @@ export function customReportFromParams(p: Record<string, string | undefined>): C
   const groupBy = SOURCE_GROUPS[source].find((g) => g === p.groupBy) ?? "day";
   const measure = p.measure === "value" && VALUE_SOURCES.includes(source) ? "value" : "count";
   const chart = (Object.keys(REPORT_CHARTS) as (keyof typeof REPORT_CHARTS)[]).find((c) => c === p.chart) ?? "bar";
-  const days = REPORT_DAYS.find((d) => String(d) === p.days) ?? 30;
+  // The last 7, 30, 90 or 365 days are kept as `days`, as reports saved before the other presets are.
+  const preset = datePreset(p.range);
+  const days = REPORT_DAYS.find((d) => (preset ? `${d}d` === preset : String(d) === p.days)) ?? 30;
+  const custom = !preset && isDay(p.from) && isDay(p.to) ? (resolveDateFilter(p, { tz: "Asia/Kolkata" }) as { from: string; to: string }) : null;
+  const dates = custom && daysBetween(custom.from, custom.to) < MAX_REPORT_DAYS
+    ? { range: "custom" as const, from: custom.from, to: custom.to }
+    : preset && preset !== `${days}d` && isReportPreset(preset) ? { range: preset } : {};
   const id = (v?: string) => (v && uuid.safeParse(v).success ? v : undefined);
   const pick = <T extends string>(list: readonly T[], v?: string) => list.find((x) => x === v);
   const filters: CustomReportDefinition["filters"] =
@@ -331,12 +343,15 @@ export function customReportFromParams(p: Record<string, string | undefined>): C
           ? { calendarId: id(p.calendarId), appointmentStatus: pick(APPOINTMENT_STATUSES, p.appointmentStatus) }
           : { productId: id(p.productId) };
   for (const k of Object.keys(filters) as (keyof typeof filters)[]) if (filters[k] === undefined) delete filters[k];
-  return customReportSchema.parse({ source, groupBy, measure, chart, days, filters });
+  return customReportSchema.parse({ source, groupBy, measure, chart, days, ...dates, filters });
 }
 
 /** The builder's fields for a report (the reverse of customReportFromParams), e.g. for an Edit link. */
 export function customReportParams(d: CustomReportDefinition): Record<string, string> {
   const out: Record<string, string> = { source: d.source, measure: d.measure, groupBy: d.groupBy, chart: d.chart, days: String(d.days) };
+  if (d.range) out.range = d.range;
+  if (d.from) out.from = d.from;
+  if (d.to) out.to = d.to;
   for (const [k, v] of Object.entries(d.filters)) if (v) out[k] = String(v);
   return out;
 }

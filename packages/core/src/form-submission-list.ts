@@ -5,6 +5,7 @@
 // its files go with the jobs tick's clean-up of files no response lists (form-files.ts).
 import { formSubmissions, type UserTx } from "@asr/db";
 import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { datePreset, resolveDateFilter } from "./date-range";
 import { UserFacingError } from "./errors";
 
 export const SUBMISSIONS_PAGE_SIZE = 50;
@@ -13,6 +14,8 @@ export const MAX_DELETE_SUBMISSIONS = 500;
 export type SubmissionFilter = {
   /** Words in any answer (name, email, a question's answer); digits also match phone numbers however they're written. */
   q?: string | null;
+  /** A preset such as "this_week" or "30d" (date-range.ts), instead of from / to. */
+  range?: string | null;
   /** YYYY-MM-DD, in the account's time zone, inclusive. */
   from?: string | null;
   to?: string | null;
@@ -37,14 +40,15 @@ function zone(tz: string | null | undefined): string {
 }
 
 /** The filter as the page's address keeps it: blank and invalid parts dropped, the search trimmed and cut at 100. */
-export function cleanSubmissionFilter(f: { q?: unknown; from?: unknown; to?: unknown; disqualified?: unknown }): SubmissionFilter {
+export function cleanSubmissionFilter(f: { q?: unknown; range?: unknown; from?: unknown; to?: unknown; disqualified?: unknown }): SubmissionFilter {
   const q = typeof f.q === "string" ? f.q.trim().slice(0, 100) : "";
   const date = (v: unknown) => (typeof v === "string" && DATE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ? v : null);
-  let from = date(f.from);
-  let to = date(f.to);
+  const preset = datePreset(f.range);
+  let from = preset ? null : date(f.from);
+  let to = preset ? null : date(f.to);
   if (from && to && from > to) [from, to] = [to, from];
   const dq = f.disqualified === true || f.disqualified === "1" || f.disqualified === "true";
-  return { q: q || null, from, to, disqualified: dq || null };
+  return { q: q || null, ...(preset && preset !== "all" ? { range: preset } : {}), from, to, disqualified: dq || null };
 }
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -53,8 +57,9 @@ const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 export function submissionConditions(subAccountId: string, formId: string, f: SubmissionFilter, timeZone: string | null | undefined): SQL {
   const parts: SQL[] = [eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)];
   const tz = zone(timeZone);
-  if (f.from) parts.push(sql`${formSubmissions.createdAt} >= (${f.from}::date)::timestamp at time zone ${tz}`);
-  if (f.to) parts.push(sql`${formSubmissions.createdAt} < ((${f.to}::date + 1)::timestamp at time zone ${tz})`);
+  const dates = f.range ? resolveDateFilter(f, { tz }) : f;
+  if (dates.from) parts.push(sql`${formSubmissions.createdAt} >= (${dates.from}::date)::timestamp at time zone ${tz}`);
+  if (dates.to) parts.push(sql`${formSubmissions.createdAt} < ((${dates.to}::date + 1)::timestamp at time zone ${tz})`);
   if (f.disqualified) parts.push(eq(formSubmissions.disqualified, true));
   if (f.q) {
     const digits = f.q.replace(/\D/g, "");

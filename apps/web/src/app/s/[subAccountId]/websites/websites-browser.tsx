@@ -1,5 +1,7 @@
 "use client";
 
+import { keepDates, type DateRangeValue } from "@asr/core/date-range";
+import { DateRangePicker } from "@/components/date-range-picker";
 import { CopyPlus, ExternalLink, Rocket, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
@@ -70,6 +72,7 @@ export function WebsitesBrowser({
   folders,
   domains,
   copyTargets = [],
+  dates,
 }: {
   subAccountId: string;
   edit: boolean;
@@ -78,6 +81,8 @@ export function WebsitesBrowser({
   domains: { id: string; hostname: string }[];
   /** Other client accounts this person can copy a website to. */
   copyTargets?: { id: string; name: string }[];
+  /** The dates the views are for (`range` in the address; the server counts them). */
+  dates: DateRangeValue;
 }) {
   const base = `/s/${subAccountId}/websites`;
   const router = useRouter();
@@ -103,7 +108,7 @@ export function WebsitesBrowser({
     if (["name", "pages", "views"].includes(q.get("sort") ?? "")) setSort(q.get("sort") as Sort);
   }, []);
   useEffect(() => {
-    const q = new URLSearchParams();
+    const q = keepDates(new URLSearchParams(window.location.search));
     if (view !== "all") q.set("view", view);
     if (search) q.set("q", search);
     if (sort !== "updated") q.set("sort", sort);
@@ -265,11 +270,14 @@ export function WebsitesBrowser({
           ) : null}
         </div>
 
+        <div className="flex justify-end">
+          <DateRangePicker value={dates} size="sm" />
+        </div>
         <dl className="grid grid-cols-3 gap-3">
           {[
             ["Live websites", num(totals.live)],
             ["Pages", num(totals.pages)],
-            ["Views · 30 days", num(totals.views)],
+            ["Views", num(totals.views)],
           ].map(([k, v]) => (
             <div key={k} className="rounded-xl border border-line bg-surface px-4 py-3">
               <dt className="text-xs text-muted">{k}</dt>
