@@ -1,4 +1,4 @@
-import { canManage, getDomainSiteSettings, listDomains, listPages, listRedirects, robotsTxt } from "@asr/core";
+import { canManage, getDomainSiteSettings, listDomainPageChoices, listDomains, listRedirects, robotsTxt } from "@asr/core";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -17,7 +17,7 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
   const data = await asUser(async (tx) => {
     const domain = (await listDomains(tx, subAccountId)).find((d) => d.id === domainId);
     if (!domain) return null;
-    return { domain, settings: await getDomainSiteSettings(tx, subAccountId, domainId), redirects: await listRedirects(tx, subAccountId, domainId), pagesList: await listPages(tx, subAccountId) };
+    return { domain, settings: await getDomainSiteSettings(tx, subAccountId, domainId), redirects: await listRedirects(tx, subAccountId, domainId), pagesList: await listDomainPageChoices(tx, subAccountId) };
   });
   if (!data) notFound();
   const { domain, settings, redirects, pagesList } = data;
@@ -89,7 +89,7 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
           <CardBody>
             <SiteSettingsForm
               action={saveSiteSettingsAction.bind(null, subAccountId, domainId)}
-              pages={pagesList.map((p) => ({ id: p.id, title: p.title, published: !!p.publishedAt }))}
+              pages={pagesList.map((p) => ({ id: p.id, label: p.label }))}
               notFoundPageId={settings?.notFoundPageId ?? null}
               faviconUrl={settings?.faviconUrl ?? null}
             />

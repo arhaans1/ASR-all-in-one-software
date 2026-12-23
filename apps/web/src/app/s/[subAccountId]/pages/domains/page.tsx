@@ -1,4 +1,4 @@
-import { canManage, dnsRecordsFor, domainDnsReady, listDomains, listPages, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
+import { canManage, dnsRecordsFor, domainDnsReady, listDomainPageChoices, listDomains, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
 import { ArrowLeft, Globe } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -17,7 +17,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) notFound();
-  const { list, pagesList } = await asUser(async (tx) => ({ list: await listDomains(tx, subAccountId), pagesList: await listPages(tx, subAccountId) }));
+  const { list, pagesList } = await asUser(async (tx) => ({ list: await listDomains(tx, subAccountId), pagesList: await listDomainPageChoices(tx, subAccountId) }));
   const automatic = vercelDomainsConfigured();
 
   const pageOptions = (
@@ -25,8 +25,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
       <option value="">No home page (only /page-address links work)</option>
       {pagesList.map((p) => (
         <option key={p.id} value={p.id}>
-          {p.title}
-          {p.publishedAt ? "" : " (not published yet)"}
+          {p.label}
         </option>
       ))}
     </>
@@ -100,6 +99,15 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                       {pageOptions}
                     </AutoSubmitSelect>
                   </ActionForm>}
+                  {d.purpose !== "portal" && pagesList.some((p) => p.id === d.homePageId && !p.published) ? (
+                    <p role="status" data-home-page-unpublished className="max-w-2xl rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-ink">
+                      This page isn&apos;t published, so <span className="font-mono">{d.hostname}/</span> shows &ldquo;Not Found&rdquo; until you pick a published page or{" "}
+                      <Link href={`/s/${subAccountId}/pages/${d.homePageId}`} className="font-medium underline underline-offset-2">
+                        publish this one
+                      </Link>
+                      .
+                    </p>
+                  ) : null}
                   {records.length ? (
                     <div>
                       <p className="mb-2 text-sm font-medium text-ink">Add {records.length === 1 ? "this record" : "these records"} where you manage DNS for {registrableDomain(d.hostname)}:</p>

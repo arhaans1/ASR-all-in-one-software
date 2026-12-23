@@ -216,7 +216,7 @@ For link or checkout steps, **Set a link**: a full https:// link or a funnel fie
 
 On the **Publishing** tab, click **Publish funnel**. This publishes every page, turns on the forms and automations, and opens the webinar. Before publishing:
 
-- webinar funnels need a date and time in the future, and the Zoom or Meet link for outside rooms;
+- webinar funnels need a date and time in the future (a Zoom or Meet link can be added later in **Settings**, before the webinar starts; until then people who open the join link are asked to wait);
 - if a page or message still has placeholder text ([EDIT] or the template's [square brackets]), you'll see "Finish the placeholder text first" with each page and automation listed. Edit them, or click **Publish anyway**. Messages that still have placeholder text are skipped, never sent to contacts, until you edit them.
 
 Placeholder text never leaves the app: a message or broadcast that still has it can't be sent, and an automation can't be turned on while one of its steps has it.
@@ -304,7 +304,7 @@ Show your published pages on your own domain, such as offers.yourclinic.com.
 2. Type the **Domain** and click **Add domain**.
 3. Add the DNS records shown (Type, Name / Host, Value / Points to) where you manage DNS for that domain. A subdomain usually gets a CNAME, a root domain an A record, sometimes with a TXT record to prove ownership.
 4. Click **Check now**, or wait: it's checked automatically. DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically: the domain shows **Issuing SSL certificate** for 1–5 minutes, then **Connected**.
-5. Choose the **Home page** shown at the domain's root. If the domain belongs to a website, pick it on the website's **Domain** tab instead: the root then opens the website's home page. Other published pages open at `https://<domain>/<page-address>`.
+5. Choose the **Home page** shown at the domain's root. Each page is listed with its address, published pages first; pages that are **not published** or **unused** (in no funnel or published website) say so. If the chosen page isn't published, the root shows "Not Found" until you publish it or pick another. If the domain belongs to a website, pick it on the website's **Domain** tab instead: the root then opens the website's home page. Other published pages open at `https://<domain>/<page-address>`.
 
 For a root domain like yourclinic.com, www.yourclinic.com is handled for you: it opens yourclinic.com. If your registrar has no www record yet, add a CNAME named www with the value cname.vercel-dns.com.
 

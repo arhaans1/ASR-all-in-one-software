@@ -8,6 +8,11 @@ import {
   createSubAccount,
   createWebinar,
   createWorkflow,
+  awaitsJoinLink,
+  getFunnel,
+  instantiateFunnelTemplate,
+  publishFunnel,
+  updateFunnelSettings,
   funnelMergeFields,
   getWebinar,
   joinWebinar,
@@ -132,6 +137,40 @@ describe("tracked webinar join link", () => {
     expect(await server((tx) => joinWebinarByEmail(tx, ev, { email: "new@example.com" }))).toEqual({ register: `/w/${ev}` });
   });
 
+  it("a Zoom funnel publishes without its link: a warning, and registrants wait (nobody attended) until it's added", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const startsAt = new Date(Date.now() + 5 * 60_000);
+    startsAt.setSeconds(0, 0);
+    const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope, { type: "free_webinar", name: "Zoom class", settings: { room: "zoom", eventStart: startsAt.toISOString() } }));
+    const webinarId = (await as((tx) => getFunnel(tx, subAccountId, id)))!.assets.webinarId!;
+    // A webinar linked before `outside` was kept on it: publishing marks it.
+    await t.admin.update(webinars).set({ room: {} }).where(eq(webinars.id, webinarId));
+
+    const { warning } = await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
+    expect(warning).toMatch(/^The Zoom link isn't added yet: add it in Funnel → Settings before the webinar starts\./);
+    expect((await as((tx) => getFunnel(tx, subAccountId, id)))!.status).toBe("published");
+
+    const token = await server((tx) => registerForWebinar(tx, webinarId, { name: "Early Bird", email: "early@example.com", phone: "", sessionAt: startsAt.toISOString() }, "https://app.test"));
+    // The room page sends them to the join page (not our empty room), which says to wait.
+    expect(awaitsJoinLink((await server((tx) => webinarRoom(tx, token)))!.webinar)).toBe(true);
+    expect(await server((tx) => joinWebinar(tx, webinarId, token))).toMatchObject({ state: "waiting", url: `/w/join/${webinarId}?t=${token}` });
+    expect(await server((tx) => joinWebinarByEmail(tx, webinarId, { email: "early@example.com" }))).toMatchObject({ state: "waiting" });
+    expect((await registration(token)).attendedAt).toBeNull();
+    const other = await zoomWebinar("Another", 5);
+    expect(await server((tx) => joinWebinar(tx, other.id, token))).toBeNull();
+
+    // Added while live: the same link opens Zoom and counts as attended; publishing again has nothing to warn about.
+    await as((tx) => updateFunnelSettings(tx, scope, id, { joinLink: ZOOM }));
+    expect(await server((tx) => joinWebinar(tx, webinarId, token))).toMatchObject({ state: "open", url: ZOOM });
+    expect((await registration(token)).attendedAt).not.toBeNull();
+    expect((await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }))).warning).toBeNull();
+
+    // Taken out again and the session over: "ended", not a wait for a link that won't come.
+    await as((tx) => updateFunnelSettings(tx, scope, id, { joinLink: "" }));
+    await t.admin.update(webinarRegistrations).set({ sessionAt: new Date(Date.now() - 5 * 3_600_000) }).where(eq(webinarRegistrations.id, verifyRoomToken(token)!));
+    expect(await server((tx) => joinWebinar(tx, webinarId, token))).toMatchObject({ state: "ended" });
+  });
+
   it("our own room: the join link sends people to the room", async () => {
     const id = await as((tx) => createWebinar(tx, { agencyId, subAccountId, userId: owner }, "In our room"));
     const startsAt = new Date(Date.now() + 5 * 60_000);
@@ -145,6 +184,7 @@ describe("tracked webinar join link", () => {
     const s = parseFunnelSettings({ eventStart: "2030-03-16T13:30:00Z", room: "zoom", joinLink: ZOOM });
     expect(funnelMergeFields("X", s, null, "https://crm.test/w/join/w1?t=abc").join_link).toBe("https://crm.test/w/join/w1?t=abc");
     expect(funnelMergeFields("X", s).join_link).toBe(ZOOM);
-    expect(funnelMergeFields("X", parseFunnelSettings({ room: "zoom" }), null, "https://crm.test/w/join/w1").join_link).toBe(""); // no Zoom link yet
+    expect(funnelMergeFields("X", parseFunnelSettings({ room: "zoom" }), null, "https://crm.test/w/join/w1").join_link).toBe("https://crm.test/w/join/w1"); // no Zoom link yet: the tracked link asks people to wait
+    expect(funnelMergeFields("X", parseFunnelSettings({ room: "zoom" })).join_link).toBe("");
   });
 });

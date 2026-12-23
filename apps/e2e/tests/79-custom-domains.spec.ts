@@ -34,7 +34,7 @@ test("custom domains: a client's own domain shows its home page at / and its oth
 
   // Pasted with https://, capitals and a slash: kept as the bare hostname. A subdomain gets a CNAME, named
   // relative to the domain you buy (smileclinic.co.in, not co.in).
-  let dialog = await addDomain(page, subAccountId, "https://Offers.SmileClinic.co.in/", "Smile offers");
+  let dialog = await addDomain(page, subAccountId, "https://Offers.SmileClinic.co.in/", "Smile offers (/smile-offers · unused)");
   await expect(dialog).toBeHidden();
   await expect(page.getByText("offers.smileclinic.co.in added. Now add the DNS record shown.")).toBeVisible();
   const card = page.locator("div.rounded-xl, div.rounded-2xl").filter({ has: page.getByRole("link", { name: "offers.smileclinic.co.in" }) }).last();
@@ -43,6 +43,15 @@ test("custom domains: a client's own domain shows its home page at / and its oth
   await expect(cname.getByRole("cell").nth(1)).toHaveText("offers");
   await expect(cname.getByRole("cell").nth(2)).toHaveText("cname.vercel-dns.com");
   await expect(card.getByLabel("Home page")).toHaveValue(/[0-9a-f-]{36}/);
+
+  // Published pages are listed first, then drafts, each with its address; an unpublished home page gets a warning.
+  const homeSelect = card.getByLabel("Home page");
+  await expect(homeSelect.locator("option").last()).toHaveText("Draft promo (/draft-promo · not published · unused)");
+  await expect(card.locator("[data-home-page-unpublished]")).toHaveCount(0);
+  await homeSelect.selectOption({ label: "Draft promo (/draft-promo · not published · unused)" });
+  await expect(card.locator("[data-home-page-unpublished]")).toContainText("This page isn't published");
+  await homeSelect.selectOption({ label: "Smile offers (/smile-offers · unused)" });
+  await expect(card.locator("[data-home-page-unpublished]")).toHaveCount(0);
 
   // Its buttons say which domain they act on; without automatic checks, "Check now" says how it works.
   await page.getByRole("button", { name: "Check offers.smileclinic.co.in now" }).click();

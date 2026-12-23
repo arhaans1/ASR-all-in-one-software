@@ -14,7 +14,7 @@ export function SiteSettingsForm({
   faviconUrl,
 }: {
   action: (state: ActionState, form: FormData) => Promise<ActionState>;
-  pages: { id: string; title: string; published: boolean }[];
+  pages: { id: string; label: string }[];
   notFoundPageId: string | null;
   faviconUrl: string | null;
 }) {
@@ -27,8 +27,7 @@ export function SiteSettingsForm({
           <option value="">Standard &quot;Page not found&quot;</option>
           {pages.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.title}
-              {p.published ? "" : " (not published yet)"}
+              {p.label}
             </option>
           ))}
         </Select>

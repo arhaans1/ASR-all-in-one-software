@@ -307,8 +307,9 @@ funnel and custom values aren't changed. The plan's funnel limit applies in the 
 
 ## Publishing
 
-`publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for
-outside rooms). It refuses while placeholder text is left (`funnelPlaceholders`, `packages/core/src/placeholders.ts`):
+`publishFunnel` checks that the event time is set and in the future. A Zoom or Meet webinar can go live without its link:
+the reply's `warning` and a banner on the funnel (`missingJoinLink`) say to add it in Funnel → Settings before the start.
+It refuses while placeholder text is left (`funnelPlaceholders`, `packages/core/src/placeholders.ts`):
 the `[EDIT]` marker or one of the templates' own `[bracket placeholders]` in a funnel page (named, with the
 placeholders found) or an automation step (named, with how many steps), unless the user confirms "Publish anyway"
 (`allowPlaceholders`). Then it publishes the pages, turns on the forms and automations, and opens the webinar.
@@ -426,7 +427,7 @@ const template: FunnelTemplate = {
 - **W2, attended** (Attended stage): replay and offer at +2 h, then objection (+1 d), proof (+2 d) and closing (+3 d). Stops if they book or pay.
 - **W3, missed** (No-show stage): replay at +1 h, replay expiry at +1 d, softer offer at +3 d. Stops if they book or pay.
 - **W4, offer clicked** (Offer clicked stage): notify the team, WhatsApp at +30 min (QR only), FAQ email at +1 d. Stops if they pay or book.
-- **Zoom and Meet:** `{{funnel.join_link}}` is the linked webinar's tracked join link (`/w/join/<webinar>`, with the contact's signed token in automations). Joining through it marks them as attended and sends them to the Zoom or Meet link, so W2 and W3 start from attendance and no-shows as with our own room. Funnels made before this keep the tags `fn-fw-attended`, `fn-fw-no-show` and `fn-fw-offer-clicked` until they get a linked webinar (saving the settings while a draft adds one).
+- **Zoom and Meet:** `{{funnel.join_link}}` is the linked webinar's tracked join link (`/w/join/<webinar>`, with the contact's signed token in automations). Joining through it marks them as attended and sends them to the Zoom or Meet link, so W2 and W3 start from attendance and no-shows as with our own room. While the Zoom or Meet link isn't added yet, `/w/join` and `/w/room` show a waiting message (`awaitsJoinLink`; the page looks again every minute) and nobody is marked as attended; messages already sent work once it's added. Funnels made before this keep the tags `fn-fw-attended`, `fn-fw-no-show` and `fn-fw-offer-clicked` until they get a linked webinar (saving the settings while a draft adds one).
 - **W5, bought the offer** (L1 purchased stage): a payment for the funnel's product moves the deal.
 - **W6, booked a call** (Call booked stage): a booking on the funnel's calendar moves the deal.
 - **Pipeline:** Registered, Attended, No-show, Offer clicked, L1 purchased, Call booked, Won, Lost.
@@ -1250,8 +1251,8 @@ A page step can show another page of the account instead of the one the template
 MCP `update_funnel_step` with `page_id`). The step keeps its role (key, position, stats), so a Paid VSL funnel's
 registration form still sends people to the checkout, then the watch page.
 
-- With `keep_address` (default) the new page takes over the step's web address and any domain whose home page was
-  the old page; the old page moves to `<address>-old` (made unique) and stays under Pages. With `keep_address:
+- Any domain whose home page was the old page opens the new one.
+- With `keep_address` (default) the new page takes over the step's web address; the old page moves to `<address>-old` (made unique) and stays under Pages. With `keep_address:
   false` the new page keeps its own address.
 - It refuses link and checkout steps, the step's own page and a page that is already another funnel's step.
 - The funnel's form redirects are re-pointed (`syncFunnelFormRedirects`). On an HTML page, buttons with
@@ -1473,6 +1474,10 @@ page of the same kind (B), at A's own web address. Page editor → **More → A/
 
 
 ## Connecting a domain
+
+The Home page and 404 page dropdowns (`listDomainPageChoices`) show each page's address and mark pages that are not published
+or unused (in no funnel and no published website); published pages come first, live funnels' steps at the top. A domain whose
+home page isn't published shows a warning: its root is Not Found until the page is published or another one is picked.
 
 `packages/core/src/vercel-domains.ts`, for site, funnel and portal domains alike (`connectClientDomain`,
 `checkClientDomain`, `disconnectClientDomain`; agencies' app domains use the plain Vercel steps):

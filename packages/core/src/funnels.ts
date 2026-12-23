@@ -19,6 +19,7 @@ import {
   FUNNEL_CUSTOM_VALUES,
   FUNNEL_KINDS,
   funnelMergeFields,
+  missingJoinLink,
   funnelSettingsPatchSchema,
   funnelSettingsSchema,
   isFunnelKind,
@@ -79,7 +80,7 @@ export async function getFunnel(tx: UserTx, subAccountId: string, funnelId: stri
     formIds.length ? tx.select({ id: forms.id, name: forms.name, status: forms.status }).from(forms).where(inArray(forms.id, formIds)) : [],
     workflowIds.length ? tx.select({ id: workflows.id, name: workflows.name, status: workflows.status }).from(workflows).where(inArray(workflows.id, workflowIds)).catch(() => []) : [],
     assets.pipelineId ? tx.select({ id: pipelines.id, name: pipelines.name }).from(pipelines).where(eq(pipelines.id, assets.pipelineId)).catch(() => []) : [],
-    assets.webinarId ? tx.select({ id: webinars.id, title: webinars.title, status: webinars.status }).from(webinars).where(eq(webinars.id, assets.webinarId)).catch(() => []) : [],
+    assets.webinarId ? tx.select({ id: webinars.id, title: webinars.title, status: webinars.status, joinUrl: webinars.joinUrl }).from(webinars).where(eq(webinars.id, assets.webinarId)).catch(() => []) : [],
   ]);
   const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
   const checklist: (ChecklistItem & { done: boolean; manual: boolean })[] = (template?.checklist({ settings, webinarId: assets.webinarId ?? null }) ?? []).map((item) => {
@@ -140,7 +141,8 @@ function trackedJoinLink(webinarId: string | null | undefined) {
  * account, so a funnel never blanks one another funnel filled, and a new funnel (`fillOnly`) only fills empty ones.
  */
 async function writeCustomValues(tx: UserTx, scope: Omit<Scope, "userId">, name: string, settings: FunnelSettings, webinarId?: string | null, opts: { fillOnly?: boolean } = {}) {
-  const merge = funnelMergeFields(name, settings, null, trackedJoinLink(webinarId));
+  // Without its Zoom / Meet link yet, a funnel doesn't take the shared join_link over from another funnel.
+  const merge = funnelMergeFields(name, settings, null, settings.joinLink ? trackedJoinLink(webinarId) : null);
   for (const cv of FUNNEL_CUSTOM_VALUES) {
     const value = merge[cv.field] ?? "";
     const [existing] = await tx.select({ id: customValues.id, value: customValues.value }).from(customValues).where(and(eq(customValues.subAccountId, scope.subAccountId), eq(customValues.key, cv.key)));
@@ -166,7 +168,7 @@ async function syncWebinar(tx: UserTx, webinarId: string, name: string, s: Funne
       reminders,
       // Zoom / Meet: the tracked join link logs attendance and sends people there.
       joinUrl: s.room !== "in_app" && s.joinLink.startsWith("https://") ? s.joinLink : null,
-      room: { ...(w.room ?? {}), ...(s.hostName ? { hostName: s.hostName } : {}) },
+      room: { ...(w.room ?? {}), ...(s.hostName ? { hostName: s.hostName } : {}), outside: s.room === "in_app" ? undefined : s.room },
     })
     .where(eq(webinars.id, webinarId));
 }
@@ -785,7 +787,8 @@ export async function funnelListHealth(
 /**
  * Switches the whole funnel on: publishes its pages, turns on its forms and automations, and opens
  * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`. Returns a warning when its
- * checkout's payment gateway isn't connected (it still goes live: the pages and forms work, payments don't yet).
+ * checkout's payment gateway isn't connected (it still goes live: the pages and forms work, payments don't yet) or its
+ * webinar has no Zoom / Meet link yet (people who open the join link see a waiting message until it's added).
  */
 export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}): Promise<{ warning: string | null }> {
   const f = await getFunnel(tx, subAccountId, funnelId);
@@ -794,7 +797,6 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     if (f.webinar || f.type.includes("webinar")) {
       if (!f.settings.eventStart || Date.parse(f.settings.eventStart) <= Date.now()) throw new UserFacingError("Set a webinar date and time in the future first (funnel settings).");
     }
-    if (f.settings.room !== "in_app" && f.type.includes("webinar") && !f.settings.joinLink) throw new UserFacingError(`Add the ${f.settings.room === "zoom" ? "Zoom" : "Google Meet"} link first (funnel settings).`);
     if (!opts.allowPlaceholders) {
       const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? [], f.steps.map((s) => ({ name: s.name, pageId: s.pageId })));
       if (left.length) throw new UserFacingError(`${PLACEHOLDER_LEAD} ${left.join("; ")}.`);
@@ -804,7 +806,9 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "active", { allowPlaceholders: opts.allowPlaceholders });
     // The funnel's own product goes on sale with it.
     if (f.assets.productId) await tx.update(products).set({ status: "active" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId)));
-    if (f.assets.webinarId) await tx.update(webinars).set({ status: "published" }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
+    // `outside` also marks webinars linked before it was kept, so their join link waits for the Zoom / Meet link.
+    const outside = f.settings.room === "in_app" ? {} : { outside: f.settings.room };
+    if (f.assets.webinarId) await tx.update(webinars).set({ status: "published", room: sql`${webinars.room} || ${JSON.stringify(outside)}::jsonb` }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
     await tx.update(funnels).set({ status: "published", publishedAt: new Date() }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
     await offerLinkOnLiveDomain(tx, subAccountId, funnelId);
   } catch (error) {
@@ -812,7 +816,12 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
   }
   // A gateway connected since the funnel was made: its product moves to it.
   await alignFunnelProductGateways(tx, subAccountId);
-  return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId) };
+  const platform = missingJoinLink(f);
+  const warnings = [
+    platform && `The ${platform} link isn't added yet: add it in Funnel → Settings before the webinar starts. Until then, people who open the join link see a waiting message.`,
+    await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId),
+  ].filter(Boolean);
+  return { warning: warnings.join(" ") || null };
 }
 
 /**
