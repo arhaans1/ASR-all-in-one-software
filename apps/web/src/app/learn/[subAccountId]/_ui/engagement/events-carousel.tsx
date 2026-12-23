@@ -20,7 +20,7 @@ export function EventsCarousel({ base, events, timeZone }: { base: string; event
           See all
         </Link>
       </div>
-      <ul className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-1">
+      <ul className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
         {events.map((e) => (
           <li key={`${e.id}:${e.starts_at}`} className="w-64 shrink-0 snap-start">
             <Link href={`${base}/calendar/${e.id}?at=${encodeURIComponent(new Date(e.starts_at).toISOString())}`} className={`${eCard} block h-full overflow-hidden transition duration-200 hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none`}>

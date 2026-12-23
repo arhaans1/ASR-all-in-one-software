@@ -163,6 +163,67 @@ img[data-logo="dark"] {
   to { transform: none; }
 }
 
+/*
+ * Scrollbars (docs/UI.md "Scrollbars"): thin, rounded, on a clear track, in the text colour of whatever they're on.
+ * --scrollbar-ink is the only thing a theme sets: the app's ink (light or dark), the member portal's text colour, or
+ * white on a panel that's always dark. The colours are worked out again wherever it's set.
+ */
+:root {
+  --scrollbar-ink: var(--ink);
+}
+[data-portal-theme] {
+  --scrollbar-ink: var(--portal-ink);
+}
+[data-scrollbar-on-dark] {
+  --scrollbar-ink: #ffffff;
+}
+:root,
+[data-portal-theme],
+[data-scrollbar-on-dark] {
+  --scrollbar-size: 6px;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: color-mix(in srgb, var(--scrollbar-ink) 18%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--scrollbar-ink) 38%, transparent);
+}
+/*
+ * In the base layer, so .no-scrollbar, [scrollbar-width:none] and the booking calendar's own look (@layer asr-bk) win.
+ * Not on visitors' pages (data-light-page) or their pop-ups, drawn outside <main> (data-own-scrollbars): those keep
+ * their own look. :has() is asked of <html> alone, never as ":root:not(:has(…)) *": that made Chrome search the whole
+ * page again for every element (30 s on a 14,000-element page, /admin with 600 agencies).
+ * Chrome ignores ::-webkit-scrollbar on an element whose scrollbar-width or scrollbar-color is set, so those two are
+ * set only where ::-webkit-scrollbar isn't supported (Firefox). Phones and tablets keep their own overlay scrollbars, which take no room and fade away.
+ */
+@layer base {
+  @media (hover: hover) and (pointer: fine) {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar {
+      width: var(--scrollbar-size);
+      height: var(--scrollbar-size);
+    }
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-thumb {
+      background-color: var(--scrollbar-thumb);
+      border-radius: 999px;
+    }
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-button {
+      display: none;
+    }
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *))::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :where(:root:not(:has([data-light-page])), :not(:root, [data-light-page], [data-light-page] *, [data-own-scrollbars], [data-own-scrollbars] *)) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+  }
+}
+
 /* Embeds (forms, booking) in another page's iframe: no page colour of their own, the frame shows the page or the form's background. */
 :root:has([data-embed]),
 :root:has([data-embed]) body {
@@ -241,18 +302,20 @@ body {
     max-width: 100%;
   }
   /* A row that scrolls sideways (tab strips, wide tables) never scrolls up and down too: on Windows a one-pixel
-     overflow (a focus ring, a badge) drew stray up/down arrows beside it. Its scrollbar is thin. */
+     overflow (a focus ring, a badge) drew stray up/down arrows beside it. */
   .overflow-x-auto:not(.overflow-y-auto, .overflow-auto, .overflow-y-scroll) {
     overflow-y: hidden;
   }
-  .overflow-x-auto {
+  /* Visitors' pages: the browser's own thin scrollbar (the app's is in the base layer above). */
+  :where([data-light-page]) .overflow-x-auto {
     scrollbar-width: thin;
   }
   /* Sideways strips that scroll by swipe or wheel with no scrollbar at all (tab rows). */
   .no-scrollbar {
     scrollbar-width: none;
   }
-  .no-scrollbar::-webkit-scrollbar {
+  .no-scrollbar::-webkit-scrollbar,
+  [class~="[scrollbar-width:none]"]::-webkit-scrollbar {
     display: none;
   }
   /* ...with the edge faded while there's more that way (useEdgeFade sets data-fade). */

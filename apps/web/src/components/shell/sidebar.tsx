@@ -125,7 +125,7 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
   const content = (onNavigate?: () => void, navRef?: Ref<HTMLDivElement>, phone = false) => (
     <div className="flex h-full flex-col">
       <div className={cn("px-3 pt-3 pb-4", phone && "pr-12")}>{top}</div>
-      <div ref={navRef} className="flex-1 overflow-y-auto overscroll-contain pb-4 [scrollbar-width:thin]">
+      <div ref={navRef} className="flex-1 overflow-y-auto overscroll-contain pb-4">
         <NavList sections={sections} onNavigate={onNavigate} />
       </div>
       <div className="border-t border-line p-3">{bottom}</div>
