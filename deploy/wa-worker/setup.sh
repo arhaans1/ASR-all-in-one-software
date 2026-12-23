@@ -6,8 +6,8 @@
 #
 # It is safe to run again. Each run does as much as it can, then tells you what's missing:
 #   run 1: swap, Docker, firewall, a read-only GitHub deploy key, secrets  -> you add the key and the
-#          values it prints
-#   run 2: clones the app, builds the worker, starts it with HTTPS (Caddy + Let's Encrypt) and checks
+#          values it prints, and log the server in to GitHub's image registry
+#   run 2: clones the app, pulls the worker's images, starts it with HTTPS (Caddy + Let's Encrypt) and checks
 #          https://$WORKER_DOMAIN/health
 set -euo pipefail
 
@@ -25,8 +25,8 @@ todo() { printf '\n\033[1;33m%s\033[0m\n' "$*"; }
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 
-# ── 1. Swap (2 GB): builds and WhatsApp sessions fit comfortably in 1 GB RAM + swap ──────────
-if ! swapon --show | grep -q /swapfile; then
+# ── 1. Swap (2 GB): Docker and WhatsApp sessions fit comfortably in 1 GB RAM + swap ──────────
+if ! grep -q "^/swapfile" /proc/swaps; then
   say "Adding a 2 GB swapfile"
   fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
   chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
@@ -43,11 +43,6 @@ if ! command -v docker >/dev/null; then
   curl -fsSL https://get.docker.com | sh >/dev/null
 fi
 systemctl enable --now docker >/dev/null
-# Keep Docker's logs small on a 25 GB disk.
-if [ ! -f /etc/docker/daemon.json ]; then
-  echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
-  systemctl restart docker
-fi
 say "Firewall: SSH, HTTP, HTTPS only"
 ufw allow OpenSSH >/dev/null && ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
@@ -73,7 +68,21 @@ else
   fi
 fi
 
-# ── 4. Settings (.env) ─────────────────────────────────────────────────────────────────────
+# ── 4. Read-only access to the images (one time) ────────────────────────────────────────────
+# GitHub Actions builds them (.github/workflows/wa-worker-images.yml); a new GHCR package is private.
+for image in asr-wa-worker asr-social-worker; do
+  if ! docker manifest inspect "ghcr.io/arhaans1/$image:latest" >/dev/null 2>&1 </dev/null; then
+    todo "ACTION 2: this server can't read ghcr.io/arhaans1/$image. Log it in once, with a token that can only read packages:
+  GitHub → your picture → Settings → Developer settings → Personal access tokens → Tokens (classic)
+  → Generate new token (classic) → tick only read:packages. Then, from your own computer:
+  ssh -t root@SERVER docker login ghcr.io -u arhaans1      # paste the token as the password
+  (Already logged in? Then the images don't exist yet: GitHub → Actions → WhatsApp worker images → Run workflow.)"
+    NEED_RERUN=1
+    break
+  fi
+done
+
+# ── 5. Settings (.env) ─────────────────────────────────────────────────────────────────────
 mkdir -p "$(dirname "$ENV_FILE")"
 if [ ! -f "$ENV_FILE" ]; then
   say "Creating $ENV_FILE with new secrets"
@@ -93,7 +102,7 @@ set_var() { if grep -qE "^$1=" "$ENV_FILE"; then sed -i "s|^$1=.*|$1=$2|" "$ENV_
 
 DB_PASS="$(get WA_DB_PASSWORD)"
 if [ -z "$(get APP_ENCRYPTION_KEY)" ]; then
-  todo "ACTION 2: put the app's encryption key in the worker's settings (same value as APP_ENCRYPTION_KEY in Vercel):
+  todo "ACTION 3: put the app's encryption key in the worker's settings (same value as APP_ENCRYPTION_KEY in Vercel):
   nano $ENV_FILE      # fill in the APP_ENCRYPTION_KEY= line"
   NEED_RERUN=1
 fi
@@ -110,7 +119,7 @@ if [ -z "$(get DATABASE_URL)" ]; then
     set_var DATABASE_URL "postgresql://wa_worker.$PROJECT_REF:$DB_PASS@$FOUND:6543/postgres"
     say "Database login works ($FOUND)"
   else
-    todo "ACTION 3: let the worker's database login in. In Supabase → SQL Editor, run this one line:
+    todo "ACTION 4: let the worker's database login in. In Supabase → SQL Editor, run this one line:
   ALTER ROLE wa_worker WITH LOGIN PASSWORD '$DB_PASS';"
     NEED_RERUN=1
   fi
@@ -121,22 +130,32 @@ if [ "${NEED_RERUN:-0}" = 1 ]; then
   exit 0
 fi
 
-# ── 5. DNS check, build and start ──────────────────────────────────────────────────────────
+# ── 6. DNS check, pull and start ──────────────────────────────────────────────────────────
 MY_IP="$(curl -fsS4 https://api.ipify.org || true)"
 DNS_IP="$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)"
 if [ -n "$MY_IP" ] && [ "$MY_IP" != "$DNS_IP" ]; then
   todo "Warning: $DOMAIN points to ${DNS_IP:-nothing}, but this server is $MY_IP. HTTPS needs the A record to point here."
 fi
 
-say "Building and starting the worker (first build takes a few minutes)"
+say "Pulling and starting the worker"
 # whatsmeow's SQLite store: the WhatsApp logins (the worker runs as uid 65532).
 mkdir -p /var/lib/asr-wa-worker/data && chown 65532:65532 /var/lib/asr-wa-worker/data && chmod 700 /var/lib/asr-wa-worker/data
 cd "$DIR/deploy/wa-worker"
-docker compose up -d --build --remove-orphans
+# Docker's own settings: live-restore, log rotation, a small build cache, a memory limit for dockerd.
+bash docker-config.sh </dev/null
+. ./images.sh
+pulled=0
+pull_images "$DIR" || pulled=$?
+if [ "$pulled" = 75 ]; then
+  todo "GitHub is still building the images (Actions → WhatsApp worker images). Run this again in a few minutes."
+  exit 1
+fi
+[ "$pulled" = 0 ] || exit "$pulled"
+docker compose up -d --remove-orphans </dev/null
 docker image prune -f >/dev/null
 
 say "Waiting for https://$DOMAIN/health"
-for i in $(seq 1 40); do
+for _ in $(seq 1 40); do
   if curl -fsS "https://$DOMAIN/health" >/dev/null 2>&1; then
     printf '\n\033[1;32mThe worker is up: https://%s/health\033[0m\n' "$DOMAIN"
     todo "LAST STEP: in Vercel (Settings → Environment Variables, Production), add as Sensitive:
