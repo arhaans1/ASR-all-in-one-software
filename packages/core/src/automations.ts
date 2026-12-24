@@ -1,3 +1,4 @@
+import { clientOriginsForRun, textOnClientDomain } from "./client-origin";
 import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -722,7 +723,7 @@ function zoneOrIndia(timeZone?: string): string {
 const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window", "manual_action"]);
 
 /** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
-async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false): Promise<"waiting" | "completed" | "failed"> {
+async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false, originsFor = clientOriginsForRun(run)): Promise<"waiting" | "completed" | "failed"> {
   // A funnel workflow's "stop when they pay" goal is also reached by a payment for the funnel's product made before this
   // run started (a buyer who registers again gets no "payment not finished" reminders): the run ends here, before any step.
   if (!testRun) {
@@ -741,7 +742,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   if (deps.now) ctx.now = deps.now();
   // {{trigger_link.<slug>}}: this contact's own tracked link (loaded only when a step uses one).
   const links = JSON.stringify(e.steps).includes("trigger_link.") ? await run((tx) => loadTriggerLinks(tx, e.sub_account_id)).catch(() => new Map<string, string>()) : new Map<string, string>();
-  const origin = appOrigin();
+  // The contact's links open on the client's own working domain, else the app's address; links to the team's side of the
+  // app ("Open the contact") always stay on the app's.
+  const origins = await originsFor(e.sub_account_id);
+  const origin = origins.links;
+  const onDomain = (t: string) => textOnClientDomain(t, origins, e.sub_account_id);
   // {{funnel.*}}: the settings of the funnel this workflow belongs to (and the contact's own room link).
   const loadFunnel = async () => {
     const [row] = await run((tx) => tx.execute<{ f: { name: string; settings: unknown; webinar_id: string | null; registration_id: string | null } | null }>(sql`select app.workflow_funnel(${e.id}) as f`));
@@ -757,7 +762,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));
   // {{funnel.watch_link}} (paid VSL): this contact's own signed link to the funnel's locked video.
   if (usesFunnel && JSON.stringify(e.steps).includes("funnel.watch_link")) {
-    await workflowWatchLink(run, e.id, origin)
+    await workflowWatchLink(run, e.id, appOrigin())
       .then((link) => ((ctx as Record<string, unknown>).funnel = { ...((ctx as Record<string, unknown>).funnel as Record<string, string> | undefined), watch_link: link }))
       .catch((error) => console.error("watch link", error));
   }
@@ -785,7 +790,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       const rows = await tx.execute<{ o: { product_id: string | null; product_name: string; amount: number; currency: string; coupon_code: string | null } | null }>(sql`select app.workflow_order(${e.id}) as o`);
       const id = rows[0]?.o?.product_id;
       // The checkout on the live domain of the funnel that sells the product (docs/FUNNELS.md "Checkout on your domain").
-      return [rows, id ? checkoutLinkOn(await productLiveHost(tx, e.sub_account_id, id), id) : ""] as const;
+      return [rows, id ? checkoutLinkOn(await productLiveHost(tx, e.sub_account_id, id), id, origin) : ""] as const;
     })
       .then(([[row], checkoutLink]) => {
         const o = row?.o;
@@ -887,7 +892,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).webhook_response = row?.v ?? {}))
       .catch((error) => console.error("webhook response merge fields", error));
   }
-  const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
+  const render = (t: string) => onDomain(renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx));
   const renderEscaped = (t: string, escape: (v: string) => string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx, escape);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
@@ -1241,7 +1246,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const local = { ...ctx, ...(fields.appointment ? { appointment: { ...((ctx as Record<string, unknown>).appointment as object | undefined), ...fields.appointment } } : {}), form: fields.form };
           const say = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), local);
           const lead = step.includeLead ? leadDetails(ctx.contact as Record<string, string>, about) : "";
-          const link = origin ? `\n\nOpen the contact: ${origin}/s/${e.sub_account_id}/contacts/${e.contact_id}` : "";
+          const app = appOrigin();
+          const link = app ? `\n\nOpen the contact: ${app}/s/${e.sub_account_id}/contacts/${e.contact_id}` : "";
           const subject = say(step.subject);
           const text = `${say(step.body)}${lead ? `\n\n${lead}` : ""}${link}`;
 
@@ -1711,7 +1717,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
               }
             : undefined;
           // Designed emails: merge tags filled per contact, text version stored on the message.
-          const design = step.type === "send_email" && step.design ? fillDesign(step.design, render) : undefined;
+          const design = step.type === "send_email" && step.design ? fillDesign(isHtmlDesign(step.design) ? { ...step.design, html: onDomain(step.design.html) } : step.design, render) : undefined;
           const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : design ? renderEmailText(design) : render((step as { body: string }).body);
           const limit = queueLimit(e.plan, channel);
           const messageId = await run(async (tx) => {
@@ -1733,7 +1739,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
                 : qrFrom !== "auto"
                   ? { channelId: qrFrom }
                   : undefined;
-          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin }, design } : {}), ...(qr ? { qr } : {}) };
+          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin, publicOrigin: origin }, design } : {}), ...(qr ? { qr } : {}) };
           const result = await run((tx) => deliverMessage(tx, q, deps));
           if (result === "failed") {
             kind = "send_failed";
@@ -1775,8 +1781,9 @@ export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 5
   const accounts = await accountMergeDetails(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
   const zones = new Map([...accounts].map(([id, a]) => [id, a.timezone]));
   for (const e of due) Object.assign(e, { location_phone: accounts.get(e.sub_account_id)?.phone, location_address: accounts.get(e.sub_account_id)?.address });
+  const originsFor = clientOriginsForRun(run);
   for (const e of due) {
-    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id), testIds.has(e.id)).catch((error) => {
+    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id), testIds.has(e.id), originsFor).catch((error) => {
       console.error("workflow run crashed", error);
       return "failed" as const;
     });

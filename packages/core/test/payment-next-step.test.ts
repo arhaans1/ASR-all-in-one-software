@@ -104,6 +104,14 @@ describe("on the funnel's live domain", () => {
     expect(await withUser(t.admin, { sub: stranger }, (tx) => funnelLiveHost(tx, funnelId))).toBeNull();
   });
 
+  it("a buyer who paid on the member portal's domain goes on to the page's own domain (a portal domain has no pages)", async () => {
+    const landing = await slugOf("sales");
+    const step = { subAccountId, contactId: null, tracking: {} } as Parameters<typeof nextStepUrl>[2];
+    const go = (requestDomain: string, requestDomainPages: boolean) => run((tx) => nextStepUrl(tx, `https://crm.example.test/p/${subAccountId}/${landing}`, step, { requestDomain, requestDomainPages }));
+    expect(await go("learn.example-coach.test", false)).toBe(`https://${HOST}/${landing}`);
+    expect(await go(HOST, true)).toBe(`https://${HOST}/${landing}`);
+  });
+
   it("publishing again moves the funnel's own checkout link there: the opt-in form and the offer_link custom value follow", async () => {
     await as((tx) => publishFunnel(tx, subAccountId, funnelId, { allowPlaceholders: true }));
     const f = await funnel();

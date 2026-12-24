@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Room } from "./room";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Webinar", robots: { index: false } };
+export const metadata = { title: { absolute: "Webinar" }, robots: { index: false } };
 
 export default async function RoomPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

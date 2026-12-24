@@ -1,4 +1,4 @@
-import { billingDocuments, contacts, invoices, orders, withService, withUser, type UserTx } from "@asr/db";
+import { billingDocuments, contacts, domains, invoices, orders, withService, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -197,5 +197,22 @@ describe("the gateway's own window", () => {
     const second = await open();
     expect(second).toMatchObject({ orderId: first.orderId, popup: { options: { order_id: "order_doc1" } } });
     expect(made).toBe(1);
+  });
+});
+
+// docs/FUNNELS.md "Links in messages on the client's domain".
+describe("on the client's own domain", () => {
+  it.each([["active", "https://www.own-site.test"], ["pending", ORIGIN]])("the paid invoice's email with the domain %s", async (status, origin) => {
+    await runDocumentEmails(service, { deps: { transport }, origin: ORIGIN }); // the ones waiting from the tests above
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.own-site.test", status });
+    const id = await as((tx) => createDocument(tx, scope(), { kind: "invoice", gstMode: "non_gst", contactId, lines, paymentLink: true }));
+    const link = await as((tx) => publishDocument(tx, subAccountId, id, ORIGIN));
+    expect(link.startsWith(`${origin}/doc/`)).toBe(true);
+    await service((tx) => startDocumentPayment(tx, tokenOf(link), ORIGIN, fakeRzp));
+    await service(async (tx) => confirmOrder(tx, (await orderOf(id))!.id, fakeRzp));
+    expect(await runDocumentEmails(service, { deps: { transport }, origin: ORIGIN })).toEqual({ due: 1, sent: 1 });
+    expect(String(mails.at(-1)!.text)).toContain(`${origin}/doc/`);
+    if (status === "active") expect(String(mails.at(-1)!.text)).not.toContain(ORIGIN);
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.own-site.test"));
   });
 });

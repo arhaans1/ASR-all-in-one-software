@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { subscriptionPaymentFailures, subscriptions, type UserTx } from "@asr/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { clientOriginsForRun } from "./client-origin";
 import { deliverMessage } from "./conversations";
 import type { EmailPresentation } from "./email-layout";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -108,12 +109,15 @@ export async function runPaymentFailureEmails(
   run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
   opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {},
 ) {
-  const origin = opts.origin ?? appOrigin();
-  if (!origin) return { due: 0, sent: 0 };
+  const appAddress = opts.origin ?? appOrigin();
+  if (!appAddress) return { due: 0, sent: 0 };
+  // Each account's links open on its own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run, appAddress);
   const due = await run((tx) => tx.execute<DuePaymentFailureEmail>(sql`select * from app.payment_failure_emails_due(${opts.limit ?? 25}::int)`));
   let sent = 0;
   for (const d of due) {
     try {
+      const origin = (await originsFor(d.sub_account_id)).links ?? appAddress;
       const email = paymentFailureEmail(d, retryLink(origin, d.subscription_id));
       const status = await run(async (tx) => {
         const [marked] = await tx.execute<{ ok: boolean }>(sql`select app.payment_failure_mark_emailed(${d.id}::uuid) as ok`);

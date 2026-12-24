@@ -4,7 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Unsubscribe", robots: { index: false } };
+export const metadata = { title: { absolute: "Unsubscribe" }, robots: { index: false } };
 
 /** Public unsubscribe page (link in every broadcast email). Asks once, then confirms. */
 export default async function UnsubscribePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ done?: string }> }) {

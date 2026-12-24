@@ -1,6 +1,8 @@
 import "server-only";
 import { purgeAccountPages } from "@/lib/public-cache";
 import {
+  clientOrigins,
+  clientPageUrl,
   AB_GOALS,
   abTestResults,
   abVerdict,
@@ -26,6 +28,7 @@ import {
   updatePageDetails,
   UserFacingError,
 } from "@asr/core";
+import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -39,7 +42,7 @@ const goalArg = z.enum(AB_GOALS.map((g) => g.key) as [string, ...string[]]);
  */
 export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
   const editor = (sub: string, id: string) => `${ctx.origin}/s/${sub}/pages/${id}`;
-  const live = (sub: string, slug: string) => `${ctx.origin}/p/${sub}/${slug}`;
+  const live = async (tx: UserTx, sub: string, slug: string) => clientPageUrl(await clientOrigins(tx, sub, { preferred: ctx.origin }), sub, slug);
   const account = async (sub: string | undefined) => {
     const a = await ctx.account(sub);
     requireModuleAccess(a, "funnels");
@@ -69,7 +72,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
         }
         await updatePageDetails(tx, sub, page_id, { title: title ?? page.title, slug: slug ?? page.slug });
         const s = slug ?? page.slug;
-        return { id: page_id, title: title ?? page.title, slug: s, liveUrl: page.publishedAt ? live(sub, s) : null, editorUrl: editor(sub, page_id) };
+        return { id: page_id, title: title ?? page.title, slug: s, liveUrl: page.publishedAt ? await live(tx, sub, s) : null, editorUrl: editor(sub, page_id) };
       }).then((r) => (purgeAccountPages(sub), r));
     },
   );
@@ -84,7 +87,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const copy = await duplicatePage(tx, a.scope, page_id);
         const page = await getPage(tx, sub, copy.id);
-        return { id: copy.id, title: page?.title, slug: copy.slug, editorUrl: editor(sub, copy.id), liveUrlOncePublished: live(sub, copy.slug) };
+        return { id: copy.id, title: page?.title, slug: copy.slug, editorUrl: editor(sub, copy.id), liveUrlOncePublished: await live(tx, sub, copy.slug) };
       });
     },
   );
@@ -193,7 +196,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const id = await duplicateForm(tx, a.scope, form_id);
         const f = await getForm(tx, sub, id);
-        return { id, name: f?.name, status: f?.status, editorUrl: `${ctx.origin}/s/${sub}/forms/${id}`, link: `${ctx.origin}/f/${id}` };
+        return { id, name: f?.name, status: f?.status, editorUrl: `${ctx.origin}/s/${sub}/forms/${id}`, link: `${(await clientOrigins(tx, sub, { preferred: ctx.origin })).links}/f/${id}` };
       });
     },
   );

@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listWebsites, oneByOne, pickedDates, siteDomains, unassignedPages, websiteStats, type DateRange, listDomainPageChoices } from "@asr/core";
+import { clientPageUrl, canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listWebsites, oneByOne, pickedDates, siteDomains, unassignedPages, websiteStats, type DateRange, listDomainPageChoices } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -6,7 +6,7 @@ import { DateRangePicker } from "@/components/date-range-picker";
 import { AiButton } from "@/components/ai-button";
 import { Badge, buttonClass, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigins } from "@/lib/audience-origin";
 import { aiEditHref } from "@/lib/ai-builder-links";
 import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -49,11 +49,11 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
   const domains = siteDomains(allDomains);
   if (!w) notFound();
   const edit = canManage(ctx.level);
-  const origin = await requestOrigin();
+  const origins = await audienceOrigins(subAccountId);
   const base = `/s/${subAccountId}`;
   const siteDomain = w.domainId ? (domains.find((d) => d.id === w.domainId) ?? null) : null;
   const onDomain = siteDomain?.status === "active";
-  const liveUrl = (p: { slug: string; isHome: boolean }) => (onDomain ? `https://${siteDomain!.hostname}/${p.isHome ? "" : p.slug}` : `${origin}/p/${subAccountId}/${p.slug}`);
+  const liveUrl = (p: { slug: string; isHome: boolean }) => (onDomain ? `https://${siteDomain!.hostname}/${p.isHome ? "" : p.slug}` : clientPageUrl(origins, subAccountId, p.slug));
   const home = w.pages.find((p) => p.isHome) ?? null;
   const pagesChanged = w.pages.filter((p) => p.status === "changed").length;
   // Say what's waiting: the menu and footer (published on the Navigation tab) or pages (each page's own Publish).

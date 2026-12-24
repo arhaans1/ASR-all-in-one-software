@@ -50,6 +50,7 @@ function setup(level = "admin", modules = ["payments", "funnels"]) {
   const ctx = {
     userId: "u",
     origin: "https://crm.example.test",
+    audience: async () => ({ links: "https://crm.example.test", pages: null, app: "https://crm.example.test", own: false }),
     // "user" marks steps run as the person (RLS), "service" the trusted server step.
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn("user"),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn("service"),

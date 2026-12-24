@@ -15,9 +15,10 @@ export function paymentOptionTools(tool: ToolFn, ctx: McpCtx) {
     requireModuleAccess(a, "payments", admin ? { admin: "Only admins can change products." } : undefined);
     return a;
   };
-  const preview = async (productId: string) => {
+  const preview = async (sub: string, productId: string) => {
+    const { links } = await ctx.audience(sub);
     const choices = await ctx.service((tx) => checkoutPaymentOptions(tx, productId, productId));
-    return choices.map((c) => ({ productId: c.productId, label: c.label, price: c.price, checkoutUrl: `${ctx.origin}/pay/${c.productId}${c.productId === productId ? "" : `?from=${productId}`}` }));
+    return choices.map((c) => ({ productId: c.productId, label: c.label, price: c.price, checkoutUrl: `${links}/pay/${c.productId}${c.productId === productId ? "" : `?from=${productId}`}` }));
   };
 
   tool(
@@ -28,7 +29,7 @@ export function paymentOptionTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const p = await ctx.as((tx) => getProduct(tx, a.scope.subAccountId, product_id));
       if (!p) throw new UserFacingError("No product with that id in this account.");
-      return { productId: p.id, saved: p.paymentOptions ?? null, choices: await preview(p.id) };
+      return { productId: p.id, saved: p.paymentOptions ?? null, choices: await preview(a.scope.subAccountId, p.id) };
     },
     { readOnly: true },
   );
@@ -47,7 +48,7 @@ export function paymentOptionTools(tool: ToolFn, ctx: McpCtx) {
       const saved = await ctx.as((tx) =>
         setPaymentOptions(tx, a.scope.subAccountId, product_id, options.length ? { label: label ?? "", options: options.map((o) => ({ productId: o.product_id, label: o.label ?? "" })) } : null),
       );
-      return { productId: product_id, saved, choices: saved ? await preview(product_id) : [], checkoutUrl: `${ctx.origin}/pay/${product_id}` };
+      return { productId: product_id, saved, choices: saved ? await preview(a.scope.subAccountId, product_id) : [], checkoutUrl: `${(await ctx.audience(a.scope.subAccountId)).links}/pay/${product_id}` };
     },
   );
 }

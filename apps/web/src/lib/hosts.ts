@@ -17,15 +17,17 @@ export function requestHost(headers: Headers) {
   return (headers.get("x-forwarded-host") ?? headers.get("host") ?? "").split(",")[0]!.trim().split(":")[0]!.toLowerCase();
 }
 
+type ClientDomain = { subAccountId: string; /** Whether its published pages open here at /<slug> (a member portal's domain shows the portal instead). */ pages: boolean };
+
 /**
  * The client account whose verified domain this host is (null on the app's own addresses and unknown hosts).
  * Cached briefly per instance: the domain list rarely changes. A lookup that fails isn't remembered.
  */
-const clientDomainCache = new Map<string, { subAccountId: string | null; expires: number }>();
-export async function clientDomainAccount(host: string): Promise<string | null> {
+const clientDomainCache = new Map<string, { domain: ClientDomain | null; expires: number }>();
+export async function clientDomain(host: string): Promise<ClientDomain | null> {
   if (isAppHost(host) || isPagesHost(host)) return null;
   const hit = clientDomainCache.get(host);
-  if (hit && hit.expires > Date.now()) return hit.subAccountId;
+  if (hit && hit.expires > Date.now()) return hit.domain;
   let site: Awaited<ReturnType<typeof resolveDomain>>;
   try {
     site = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host));
@@ -33,9 +35,13 @@ export async function clientDomainAccount(host: string): Promise<string | null> 
     return null;
   }
   if (clientDomainCache.size > 5000) clientDomainCache.clear();
-  clientDomainCache.set(host, { subAccountId: site?.subAccountId ?? null, expires: Date.now() + 60_000 });
-  return site?.subAccountId ?? null;
+  const domain = site ? { subAccountId: site.subAccountId, pages: site.purpose !== "portal" } : null;
+  clientDomainCache.set(host, { domain, expires: Date.now() + 60_000 });
+  return domain;
 }
+
+/** Just the account of `clientDomain`. */
+export const clientDomainAccount = async (host: string): Promise<string | null> => (await clientDomain(host))?.subAccountId ?? null;
 
 /**
  * A link to follow from a request: on a client's own domain, app links to that account's pages and to shared paths
@@ -43,7 +49,7 @@ export async function clientDomainAccount(host: string): Promise<string | null> 
  */
 export async function linkForRequest(url: string, headers: Headers): Promise<string> {
   const host = requestHost(headers);
-  const subAccountId = await clientDomainAccount(host);
-  if (!subAccountId) return url;
-  return linkOnClientDomain(url, { appOrigin: (process.env.APP_URL ?? "").trim().replace(/\/+$/, "") || null, domainOrigin: `https://${host}`, subAccountId });
+  const domain = await clientDomain(host);
+  if (!domain) return url;
+  return linkOnClientDomain(url, { appOrigin: (process.env.APP_URL ?? "").trim().replace(/\/+$/, "") || null, domainOrigin: `https://${host}`, subAccountId: domain.subAccountId, pages: domain.pages });
 }

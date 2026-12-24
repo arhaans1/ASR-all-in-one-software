@@ -401,8 +401,11 @@ export type QueuedMessage = {
   template?: { name: string; language: string; params: string[]; header?: string | null; urlButtons?: { index: number; param: string }[] };
   /** Email only: extra headers. */
   headers?: Record<string, string>;
-  /** Email only: marketing mail (broadcasts, automations) gets the unsubscribe footer and one-click headers. */
-  marketing?: { contactId: string; origin?: string | null };
+  /**
+   * Email only: marketing mail (broadcasts, automations) gets the unsubscribe footer and one-click headers. The links open on
+   * the account's own working domain (client-origin.ts); `origin` is preferred while it's one. `publicOrigin`: already looked up.
+   */
+  marketing?: { contactId: string; origin?: string | null; publicOrigin?: string | null };
   /** The files saved with the message (paths in Storage). The sender reads them before delivery: */
   attachments?: MessageAttachment[];
   /** Email: the files' bytes. */

@@ -804,7 +804,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         if (!s) throw new UserFacingError(`No step "${step}" in this funnel. Its steps: ${f.steps.map((x) => x.key).join(", ")}.`);
         if (!s.pageId) {
           const productId = f.assets.productId || f.settings.offerProductId;
-          if (s.kind === "checkout" && productId) return { kind: "checkout", step: s.key, url: `${ctx.origin}/pay/${productId}`, note: "The checkout is public: no preview link is needed." };
+          if (s.kind === "checkout" && productId) return { kind: "checkout", step: s.key, url: `${(await ctx.audience(sub)).links}/pay/${productId}`, note: "The checkout is public: no preview link is needed." };
           throw new UserFacingError("That step has no page to preview.");
         }
         pageId = s.pageId;

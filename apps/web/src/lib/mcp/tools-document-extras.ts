@@ -34,7 +34,8 @@ export function documentExtraTools(tool: ToolFn, ctx: McpCtx) {
     const d = await doc(sub, id);
     const rows = await ctx.as((tx) => listDocumentSigners(tx, d.id));
     const out = d.status !== "draft";
-    return rows.map((s) => ({ id: s.id, contactId: s.contactId, name: s.name, email: s.email, phone: s.phone, signedAt: s.signedAt, signedAs: s.signerName, link: out ? signerLink(ctx.origin, s.id) : null }));
+    const origin = (await ctx.audience(sub)).links ?? ctx.origin;
+    return rows.map((s) => ({ id: s.id, contactId: s.contactId, name: s.name, email: s.email, phone: s.phone, signedAt: s.signedAt, signedAs: s.signerName, link: out ? signerLink(origin, s.id) : null }));
   }
 
   tool(

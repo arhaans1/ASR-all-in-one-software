@@ -1,6 +1,6 @@
-import { withService, withUser, type UserTx } from "@asr/db";
+import { domains, withService, withUser, type UserTx } from "@asr/db";
 import { createHmac, randomBytes } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -253,5 +253,27 @@ describe("failed recurring payments", () => {
     expect(safePayUrl("https://rzp.io.evil.com/x")).toBeNull();
     expect(safePayUrl("http://rzp.io/i/abc")).toBeNull();
     expect(safePayUrl(null)).toBeNull();
+  });
+});
+
+// docs/FUNNELS.md "Links in messages on the client's domain".
+describe("on the client's own domain", () => {
+  const domain = (status: string) => t.admin.update(domains).set({ status }).where(eq(domains.hostname, "www.own-site.test"));
+  beforeAll(async () => {
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.own-site.test", status: "active" });
+  });
+  afterAll(async () => {
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.own-site.test"));
+  });
+
+  it.each([["active", "https://www.own-site.test"], ["pending", ORIGIN]])("the pay link with the domain %s", async (status, origin) => {
+    await domain(status);
+    const sub = await activeSubscription(`${status}@buyer.test`);
+    await runPaymentFailureEmails(service, { origin: ORIGIN, deps: { transport } }); // the ones waiting from the tests above
+    await fail(sub);
+    expect(await runPaymentFailureEmails(service, { origin: ORIGIN, deps: { transport } })).toEqual({ due: 1, sent: 1 });
+    const mail = mails.at(-1)!;
+    expect(`${mail.text} ${mail.html}`).toContain(`${origin}/pay/retry/${retryToken(sub.ourId)}`);
+    if (status === "active") expect(`${mail.text} ${mail.html}`).not.toContain(ORIGIN);
   });
 });

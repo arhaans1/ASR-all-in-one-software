@@ -1,6 +1,6 @@
-import { withService, withUser, type UserTx } from "@asr/db";
+import { domains, withService, withUser, type UserTx } from "@asr/db";
 import { randomBytes, randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -170,5 +170,29 @@ describe("invoice and credit note emails", () => {
     expect(n.subject).toBe("Credit note FIT/CN2627/0001 from Fit Life");
     expect(n.body).toContain("Hi Asha,");
     expect(n.body).toContain("credit note FIT/CN2627/0001 against invoice FIT/2026-27/0007:\nhttps://x.test/credit-note/abc");
+  });
+});
+
+// docs/FUNNELS.md "Links in messages on the client's domain".
+describe("on the client's own domain", () => {
+  const domain = (status: string) => t.admin.update(domains).set({ status }).where(eq(domains.hostname, "www.own-site.test"));
+  beforeAll(async () => {
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.own-site.test", status: "active" });
+  });
+  afterAll(async () => {
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.own-site.test"));
+  });
+
+  it.each([["active", "https://www.own-site.test"], ["pending", ORIGIN]])("GST invoice and credit note links with the domain %s", async (status, origin) => {
+    await domain(status);
+    await runInvoiceEmails(service, { deps, origin: ORIGIN });
+    const orderId = await buy(`${status}@buyer.test`);
+    expect(await runInvoiceEmails(service, { deps, origin: ORIGIN })).toEqual({ due: 1, sent: 1 });
+    expect(String(mails.at(-1)!.text)).toContain(`${origin}/invoice/`);
+    const refundId = await as((tx) => requestRefund(tx, scope(), orderId, { amount: 500, reason: "Moved", revokeAccess: false }));
+    await processRefund(service, refundId, rzp);
+    expect(await runInvoiceEmails(service, { deps, origin: ORIGIN })).toEqual({ due: 1, sent: 1 });
+    expect(String(mails.at(-1)!.text)).toContain(`${origin}/credit-note/`);
+    if (status === "active") expect(String(mails.at(-1)!.text)).not.toContain(ORIGIN);
   });
 });

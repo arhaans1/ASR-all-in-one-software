@@ -9,7 +9,7 @@ import { PayButton } from "./pay-button";
 import { RespondForm } from "./respond-form";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Document", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Document" }, robots: { index: false, follow: false } };
 
 /**
  * The client's copy of a proposal, estimate, contract or invoice (docs/DOCUMENTS.md), from the signed link the team

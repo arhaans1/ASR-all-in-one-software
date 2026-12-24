@@ -310,6 +310,8 @@ For a root domain like yourclinic.com, www.yourclinic.com is handled for you: it
 
 Statuses: **Waiting for DNS**, **Issuing SSL certificate** (DNS is verified; wait a few minutes), **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
 
+Once a domain is **Connected**, the links your contacts get also open on it: unsubscribe, booking and reschedule, webinar, checkout, invoice, document and review links. Until then, or if it shows **Problem**, they use the app's own address. Links you already sent there keep working. If you **Remove** a domain, links already sent on it stop working.
+
 A domain marked **Member portal** opens your courses and community instead of pages. It's set up under **Courses & Community → Domain** (see [Courses](/help/courses)).
 
 ### Redirects and SEO

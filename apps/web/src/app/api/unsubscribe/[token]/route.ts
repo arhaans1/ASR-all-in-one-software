@@ -1,6 +1,5 @@
 import { unsubscribe, verifyUnsubscribeToken } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +11,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   return new Response("You're unsubscribed.", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 
-/** Opened in a browser instead: the normal page (asks once). */
-export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
+/** Opened in a browser instead: the normal page (asks once), on the address it was opened on (a client's domain, say). */
+export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return NextResponse.redirect(new URL(`/u/${token}`, request.url), 303);
+  return new Response(null, { status: 303, headers: { location: `/u/${encodeURIComponent(token)}` } });
 }

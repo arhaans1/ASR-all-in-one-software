@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Reviews", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Reviews" }, robots: { index: false, follow: false } };
 
 const monthName = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);

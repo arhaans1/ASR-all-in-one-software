@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  clientOrigins,
   addCalendarBlock,
   calendarZoomHosts,
   deleteCalendarBlock,
@@ -135,13 +136,13 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
     const c = await getCalendar(tx, sub, calendarId);
     if (!c) throw new UserFacingError("No calendar with that id in this client account.");
     const team = await listCalendarMembers(tx, calendarId);
-    const bookingUrl = `${ctx.origin}/book/${c.id}`;
+    const bookingUrl = `${(await clientOrigins(tx, sub, { preferred: ctx.origin })).links}/book/${c.id}`;
     return {
       id: c.id,
       name: c.name,
       status: c.status,
       bookingUrl,
-      embedCode: `<iframe src="${bookingUrl}?embed=1" style="width:100%;min-height:640px;border:0" title="${c.name.replace(/"/g, "&quot;")}"></iframe>`,
+      embedCode: `<iframe src="${ctx.origin}/book/${c.id}?embed=1" style="width:100%;min-height:640px;border:0" title="${c.name.replace(/"/g, "&quot;")}"></iframe>`,
       settingsUrl: `${ctx.origin}/s/${sub}/calendars/${c.id}`,
       description: c.description,
       durationMinutes: c.durationMinutes,
@@ -340,13 +341,13 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   // ── Booking menus (docs/CALENDARS.md "Booking menus") ──
-  const menuOut = (sub: string, m: { id: string; name: string; description: string | null; calendarIds: string[]; status: string }) => ({
+  const menuOut = (sub: string, links: string | null, m: { id: string; name: string; description: string | null; calendarIds: string[]; status: string }) => ({
     id: m.id,
     name: m.name,
     description: m.description,
     calendar_ids: m.calendarIds,
     status: m.status,
-    url: `${ctx.origin}/book/menu/${m.id}`,
+    url: `${links}/book/menu/${m.id}`,
     embed_code: `<iframe src="${ctx.origin}/book/menu/${m.id}?embed=1" style="width:100%;min-height:640px;border:0" title="${m.name.replace(/"/g, "&quot;")}"></iframe>`,
     settings_url: `${ctx.origin}/s/${sub}/calendars?tab=calendars`,
   });
@@ -359,7 +360,8 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "calendars");
       const sub = a.scope.subAccountId;
-      return { menus: (await ctx.as((tx) => listBookingMenus(tx, sub))).map((m) => menuOut(sub, m)) };
+      const { links } = await ctx.audience(sub);
+      return { menus: (await ctx.as((tx) => listBookingMenus(tx, sub))).map((m) => menuOut(sub, links, m)) };
     },
     { readOnly: true },
   );
@@ -380,7 +382,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const id = await saveBookingMenu(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { name, description: description ?? null, calendarIds: calendar_ids, status }, menu_id);
-        return menuOut(sub, (await getBookingMenu(tx, sub, id))!);
+        return menuOut(sub, (await clientOrigins(tx, sub, { preferred: ctx.origin })).links, (await getBookingMenu(tx, sub, id))!);
       });
     },
   );

@@ -8,7 +8,7 @@ import { JoinGroup } from "../../_ui/join";
 import { requirePortal } from "../../_ui/load";
 import { fromPrice } from "../../_ui/locked";
 import { UpgradePage } from "../../_ui/upgrade-page";
-import { appUrl } from "@/lib/app-url";
+import { requestOrigin } from "@/lib/actions";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
@@ -104,7 +104,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
               ) : join && !join.removed ? (
                 <JoinGroup sub={sub} communityId={selected.id} info={join} words={words} />
               ) : upgrade ? (
-                <UpgradePage page={upgrade} base={base} from={href(selected.id)} bookingOrigin={await appUrl()} business={home.business_name} />
+                <UpgradePage page={upgrade} base={base} from={href(selected.id)} bookingOrigin={await requestOrigin()} business={home.business_name} />
               ) : null}
             </>
           ) : (

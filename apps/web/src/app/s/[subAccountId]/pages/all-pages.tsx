@@ -38,13 +38,14 @@ type Group = { key: string; kind: "funnel" | "website" | "none"; name: string; h
 export function AllPages({
   subAccountId,
   pages,
-  origin,
+  pageOrigin,
   edit = false,
   sites = [],
 }: {
   subAccountId: string;
   pages: ListedPage[];
-  origin: string;
+  /** The address before a page's own: https://<the client's domain>/, else the app's /p/<account>/. */
+  pageOrigin: string;
   /** Tick pages to add them to a website or publish them (people who can change pages). */
   edit?: boolean;
   sites?: { id: string; name: string }[];
@@ -217,7 +218,7 @@ export function AllPages({
                   <td className={`${table.td} text-right`}>
                     {p.publishedAt ? (
                       <span className="inline-flex items-center gap-3 text-sm">
-                        <QrButton url={`${origin}/p/${subAccountId}/${p.slug}`} name={p.title} iconOnly />
+                        <QrButton url={`${pageOrigin}${p.slug}`} name={p.title} iconOnly />
                         <a href={`/p/${subAccountId}/${p.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
                           View <ExternalLink className="size-3.5" />
                         </a>

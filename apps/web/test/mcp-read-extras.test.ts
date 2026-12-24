@@ -39,6 +39,7 @@ function setup() {
   const ctx = {
     userId: U1,
     origin: "https://crm.example.test",
+    audience: async () => ({ links: "https://crm.example.test", pages: null, app: "https://crm.example.test", own: false }),
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({ level: "member", modules, features: {}, permissions, scope: { agencyId: AG, subAccountId: SUB, userId: U1 } }),
   };

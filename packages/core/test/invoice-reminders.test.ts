@@ -1,4 +1,4 @@
-import { billingDocumentReminders, billingDocuments, subAccounts, withService, withUser, type UserTx } from "@asr/db";
+import { billingDocumentReminders, billingDocuments, domains, subAccounts, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -176,5 +176,27 @@ describe("invoice payment reminders", () => {
     const denied = (q: ReturnType<typeof sql>) => as((tx) => tx.execute(q)).then(() => "allowed", (e: { cause?: { code?: string }; code?: string }) => e.cause?.code ?? e.code);
     expect(await denied(sql`select * from app.document_reminders_due(5)`)).toBe("42501");
     expect(await denied(sql`select app.document_reminder_claim(gen_random_uuid(), current_date, 0, 1)`)).toBe("42501");
+  });
+});
+
+// docs/FUNNELS.md "Links in messages on the client's domain".
+describe("on the client's own domain", () => {
+  const domain = (status: string) => t.admin.update(domains).set({ status }).where(eq(domains.hostname, "www.own-site.test"));
+  beforeAll(async () => {
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.own-site.test", status: "active" });
+  });
+  afterAll(async () => {
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.own-site.test"));
+  });
+
+  it.each([["active", "https://www.own-site.test"], ["pending", ORIGIN]])("the reminder's invoice link with the domain %s", async (status, origin) => {
+    await clear();
+    await domain(status);
+    await as((tx) => saveBillingSettings(tx, { agencyId, subAccountId }, { remindersEnabled: true, reminderDays: [0] }));
+    await invoice(0);
+    expect(await run()).toEqual({ due: 1, sent: 1 });
+    expect(String(mails.at(-1)!.text)).toContain(`${origin}/doc/`);
+    if (status === "active") expect(String(mails.at(-1)!.text)).not.toContain(ORIGIN);
+    await clear();
   });
 });
