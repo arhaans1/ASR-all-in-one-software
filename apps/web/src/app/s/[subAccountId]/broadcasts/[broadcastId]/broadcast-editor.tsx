@@ -4,6 +4,7 @@ import { Check, FlaskConical, Loader2, Send, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import type { TemplateChoice } from "@asr/core";
 import { Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
@@ -203,6 +204,7 @@ export function BroadcastEditor({
             ) : (
               <>
                 <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>
+                <LibraryLinkPicker target={() => document.getElementById("body")} ariaLabel="Insert a link to a Library file" />
                 <p className="text-xs text-muted">Merge tags: {"{{contact.first_name | there}}"}, {"{{contact.name}}"}, {"{{location.name}}"}, {"{{custom_values.…}}"}</p>
               </>
             )}
@@ -221,7 +223,7 @@ export function BroadcastEditor({
                 <>
                   <div><Label htmlFor="ab-subj">Subject B</Label><Input id="ab-subj" value={b.abTest.subject} onChange={(e) => set({ abTest: { ...b.abTest!, subject: e.target.value } })} placeholder="Last chance: Diwali smiles, {{contact.first_name | friend}}" /></div>
                   {b.design ? null : (
-                    <div><Label htmlFor="ab-body" hint="optional">Message B</Label><Textarea id="ab-body" rows={6} value={b.abTest.body} onChange={(e) => set({ abTest: { ...b.abTest!, body: e.target.value } })} placeholder="Leave empty to send the same message with both subjects." /></div>
+                    <div><Label htmlFor="ab-body" hint="optional">Message B</Label><Textarea id="ab-body" rows={6} value={b.abTest.body} onChange={(e) => set({ abTest: { ...b.abTest!, body: e.target.value } })} placeholder="Leave empty to send the same message with both subjects." /><LibraryLinkPicker className="mt-2" target={() => document.getElementById("ab-body")} ariaLabel="Insert a link to a Library file in message B" /></div>
                   )}
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div>

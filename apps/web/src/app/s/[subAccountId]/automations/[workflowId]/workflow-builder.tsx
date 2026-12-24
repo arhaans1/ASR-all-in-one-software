@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus, Trash2, Zap } f
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -1189,6 +1190,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               <div><Label htmlFor={f("body")}>Email</Label><Textarea id={f("body")} rows={6} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
               <div className="flex flex-wrap gap-2">
                 <InsertFieldMenu groups={mergeFields} disabled={disabled} target={() => (lastText.current?.isConnected ? lastText.current : (document.getElementById(f("body")) as HTMLTextAreaElement | null))} />
+                <LibraryLinkPicker disabled={disabled} target={() => document.getElementById(f("body"))} ariaLabel="Insert a link to a Library file" />
                 <EmailDesignDialog subAccountId={options.subAccountId} step={s} fields={mergeFields} disabled={disabled} onChange={onChange} />
               </div>
             </>
@@ -1251,6 +1253,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
                 <Label htmlFor={f("body")} hint="merge fields like {{contact.first_name}}">Message</Label>
                 <Textarea id={f("body")} rows={4} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
               </div>
+              <LibraryLinkPicker disabled={disabled} target={() => document.getElementById(f("body"))} ariaLabel="Insert a link to a Library file" />
               {s.channel === "qr" ? (
                 <p className="text-xs text-muted">Sent from a WhatsApp number linked by QR under Conversations → Channels (if that number is down, the default number sends it). No 24-hour limit, but keep it to messages people expect: WhatsApp can restrict numbers that send unsolicited messages.</p>
               ) : (
@@ -2119,6 +2122,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
         <div className={box}>
           <Label htmlFor={f("body")} hint="merge fields work">{s.type === "social_reply_comment" ? "Reply" : "Message"}</Label>
           <Textarea id={f("body")} rows={3} maxLength={max} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
+          <LibraryLinkPicker disabled={disabled} target={() => document.getElementById(f("body"))} ariaLabel="Insert a link to a Library file" />
           <p className="text-xs text-muted">
             {s.type === "social_reply_comment"
               ? "Posted publicly under the comment that started this run (Facebook / Instagram comment triggers only)."
@@ -2309,6 +2313,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           {(s.channel ?? "email") !== "email" ? <p className="text-xs text-muted">WhatsApp to team members isn&apos;t available yet: for now only the email goes out, and the run&apos;s log says so.</p> : null}
           <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
           <div><Label htmlFor={f("body")}>Message</Label><Textarea id={f("body")} rows={3} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
+          <LibraryLinkPicker disabled={disabled} target={() => document.getElementById(f("body"))} ariaLabel="Insert a link to a Library file" />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={s.includeLead ?? false} disabled={disabled} onChange={(e) => onChange({ includeLead: e.target.checked })} />
             Include the lead&apos;s details (name, email, phone, their latest form answers and the appointment)

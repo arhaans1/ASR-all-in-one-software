@@ -386,7 +386,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_full_days", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_booking_menu", "get_public_calendar", "get_public_form",
-      "get_published_page", "library_short_link", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "library_public_file", "library_short_link", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -3808,6 +3808,52 @@ describe("media library (AI generators PR C)", () => {
     expect(await open("a2345678")).toEqual([]);
     await t.admin.execute(sql`update public.agencies set deleted_at = null where id = ${ids.agencyA}`);
     expect(await open("a2345678")).toEqual([`${ids.subA1}/docs/prices.pdf`]);
+  });
+
+  it("public links: turned on and off by people who may add files; signed out only while on; a new version keeps the link", async () => {
+    const { mediaAssets, mediaShortLinks } = await import("../src/schema");
+    const add = async (name: string, extra: Record<string, unknown> = {}) =>
+      (await t.admin.insert(mediaAssets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name, bucket: "library", path: `${ids.subA1}/docs/${name}`, mime: "application/pdf", sizeBytes: 10, ...extra }).returning({ id: mediaAssets.id }))[0]!.id;
+    const id = await add("offer.pdf");
+    const [made] = await as(ids.ownerA, (tx) => tx.insert(mediaShortLinks).values({ mediaAssetId: id, agencyId: ids.agencyA, subAccountId: ids.subA1, createdBy: ids.ownerA }).returning());
+    expect(made).toMatchObject({ code: null, enabled: true });
+    const token = made!.token;
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    const open = (key: string) => withAnon(t.admin, (tx) => tx.execute<{ path: string; size_bytes: string }>(sql`select * from app.library_public_file(${key})`)).then((r) => r.map((x) => x.path));
+    expect(await open(token)).toEqual([`${ids.subA1}/docs/offer.pdf`]);
+    for (const bad of [token.toUpperCase(), token.slice(1), "", id, "%"]) expect(await open(bad)).toEqual([]);
+
+    const turn = (userId: string, on: boolean) => as(userId, (tx) => tx.update(mediaShortLinks).set({ enabled: on }).where(eq(mediaShortLinks.mediaAssetId, id)).returning({ on: mediaShortLinks.enabled }));
+    // Another agency's owner, and someone with Contacts only, change nothing.
+    expect(await turn(ids.ownerB, false)).toEqual([]);
+    expect(await turn(ids.clientUser, false)).toEqual([]);
+    expect(await open(token)).toHaveLength(1);
+    expect(await turn(ids.ownerA, false)).toEqual([{ on: false }]);
+    expect(await open(token)).toEqual([]);
+    expect(await turn(ids.ownerA, true)).toEqual([{ on: true }]);
+    expect(await open(token)).toHaveLength(1);
+    // The token can't be chosen again, and the link can't be pointed at another file.
+    const other = await add("other.pdf");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(mediaShortLinks).set({ token: "0".repeat(32) }).where(eq(mediaShortLinks.mediaAssetId, id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(mediaShortLinks).set({ mediaAssetId: other }).where(eq(mediaShortLinks.mediaAssetId, id))))).toBe("42501");
+
+    // A new version: the same link, the older contents under Archived.
+    const newer = await add("offer-v2.pdf", { sizeBytes: 20 });
+    const replace = (userId: string, a: string, b: string) => as(userId, (tx) => tx.execute(sql`select app.library_replace_file(${a}::uuid, ${b}::uuid)`));
+    expect(await pgError(replace(ids.ownerB, id, newer))).toBe("42501");
+    expect(await pgError(replace(ids.clientUser, id, newer))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.library_replace_file(${id}::uuid, ${newer}::uuid)`)))).toBe("42501");
+    expect(await pgError(replace(ids.ownerA, id, id))).toBe("22023");
+    const image = await add("pic.png", { bucket: "media", mime: "image/png" });
+    expect(await pgError(replace(ids.ownerA, id, image))).toBe("22023");
+    const elsewhere = await add("elsewhere.pdf", { subAccountId: ids.subA2, path: `${ids.subA2}/docs/elsewhere.pdf` });
+    expect(await pgError(replace(ids.ownerA, id, elsewhere))).toBe("42501");
+    await replace(ids.ownerA, id, newer);
+    expect(await open(token)).toEqual([`${ids.subA1}/docs/offer-v2.pdf`]);
+    const rows = await t.admin.select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, size: mediaAssets.sizeBytes, gone: mediaAssets.deletedAt }).from(mediaAssets).where(inArray(mediaAssets.id, [id, newer]));
+    expect(rows.find((r) => r.id === id)).toMatchObject({ name: "offer.pdf", size: 20, gone: null });
+    expect(rows.find((r) => r.id === newer)).toMatchObject({ name: "offer.pdf", path: `${ids.subA1}/docs/offer.pdf`, size: 10, gone: expect.any(Date) });
+    expect(await pgError(replace(ids.ownerA, id, newer))).toBe("22023"); // archived now
   });
 });
 

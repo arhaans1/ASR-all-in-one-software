@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy, History, MousePointerClick, Sparkles, Type, Undo2 } from "lucide-react";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -291,6 +292,7 @@ export function HtmlPageEditor({
         <Button size="sm" variant={aiOpen ? "primary" : "secondary"} aria-pressed={aiOpen} onClick={() => setAiOpen((o) => !o)} title="Ask AI to change this page">
           <Sparkles /> Ask AI
         </Button>
+        {view !== "preview" ? <LibraryLinkPicker target={() => code.current} ariaLabel="Insert a link to a Library file in the code" /> : null}
         {undo.length ? (
           <Button size="sm" variant="ghost" onClick={undoEdit}>
             <Undo2 /> Undo preview edit

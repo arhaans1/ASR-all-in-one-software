@@ -5,14 +5,10 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   createAgency,
   createSubAccount,
-  findShortLinkFile,
+  findPublicFile,
   libraryShortCode,
-  mediaFileUrl,
   newShortCode,
   SHORT_CODE,
-  SHORT_LINK_SIGNED_SECONDS,
-  shortLinkTarget,
-  type ShortLinkFile,
 } from "../src";
 
 let t: TestDb;
@@ -24,7 +20,7 @@ let otherSub: string;
 const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
 const anon = <T>(fn: (tx: UserTx) => Promise<T>) => withAnon(t.admin, fn);
 
-async function file(sub: string, name: string, kind: "image" | "pdf" = "pdf") {
+async function file(sub: string, name: string, kind: "image" | "pdf" = "image") {
   const [row] = await t.admin
     .insert(mediaAssets)
     .values({
@@ -68,7 +64,7 @@ describe("short codes", () => {
 
 describe("a file's short link", () => {
   it("is made once by someone who can read the file and reused after that", async () => {
-    const id = await file(subAccountId, "brochure.pdf");
+    const id = await file(subAccountId, "brochure.png");
     const code = await as(owner, (tx) => libraryShortCode(tx, subAccountId, id, owner));
     expect(code).toMatch(SHORT_CODE);
     expect(await as(owner, (tx) => libraryShortCode(tx, subAccountId, id, owner))).toBe(code);
@@ -78,64 +74,52 @@ describe("a file's short link", () => {
   });
 
   it("tries another code when one is taken", async () => {
-    const first = await file(subAccountId, "one.pdf");
-    const second = await file(subAccountId, "two.pdf");
+    const first = await file(subAccountId, "one.png");
+    const second = await file(subAccountId, "two.png");
     await as(owner, (tx) => libraryShortCode(tx, subAccountId, first, owner, () => "taken234"));
     const tries = ["taken234", "taken234", "fresh567"];
     expect(await as(owner, (tx) => libraryShortCode(tx, subAccountId, second, owner, () => tries.shift()!))).toBe("fresh567");
   });
 
   it("isn't made for a file in another account, someone else's file or an archived file", async () => {
-    const id = await file(subAccountId, "private.pdf");
+    const id = await file(subAccountId, "private.png");
     expect(await as(owner, (tx) => libraryShortCode(tx, otherSub, id, owner))).toBeNull();
     expect(await as(outsider, (tx) => libraryShortCode(tx, subAccountId, id, outsider))).toBeNull();
-    const archived = await file(subAccountId, "old.pdf");
+    const archived = await file(subAccountId, "old.png");
     await t.admin.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, archived));
     expect(await as(owner, (tx) => libraryShortCode(tx, subAccountId, archived, owner))).toBeNull();
     expect(await t.admin.select().from(mediaShortLinks).where(eq(mediaShortLinks.mediaAssetId, id))).toEqual([]);
   });
 });
 
+describe("a private document", () => {
+  it("has no short link: it's shared with its public link", async () => {
+    const id = await file(subAccountId, "contract.pdf", "pdf");
+    await expect(as(owner, (tx) => libraryShortCode(tx, subAccountId, id, owner))).rejects.toThrow("Turn on its public link");
+    expect(await t.admin.select().from(mediaShortLinks).where(eq(mediaShortLinks.mediaAssetId, id))).toEqual([]);
+  });
+});
+
 describe("opening a short link (signed out)", () => {
   it("finds the live file, and nothing once it's archived or its account is", async () => {
-    const id = await file(subAccountId, "menu.pdf");
+    const id = await file(subAccountId, "menu.png");
     const code = (await as(owner, (tx) => libraryShortCode(tx, subAccountId, id, owner)))!;
-    expect(await anon((tx) => findShortLinkFile(tx, code))).toEqual({ bucket: "library", storage: "supabase", path: `${subAccountId}/docs/menu.pdf`, mime: "application/pdf", name: "menu.pdf" });
-    expect(await anon((tx) => findShortLinkFile(tx, "zzzzzzzz"))).toBeNull();
-    expect(await anon((tx) => findShortLinkFile(tx, "../x"))).toBeNull();
-    expect(await anon((tx) => findShortLinkFile(tx, code.toUpperCase()))).toBeNull();
+    expect(await anon((tx) => findPublicFile(tx, code))).toEqual({ bucket: "media", storage: "supabase", path: `${subAccountId}/other/menu.png`, mime: "image/png", name: "menu.png", sizeBytes: 10 });
+    expect(await anon((tx) => findPublicFile(tx, "zzzzzzzz"))).toBeNull();
+    expect(await anon((tx) => findPublicFile(tx, "../x"))).toBeNull();
+    expect(await anon((tx) => findPublicFile(tx, code.toUpperCase()))).toBeNull();
     // Signed out, the table itself stays closed.
     expect(await anon((tx) => tx.execute(sql`select * from public.media_short_links`)).catch(() => "denied")).toBe("denied");
 
     await t.admin.execute(sql`update public.sub_accounts set deleted_at = now() where id = ${subAccountId}`);
-    expect(await anon((tx) => findShortLinkFile(tx, code))).toBeNull();
+    expect(await anon((tx) => findPublicFile(tx, code))).toBeNull();
     await t.admin.execute(sql`update public.sub_accounts set deleted_at = null where id = ${subAccountId}`);
-    expect(await anon((tx) => findShortLinkFile(tx, code))).not.toBeNull();
+    expect(await anon((tx) => findPublicFile(tx, code))).not.toBeNull();
 
     await t.admin.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, id));
-    expect(await anon((tx) => findShortLinkFile(tx, code))).toBeNull();
+    expect(await anon((tx) => findPublicFile(tx, code))).toBeNull();
     // Restored: the same link works again.
     await t.admin.update(mediaAssets).set({ deletedAt: null }).where(eq(mediaAssets.id, id));
-    expect(await anon((tx) => findShortLinkFile(tx, code))).not.toBeNull();
-  });
-
-  it("goes to an image's public address, or to a fresh signed link for a document", async () => {
-    const image: ShortLinkFile = { bucket: "media", storage: "supabase", path: `${subAccountId}/other/logo.png`, mime: "image/png", name: "logo.png" };
-    const calls: [string, string, number][] = [];
-    const store = (kind: "library", storage: "supabase" | "r2") => ({
-      signedUrl: async (path: string, seconds: number) => {
-        calls.push([`${kind}:${storage}`, path, seconds]);
-        return `https://files.example/${path}?token=${calls.length}`;
-      },
-    });
-    expect(await shortLinkTarget(image, store)).toBe(mediaFileUrl({ path: image.path, storage: "supabase" }));
-    expect(calls).toEqual([]);
-    const doc: ShortLinkFile = { bucket: "library", storage: "r2", path: `${subAccountId}/docs/a.pdf`, mime: "application/pdf", name: "a.pdf" };
-    expect(await shortLinkTarget(doc, store)).toBe(`https://files.example/${doc.path}?token=1`);
-    expect(await shortLinkTarget(doc, store)).toBe(`https://files.example/${doc.path}?token=2`);
-    expect(calls).toEqual([
-      ["library:r2", doc.path, SHORT_LINK_SIGNED_SECONDS],
-      ["library:r2", doc.path, SHORT_LINK_SIGNED_SECONDS],
-    ]);
+    expect(await anon((tx) => findPublicFile(tx, code))).not.toBeNull();
   });
 });

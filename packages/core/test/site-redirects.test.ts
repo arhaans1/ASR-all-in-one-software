@@ -51,9 +51,13 @@ describe("site redirects: helpers", () => {
   });
 
   it("builds robots.txt and sitemap.xml", () => {
-    expect(robotsTxt(null, "a.example.com")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://a.example.com/sitemap.xml\n");
-    expect(robotsTxt({ robots: "User-agent: *\nDisallow: /thanks" }, "a.example.com")).toBe("User-agent: *\nDisallow: /thanks\n\nSitemap: https://a.example.com/sitemap.xml\n");
-    expect(robotsTxt({ robots: "User-agent: *\nSitemap: https://x.example/s.xml" }, "a.example.com")).toBe("User-agent: *\nSitemap: https://x.example/s.xml\n");
+    expect(robotsTxt(null, "a.example.com")).toBe("User-agent: *\nAllow: /\nDisallow: /files/\n\nSitemap: https://a.example.com/sitemap.xml\n");
+    expect(robotsTxt({ robots: "User-agent: *\nDisallow: /thanks" }, "a.example.com")).toBe("User-agent: *\nDisallow: /files/\nDisallow: /thanks\n\nSitemap: https://a.example.com/sitemap.xml\n");
+    expect(robotsTxt({ robots: "User-agent: *\nSitemap: https://x.example/s.xml" }, "a.example.com")).toBe("User-agent: *\nDisallow: /files/\nSitemap: https://x.example/s.xml\n");
+    // Library files' public links are closed to every crawler: each named group, and everyone else.
+    expect(robotsTxt({ robots: "User-agent: Googlebot\n# and\nuser-agent: Bingbot\nAllow: /" }, "a.example.com")).toBe(
+      "User-agent: Googlebot\n# and\nuser-agent: Bingbot\nDisallow: /files/\nAllow: /\n\nUser-agent: *\nDisallow: /files/\n\nSitemap: https://a.example.com/sitemap.xml\n",
+    );
     const xml = sitemapXml({ robots: null, home: "home", pages: [{ slug: "about", updatedAt: "2026-11-02T10:00:00Z" }, { slug: "home", updatedAt: "2026-11-01T00:00:00Z" }, { slug: "x&y", updatedAt: null }] }, "a.example.com");
     expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
     expect(xml.indexOf("<loc>https://a.example.com/</loc><lastmod>2026-11-01T00:00:00.000Z</lastmod>")).toBeGreaterThan(0);

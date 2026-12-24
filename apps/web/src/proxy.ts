@@ -48,6 +48,7 @@ const OPEN_PATHS = new Set([
   "/api/social/meta/deauthorize",
   // Public files and pages.
   "/api/geo",
+  "/robots.txt",
   "/forms.js",
   "/booking.js",
   "/chat.js",
@@ -245,7 +246,7 @@ const NOT_A_PAGE = /(^|\/)\.[^/]|\.(?:js|mjs|css|map|php\d?|aspx?|jsp|cgi|env|in
  */
 function portalRewrite(request: NextRequest, subAccountId: string, portalId: string) {
   const p = request.nextUrl.pathname;
-  if (p.startsWith("/api/") || p.startsWith("/_next/")) return null;
+  if (p.startsWith("/api/") || p.startsWith("/_next/") || p === "/robots.txt") return null;
   const url = request.nextUrl.clone();
   const rest = p.replace(/\/+$/, "");
   url.pathname = rest === "" || rest === "/login" ? `/learn/${subAccountId}` : `/learn/${subAccountId}${rest}`;
@@ -263,6 +264,9 @@ function portalHeaders(request: NextRequest) {
   headers.delete(PORTAL_ID_HEADER);
   return headers;
 }
+
+/** A Library document's public link: /files/<token>, the same on every address. */
+const PUBLIC_FILE_PATH = /^\/files\/([0-9a-f]{32})$/;
 
 const LEARN_PATH = /^\/learn\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/;
 
@@ -286,7 +290,7 @@ async function answer(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/portal-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate|reviews|api\/unsubscribe)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/email/logo" || request.nextUrl.pathname === "/api/email/countdown" || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/booking.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/portal-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate|reviews|api\/unsubscribe)\//.test(request.nextUrl.pathname) || PUBLIC_FILE_PATH.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/email/logo" || request.nextUrl.pathname === "/api/email/countdown" || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/booking.js" || request.nextUrl.pathname === "/chat.js";
   if (!isPagesHost(host) && !isAppHost(host) && !isPublicApi) {
     const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
     const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
@@ -450,8 +454,9 @@ async function answer(request: NextRequest) {
     }
     return NextResponse.next({ request: { headers } });
   }
-  // A Library file's short link (docs/ONBOARDING-REVAMP.md §4 "Short links"): 8 characters, so never a form's id.
-  const fileCode = /^\/f\/([0-9a-z]{8})$/.exec(p);
+  // A Library document's public link (docs/ONBOARDING-REVAMP.md §4 "Public links"), or a short link /f/<code> (8
+  // characters, so never a form's id).
+  const fileCode = PUBLIC_FILE_PATH.exec(p) ?? /^\/f\/([0-9a-z]{8})$/.exec(p);
   if (fileCode) {
     const url = request.nextUrl.clone();
     url.pathname = `/api/file-links/${fileCode[1]}`;

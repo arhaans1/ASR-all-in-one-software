@@ -1,6 +1,7 @@
 "use client";
 
 import type { getConversation, MessageAttachment, ShareLinkKind, TemplateChoice } from "@asr/core";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, IndianRupee, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Sparkles, Star, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -615,6 +616,7 @@ export function Thread({
               })}
             </Select>
           ) : null}
+          {!templateMode ? <LibraryLinkPicker subAccountId={subAccountId} onLink={insertLink} className="h-8 text-xs" ariaLabel="Insert a link to a Library file" /> : null}
           {!templateMode && channel !== "note" && canRequestPayment ? (
             <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" aria-expanded={payOpen} onClick={() => setPayOpen((v) => !v)} title="Make a one-line invoice for any amount and put its payment link in your reply">
               <IndianRupee /> <span className="max-xl:sr-only">Request payment</span>

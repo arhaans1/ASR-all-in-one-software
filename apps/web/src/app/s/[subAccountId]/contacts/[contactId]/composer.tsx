@@ -3,6 +3,7 @@
 import { CalendarDays, CheckSquare, Mail, MessageCircle, Phone, Pin, Send, StickyNote } from "lucide-react";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { TaskFields } from "@/components/contact-tasks";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -168,6 +169,7 @@ export function MessagePanel({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, start] = useTransition();
+  const box = useRef<HTMLTextAreaElement>(null);
   const label = kind === "email" ? "email" : "WhatsApp";
   const groupWhy = group ? whatsappGroupBlocker(group) : null;
   if (groupWhy)
@@ -233,8 +235,10 @@ export function MessagePanel({
         placeholder={kind === "email" ? "Write your email…" : "Write a WhatsApp…"}
         aria-label={kind === "email" ? "Email text" : "WhatsApp text"}
         className="min-h-24 resize-y"
+        ref={box}
       />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <LibraryLinkPicker subAccountId={subAccountId} target={() => box.current} ariaLabel="Insert a link to a Library file" />
         <Button type="submit" disabled={busy || !body.trim()}>
           <Send /> {busy ? "Sending…" : kind === "email" ? "Send email" : "Send WhatsApp"}
         </Button>

@@ -331,7 +331,7 @@ describe("proxy: links from messages on a client's own domain (docs/FUNNELS.md)"
     `/u/${T}.sig`, `/api/unsubscribe/${T}.sig`, "/api/email/logo?p=branding%2Fa%2Flogo.png&v=1", "/api/email/countdown?to=1", `/l/${T}.sig`,
     `/book/${T}`, `/book/manage/${T}.sig`, `/book/menu/${T}`, `/api/book/${T}`, `/pay/${T}`, "/pay/return?order=1", `/pay/retry/${T}.sig`, `/pay/order/${T}`, `/pay/offer/${T}`,
     `/invoice/${T}.sig`, `/credit-note/${T}.sig`, `/doc/${T}.sig`, `/billing-details/${T}.sig`, `/rate/${T}`, `/rate/${T}/go`, `/reviews/${SUB}`, `/certificate/ABCD-1234`,
-    `/f/${T}`, `/f/ab12cd34`, `/w/${T}`, `/w/join/${T}`, `/w/room/${T}.sig`,
+    `/f/${T}`, `/f/ab12cd34`, `/files/${T.replaceAll("-", "")}`, `/w/${T}`, `/w/join/${T}`, `/w/room/${T}.sig`,
   ];
   it.each(["client.example.com", "learn.example.com", "crm.example.test"])("are served on %s as they are", async (host) => {
     for (const path of PATHS)
@@ -342,6 +342,20 @@ describe("proxy: links from messages on a client's own domain (docs/FUNNELS.md)"
         expect(res.headers.get("location"), `${method} ${path}`).toBeNull();
         expect(res.headers.get("x-middleware-rewrite") ?? "", `${method} ${path}`).not.toMatch(/\/(?:p|site|learn)\//);
       }
+  });
+
+  it("Library files' public links go to the file route, and nothing else under /files does", async () => {
+    const token = T.replaceAll("-", "");
+    for (const host of ["client.example.com", "learn.example.com", "crm.example.test"]) {
+      const visit = (path: string) => proxy(new NextRequest(`https://${host}${path}`, { headers: { host } }));
+      expect((await visit(`/files/${token}?x=1`)).headers.get("x-middleware-rewrite")).toMatch(new RegExp(`/api/file-links/${token}$`));
+      for (const path of [`/files/${token.toUpperCase()}`, `/files/${token}/x`, "/files/ab12cd34"]) expect((await visit(path)).headers.get("x-middleware-rewrite") ?? "", path).not.toContain("file-links");
+    }
+    // The app's and portal domains' own robots.txt, without signing in.
+    for (const host of ["learn.example.com", "crm.example.test"]) {
+      const res = await proxy(new NextRequest(`https://${host}/robots.txt`, { headers: { host } }));
+      expect([res.status, res.headers.get("location"), res.headers.get("x-middleware-rewrite")]).toEqual([200, null, null]);
+    }
   });
 
   it("the app's private screens and API aren't opened up by it", async () => {

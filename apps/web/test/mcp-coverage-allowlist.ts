@@ -142,6 +142,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     createForm: "create_form",
     createLibraryFolder: "create_library_folder",
     libraryShortCode: "get_library_file (a link to the file: public for images and videos, signed for documents)",
+    shareableFileLink: "set_library_file_public_link (documents) / get_library_file (images and videos)",
     enrollContact: "enroll_student",
     importStudioDocuments: "get_doc + create_studio_document",
     moveCustomField: "move_custom_fields / reorder_custom_fields",

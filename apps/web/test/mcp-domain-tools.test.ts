@@ -161,7 +161,7 @@ describe("MCP domain tools", () => {
       hostname: "go.example.com",
       redirects: [{ id: "r1", path: "/old", target: "/new", permanent: true, hiddenByPage: false }],
       robotsTxt: null,
-      robotsTxtServed: "User-agent: *\nAllow: /\n\nSitemap: https://go.example.com/sitemap.xml\n",
+      robotsTxtServed: "User-agent: *\nAllow: /\nDisallow: /files/\n\nSitemap: https://go.example.com/sitemap.xml\n",
       sitemapUrl: "https://go.example.com/sitemap.xml",
       notFoundPageId: null,
       faviconUrl: null,
@@ -177,7 +177,7 @@ describe("MCP domain tools", () => {
     expect(await tool("set_robots_txt")({ hostname: "go.example.com", robots_txt: "User-agent: *\nDisallow: /thanks" })).toEqual({
       hostname: "go.example.com",
       robotsTxt: "User-agent: *\nDisallow: /thanks",
-      robotsTxtServed: "User-agent: *\nDisallow: /thanks\n\nSitemap: https://go.example.com/sitemap.xml\n",
+      robotsTxtServed: "User-agent: *\nDisallow: /files/\nDisallow: /thanks\n\nSitemap: https://go.example.com/sitemap.xml\n",
       url: "https://go.example.com/robots.txt",
     });
     expect(calls).toEqual([

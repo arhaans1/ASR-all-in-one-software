@@ -178,11 +178,27 @@ Type in **Search the Library** at the top right. It looks in every folder: the w
 underscores count as spaces, so "lesson video" finds sample-lesson-video.mp4), file tags and file types (like "video"
 or "png"), and the titles and text of docs and sheets. Click **Clear search** to go back to the folder you were in.
 
-Each file's menu (the three dots) has **Preview**, **Download**, **Copy link**, **Rename**, **Move** and **Delete**.
-**Copy link** puts a short link to the file on your clipboard, like `https://your-app-address/f/k3x9q2ab`, ready to
-send on WhatsApp or email. Anyone with the link can open the file without signing in (PDFs open in the browser). Each
-file has one short link, so copying it again gives the same link. It keeps working until the file is deleted; then it
-shows "This file is no longer available". Restoring the file brings the link back. Visits aren't tracked.
+Each file's menu (the three dots) has **Preview**, **Download**, **Rename**, **Move** and **Delete**. Images and videos also
+have **Copy link**: a short link to the file, like `https://your-address/f/k3x9q2ab`, ready to send on WhatsApp or email.
+
+## Share a PDF or document with a public link
+
+PDFs and other documents are private: only people with access to the Library can open them. To share one, open its menu,
+choose **Public link** and turn it on, then **Copy link**. Anyone with the link can open the file on a phone or computer
+without signing in (PDFs open in the browser). The file shows **Public** in the Library while the link is on.
+
+- The link never expires, and it's on your own domain when you have one connected and working.
+- Turn it off and the link stops working at once: people see "This file is no longer available". Deleting the file does the
+  same. Turning it on again brings back the same link.
+- **Replace with a new version** in the file's menu puts a newer file in its place. The link stays the same, so messages and
+  pages you've already sent open the new version. The older version is under **Archived**.
+- Search engines are told not to list these files, and visits aren't tracked.
+
+You can also add a file while you write. **Library file** is next to the message or link box in broadcasts, automations,
+Conversations, snippets, WhatsApp templates and the page builder. Pick a file and its link goes in. If the file was
+private, picking it turns its public link on.
+
+## Menus
 
 You can also right-click, like in Google Drive. Right-click a file, doc, sheet or folder to open its menu where you
 clicked. Right-click an empty part of the file area for **New folder**, **Upload files**, **New doc** and **New sheet**,

@@ -86,11 +86,11 @@ test("client domains: redirects (301 / 302, query kept), robots.txt and sitemap.
   r = await visit("/robots.txt");
   expect(r.status()).toBe(200);
   expect(r.headers()["content-type"]).toContain("text/plain");
-  expect(await r.text()).toBe(`User-agent: *\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`);
+  expect(await r.text()).toBe(`User-agent: *\nAllow: /\nDisallow: /files/\n\nSitemap: https://${host}/sitemap.xml\n`);
   await page.getByLabel("Your robots.txt").fill("User-agent: *\nDisallow: /thank-you");
   await page.getByRole("button", { name: "Save robots.txt" }).click();
   await expect(page.getByText("robots.txt saved.")).toBeVisible();
-  await expect.poll(async () => (await visit("/robots.txt")).text()).toBe(`User-agent: *\nDisallow: /thank-you\n\nSitemap: https://${host}/sitemap.xml\n`);
+  await expect.poll(async () => (await visit("/robots.txt")).text()).toBe(`User-agent: *\nDisallow: /files/\nDisallow: /thank-you\n\nSitemap: https://${host}/sitemap.xml\n`);
 
   // sitemap.xml: the home page at the root and the other published pages; drafts left out.
   r = await visit("/sitemap.xml");

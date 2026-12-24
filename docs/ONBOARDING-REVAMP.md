@@ -376,26 +376,52 @@ With Cloudflare R2 on (docs/R2.md), every file can be up to 20 GB and almost any
 
 ### Short links
 
-A file's ⋮ menu → **Copy link** copies a short link, `<the app's address>/f/<code>` (for sending on WhatsApp), on the
-address the person is using, so an agency's own app domain gives links on that domain.
+An image's or video's ⋮ menu → **Copy link** copies a short link, `<address>/f/<code>` (for sending on WhatsApp). They're
+public files already; the short link only sends the visitor on (302) to the file's public address. `<address>` is the
+client's own working domain when it has one, else the address the person is using.
 
-- The code is 8 random characters (`0-9a-z` without `i l o u`: 40 random bits from the system's secure random source,
-  so codes can't be guessed in order). One per file in `media_short_links` (unique `code`, unique `media_asset_id`):
-  made the first time someone copies the file's link, and the same code every time after that.
-- It's made as the person (`shortLinkAction`, `libraryShortCode` in `packages/core/src/library-short-links.ts`):
-  row-level security lets people who see the account's Library files (`app.media_can` or `app.library_can`) add a code
-  in their own name, only for a live file their own read of `media_assets` shows, in that file's account. Nobody
-  changes or removes a code; it goes with the file's row. Archived files have no Copy link.
-- `/f/<code>` is public (no sign-in). `proxy.ts` rewrites it to `/api/file-links/<code>` (forms' `/f/<id>` are UUIDs, so
-  never 8 characters). The route reads the file signed out through `app.library_short_link(code)` (SECURITY DEFINER,
-  granted to `anon`), which returns only a live file (not archived) in a live client account and agency. Images and
-  videos go on (302) to their public address; private documents to a fresh 10-minute signed link made on every visit
-  (`SUPABASE_SECRET_KEY`, or the R2 keys for files in R2), which opens PDFs in the browser. So the short link keeps
-  working as long as the file is in the Library.
-- An archived or deleted file, or a code that never was: a short "This file is no longer available" page with a 404.
-  Restoring the file brings the same link back.
-- No tracking: nothing is counted or stored about visits. Responses are `private, no-store`, `no-referrer` and
-  `noindex`.
+- The code is 8 random characters (`0-9a-z` without `i l o u`). One per file in `media_short_links` (unique `code`, unique
+  `media_asset_id`): made the first time someone copies the file's link, as them (`shortLinkAction`, `libraryShortCode` in
+  `packages/core/src/library-short-links.ts`; row-level security lets people who see the account's Library files add a code
+  in their own name, for a live file in its own account), and the same every time after that.
+- Documents have no Copy link: they're private, with a public link that's turned on and off (below).
+
+### Public links
+
+PDFs and every other document in the Library are private (`library` bucket): people with access open them through a
+10-minute signed link. A document's ⋮ menu → **Public link** turns on a link anyone can open without signing in,
+`<address>/files/<token>`, one file at a time, with **Copy link**. Files with it on show **Public** in the Library.
+
+- **The token** is 32 hex characters, 122 random bits from `gen_random_uuid()` (`media_short_links.token`, migration 1515),
+  made with the file's row the first time and never changed. `enabled` is the switch. People who may add files to the
+  account's Library (`app.library_can`) flip it, as themselves (`setFilePublicLink` in
+  `packages/core/src/library-public-links.ts`, policy `media_short_links_update`); nothing else about the row can change.
+  Off and on again gives the same link.
+- **Opening it:** `proxy.ts` rewrites `/files/<token>` (and `/f/<code>`) to `/api/file-links/<key>` on every address. The
+  route asks `app.library_public_file(key)` (SECURITY DEFINER, granted to `anon`) on every visit; it gives a file only while
+  its link is on and the file, client account and agency are live. PDFs and recordings up to 25 MB come through the app
+  (`Content-Disposition: inline`, `Range` passed on for viewers and players). Types a browser shouldn't open in place (HTML,
+  SVG, code, Office files, archives) only download, from storage's own address through a fresh 10-minute signed link, and
+  so do files over 25 MB (a PDF still opens). The signed links are made with `SUPABASE_SECRET_KEY` or R2's keys.
+- **Turning it off** (or deleting the file) stops the link at once: every answer is `private, no-store`, so there's no copy
+  left to serve; the visitor sees "This file is no longer available" with a 404. Someone who was sent on to storage a
+  moment before (a download or a big file) can finish with that signed link for up to 10 minutes.
+- **Replace with a new version** (⋮ menu, documents only): the new file is uploaded as usual, then
+  `app.library_replace_file(file, new file)` swaps the two rows' contents. The file keeps its id, folder, name (unless the
+  type changed) and public link, so links already sent open the new version; the older version is under **Archived**. Lessons
+  that offer the file give the new version too.
+- **Search engines:** every answer has `X-Robots-Tag: noindex, nofollow, noarchive`, and `/files/` is disallowed in
+  robots.txt on clients' domains (added to their own text too: `robotsTxt`) and on the app's addresses
+  (`apps/web/src/app/robots.txt/route.ts`).
+- **Picking a file for a link:** **Library file** (`components/library-link-picker.tsx`) beside the text box or link field in
+  emails (broadcasts, templates, automations), WhatsApp and DM steps, team notifications, replies in Conversations and on a
+  contact, snippets, WhatsApp templates, and the page editors' buttons, links and HTML. It puts the file's link in; picking a
+  private document turns its public link on (the picker says so, and a message says it was turned on). Images and videos go
+  in as their short link.
+- **Codes copied for documents before 1515** (`/f/<code>`) keep working, as a public link that's on: the switch turns the old
+  and the new address off together.
+- No tracking: nothing is counted or stored about visits.
+- MCP: `get_library_file_public_link`, `set_library_file_public_link`, `replace_library_file`.
 
 ### Right-click menu
 

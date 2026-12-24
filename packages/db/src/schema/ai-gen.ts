@@ -316,15 +316,20 @@ export const mediaAssets = pgTable(
 );
 
 /**
- * Short links to Library files (docs/ONBOARDING-REVAMP.md §4 "Short links"): /f/<code> opens the file without signing in.
- * One code per file, made the first time someone who can read the file copies its link, and kept for good (the file's
- * row going removes it). The code is 8 random characters (lowercase letters and digits), never a sequence.
+ * A Library file's link that opens without signing in (docs/ONBOARDING-REVAMP.md §4 "Public links"), one row per file:
+ *
+ * - `token`: the public link /files/<token> of a private document, 122 random bits, the same one for as long as the file
+ *   is in the Library (a newer version keeps it). Works only while `enabled`: a person turns it on and off per file.
+ * - `code`: the short link /f/<code> "Copy link" makes for pictures and videos (public anyway), and made for documents
+ *   before public links; those keep working while `enabled`. Null for a document's public link made since.
  */
 export const mediaShortLinks = pgTable(
   "media_short_links",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    code: text("code").notNull(),
+    code: text("code"),
+    token: text("token").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
+    enabled: boolean("enabled").notNull().default(true),
     mediaAssetId: uuid("media_asset_id")
       .notNull()
       .references(() => mediaAssets.id, { onDelete: "cascade" }),
@@ -336,8 +341,10 @@ export const mediaShortLinks = pgTable(
   (t) => [
     foreignKey({ name: "media_short_links_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("media_short_links_code_key").on(t.code),
+    unique("media_short_links_token_key").on(t.token),
     unique("media_short_links_asset_key").on(t.mediaAssetId),
     index("media_short_links_sub_account_idx").on(t.subAccountId),
     check("media_short_links_code_check", sql`${t.code} ~ '^[0-9a-z]{8}$'`),
+    check("media_short_links_token_check", sql`${t.token} ~ '^[0-9a-f]{32}$'`),
   ],
 );
