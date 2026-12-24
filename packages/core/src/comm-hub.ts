@@ -25,6 +25,8 @@ import {
   type CommGroup,
   type CommKind,
   type CommMessage,
+  type CommMyTeam,
+  type CommReaction,
   type CommSystemEvent,
   type CommPerson,
   type CommRail,
@@ -130,7 +132,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
     client_name: string | null; time_zone: string | null; muted: boolean; manage: boolean; can_post: boolean; operator: boolean; people: CommPerson[];
   }>(sql`
     select c.id, c.kind, c.agency_id, c.sub_account_id, c.name, c.archived_at is not null as archived,
-      case when c.kind in ('dm', 'client_dm') then case when c.dm_user_a = auth.uid() then c.dm_user_b else c.dm_user_a end end as other,
+      case when c.kind in ('dm', 'client_dm', 'account_dm') then case when c.dm_user_a = auth.uid() then c.dm_user_b else c.dm_user_a end end as other,
       (select s.name from sub_accounts s where s.id = c.sub_account_id) as client_name,
       (select s.timezone from sub_accounts s where s.id = c.sub_account_id) as time_zone,
       coalesce((select m.muted from comm_conversation_members m where m.conversation_id = c.id and m.user_id = auth.uid()), false) as muted,
@@ -151,6 +153,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
     c.kind === "client" ? (c.client_name ?? "Client")
     : c.kind === "internal_team" ? "Internal Team"
     : c.kind === "internal_group" ? (c.name ?? "Group")
+    : c.kind === "account_group" ? (c.name ?? "Channel")
     : (people.find((p) => p.id === c.other)?.name ?? (c.kind === "client_dm" ? "Direct message" : "Teammate"));
   return {
     id: c.id, kind: c.kind, agencyId: c.agency_id, subAccountId: c.sub_account_id, name, timeZone: canonicalZone(c.time_zone || "Asia/Kolkata"), archived: c.archived, otherUserId: c.other,
@@ -160,15 +163,21 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
   };
 }
 
-/** A client user's unread messages in their account's Team Chat (the sidebar badge). */
-export async function commClientUnread(tx: UserTx, subAccountId: string): Promise<number> {
-  const [row] = await tx.execute<{ n: number }>(sql`
-    select count(*)::int as n from comm_messages m
-    join comm_conversations c on c.id = m.conversation_id and c.kind in ('client', 'client_dm') and c.sub_account_id = ${subAccountId}::uuid
+/**
+ * A client user's unread messages in their account's Team Chat (the sidebar badge, and the badges on its two tabs): the
+ * chats with the agency, and My team (RLS: nothing for the agency's team; muted channels don't count).
+ */
+export async function commClientUnread(tx: UserTx, subAccountId: string): Promise<{ agency: number; team: number }> {
+  const [row] = await tx.execute<{ agency: number; team: number }>(sql`
+    select count(*) filter (where c.kind in ('client', 'client_dm'))::int as agency, count(*) filter (where c.kind in ('account_group', 'account_dm'))::int as team
+    from comm_messages m
+    join comm_conversations c on c.id = m.conversation_id and c.kind in ('client', 'client_dm', 'account_group', 'account_dm') and c.sub_account_id = ${subAccountId}::uuid
+      and (c.kind <> 'account_group' or (c.archived_at is null
+        and not exists (select 1 from comm_conversation_members g where g.conversation_id = c.id and g.user_id = auth.uid() and g.muted)))
     where m.kind = 'user' and m.deleted_at is null and m.author_user_id is distinct from auth.uid()
       and (m.parent_id is null or m.also_in_topic or auth.uid() = any (m.mentions))
       and m.created_at > coalesce((select r.last_read_at from comm_reads r where r.user_id = auth.uid() and r.topic_id = m.topic_id), '-infinity'::timestamptz)`);
-  return row?.n ?? 0;
+  return { agency: row?.agency ?? 0, team: row?.team ?? 0 };
 }
 
 /** All unread messages in the agency's chats for this person (the Client Hub nav badge). */
@@ -187,7 +196,7 @@ export async function commHubUnread(tx: UserTx, agencyId: string): Promise<numbe
 type MessageRow = {
   id: string; topic_id: string; parent_id: string | null; kind: "user" | "system"; body: string; author_user_id: string | null; author_name: string | null;
   created_at: string; edited_at: string | null; deleted_at: string | null; also_in_topic: boolean; mentions: string[] | null; system_event: CommSystemEvent | null;
-  moved_from_name: string | null; reply_count: number; last_reply_at: string | null; reply_authors: string[] | null; files: CommFile[] | null;
+  moved_from_name: string | null; reply_count: number; last_reply_at: string | null; reply_authors: string[] | null; files: CommFile[] | null; reactions: CommReaction[] | null;
 };
 
 const messageColumns = sql`
@@ -200,7 +209,9 @@ const messageColumns = sql`
   (select array_agg(distinct r.author_user_id) from comm_messages r where r.parent_id = m.id and r.author_user_id is not null) as reply_authors,
   (select jsonb_agg(jsonb_build_object('id', a.id, 'name', a.file_name, 'mime', a.mime, 'size', a.size_bytes, 'width', a.width, 'height', a.height,
      'removed', a.removed_at is not null, 'image', a.mime like 'image/%', 'video', a.mime like 'video/%') order by a.created_at)
-   from comm_attachments a where a.message_id = m.id) as files`;
+   from comm_attachments a where a.message_id = m.id) as files,
+  (select jsonb_agg(jsonb_build_object('emoji', x.emoji, 'users', x.users) order by x.at)
+   from (select r.emoji, jsonb_agg(r.user_id order by r.created_at) as users, min(r.created_at) as at from comm_reactions r where r.message_id = m.id group by r.emoji) x) as reactions`;
 
 function toMessage(r: MessageRow, viewer: { isOperator: boolean }): CommMessage {
   return {
@@ -210,7 +221,7 @@ function toMessage(r: MessageRow, viewer: { isOperator: boolean }): CommMessage 
     // Clients never see operator actions: no "moved from" note and no move lines.
     movedFromName: viewer.isOperator ? r.moved_from_name : null,
     replyCount: r.reply_count, lastReplyAt: r.last_reply_at ? String(r.last_reply_at) : null, replyAuthors: r.reply_authors ?? [],
-    files: r.deleted_at ? [] : (r.files ?? []),
+    files: r.deleted_at ? [] : (r.files ?? []), reactions: r.deleted_at ? [] : (r.reactions ?? []),
   };
 }
 
@@ -239,7 +250,7 @@ export async function listCommMessagesSince(tx: UserTx, topicId: string, since: 
   const rows = await tx.execute<MessageRow>(sql`
     select ${messageColumns} from comm_messages m
     where ((m.topic_id = ${topicId}::uuid and (m.created_at > ${since}::timestamptz or m.edited_at > ${since}::timestamptz
-             or m.deleted_at > ${since}::timestamptz or m.moved_at > ${since}::timestamptz))
+             or m.deleted_at > ${since}::timestamptz or m.moved_at > ${since}::timestamptz or m.reacted_at > ${since}::timestamptz))
            or (m.moved_from_topic_id = ${topicId}::uuid and m.moved_at > ${since}::timestamptz))
       ${opts.isOperator ? sql`` : sql`and (m.kind = 'user' or m.system_event->>'type' = 'call')`}
     order by m.created_at limit 200`);
@@ -307,6 +318,39 @@ export function renameCommTopic(tx: UserTx, topicId: string, name: string): Prom
 }
 export function archiveCommTopic(tx: UserTx, topicId: string, archived = true): Promise<void> {
   return call<void>(tx, sql`select app.comm_archive_topic(${topicId}::uuid, ${archived}) as v`);
+}
+
+// ── My team (docs/COMM-HUB.md "My team"; migration 1516) ─────────────────────────────────────────────────────────────
+// A client account's own channels and direct messages. The database gives them to the account's own people only: every
+// function below refuses the agency's team, support visits and "log in as" (42501), whatever page or tool calls it.
+
+/** The My team list, or null for anyone who isn't one of the account's own people. */
+export function getMyTeam(tx: UserTx, subAccountId: string): Promise<CommMyTeam | null> {
+  return call<CommMyTeam | null>(tx, sql`select app.comm_my_team(${subAccountId}::uuid) as v`);
+}
+/** Every channel of the account and who's in it, archived ones too (its owner and admins only). */
+export function listMyTeamChannels(tx: UserTx, subAccountId: string): Promise<CommGroup[]> {
+  return call<CommGroup[]>(tx, sql`select app.comm_my_team_channels(${subAccountId}::uuid) as v`);
+}
+export function createMyTeamChannel(tx: UserTx, subAccountId: string, name: string, memberIds: string[]): Promise<string> {
+  return call<string>(tx, sql`select app.comm_my_team_create_channel(${subAccountId}::uuid, ${name}, ${`{${memberIds.join(",")}}`}::uuid[]) as v`);
+}
+export function renameMyTeamChannel(tx: UserTx, channelId: string, name: string): Promise<void> {
+  return call<void>(tx, sql`select app.comm_my_team_rename_channel(${channelId}::uuid, ${name}) as v`);
+}
+export function setMyTeamChannelMembers(tx: UserTx, channelId: string, memberIds: string[]): Promise<void> {
+  return call<void>(tx, sql`select app.comm_my_team_set_members(${channelId}::uuid, ${`{${memberIds.join(",")}}`}::uuid[]) as v`);
+}
+export function archiveMyTeamChannel(tx: UserTx, channelId: string, archived = true): Promise<void> {
+  return call<void>(tx, sql`select app.comm_my_team_archive_channel(${channelId}::uuid, ${archived}) as v`);
+}
+/** The direct messages between you and someone on your account (made on first open). */
+export function openMyTeamDm(tx: UserTx, subAccountId: string, otherUserId: string): Promise<string> {
+  return call<string>(tx, sql`select app.comm_my_team_open_dm(${subAccountId}::uuid, ${otherUserId}::uuid) as v`);
+}
+/** Adds or takes back your emoji on a My team message. */
+export function reactToCommMessage(tx: UserTx, messageId: string, emoji: string, on: boolean): Promise<void> {
+  return call<void>(tx, sql`select app.comm_react(${messageId}::uuid, ${emoji}, ${on}) as v`);
 }
 
 // ── Groups, mute, presence ───────────────────────────────────────────────────────────────────────────────────────

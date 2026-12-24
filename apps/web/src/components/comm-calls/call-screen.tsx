@@ -1,7 +1,7 @@
 "use client";
 
 import { CALL_MAX_PEOPLE, type CallInvitee, type CallRoomKind } from "@asr/core/comm-calls-client";
-import { ChevronDown, Circle, Headphones, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, Square, UserPlus, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, Circle, Headphones, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, Square, UserPlus, Video, VideoOff, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
@@ -23,6 +23,8 @@ export type ScreenPerson = {
   client: boolean;
   muted: boolean;
   speaking: boolean;
+  /** Their camera's picture while it's on (My team calls). */
+  video: MediaStream | null;
   state: "connected" | "connecting" | "reconnecting" | "ringing" | "declined" | "missed";
 };
 /** "+ Add teammate": who can be added, and ringing one (null when it worked, else why not). */
@@ -30,6 +32,20 @@ export type AddPeople = { load: () => Promise<CallInvitee[] | string>; add: (use
 
 /** The call's recording: the client only sees that it's on; the agency's side can start and stop it. */
 export type ScreenRecording = { on: boolean; can: boolean; busy: boolean; error: string | null; onToggle: () => void };
+
+/** The person's own camera, on My team calls. */
+export type ScreenCamera = { on: boolean; busy: boolean; error: string | null; onToggle: () => void };
+
+/** A camera's picture (its sound comes separately). Your own is mirrored, like a mirror. */
+function Picture({ stream, mirror, label, className }: { stream: MediaStream; mirror?: boolean; label: string; className?: string }) {
+  const el = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (!el.current) return;
+    el.current.srcObject = stream;
+    void el.current.play().catch(() => undefined);
+  }, [stream]);
+  return <video ref={el} autoPlay muted playsInline aria-label={label} data-call-video className={cn("bg-black object-cover", mirror && "-scale-x-100", className)} />;
+}
 
 /** Quick replies for "Decline with a message" (posted in the client's chat). */
 export const CALL_QUICK_REPLIES = [
@@ -101,13 +117,13 @@ const PERSON_NOTE: Record<ScreenPerson["state"], string> = {
 /** Who is on the call: a ring around whoever is speaking, a crossed microphone on whoever is muted. */
 function PeopleGrid({ people }: { people: ScreenPerson[] }) {
   return (
-    <ul className="grid w-full max-w-xs grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3" aria-label="On this call" data-call-people>
+    <ul className={cn("grid w-full max-w-xs grid-cols-2 items-end gap-x-3 gap-y-5", !people.some((p) => p.video) && "sm:grid-cols-3")} aria-label="On this call" data-call-people>
       {people.map((p) => {
         const here = p.state === "connected";
         return (
           <li key={p.id} className="flex min-w-0 flex-col items-center gap-1.5 text-center" data-call-participant={p.id} data-state={p.state} data-speaking={p.speaking ? "true" : "false"}>
-            <span className={cn("relative grid size-16 place-items-center rounded-full bg-gradient-to-br from-brand to-brand/60 text-xl font-semibold ring-offset-2 ring-offset-zinc-900 transition-shadow", p.speaking && here && "ring-3 ring-green-400", !here && "opacity-50", p.state === "ringing" && "animate-pulse")}>
-              {initials(p.face)}
+            <span className={cn("relative grid place-items-center bg-gradient-to-br from-brand to-brand/60 text-xl font-semibold ring-offset-2 ring-offset-zinc-900 transition-shadow", p.video ? "aspect-[4/3] w-full rounded-2xl" : "size-16 rounded-full", p.speaking && here && "ring-3 ring-green-400", !here && "opacity-50", p.state === "ringing" && "animate-pulse")}>
+              {p.video ? <Picture stream={p.video} mirror={p.name === "You"} label={`${p.name === "You" ? "Your" : `${p.face}'s`} video`} className="absolute inset-0 size-full rounded-2xl" /> : initials(p.face)}
               {p.muted ? (
                 <span className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-zinc-700" title="Muted">
                   <MicOff className="size-3.5" aria-label="Muted" />
@@ -221,6 +237,10 @@ export function CallScreen(props: {
   onToggleSpeaker: () => void;
   /** A client call's recording, once it's on (null: a team call or huddle, never recorded). */
   recording: ScreenRecording | null;
+  /** The camera button (null: a voice-only call). */
+  camera: ScreenCamera | null;
+  /** The two pictures of a 1:1 My team call. */
+  faces: { theirs: MediaStream | null; mine: MediaStream | null } | null;
 }) {
   const { phase, name, subtitle, minimised, people } = props;
   const [adding, setAdding] = useState(false);
@@ -319,7 +339,7 @@ export function CallScreen(props: {
           <button type="button" onClick={props.onMinimise} aria-label="Minimise" className="grid size-10 place-items-center rounded-full text-white/80 hover:bg-white/10">
             <ChevronDown className="size-6" />
           </button>
-          <span className="text-xs font-medium tracking-wide text-white/60 uppercase">{incoming ? "Incoming call" : props.kind === "huddle" ? "Huddle" : people ? "Group call" : "Voice call"}</span>
+          <span className="text-xs font-medium tracking-wide text-white/60 uppercase">{incoming ? "Incoming call" : props.kind === "huddle" ? "Huddle" : people ? "Group call" : props.faces?.theirs || props.faces?.mine ? "Video call" : "Voice call"}</span>
           <span className="size-10" />
         </div>
         {props.recording?.on ? (
@@ -342,6 +362,21 @@ export function CallScreen(props: {
             </div>
             <PeopleGrid people={people} />
             {props.kind === "huddle" && people.length === 1 ? <p className="text-sm text-white/60">Waiting for others. Anyone in this chat can join.</p> : null}
+          </div>
+        ) : props.faces?.theirs || props.faces?.mine ? (
+          <div className="relative mx-4 mt-3 min-h-0 flex-1 overflow-hidden rounded-2xl bg-black/40">
+            {props.faces.theirs ? (
+              <Picture stream={props.faces.theirs} label={`${name}'s video`} className="absolute inset-0 size-full" />
+            ) : (
+              <div className="absolute inset-0 grid place-items-center">
+                <span className="grid size-24 place-items-center rounded-full bg-gradient-to-br from-brand to-brand/60 text-3xl font-semibold">{initials(name)}</span>
+              </div>
+            )}
+            <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent px-4 pt-3 pb-6">
+              <p className="truncate font-semibold">{name}</p>
+              <p className={cn("text-xs tabular-nums", phase === "reconnecting" ? "text-amber-300" : "text-white/80")} aria-live="polite">{status}</p>
+            </div>
+            {props.faces.mine ? <Picture stream={props.faces.mine} mirror label="Your video" className="absolute right-3 bottom-3 aspect-[3/4] w-24 rounded-xl border border-white/20 shadow-lg" /> : null}
           </div>
         ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
@@ -425,10 +460,16 @@ export function CallScreen(props: {
                 ) : null}
               </div>
             ) : null}
-            <div className="flex items-start justify-center gap-10">
+            {props.camera?.error ? <p role="alert" className="pb-4 text-center text-sm text-amber-300">{props.camera.error}</p> : null}
+            <div className={cn("flex items-start justify-center", props.camera ? "gap-4" : "gap-10")}>
               {onCall ? (
                 <RoundButton label={props.muted ? "Unmute" : "Mute"} tone="plain" pressed={props.muted} onClick={props.onToggleMute}>
                   {props.muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
+                </RoundButton>
+              ) : null}
+              {onCall && props.camera ? (
+                <RoundButton label={props.camera.on ? "Stop video" : "Video"} tone="plain" pressed={props.camera.on} disabled={props.camera.busy} onClick={props.camera.onToggle}>
+                  {props.camera.on ? <Video className="size-6" /> : <VideoOff className="size-6" />}
                 </RoundButton>
               ) : null}
               <RoundButton label={phase === "outgoing" || phase === "preparing" ? "Cancel" : leave} tone="end" big onClick={props.onHangUp}>

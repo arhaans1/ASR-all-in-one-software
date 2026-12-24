@@ -120,12 +120,14 @@ export function formatCue(seconds: number): string {
 
 /** Most people on one call: everyone's browser sends its sound to everyone else's (a WebRTC mesh). */
 export const CALL_MAX_PEOPLE = 6;
-/** direct: two teammates. huddle: a team chat's open call. conference: a client call someone was added to. */
+/** direct: two teammates (the agency's, or a client account's own in My team). huddle: a team chat's open call. conference: a client call someone was added to. */
 export type CallRoomKind = "direct" | "huddle" | "conference";
+/** `account`: a client account's own people on a My team call, which the agency can't see, join or record. */
+export type CallRoomSide = "agency" | "client" | "account";
 export type CallRoomPerson = {
   id: string;
   name: string;
-  side: "agency" | "client";
+  side: CallRoomSide;
   /** Clients only ever see "joined". */
   state: "joined" | "ringing" | "declined" | "missed";
   /** The page they're on it from (null: it hasn't connected yet). */
@@ -133,6 +135,8 @@ export type CallRoomPerson = {
   /** Of two people, the one who joined later (the higher number) makes the offer. */
   seq: number;
   muted: boolean;
+  /** Their camera is on (My team calls). */
+  camera: boolean;
   /** You two talk over the client call's own connection. */
   onCall: boolean;
 };
@@ -153,7 +157,7 @@ export type CallRoomView = {
   callLive: boolean;
   /** The huddle's chat, or the client's name. */
   title: string | null;
-  side: "agency" | "client";
+  side: CallRoomSide;
   /** Whether this person can add others (the agency's side of a client call). */
   canAdd: boolean;
   people: CallRoomPerson[];
@@ -169,7 +173,7 @@ export type CallInvite = {
   id: string;
   roomId: string;
   kind: "direct" | "conference";
-  side: "agency" | "client";
+  side: CallRoomSide;
   createdAt: string;
   from: { id: string; name: string };
   /** Who the call is with (the client's name for the team, their person for the client's people). */

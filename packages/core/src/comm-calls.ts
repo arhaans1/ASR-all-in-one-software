@@ -278,6 +278,12 @@ async function ringing(tx: UserTx, query: ReturnType<typeof sql>): Promise<RingR
 export const startTeamCall = (tx: UserTx, agencyId: string, userId: string, session: string) =>
   ringing(tx, sql`select app.comm_room_start_direct(${agencyId}::uuid, ${userId}::uuid, ${session}::uuid) as v`);
 
+/** Rings someone on your own client account (My team). Both must be the account's own people. */
+export const startMyTeamCall = (tx: UserTx, subAccountId: string, userId: string, session: string) =>
+  ringing(tx, sql`select app.comm_my_team_call(${subAccountId}::uuid, ${userId}::uuid, ${session}::uuid) as v`);
+/** Your camera on or off on a My team call, for the others' screens. */
+export const setRoomCamera = (tx: UserTx, roomId: string, session: string, on: boolean) => call<null>(tx, sql`select app.comm_room_camera(${roomId}::uuid, ${session}::uuid, ${on}) as v`);
+
 /** Starts an internal chat's huddle, or joins the one that's on. Returns the room. */
 export const joinHuddle = (tx: UserTx, conversationId: string, session: string) => call<string>(tx, sql`select app.comm_room_huddle_join(${conversationId}::uuid, ${session}::uuid) as v`);
 

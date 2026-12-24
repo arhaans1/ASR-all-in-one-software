@@ -30,6 +30,8 @@ import {
   setCallRecordingAuto,
   setCallStatus,
   startCall,
+  setRoomCamera,
+  startMyTeamCall,
   startTeamCall,
   updateCallback,
   UserFacingError,
@@ -197,6 +199,19 @@ export async function startTeamCallAction(agencyId: string, userId: string, sess
     if (r.ok) alert("room", r.invite);
     return r;
   }, "startTeamCall");
+}
+
+/** Rings someone on your own client account (My team; the database refuses anyone else). */
+export async function startMyTeamCallAction(subAccountId: string, userId: string, session: string): Promise<DataResult<RingResult>> {
+  return runDataAction(async () => {
+    const r = await asUser((tx) => startMyTeamCall(tx, id(subAccountId, "that account"), id(userId, "that person"), id(session, "that call")));
+    if (r.ok) alert("room", r.invite);
+    return r;
+  }, "startMyTeamCall");
+}
+/** Your camera is on or off on a My team call. */
+export async function roomCameraAction(roomId: string, session: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => setRoomCamera(tx, id(roomId, "that call"), id(session, "that call"), !!on)), null), "roomCamera");
 }
 
 /** Starts or joins an internal chat's huddle. */

@@ -11,6 +11,7 @@ import {
   getCallRecording,
   getCommConversation,
   getCommHubRail,
+  isMyTeamKind,
   getCommThread,
   getCommWebhook,
   listCallRecordings,
@@ -54,7 +55,8 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
     const id = by.conversation_id ?? (by.sub_account_id ? await ensureCommClientConversation(tx, by.sub_account_id) : null);
     if (!id) throw new UserFacingError("Pass conversation_id (from comm_hub_list_conversations) or sub_account_id.");
     const conv = await getCommConversation(tx, id);
-    if (!conv || conv.agencyId !== agencyId) throw new UserFacingError("Conversation not found. Call comm_hub_list_conversations to see yours.");
+    // Client accounts' own private chats (My team) stay out of these tools, also for the people in them.
+    if (!conv || conv.agencyId !== agencyId || isMyTeamKind(conv.kind)) throw new UserFacingError("Conversation not found. Call comm_hub_list_conversations to see yours.");
     return conv;
   };
   const topicOf = (conv: CommConversation, topicId?: string) => {

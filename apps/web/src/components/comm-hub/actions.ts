@@ -2,6 +2,7 @@
 
 import {
   archiveCommGroup,
+  archiveMyTeamChannel,
   archiveCommTopic,
   chatFileStore,
   chatFileType,
@@ -14,14 +15,19 @@ import {
   COMM_FILES_PER_MESSAGE,
   createCommGroup,
   createCommTopic,
+  createMyTeamChannel,
   deleteCommMessage,
   editCommMessage,
   finishChatUploads,
   getCommMessage,
+  listMyTeamChannels,
   markCommRead,
   moveCommMessage,
   openCommDm,
   postCommMessage,
+  reactToCommMessage,
+  renameMyTeamChannel,
+  setMyTeamChannelMembers,
   renameCommGroup,
   sendCommMessagePush,
   renameCommTopic,
@@ -30,7 +36,7 @@ import {
   UserFacingError,
   type ChatUpload,
 } from "@asr/core";
-import type { CommMessage } from "@asr/core/comm-hub-client";
+import type { CommGroup, CommMessage } from "@asr/core/comm-hub-client";
 import { getDatabase, withService } from "@asr/db";
 import { after } from "next/server";
 import { z } from "zod";
@@ -191,4 +197,42 @@ export async function archiveCommGroupAction(agencyId: string, groupId: string, 
     await asUser((tx) => archiveCommGroup(tx, id(groupId, "that group"), !!archived));
     return null;
   });
+}
+
+// ── My team (docs/COMM-HUB.md "My team") ─────────────────────────────────────────────────────────────────────────────
+// A client account's own chats. The database refuses everyone but the account's own people, and channel changes for
+// everyone but its owner and admins.
+
+const members = (list: unknown) => z.array(z.uuid()).max(500).parse(list);
+
+export async function createMyTeamChannelAction(subAccountId: string, name: string, memberIds: string[]): Promise<DataResult<string>> {
+  return runDataAction(() => asUser((tx) => createMyTeamChannel(tx, id(subAccountId, "that account"), String(name), members(memberIds))), "createMyTeamChannel");
+}
+/** Every channel, archived ones too, for "Manage channels" (owner and admins). */
+export async function listMyTeamChannelsAction(subAccountId: string): Promise<DataResult<CommGroup[]>> {
+  return runDataAction(() => asUser((tx) => listMyTeamChannels(tx, id(subAccountId, "that account"))), "listMyTeamChannels");
+}
+/** The channel's name and who's in it, together: both or neither. */
+export async function updateMyTeamChannelAction(channelId: string, name: string, memberIds: string[]): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const channel = id(channelId, "that channel");
+    const people = members(memberIds);
+    await asUser(async (tx) => {
+      await renameMyTeamChannel(tx, channel, String(name));
+      await setMyTeamChannelMembers(tx, channel, people);
+    });
+    return null;
+  }, "updateMyTeamChannel");
+}
+export async function archiveMyTeamChannelAction(channelId: string, archived: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => archiveMyTeamChannel(tx, id(channelId, "that channel"), archived)), null), "archiveMyTeamChannel");
+}
+/** One emoji, nothing else: a single picture character with its skin tone, joiners or variation mark, or a flag. */
+const EMOJI = /^(?:\p{RI}\p{RI}|\p{Emoji_Presentation}|\p{Extended_Pictographic})(?:\uFE0F|\p{EMod}|\u200D\p{Extended_Pictographic})*$/u;
+export async function reactToMessageAction(messageId: string, emoji: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    if (typeof emoji !== "string" || emoji.length > 32 || !EMOJI.test(emoji)) throw new UserFacingError("Pick an emoji.");
+    await asUser((tx) => reactToCommMessage(tx, id(messageId, "that message"), emoji, !!on));
+    return null;
+  }, "reactToMessage");
 }
