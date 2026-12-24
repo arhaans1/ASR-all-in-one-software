@@ -202,6 +202,8 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   await expect(fallback).toContainText("Your voice note is in # General");
   await fallback.getByRole("button", { name: "Done" }).click();
   await expect(messages.locator("[data-comm-voice-note]")).toHaveCount(1);
+  // The player keeps its full width in the bubble.
+  expect((await messages.locator("[data-comm-voice-note]").boundingBox())!.width).toBeGreaterThan(250);
   const notes = await db<{ mime: string; folder: string; for_user_id: string }[]>`
     select m.mime, f.name as folder, v.for_user_id from comm_voice_notes v join comm_attachments a on a.id = v.attachment_id
     join media_assets m on m.id = a.media_asset_id join media_folders f on f.id = m.folder_id where v.sub_account_id = ${subAccountId}`;

@@ -23,7 +23,7 @@ import {
 import { Composer } from "./composer";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
-import { CommPaneContext, dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
+import { CommPaneContext, dayKey, dayLabel, MessageBubble, MessageFiles, MessageMeta, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -284,7 +284,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
             {messages.map((m, i) => {
               const prev = messages[i - 1];
               const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
-              const grouped = !!prev && !newDay && prev.kind === "user" && m.kind === "user" && prev.authorId === m.authorId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000 && !m.parentId;
+              const grouped = !newDay && !m.parentId && follows(prev, m);
               return (
                 <div key={m.id}>
                   {newDay ? (
@@ -417,6 +417,10 @@ function CallLine({ e, at, me, callBack }: { e: CommCallEvent; at: string; me: s
   );
 }
 
+/** Sent by the same person within 5 minutes of the one before, the same day: no picture and name again. */
+const follows = (prev: CommMessage | undefined, m: CommMessage) =>
+  !!prev && prev.kind === "user" && m.kind === "user" && prev.authorId === m.authorId && dayKey(prev.createdAt) === dayKey(m.createdAt) && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
+
 function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run }: {
   m: CommMessage;
   grouped: boolean;
@@ -448,28 +452,30 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   if (m.kind === "system") return null;
   const mine = m.authorId === me;
   const name = person?.name ?? m.authorName;
-  const isReplyShown = !!m.parentId;
+  const meta = <MessageMeta at={m.createdAt} edited={!!m.editedAt} pending={!!m.pending} />;
+  const below = !m.body || !!m.files.length || !!m.pendingFiles;
   return (
     <article
-      className={cn("group relative flex min-w-0 gap-2.5 rounded-lg px-2 transition-colors hover:bg-surface-muted/60 [@media(hover:none)]:pr-16", grouped ? "py-0.5" : "pt-2 pb-0.5", m.pending && "opacity-60")}
+      className={cn("group flex min-w-0 gap-2 rounded-lg sm:px-2", mine && "justify-end", grouped ? "pt-1.5" : "pt-4", m.pending && "opacity-60")}
       data-message-id={m.id}
+      data-grouped={grouped || undefined}
+      data-mine={mine || undefined}
       aria-busy={m.pending || undefined}
     >
-      <div className="w-8 shrink-0">{grouped ? null : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
-      <div className="min-w-0 flex-1">
-        {grouped ? null : (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      {mine ? null : (
+        <div className="w-8 shrink-0">{grouped ? null : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
+      )}
+      <div className={cn("flex max-w-[min(100%,46rem)] min-w-0 flex-col", mine ? "items-end" : "items-start", editing && "flex-1")}>
+        {mine ? <span className="sr-only">You</span> : grouped ? <span className="sr-only">{name}</span> : (
+          <div className="mb-1 flex max-w-full min-w-0 flex-wrap items-baseline gap-x-2 pl-1">
             <PersonMenu person={person} conv={conv} me={me} label={name}><span className="min-w-0 text-sm font-semibold break-words text-ink hover:underline">{name}</span></PersonMenu>
             {person?.label ? <span className={cn("min-w-0 text-xs break-words", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
-            {m.pending ? <span className="text-xs text-subtle">Sending…</span> : <time dateTime={m.createdAt} className="min-w-0 shrink-0 text-xs whitespace-nowrap text-subtle">{timeOf(m.createdAt)}</time>}
           </div>
         )}
-        {isReplyShown ? <p className="text-xs text-muted">replied in a thread</p> : null}
-        {m.deleted ? (
-          <p className="text-sm text-subtle italic">This message was deleted.</p>
-        ) : editing ? (
+        {m.parentId ? <p className="mb-0.5 px-1 text-xs text-muted">replied in a thread</p> : null}
+        {editing && !m.deleted ? (
           <form
-            className="space-y-2"
+            className="w-full space-y-2"
             onSubmit={async (e) => {
               e.preventDefault();
               if (await run(editCommMessageAction(m.id, draft))) setEditing(false);
@@ -482,44 +488,52 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
             </div>
           </form>
         ) : (
-          <>
-            {m.body ? <MessageText body={m.body} people={people} me={me} /> : null}
-            {m.editedAt ? <span className="text-xs text-subtle">(edited)</span> : null}
-            <MessageFiles files={m.files} />
-            {m.pendingFiles ? <p className="text-xs text-subtle">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
-            {m.pending && grouped ? <p className="text-xs text-subtle">Sending…</p> : null}
-          </>
+          <div className={cn("flex max-w-full min-w-0 items-start gap-1", mine && "flex-row-reverse")}>
+            <MessageBubble mine={mine} first={!grouped} faint={m.deleted}>
+              {m.deleted ? (
+                <p className="text-sm text-muted italic">This message was deleted.</p>
+              ) : (
+                <>
+                  {/* The time ends the text's last line when there's room (WhatsApp style); under the files when there are some. */}
+                  {m.body ? <MessageText body={m.body} people={people} me={me} end={below ? null : meta} /> : null}
+                  <MessageFiles files={m.files} />
+                  {m.pendingFiles ? <p className="text-xs text-muted">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
+                  {below ? <div className="flow-root">{meta}</div> : null}
+                </>
+              )}
+            </MessageBubble>
+            {/* Beside the bubble: on hover or keyboard focus, and while its menu is open; always there on touch. */}
+            {!m.deleted && !m.pending ? (
+              <div className="flex shrink-0 items-center gap-0.5 pt-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100" data-comm-actions>
+                <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
+                  <MessageSquareReply className="size-4" />
+                </button>
+                <DropdownMenu trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Message options"><MoreHorizontal className="size-4" /></button>}>
+                  <DropdownItem onSelect={() => void navigator.clipboard?.writeText(m.body)}><Copy /> Copy text</DropdownItem>
+                  {ext.messageMenuItems?.(m)}
+                  {conv.canManageTopics && !m.parentId && conv.topics.length > 1 ? (
+                    <DropdownItem onSelect={onMove}><ArrowRightLeft /> Move to another topic</DropdownItem>
+                  ) : null}
+                  {mine ? (
+                    <>
+                      <DropdownSeparator />
+                      <DropdownItem onSelect={() => (setDraft(m.body), setEditing(true))}><Pencil /> Edit</DropdownItem>
+                      <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? onDelete(m) : null)}><Trash2 /> Delete</DropdownItem>
+                    </>
+                  ) : null}
+                </DropdownMenu>
+              </div>
+            ) : null}
+          </div>
         )}
-        {m.movedFromName ? <p className="mt-0.5 text-xs text-subtle">Moved from #{m.movedFromName}</p> : null}
+        {m.movedFromName ? <p className="mt-0.5 px-1 text-xs text-muted">Moved from #{m.movedFromName}</p> : null}
         {!m.parentId && m.replyCount ? (
-          <button type="button" onClick={onThread} className="mt-1 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-brand hover:underline">
+          <button type="button" onClick={onThread} className="mt-1 inline-flex items-center gap-1.5 rounded-md px-1 text-xs font-medium text-brand hover:underline">
             <MessageSquareReply className="size-3.5" /> {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
           </button>
         ) : null}
-        {m.pending ? null : <div data-comm-slot="message-footer">{ext.messageFooter?.(m)}</div>}
+        {m.pending ? null : <div className="max-w-full min-w-0" data-comm-slot="message-footer">{ext.messageFooter?.(m)}</div>}
       </div>
-      {/* Shown on hover or focus, and while its menu is open: hidden, the menu would lose its anchor and open at the top left. */}
-      {!m.deleted && !m.pending && !editing ? (
-        <div className="absolute top-0 right-2 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-xs group-focus-within:flex group-hover:flex has-[[data-state=open]]:flex [@media(hover:none)]:top-1 [@media(hover:none)]:right-0 [@media(hover:none)]:flex [@media(hover:none)]:translate-y-0 [@media(hover:none)]:border-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none">
-          <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
-            <MessageSquareReply className="size-4" />
-          </button>
-          <DropdownMenu trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Message options"><MoreHorizontal className="size-4" /></button>}>
-            <DropdownItem onSelect={() => void navigator.clipboard?.writeText(m.body)}><Copy /> Copy text</DropdownItem>
-            {ext.messageMenuItems?.(m)}
-            {conv.canManageTopics && !m.parentId && conv.topics.length > 1 ? (
-              <DropdownItem onSelect={onMove}><ArrowRightLeft /> Move to another topic</DropdownItem>
-            ) : null}
-            {mine ? (
-              <>
-                <DropdownSeparator />
-                <DropdownItem onSelect={() => (setDraft(m.body), setEditing(true))}><Pencil /> Edit</DropdownItem>
-                <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? onDelete(m) : null)}><Trash2 /> Delete</DropdownItem>
-              </>
-            ) : null}
-          </DropdownMenu>
-        </div>
-      ) : null}
     </article>
   );
 }
@@ -562,8 +576,8 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
               {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
               <span className="h-px flex-1 bg-line" />
             </div>
-            {thread.replies.map((r) => (
-              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={false} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} />
+            {thread.replies.map((r, i) => (
+              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={follows(thread.replies[i - 1], r)} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} />
             ))}
             <div ref={end} />
           </>

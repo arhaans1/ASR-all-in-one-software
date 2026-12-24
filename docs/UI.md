@@ -39,6 +39,13 @@ Contrast (WCAG AA, checked by the test): text on primary is 16.9:1 (12.8:1 on ho
 border are at least 3:1 against every dark background (`--canvas`, `--surface`, `--surface-muted`; the border is 4.7:1
 on `--surface`).
 
+## Chat bubbles
+
+Team Chat (docs/COMM-HUB.md "How messages look"): your own bubbles are `bg-bubble-own` (the brand colour mixed into the
+surface, `--bubble-own-mix`: 14% in light mode, 32% in dark), everyone else's `bg-surface-muted` with a `border-line`
+hairline. Text is `text-ink` on both; links and mentions in a bubble are `text-bubble-link`, the brand colour pulled
+towards the ink so it reads on either fill.
+
 ## Scrollbars
 
 Every scrollbar in the app and the member portal, up-down and sideways, is 6px, rounded and on a clear track, from
