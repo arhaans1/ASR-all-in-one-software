@@ -429,6 +429,9 @@ shown or dialled anywhere.
   doesn't stay on the person's other devices. "Decline" on the notification posts to
   `/api/comm-calls/<id>/decline` (same-origin, as the signed-in person, only while the call still rings for them)
   without opening the app; "Answer" opens the `?call=` link.
+  Phones with the ASR CRM app from version 1.1 ring by themselves instead (CallKit, ConnectionService), told once when it
+  rings and once when it stops; Answer, Decline, mute and hang up on the phone's own call screen reach the call dock through
+  `apps/web/src/lib/native-calls.ts` (docs/MOBILE-APP.md "Calls").
 - **Sounds and the screen** (call dock): an incoming call rings in the app (a phone-style double ring every 3 s, at a
   normal volume) and vibrates where the device can (Android); the caller hears a quiet ringback ("ring-ring", 400 Hz)
   while it rings. Browsers keep sound off until the page was used once, so one shared AudioContext is woken by the

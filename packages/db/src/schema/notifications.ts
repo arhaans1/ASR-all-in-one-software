@@ -115,8 +115,14 @@ export const devicePushTokens = pgTable(
     /** Who delivers it: "apns" for iOS, "fcm" for Android. */
     pushProvider: text("push_provider").notNull(),
     token: text("token").notNull().unique(),
-    /** Phase 2: the iPhone's PushKit token, for calls that ring on the lock screen (CallKit). Not used yet. */
+    /** The iPhone's PushKit token, for calls that ring on the lock screen (CallKit). It can die apart from `token`. */
     voipToken: text("voip_token"),
+    voipFailures: integer("voip_failures").notNull().default(0),
+    voipDisabledAt: timestamp("voip_disabled_at", { withTimezone: true }),
+    /** How this install rings for calls: 0 shows an ordinary notification, 1 and up rings by itself (NATIVE_CALLS_VERSION). */
+    callVersion: integer("call_version").notNull().default(0),
+    /** The last call this phone itself answered or declined, so it isn't told to stop ringing for it. */
+    callDone: uuid("call_done"),
     /** This install of the app (a random id kept in its cookie), so a new token replaces the phone's old one. */
     deviceId: text("device_id"),
     appVersion: text("app_version"),

@@ -57,6 +57,15 @@ for (const [name, k] of [["mdpi", 1], ["hdpi", 1.5], ["xhdpi", 2], ["xxhdpi", 3]
     }),
   );
 }
+// The app's button on the iPhone's call screen (CallKit): the white mark, 40 points.
+jobs.push(
+  sharp(BADGE).resize(120, 120, { fit: "contain", background: CLEAR }).png().toBuffer().then(async (b) => {
+    const dir = join(IOS, "Assets.xcassets/CallIcon.imageset");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "call-icon@3x.png"), b);
+    await writeFile(join(dir, "Contents.json"), JSON.stringify({ images: [{ idiom: "universal", filename: "call-icon@3x.png", scale: "3x" }], info: { version: 1, author: "xcode" }, properties: { "template-rendering-intent": "template" } }, null, 2) + "\n");
+  }),
+);
 jobs.push(draw(join(RES, "drawable/splash.png"), 480, 320, 0.45, INK));
 await Promise.all(jobs);
 

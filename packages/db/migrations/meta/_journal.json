@@ -5356,6 +5356,13 @@
       "when": 1798080302640,
       "tag": "1510_device_push_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 767,
+      "version": "7",
+      "when": 1798087403633,
+      "tag": "1511_native_calls",
+      "breakpoints": true
     }
   ]
 }

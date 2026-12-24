@@ -7,8 +7,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Phase 2 (docs/MOBILE-APP.md "Phase 2"): PushKit's registry and the CallKit provider start here, so a call can
-        // ring while the app is closed.
+        // First thing: iOS also starts the app to ring for a call (docs/MOBILE-APP.md "Calls").
+        CallCenter.shared.start()
         return true
     }
 

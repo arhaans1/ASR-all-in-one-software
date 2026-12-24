@@ -1,0 +1,54 @@
+name: Phone app
+
+# Builds the native code in apps/mobile (docs/MOBILE-APP.md), unsigned, when it changes: compiling is all it checks. The
+# store builds are made on a Mac and in Android Studio. The repository is public, so these runners are free.
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - ".github/workflows/mobile.yml"
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    # An Intel Mac: GitHub can be short of the arm64 ones, and drops a job that waited 15 minutes for one.
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @asr/mobile
+      - run: pnpm --filter @asr/mobile exec cap sync ios
+      - name: Build
+        working-directory: apps/mobile/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile --filter @asr/mobile
+      - run: pnpm --filter @asr/mobile exec cap sync android
+      - name: Build and lint
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleDebug :app:lintDebug

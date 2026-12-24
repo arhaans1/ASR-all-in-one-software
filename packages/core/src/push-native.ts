@@ -12,8 +12,19 @@ import type { PushMessage } from "./push";
 
 export type NativePlatform = "ios" | "android";
 /** A phone with the app, as app.push_targets lists it. `badge` is what its icon shows now. */
-export type NativeTarget = { native: true; id: string; platform: NativePlatform; provider: "apns" | "fcm"; token: string; badge: number };
-export type NativePushResult = { ok: boolean; gone: boolean; status: number; reason?: string };
+export type NativeTarget = { native: true; id: string; platform: NativePlatform; provider: "apns" | "fcm"; token: string; badge: number;
+  /** The iPhone's PushKit token, while it works. */
+  voip_token?: string | null;
+  /** How this install rings for calls (device_push_tokens.call_version). */
+  calls?: number;
+  /** The last call this phone itself answered or declined. */
+  call_done?: string | null;
+};
+/**
+ * `voip` is what Apple said about the PushKit token, when it was used. `alerted: false` means only that one was used, so
+ * there's nothing to record about the ordinary token. `rang`: the app now rings by itself, until it's told to stop.
+ */
+export type NativePushResult = { ok: boolean; gone: boolean; status: number; reason?: string; alerted?: boolean; rang?: boolean; voip?: { ok: boolean; gone: boolean } };
 
 /** Android notification channels; MainActivity.java makes them with these ids, so keep the two in step. */
 export const ANDROID_CHANNELS = { messages: "messages", announcements: "announcements", calls: "calls", quiet: "quiet" } as const;
@@ -22,11 +33,20 @@ export const RING_SOUND = { ios: "ring.wav", android: "ring" } as const;
 export const NATIVE_APP_ID = "com.asrmediapro.crm";
 
 /**
- * What an incoming call's push says besides its title and body. Phase 2 (docs/MOBILE-APP.md) sends the same shape over
- * PushKit and as an FCM data message, so the app can ring with CallKit / ConnectionService. Add fields freely; raise
- * `v` when one changes its meaning.
+ * What an incoming call's push says (docs/MOBILE-APP.md "Calls"): over PushKit and as an FCM data message to apps that
+ * ring by themselves, and beside the ordinary notification for older ones. `state` is left out while it rings; a push
+ * with one says why the ringing stopped. Add fields freely; raise `v` when one changes its meaning.
  */
-export type NativeCallPayload = { v: 1; callId: string; callerName: string; url: string; expiresAt: string };
+export type NativeCallPayload = { v: 1; callId: string; callerName: string; url: string; expiresAt: string; state?: NativeCallEnd };
+export type NativeCallEnd = "answered" | "declined" | "missed" | "cancelled";
+
+/** The first `call_version` that rings by itself: CallKit on iPhones, ConnectionService on Android. */
+export const NATIVE_CALLS_VERSION = 1;
+
+/** Whether this phone's app rings by itself. Everything else gets the ordinary call notification. */
+export function ringsByItself(t: NativeTarget): boolean {
+  return (t.calls ?? 0) >= NATIVE_CALLS_VERSION && (t.platform === "android" || !!t.voip_token);
+}
 
 // ── Settings ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -93,7 +113,13 @@ export function nativePushReady(platform?: NativePlatform): boolean {
 
 // ── What a notification looks like ───────────────────────────────────────────────────────────────────────────────
 
-export type NativeSendOptions = { ttl?: number; counts?: boolean; now?: number };
+export type NativeSendOptions = {
+  ttl?: number;
+  counts?: boolean;
+  now?: number;
+  /** Ids of the phones ringing by themselves for this call: only those iPhones are told to stop over PushKit. */
+  rung?: ReadonlySet<string>;
+};
 
 const channelOf = (m: PushMessage) =>
   m.kind === "call" ? ANDROID_CHANNELS.calls : m.kind === "call-ended" ? ANDROID_CHANNELS.quiet : m.category === "announcement" ? ANDROID_CHANNELS.announcements : ANDROID_CHANNELS.messages;
@@ -129,6 +155,35 @@ export function apnsRequest(target: NativeTarget, m: PushMessage, bundleId: stri
       ...(m.tag ? { tag: m.tag } : {}),
       ...(m.topic ? { topic: m.topic } : {}),
       ...(m.call ? { call: m.call } : {}),
+    },
+  };
+}
+
+/**
+ * The PushKit request that makes an iPhone ring with CallKit, or stop. Never kept for later (`apns-expiration: 0`): a
+ * ring that arrives after the call is worse than none, and iOS makes the app show every one.
+ */
+export function voipRequest(call: NativeCallPayload, bundleId: string) {
+  return {
+    headers: { "apns-topic": `${bundleId}.voip`, "apns-push-type": "voip", "apns-priority": "10", "apns-expiration": "0" },
+    body: { call },
+  };
+}
+
+/** The data-only FCM message for an Android app that rings by itself: its own code runs, even when it was closed. */
+export function fcmCallRequest(target: NativeTarget, m: PushMessage & { call: NativeCallPayload }, o: NativeSendOptions = {}) {
+  return {
+    message: {
+      token: target.token,
+      data: {
+        kind: m.kind ?? "call",
+        title: m.title.slice(0, 200),
+        body: m.body.slice(0, 300),
+        url: pathOf(m.link),
+        ...(m.tag ? { tag: m.tag } : {}),
+        call: JSON.stringify(m.call),
+      },
+      android: { priority: "HIGH", ttl: `${o.ttl ?? 60}s` },
     },
   };
 }
@@ -243,9 +298,8 @@ export function apnsToken(config: ApnsConfig, now = Date.now()): string {
 /** What APNs answers when this token will never work again for this app. */
 const APNS_GONE = new Set(["BadDeviceToken", "Unregistered", "ExpiredToken", "DeviceTokenNotForTopic"]);
 
-async function sendApns(config: ApnsConfig, target: NativeTarget, m: PushMessage, o: NativeSendOptions, transport: ApnsTransport): Promise<NativePushResult> {
-  const { headers, body } = apnsRequest(target, m, config.bundleId, o);
-  const post = (host: string) => transport(host, `/3/device/${target.token}`, { authorization: `bearer ${apnsToken(config)}`, ...headers }, JSON.stringify(body));
+async function postApns(config: ApnsConfig, deviceToken: string, { headers, body }: { headers: Record<string, string>; body: unknown }, transport: ApnsTransport): Promise<NativePushResult> {
+  const post = (host: string) => transport(host, `/3/device/${deviceToken}`, { authorization: `bearer ${apnsToken(config)}`, ...headers }, JSON.stringify(body));
   let res = await post(APNS_HOSTS.production);
   // A build run from Xcode has a sandbox token, which production calls bad.
   if (res.status === 400 && res.reason === "BadDeviceToken") res = await post(APNS_HOSTS.sandbox);
@@ -253,6 +307,26 @@ async function sendApns(config: ApnsConfig, target: NativeTarget, m: PushMessage
   const ok = res.status === 200;
   if (!ok && !APNS_GONE.has(res.reason)) console.error("APNs refused a push", res.status, res.reason);
   return { ok, gone: !ok && (res.status === 410 || APNS_GONE.has(res.reason)), status: res.status, reason: res.reason };
+}
+
+/**
+ * A call goes to an iPhone that rings by itself over PushKit alone; if Apple doesn't take that push, the ordinary
+ * notification goes out instead, so the call still shows. When it stops, the phones that rang are told over PushKit, and
+ * a missed call is an ordinary notification too.
+ */
+async function sendApns(config: ApnsConfig, target: NativeTarget, m: PushMessage, o: NativeSendOptions, transport: ApnsTransport): Promise<NativePushResult> {
+  const alert = () => postApns(config, target.token, apnsRequest(target, m, config.bundleId, o), transport);
+  const rings = m.kind === "call";
+  // It stopped ringing by itself: told again, iOS would show the call for a moment.
+  if (!rings && m.call && target.call_done === m.call.callId) return m.kind === "call-ended" ? { ok: true, gone: false, status: 200, alerted: false } : alert();
+  if (!m.call || !ringsByItself(target) || !(rings || o.rung?.has(target.id))) return alert();
+  const r = await postApns(config, target.voip_token!, voipRequest(m.call, config.bundleId), transport).catch((error): NativePushResult => {
+    console.error("call push failed", error instanceof Error ? error.message : "error");
+    return { ok: false, gone: false, status: 0 };
+  });
+  const voip = { ok: r.ok, gone: r.gone };
+  if (rings ? r.ok : m.kind === "call-ended") return { ...r, gone: false, alerted: false, rang: rings, voip };
+  return { ...(await alert()), voip };
 }
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -289,14 +363,15 @@ type FcmError = { error?: { status?: string; message?: string; details?: { error
 
 async function sendFcm(config: FcmConfig, target: NativeTarget, m: PushMessage, o: NativeSendOptions, fetchImpl: typeof fetch): Promise<NativePushResult> {
   const token = await fcmToken(config, fetchImpl);
+  const byItself = !!m.kind && !!m.call && ringsByItself(target);
   const res = await fetchImpl(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(config.projectId)}/messages:send`, {
     method: "POST",
     redirect: "error",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(fcmRequest(target, m, o)),
+    body: JSON.stringify(byItself ? fcmCallRequest(target, { ...m, call: m.call! }, o) : fcmRequest(target, m, o)),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (res.ok) return { ok: true, gone: false, status: res.status };
+  if (res.ok) return { ok: true, gone: false, status: res.status, rang: byItself && m.kind === "call" };
   const { error } = (await res.json().catch(() => ({}))) as FcmError;
   const code = error?.details?.find((d) => d.errorCode)?.errorCode ?? error?.status ?? "";
   if (res.status === 401) fcmAccess = null;

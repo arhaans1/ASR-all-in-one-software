@@ -3,12 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { nativeCallInfo, onNativeCall } from "@/lib/native-calls";
 import { foregroundNotice, holdSignOut, nativeBridge, nativePushOff, openInPage, pushPath, saveNativeToken, type NativePush } from "@/lib/native-bridge";
+import { appPath } from "@/lib/native-app-ua";
 
 /**
  * Joins the signed-in app to the phone app around it (docs/MOBILE-APP.md "The web bridge"): asks once for
  * notifications, saves this phone's push token for the person, opens the screen of a tapped notification, shows a
- * notice for one that arrives while the app is open, and handles Android's Back button. Rendered only in the app.
+ * notice for one that arrives while the app is open, opens a call answered on the phone's call screen, and handles
+ * Android's Back button. Rendered only in the app.
  */
 export function NativeAppBridge() {
   const router = useRouter();
@@ -33,8 +36,12 @@ export function NativeAppBridge() {
     const save = async () => {
       if (!token || nativePushOff.get()) return;
       const info = await app?.getInfo().catch(() => null);
-      await saveNativeToken(native.platform, token, info?.version ? `${info.version} (${info.build ?? "?"})` : null);
+      await saveNativeToken(native.platform, token, info?.version ? `${info.version} (${info.build ?? "?"})` : null, await nativeCallInfo());
     };
+    // An iPhone's PushKit token can come after the ordinary one, or change later.
+    const stopToken = onNativeCall("voipToken", () => void save().catch(() => undefined));
+    // Answered on the phone's own call screen: the call dock takes it here, or its link opens.
+    const stopAnswered = onNativeCall<{ url?: unknown }>("answered", ({ url }) => open(appPath(url)));
     on(push, "registration", ({ value }: { value: string }) => {
       token = value;
       void save().catch(() => undefined); // offline: the next time the app opens saves it
@@ -62,7 +69,14 @@ export function NativeAppBridge() {
       last = Date.now();
       await push.register();
     };
-    void register(true).catch(() => undefined);
+    // The app starts itself unseen when a call comes in (iPhone): that isn't the person opening it.
+    const opened = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", opened);
+      void register(true).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", opened);
+    opened();
     on(app, "resume", () => void register(false).catch(() => undefined));
     if (native.platform === "android") {
       on(app, "backButton", ({ canGoBack }: { canGoBack: boolean }) => {
@@ -73,6 +87,9 @@ export function NativeAppBridge() {
     document.addEventListener("submit", holdSignOut, true);
     return () => {
       document.removeEventListener("submit", holdSignOut, true);
+      document.removeEventListener("visibilitychange", opened);
+      stopToken();
+      stopAnswered();
       clearTimeout(seen);
       for (const h of handles) void h.then((x) => x.remove()).catch(() => undefined);
     };

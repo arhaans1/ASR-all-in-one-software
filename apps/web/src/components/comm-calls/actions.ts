@@ -44,6 +44,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
+import { nativeCallDone } from "@/lib/native-app";
 import { asUser, requireUser } from "@/lib/session";
 
 /**
@@ -112,18 +113,28 @@ export async function getCallAction(callId: string): Promise<DataResult<CallView
 }
 
 export async function answerCallAction(callId: string, answer: string): Promise<DataResult<null>> {
-  return runDataAction(async () => (await asUser((tx) => answerCall(tx, id(callId, "that call"), String(answer ?? ""))), null), "answerCall");
+  return runDataAction(async () => {
+    const call = id(callId, "that call");
+    const done = await nativeCallDone();
+    await asUser(async (tx) => {
+      await answerCall(tx, call, String(answer ?? ""));
+      await done(tx, call);
+    });
+    return null;
+  }, "answerCall");
 }
 
 const END_DETAILS: CallEndDetail[] = ["no_route", "dropped", "page_closed"];
 export async function endCallAction(callId: string, reason: "missed" | "failed" | null = null, detail: CallEndDetail | null = null): Promise<DataResult<string>> {
-  return runDataAction(
-    () =>
-      asUser((tx) =>
-        endCall(tx, id(callId, "that call"), reason === "missed" || reason === "failed" ? reason : null, detail && END_DETAILS.includes(detail) ? detail : null),
-      ),
-    "endCall",
-  );
+  return runDataAction(async () => {
+    const call = id(callId, "that call");
+    const done = await nativeCallDone();
+    return asUser(async (tx) => {
+      const status = await endCall(tx, call, reason === "missed" || reason === "failed" ? reason : null, detail && END_DETAILS.includes(detail) ? detail : null);
+      await done(tx, call);
+      return status;
+    });
+  }, "endCall");
 }
 
 /** "Decline with a message": declines a call ringing for this person and posts the message in the client's chat. */
@@ -133,7 +144,13 @@ export async function declineWithMessageAction(callId: string, body: string): Pr
     if (!text) throw new UserFacingError("Write a message.");
     const c = await asUser((tx) => getCall(tx, id(callId, "that call")));
     if (!c || c.role !== "callee") throw new UserFacingError("Couldn't find that call.");
-    if (c.status === "ringing") await asUser((tx) => endCall(tx, c.id));
+    if (c.status === "ringing") {
+      const done = await nativeCallDone();
+      await asUser(async (tx) => {
+        await endCall(tx, c.id);
+        await done(tx, c.id);
+      });
+    }
     const general = await asUser((tx) => clientChatGeneral(tx, c.subAccountId));
     if (!general) throw new UserFacingError("The call was declined, but your message couldn't be sent.");
     await asUser((tx) => postCommMessage(tx, { topicId: general.topicId, body: text }));

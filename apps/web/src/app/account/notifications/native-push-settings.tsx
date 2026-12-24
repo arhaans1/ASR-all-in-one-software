@@ -6,12 +6,15 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import { forgetNativeToken, nativeBridge, nativePushOff, type NativePermission } from "@/lib/native-bridge";
+import { nativeCallInfo, nativeCalls } from "@/lib/native-calls";
 
 /** Notifications on this phone, inside the ASR CRM app (docs/MOBILE-APP.md): the system asks, NativeAppBridge saves the token. */
 export function NativePushSettings({ ready }: { ready: boolean }) {
   const router = useRouter();
   const [status, setStatus] = useState<"loading" | "unavailable" | "denied" | "off" | "on">("loading");
   const [busy, setBusy] = useState(false);
+  /** Android 14 and later: calls may not fill the lock screen until the person allows it. */
+  const [noFullScreen, setNoFullScreen] = useState(false);
   const show = (p: NativePermission) => setStatus(p === "denied" ? "denied" : p === "granted" && !nativePushOff.get() ? "on" : "off");
 
   useEffect(() => {
@@ -19,6 +22,7 @@ export function NativePushSettings({ ready }: { ready: boolean }) {
     const look = () => {
       if (!push) return setStatus("unavailable");
       if (document.visibilityState === "visible") void push.checkPermissions().then((r) => show(r.receive), () => setStatus("unavailable"));
+      void nativeCallInfo().then((c) => setNoFullScreen(c?.fullScreen === false));
     };
     look();
     // Back from the phone's Settings: look again.
@@ -69,6 +73,12 @@ export function NativePushSettings({ ready }: { ready: boolean }) {
         <>
           <span className="flex items-center gap-2 text-ink"><BellRing className="size-4 text-success" /> On for this phone.</span>
           <Button variant="secondary" size="sm" onClick={turnOff} disabled={busy}>{spinner ?? <BellOff />} Turn off</Button>
+          {noFullScreen ? (
+            <p className="flex w-full flex-wrap items-center gap-3 text-muted">
+              Calls can&apos;t fill the lock screen on this phone yet.
+              <Button variant="secondary" size="sm" onClick={() => void nativeCalls()?.openFullScreenSettings?.()}>Allow full-screen calls</Button>
+            </p>
+          ) : null}
         </>
       ) : (
         <>

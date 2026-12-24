@@ -7,6 +7,7 @@ import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import androidx.annotation.RequiresApi;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -14,15 +15,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         makeChannels();
+        registerPlugin(CallsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        // The app is open: the notifications that brought the person here (and the icon's dot) are done with.
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null) manager.cancelAll();
+        // The app is open: the notifications that brought the person here (and the icon's dot) are done with, but not a call.
+        CallNotifications.clearSeen(this);
     }
 
     /**
@@ -54,6 +55,7 @@ public class MainActivity extends BridgeActivity {
         manager.createNotificationChannel(channel("quiet", R.string.channel_quiet, NotificationManager.IMPORTANCE_LOW));
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private NotificationChannel channel(String id, int name, int importance) {
         return new NotificationChannel(id, getString(name), importance);
     }

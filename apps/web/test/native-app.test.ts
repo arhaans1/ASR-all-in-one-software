@@ -73,7 +73,11 @@ describe("/api/push/native", () => {
     const [name, id, options] = set[0]! as [string, string, Record<string, unknown>];
     expect(name).toBe("asr_app_device");
     expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", path: "/" });
-    expect(registered).toEqual([{ platform: "ios", token: TOKEN, deviceId: id, appVersion: "1.0 (1)", voipToken: undefined }]);
+    expect(registered).toEqual([{ platform: "ios", token: TOKEN, deviceId: id, appVersion: "1.0 (1)", voipToken: undefined, callVersion: undefined }]);
+    // Version 1.1 also rings for calls by itself, on an iPhone with a second token.
+    await post({ platform: "ios", token: TOKEN, voipToken: "ef".repeat(32), calls: 1 });
+    expect(registered.pop()).toMatchObject({ voipToken: "ef".repeat(32), callVersion: 1 });
+    expect((await post({ platform: "ios", token: TOKEN, voipToken: "nope", calls: 1 })).status).toBe(400);
     // The same phone keeps its name.
     await post({ platform: "ios", token: "cd".repeat(32) });
     expect(registered[1]).toMatchObject({ deviceId: id });

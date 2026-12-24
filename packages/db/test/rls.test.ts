@@ -741,11 +741,23 @@ describe("calendars", () => {
     for (const [platform, tok] of [["ios", "not-hex"], ["ios", ""], ["android", "a b".repeat(20)], ["web", token]] as const) {
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(register(platform, tok))))).toBe("22023");
     }
+    const withCalls = sql`select app.device_push_register('ios', ${token}, 'phone-1', '1.1', ${"ef".repeat(32)}, 1) as id`;
+    expect((await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(withCalls)))[0]!.id).toBe(mine!.id);
+    expect(await pgError(anon((tx) => tx.execute(withCalls)))).toBe("42501");
+    // "I answered on this phone" marks only the person's own phone.
+    const callDone = sql`select app.device_call_done('phone-1', ${mine!.id}::uuid)`;
+    const done = async () => (await t.admin.select({ done: devicePushTokens.callDone }).from(devicePushTokens).where(eq(devicePushTokens.id, mine!.id)))[0]!.done;
+    await as(ids.ownerA, (tx) => tx.execute(callDone));
+    expect(await done()).toBeNull();
+    await as(ids.clientAdmin, (tx) => tx.execute(callDone));
+    expect(await done()).toBe(mine!.id);
+    expect(await pgError(anon((tx) => tx.execute(callDone)))).toBe("42501");
     // Someone else naming the same device id can't remove this one.
     await as(ids.ownerA, (tx) => tx.execute(register("ios", "cd".repeat(32))));
     expect(await as(ids.clientAdmin, (tx) => tx.select({ id: devicePushTokens.id }).from(devicePushTokens))).toHaveLength(1);
     for (const q of [
       sql`select app.native_push_sent(${mine!.id}::uuid, true, false, true)`,
+      sql`select app.native_voip_sent(${mine!.id}::uuid, ${token}, false, true)`,
       sql`select app.push_targets(${ids.clientAdmin}::uuid)`,
       sql`select app.has_push_target(${ids.clientAdmin}::uuid)`,
       sql`select app.app_review_account_ok('x@example.com')`,
