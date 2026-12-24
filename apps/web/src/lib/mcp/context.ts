@@ -1,5 +1,5 @@
 import "server-only";
-import { getSubAccountAccess, isMemberBlocked, MEMBER_BLOCKED_MESSAGE, UserFacingError, type SubAccountAccess } from "@asr/core";
+import { clientOrigins, getSubAccountAccess, isMemberBlocked, MEMBER_BLOCKED_MESSAGE, UserFacingError, type ClientOrigins, type SubAccountAccess } from "@asr/core";
 import { getDatabase, withService, withUser, type UserTx } from "@asr/db";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -16,6 +16,11 @@ export type McpCtx = {
   origin: string;
   as: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
   service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+  /**
+   * Where a client account's own audience links open (client-origin.ts): its working domain, else this address. For links
+   * people send or share (booking, checkout, forms, documents); links to the app's own screens use `origin`.
+   */
+  audience: (subAccountId: string) => Promise<ClientOrigins>;
   /** The client account a tool works in (checked against the person's access). */
   account: (subAccountId?: string) => Promise<SubAccountAccess & { scope: { agencyId: string; subAccountId: string; userId: string } }>;
   fixedSubAccountId?: string;
@@ -27,6 +32,7 @@ export function makeCtx(identity: McpIdentity, origin: string): McpCtx {
   return {
     userId: identity.userId,
     origin,
+    audience: (subAccountId) => as((tx) => clientOrigins(tx, subAccountId, { preferred: origin })),
     fixedSubAccountId: identity.fixedSubAccountId,
     as,
     service: <T>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn),

@@ -1,6 +1,7 @@
 import "server-only";
 import {
   answerQuestion,
+  clientOrigins,
   createEvergreenCopy,
   createWebinar,
   deleteWebinar,
@@ -121,10 +122,14 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
     if (!w) throw new UserFacingError("No webinar with that id in this account.");
     return w;
   };
-  const links = (sub: string, id: string) => ({ editorUrl: `${ctx.origin}/s/${sub}/webinars/${id}`, registrationUrl: `${ctx.origin}/w/${id}`, joinLink: `${ctx.origin}/w/join/${id}` });
-  const describe = (sub: string, w: Awaited<ReturnType<typeof getWebinar>> & object) => {
+  // The links registrants open are on the client's own working domain (docs/FUNNELS.md).
+  const links = async (tx: Tx, sub: string, id: string) => {
+    const audience = (await clientOrigins(tx, sub, { preferred: ctx.origin })).links;
+    return { editorUrl: `${ctx.origin}/s/${sub}/webinars/${id}`, registrationUrl: `${audience}/w/${id}`, joinLink: `${audience}/w/join/${id}` };
+  };
+  const describe = async (tx: Tx, sub: string, w: Awaited<ReturnType<typeof getWebinar>> & object) => {
     const { interactions, ...s } = webinarSettings(w);
-    return { id: w.id, ...s, moments: interactions, hasPassword: Boolean(w.passwordHash), ...links(sub, w.id) };
+    return { id: w.id, ...s, moments: interactions, hasPassword: Boolean(w.passwordHash), ...(await links(tx, sub, w.id)) };
   };
 
   tool(
@@ -134,7 +139,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, webinar_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
-      return describe(sub, await ctx.as((tx) => mustWebinar(tx, sub, webinar_id)));
+      return ctx.as(async (tx) => describe(tx, sub, await mustWebinar(tx, sub, webinar_id)));
     },
     { readOnly: true },
   );
@@ -152,9 +157,9 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
         const w = await mustWebinar(tx, sub, id);
         if (Object.values(rest).some((v) => v !== undefined)) {
           await updateWebinar(tx, sub, id, applyChanges(webinarSettings(w), rest));
-          return describe(sub, await mustWebinar(tx, sub, id));
+          return describe(tx, sub, await mustWebinar(tx, sub, id));
         }
-        return describe(sub, w);
+        return describe(tx, sub, w);
       });
     },
   );
@@ -170,7 +175,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const w = await mustWebinar(tx, sub, webinar_id);
         await updateWebinar(tx, sub, webinar_id, applyChanges(webinarSettings(w), rest));
-        return describe(sub, await mustWebinar(tx, sub, webinar_id));
+        return describe(tx, sub, await mustWebinar(tx, sub, webinar_id));
       });
     },
   );
@@ -199,7 +204,7 @@ export function webinarManageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, webinar_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => describe(sub, await mustWebinar(tx, sub, await createEvergreenCopy(tx, a.scope, webinar_id))));
+      return ctx.as(async (tx) => describe(tx, sub, await mustWebinar(tx, sub, await createEvergreenCopy(tx, a.scope, webinar_id))));
     },
   );
 

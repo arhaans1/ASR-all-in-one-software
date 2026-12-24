@@ -1,4 +1,4 @@
-import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingPayment, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
+import { bookingAnswersByName, clientPublicOrigin, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingPayment, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
@@ -114,7 +114,11 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
       const started = startedPayment(payment, origin);
       return Response.json({ ok: true, checkoutUrl: body.popup === "page" ? (started.pageUrl ?? started.url) : started.url, ...(body.popup === true ? { payment: started } : {}), eventId: tracking.event_id, ...(visitor ?? {}) });
     }
-    const { manageUrl, meetingUrl } = await finishFreeBooking(appointmentId, origin, tracking);
+    const booked = await finishFreeBooking(appointmentId, origin, tracking);
+    const { meetingUrl } = booked;
+    // Booked on the app's address (an embedded calendar, say): the manage link still opens on the client's own domain.
+    const links = cal ? await withService(db, (tx) => clientPublicOrigin(tx, cal.subAccountId, origin)) : origin;
+    const manageUrl = `${links}${new URL(booked.manageUrl).pathname}`;
     // The confirmation email goes out now (with the Meet link made above), not at the next jobs tick.
     after(() => sendBookingMessagesNow(appointmentId));
     // booking.js: the page to go to next (data-asr-redirect, else the calendar's page after booking), on this account's

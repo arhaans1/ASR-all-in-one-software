@@ -13,7 +13,7 @@ const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "As
 
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
   const cert = await load((await params).code);
-  return { title: cert ? `${cert.name}: ${cert.course_title}` : "Certificate", robots: { index: false } };
+  return { title: { absolute: cert ? `${cert.name}: ${cert.course_title}` : "Certificate" }, robots: { index: false } };
 }
 
 /** A certificate of completion (docs/COURSES.md "Certificates"): public, so anyone with the link can check it. */

@@ -3,6 +3,7 @@ import { and, asc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
+import { clientOriginsForRun, clientPublicOrigin } from "./client-origin";
 import { contactDisplayName } from "./contacts";
 import { decryptSecret } from "./ai";
 import { deliverMessage, openConversation, queueMessage, type QueuedMessage } from "./conversations";
@@ -562,7 +563,7 @@ export async function publishDocument(tx: UserTx, subAccountId: string, id: stri
       .where(eq(billingDocuments.id, doc.id))
       .catch(friendly);
   }
-  return documentLink(origin, doc.id);
+  return documentLink(await clientPublicOrigin(tx, subAccountId, origin), doc.id);
 }
 
 export const SEND_CHANNELS = ["email", "whatsapp", "whatsapp_qr"] as const;
@@ -593,7 +594,7 @@ export async function sendDocument(
   const [c] = await tx.select({ firstName: contacts.firstName }).from(contacts).where(eq(contacts.id, doc.contactId));
   const [account] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
   const business = account?.name ?? "us";
-  const link = documentLink(input.origin, doc.id);
+  const link = documentLink(await clientPublicOrigin(tx, scope.subAccountId, input.origin), doc.id);
   const custom = input.message?.trim();
   if (custom && custom.length > 2000) throw new UserFacingError("Keep the message under 2,000 characters.");
   const body = custom ? (custom.includes("{{link}}") ? custom.replaceAll("{{link}}", link) : `${custom}\n\n${link}`) : documentMessage(doc, { firstName: c?.firstName, business, link });
@@ -1080,7 +1081,7 @@ export async function sendToSigner(
   const [c] = await tx.select({ firstName: contacts.firstName }).from(contacts).where(eq(contacts.id, s.contactId));
   const [account] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
   const business = account?.name ?? "us";
-  const link = signerLink(input.origin, s.id);
+  const link = signerLink(await clientPublicOrigin(tx, scope.subAccountId, input.origin), s.id);
   let queued: QueuedMessage | null;
   try {
     const conversationId = await openConversation(tx, scope, s.contactId);
@@ -1242,12 +1243,15 @@ export function paidDocumentEmail(d: Pick<DueEmail, "kind" | "number" | "total" 
  * confirmations). Each is sent once; a failed send isn't retried (the invoice is on the document's page).
  */
 export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
-  const origin = opts.origin ?? appOrigin();
-  if (!origin) return { due: 0, sent: 0 };
+  const appAddress = opts.origin ?? appOrigin();
+  if (!appAddress) return { due: 0, sent: 0 };
+  // Each account's links open on its own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run, appAddress);
   const due = await run((tx) => tx.execute<DueEmail>(sql`select * from app.documents_email_due(${opts.limit ?? 25}::int)`));
   let sent = 0;
   for (const d of due) {
     try {
+      const origin = (await originsFor(d.sub_account_id)).links ?? appAddress;
       const email = paidDocumentEmail(d, documentLink(origin, d.id));
       const status = await run(async (tx) => {
         await tx.execute(sql`select app.document_mark_emailed(${d.id})`);
@@ -1317,12 +1321,15 @@ export function invoiceReminderEmail(d: Pick<DueReminder, "first_name" | "number
  * sent, so it goes once; a failed send isn't retried. Do not disturb (email) is respected.
  */
 export async function runInvoiceReminders(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
-  const origin = opts.origin ?? appOrigin();
-  if (!origin) return { due: 0, sent: 0 };
+  const appAddress = opts.origin ?? appOrigin();
+  if (!appAddress) return { due: 0, sent: 0 };
+  // Each account's links open on its own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run, appAddress);
   const due = await run((tx) => tx.execute<DueReminder>(sql`select id, sub_account_id, contact_id, email, first_name, number, due_date::text as due_date, offset_days, days, amount, currency, business, part from app.document_reminders_due(${opts.limit ?? 25}::int)`));
   let sent = 0;
   for (const d of due) {
     try {
+      const origin = (await originsFor(d.sub_account_id)).links ?? appAddress;
       const email = invoiceReminderEmail(d, documentLink(origin, d.id));
       const status = await run(async (tx) => {
         const [claim] = await tx.execute<{ ok: boolean }>(sql`select app.document_reminder_claim(${d.id}::uuid, ${d.due_date}::date, ${d.offset_days}::int, ${d.amount}::int) as ok`);
@@ -1386,8 +1393,10 @@ export function signReminderEmail(d: Pick<DueSignReminder, "first_name" | "kind"
  * respected.
  */
 export async function runSignReminders(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
-  const origin = opts.origin ?? appOrigin();
-  if (!origin) return { due: 0, sent: 0 };
+  const appAddress = opts.origin ?? appOrigin();
+  if (!appAddress) return { due: 0, sent: 0 };
+  // Each account's links open on its own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run, appAddress);
   const due = await run((tx) =>
     tx.execute<DueSignReminder>(
       sql`select id, sub_account_id, signer_id, contact_id, email, first_name, kind, number, requires_signature, due_date::text as due_date, round::text as round, n, business from app.document_sign_reminders_due(${opts.limit ?? 25}::int)`,
@@ -1396,6 +1405,7 @@ export async function runSignReminders(run: <T>(fn: (tx: UserTx) => Promise<T>) 
   let sent = 0;
   for (const d of due) {
     try {
+      const origin = (await originsFor(d.sub_account_id)).links ?? appAddress;
       const email = signReminderEmail(d, d.signer_id ? signerLink(origin, d.signer_id) : documentLink(origin, d.id));
       const status = await run(async (tx) => {
         const [claim] = await tx.execute<{ ok: boolean }>(sql`select app.document_sign_reminder_claim(${d.id}::uuid, ${d.signer_id}::uuid, ${d.round}::timestamptz, ${d.n}::int) as ok`);

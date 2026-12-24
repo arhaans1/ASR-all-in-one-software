@@ -544,7 +544,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const b = await ctx.as((tx) => contactBilling(tx, a.scope.subAccountId, contact_id));
       if (!b) throw new UserFacingError("No contact with that id in this account.");
-      return { ...b, formLink: billingDetailsLink(ctx.origin, contact_id) };
+      return { ...b, formLink: billingDetailsLink((await ctx.audience(a.scope.subAccountId)).links ?? ctx.origin, contact_id) };
     },
   );
   tool(

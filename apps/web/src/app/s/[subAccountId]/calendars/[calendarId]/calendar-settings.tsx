@@ -64,6 +64,7 @@ export function CalendarSettings({
   initial,
   status: initialStatus,
   bookingUrl,
+  embedUrl,
   meetNote,
   zoomNote,
   products,
@@ -73,6 +74,8 @@ export function CalendarSettings({
   initial: Settings;
   status: string;
   bookingUrl: string;
+  /** The booking page on the app's address, for the iframe pasted on other sites. */
+  embedUrl: string;
   /** Shown under the meeting link choice, e.g. who still needs to connect Google. */
   meetNote: string | null;
   zoomNote: string | null;
@@ -122,7 +125,7 @@ export function CalendarSettings({
       setDirty(false);
       toast.success("Calendar saved.");
     });
-  const embed = `<iframe src="${bookingUrl}?embed=1" style="width:100%;min-height:640px;border:0" title="${s.name.replace(/"/g, "&quot;")}"></iframe>`;
+  const embed = `<iframe src="${embedUrl}" style="width:100%;min-height:640px;border:0" title="${s.name.replace(/"/g, "&quot;")}"></iframe>`;
 
   return (
     <div>

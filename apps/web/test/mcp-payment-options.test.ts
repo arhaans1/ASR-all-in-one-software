@@ -29,6 +29,7 @@ function setup(level = "admin", modules = ["payments"]) {
   const ctx = {
     userId: "u",
     origin: "https://crm.example.test",
+    audience: async () => ({ links: "https://crm.example.test", pages: null, app: "https://crm.example.test", own: false }),
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),

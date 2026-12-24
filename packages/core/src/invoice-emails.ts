@@ -1,5 +1,6 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
+import { clientOriginsForRun } from "./client-origin";
 import { deliverMessage } from "./conversations";
 import { creditNoteToken, invoiceToken } from "./gst";
 import { formatMoney } from "./payments";
@@ -74,12 +75,15 @@ export async function runInvoiceEmails(
   run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
   opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {},
 ) {
-  const origin = opts.origin ?? appOrigin();
-  if (!origin) return { due: 0, sent: 0 };
+  const appAddress = opts.origin ?? appOrigin();
+  if (!appAddress) return { due: 0, sent: 0 };
+  // Each account's links open on its own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run, appAddress);
   const due = await run((tx) => tx.execute<DueInvoiceEmail>(sql`select * from app.invoice_emails_due(${opts.limit ?? 25}::int)`));
   let sent = 0;
   for (const d of due) {
     try {
+      const origin = (await originsFor(d.sub_account_id)).links ?? appAddress;
       const email = invoiceEmail(d, d.kind === "credit_note" ? creditNoteLink(origin, d.id) : invoiceLink(origin, d.id));
       const status = await run(async (tx) => {
         const [marked] = await tx.execute<{ ok: boolean }>(sql`select app.invoice_mark_emailed(${d.kind}, ${d.id}::uuid) as ok`);

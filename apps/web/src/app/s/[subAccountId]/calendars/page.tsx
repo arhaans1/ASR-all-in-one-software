@@ -18,7 +18,7 @@ import { CalendarDays, ExternalLink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, cn, EmptyState, Field, PageHeader } from "@/components/ui";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCalendarAction } from "./actions";
 import { AppointmentTable } from "./appointment-table";
@@ -190,7 +190,7 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
         )
       ) : null}
       {tab === "calendars" && cals.length > 0 && "menus" in data && data.menus ? (
-        <BookingMenus subAccountId={subAccountId} menus={data.menus} calendars={cals.map((c) => ({ id: c.id, name: c.name, status: c.status }))} origin={await requestOrigin()} manager={manager} />
+        <BookingMenus subAccountId={subAccountId} menus={data.menus} calendars={cals.map((c) => ({ id: c.id, name: c.name, status: c.status }))} origin={await audienceOrigin(subAccountId)} manager={manager} />
       ) : null}
     </>
   );

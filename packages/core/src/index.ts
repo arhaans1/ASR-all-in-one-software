@@ -54,6 +54,7 @@ export * from "./api-tokens";
 export * from "./domains";
 export * from "./public-cache";
 export * from "./domain-links";
+export * from "./client-origin";
 export * from "./site-redirects";
 export * from "./vercel-domains";
 export * from "./agency-domain";

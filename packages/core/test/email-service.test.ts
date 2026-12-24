@@ -241,6 +241,22 @@ describe("built-in email", () => {
     const usage = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }, thisMonth()));
     expect(usage).toEqual([expect.objectContaining({ name: "Smile Dental", sent: 2, delivered: 0 })]);
 
+    // The client's own working domain (docs/FUNNELS.md "Links in messages on the client's domain"): the unsubscribe links open there,
+    // not before it works.
+    const { domains } = await import("@asr/db");
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.smile.test", status: "pending" });
+    const again = async () => {
+      expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
+      return sent.at(-1)!;
+    };
+    expect((await again()).headers!["List-Unsubscribe"]).toContain("<https://crm.example.test/api/unsubscribe/");
+    await t.admin.update(domains).set({ status: "active" }).where(eq(domains.hostname, "www.smile.test"));
+    const onDomain = await again();
+    expect(onDomain.headers!["List-Unsubscribe"]).toMatch(/^<https:\/\/www\.smile\.test\/api\/unsubscribe\/\S+>$/);
+    expect(`${onDomain.text} ${onDomain.html}`).not.toContain("crm.example.test");
+    expect(onDomain.html).toMatch(/<a href="https:\/\/www\.smile\.test\/u\/[^"]+"/);
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.smile.test"));
+
     // A test email from the settings page.
     await run((tx) => tx.execute(sql`select 1`));
     const r = await sendTestEmail(run, subAccountId, "me@example.com", { ses });

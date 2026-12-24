@@ -2,6 +2,7 @@ import { companies, contacts, subAccounts, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { clientPublicOrigin } from "./client-origin";
 import { contactDisplayName } from "./contacts";
 import { openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -149,7 +150,7 @@ export async function requestBillingDetails(
     .where(and(eq(contacts.subAccountId, scope.subAccountId), eq(contacts.id, input.contactId)));
   if (!contact) throw new UserFacingError("Contact not found.");
   const [account] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
-  const link = billingDetailsLink(input.origin, contact.id);
+  const link = billingDetailsLink(await clientPublicOrigin(tx, scope.subAccountId, input.origin), contact.id);
   const template = input.message?.trim() || DEFAULT_BILLING_MESSAGE;
   if (template.length > 2000) throw new UserFacingError("Keep the message under 2,000 characters.");
   const filled = template

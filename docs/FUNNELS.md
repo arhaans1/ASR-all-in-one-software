@@ -670,6 +670,31 @@ returned by `get_funnel` and `list_funnels`):
 `update_funnel` changes only what's passed (`updateFunnelSettings`, `funnelSettingsPatchSchema`). Don't use
 `funnelSettingsSchema.partial()` for a change: Zod 4 fills the defaults of left-out fields, which resets saved settings.
 
+## Links in messages on the client's domain
+
+Every link the CRM makes for a client's own audience opens on that account's working domain, so people never see the app's
+address. One lookup decides, for every sender: `clientOrigins` / `clientPublicOrigin` in `packages/core/src/client-origin.ts`
+over `app.client_public_hosts` (migration 1513; a run looks each account up once with `clientOriginsForRun`). Web pages use
+`audienceOrigins` (`apps/web/src/lib/audience-origin.ts`) and the MCP tools `ctx.audience(...)`, as the signed-in person.
+
+- **Which address:** the working domain the link was asked for on, else the oldest `active` site domain, else an `active`
+  member portal domain (shared links only, it has no pages), else the agency's own app domain when the person was on it,
+  else the app's address (`APP_URL`). Domains that are waiting for DNS, issuing SSL or have a problem are never used, and
+  a lookup that fails never stops a message: its links stay on the app's address.
+- **What uses it:** unsubscribe links and the `List-Unsubscribe` header of broadcasts and automation emails, the emails' own
+  logo and countdown pictures, trigger links, links from the app pasted into a message or an email design
+  (`textOnClientDomain`), booking and reschedule / cancel links, webinar registration, join and room links, checkout,
+  payment-failed and order links, invoices, credit notes, documents, reminders to sign, billing details forms, review
+  requests, the watch page, Library short links, form, page and booking links the team copies. The member portal has its own
+  address (`app.portal_address_of`, docs/COURSES.md "Portal address").
+- **What stays on the app's address:** the team's own links (alerts, invitations, "Open the contact"), previews and studio
+  reviews, embed codes and scripts, webhooks, sign-in callbacks, and agency or ASR plan payments.
+- **Serving them:** the proxy lets these paths through on a client's domain as they are (`isPublicApi` and `SHARED_PATH`);
+  a new public path that goes into a message must be added there, and tested in `apps/web/test/proxy.test.ts`. Routes redirect
+  with relative addresses, so the server's own host never shows.
+- **Links already sent** on the app's address keep working: the tokens name the record, not the address. A link sent on a
+  domain works while the domain is connected, so removing a domain breaks the links already sent on it.
+
 ## Preview links
 
 `get_preview_link` (MCP) gives a signed link to a page's saved draft that opens without signing in or paying:

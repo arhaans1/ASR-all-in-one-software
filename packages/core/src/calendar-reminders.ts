@@ -11,6 +11,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, openOwnDay, withLength, type Busy, type TeamMember } from "./availability";
 import { DEFAULT_CONFIRM_BODY, DEFAULT_CONFIRM_SUBJECT, fillBooking, formatBookingParts, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
+import { clientOriginsForRun } from "./client-origin";
 import type { EmailPresentation } from "./email-layout";
 import { DAY_FULL, DAY_FULL_MESSAGE, pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
@@ -145,13 +146,16 @@ export function bookingMessages(
  */
 export async function runAppointmentReminders(run: Runner, deps: Deps = {}, appointmentId: string | null = null) {
   const due = await run((tx) => tx.execute<Due>(sql`select * from app.appointment_messages_due(100, ${appointmentId}::uuid)`));
+  // The manage link opens on the site they booked on while it's still the client's, else its working domain, else the app's.
+  const originsFor = clientOriginsForRun(run);
   let sent = 0;
   for (const r of due) {
     const notifications = parseNotifications(r.notifications);
     const [claim] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.appointment_claim_message(${r.appointment_id}::uuid, ${r.kind}) as ok`));
     if (!claim?.ok) continue;
     if (!notificationsOn(notifications)) continue;
-    for (const m of bookingMessages({ ...r, notifications })) {
+    const origin = r.origin ? (await originsFor(r.sub_account_id, r.origin)).links : null;
+    for (const m of bookingMessages({ ...r, origin, notifications })) {
       try {
         const limit = queueLimit(r.plan, m.channel);
         const result = await run(async (tx) => {

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { InvoiceView } from "@/components/invoice/invoice-view";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Invoice", robots: { index: false } };
+export const metadata = { title: { absolute: "Invoice" }, robots: { index: false } };
 
 /** The buyer's copy of their GST invoice. The link is signed (see invoiceToken), so no login. */
 export default async function BuyerInvoicePage({ params }: { params: Promise<{ token: string }> }) {

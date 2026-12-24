@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { UserTx } from "@asr/db";
+import { clientOrigins } from "./client-origin";
 import { verifyThankYouRef } from "./meta-browser";
 import { pageLiveHost } from "./next-step";
 
@@ -150,7 +151,13 @@ export async function workflowWatchLink(run: Run, enrollmentId: string, origin: 
   const [row] = await run((tx) => tx.execute<{ w: { page_id: string; slug: string; sub_account_id: string; contact_id: string } | null }>(sql`select app.workflow_vsl_watch(${enrollmentId}::uuid) as w`));
   const w = row?.w;
   if (!w) return "";
-  const host = await run((tx) => pageLiveHost(tx, w.sub_account_id, w.slug)).catch(() => null);
+  // The page's own live domain, else any working site domain of the account (each serves all of its published pages).
+  const host = await run(async (tx) => {
+    const live = await pageLiveHost(tx, w.sub_account_id, w.slug);
+    if (live) return live;
+    const { pages } = await clientOrigins(tx, w.sub_account_id);
+    return pages ? new URL(pages).hostname : null;
+  }).catch(() => null);
   if (!host && !origin) return "";
   return vslWatchLink(origin ?? "", w.sub_account_id, w.slug, w.page_id, w.contact_id, host);
 }

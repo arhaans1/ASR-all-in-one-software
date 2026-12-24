@@ -58,6 +58,7 @@ export function FormBuilder({
   form,
   customDefs: initialDefs,
   shareUrl,
+  embedOrigin: origin,
   brandColor,
   team,
 }: {
@@ -65,6 +66,8 @@ export function FormBuilder({
   form: { id: string; name: string; status: string; fields: FormField[]; settings: FormSettings };
   customDefs: Def[];
   shareUrl: string;
+  /** The app's address, for code pasted on other sites (forms.js, the iframe). */
+  embedOrigin: string;
   brandColor: string;
   team: { userId: string; name: string; email: string }[];
 }) {
@@ -120,7 +123,7 @@ export function FormBuilder({
     });
 
   const usedKeys = new Set(fields.map((f) => f.customFieldKey).filter(Boolean));
-  const embed = `<iframe src="${shareUrl}?embed=1" style="width:100%;min-height:560px;border:0" title="${name.replace(/"/g, "&quot;")}"></iframe>`;
+  const embed = `<iframe src="${origin}/f/${form.id}?embed=1" style="width:100%;min-height:560px;border:0" title="${name.replace(/"/g, "&quot;")}"></iframe>`;
   const preview: PublicFormData = { id: form.id, fields, settings, customDefs, status: "active" };
   // The preview sits on the form's own background (as in a pop-up), never the app's light or dark colours.
   const previewLook = hasFormTheme(settings.theme) ? resolveFormTheme(settings.theme, settings.primaryColor ?? brandColor) : null;
@@ -128,7 +131,6 @@ export function FormBuilder({
     ? { backgroundColor: previewLook.background === "transparent" ? (previewLook.dark ? "#0b0b10" : "#ffffff") : previewLook.background, color: previewLook.text }
     : undefined;
   // The forms script (docs/CUSTOM-PAGES.md): a pop-up button and an auto-height embed for any website.
-  const origin = shareUrl.replace(/\/f\/[^/]*$/, "");
   const popupCode = `<script src="${origin}/forms.js" defer></script>\n<button data-asr-popup="${form.id}">Get started</button>`;
   const scriptEmbed = `<script src="${origin}/forms.js" defer></script>\n<div data-asr-embed="${form.id}"></div>`;
   // docs/FORMS.md "Fill in from the link": the hosted link with merge tags for the fields the contact has values for.

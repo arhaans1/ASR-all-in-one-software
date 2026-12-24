@@ -4,7 +4,7 @@ import { CheckCircle2, CircleAlert } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Pay now", robots: { index: false } };
+export const metadata = { title: { absolute: "Pay now" }, robots: { index: false } };
 
 /**
  * The "Pay now" link in a failed-payment email (docs/PAYMENTS.md "When a recurring payment fails"). The link is signed

@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { FormBuilder } from "./form-builder";
@@ -37,7 +38,8 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         subAccountId={subAccountId}
         form={form}
         customDefs={defs.filter((d) => !d.readOnly).map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, placeholder: d.placeholder }))}
-        shareUrl={`${await requestOrigin()}/f/${form.id}`}
+        shareUrl={`${await audienceOrigin(subAccountId)}/f/${form.id}`}
+        embedOrigin={await requestOrigin()}
         brandColor={(ctx.agency.branding.primaryColor as string | undefined) ?? "#4f46e5"}
         team={team}
       />

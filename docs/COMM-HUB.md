@@ -504,7 +504,7 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
 
 ## Call recordings
 
-Client calls (one to one, and with teammates added) are recorded on the agency's side and transcribed (migration 1513).
+Client calls (one to one, and with teammates added) are recorded on the agency's side and transcribed (migration 1514).
 Only the agency's team on that client can open a recording or its transcript.
 
 - **What is recorded**: a live client call, by the page of one of the agency's people on it. Calls between teammates and

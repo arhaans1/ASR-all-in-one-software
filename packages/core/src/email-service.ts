@@ -9,6 +9,7 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { decryptSecret } from "./ai";
+import { clientPublicOrigin } from "./client-origin";
 import { toCsv } from "./contacts";
 import { registrableDomain } from "./domains";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -603,7 +604,7 @@ export type EmailToSend = {
   body: string;
   headers?: Record<string, string>;
   /** Marketing (broadcasts, automation emails): unsubscribe link, postal address and one-click headers. */
-  marketing?: { contactId: string; origin?: string | null };
+  marketing?: { contactId: string; origin?: string | null; publicOrigin?: string | null };
   /** A test email the admin asked for: allowed before deliverability events are set up. */
   test?: boolean;
   /** Files (bytes) to attach. */
@@ -819,15 +820,17 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       brandColor = look.color;
     }
   }
+  // The unsubscribe links (footer and List-Unsubscribe headers) open on the client's own working domain, else the app's.
+  const publicOrigin = m.marketing ? (m.marketing.publicOrigin ?? (await clientPublicOrigin(tx, m.subAccountId, m.marketing.origin))) : null;
   if (m.marketing) {
-    const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl, logoDarkUrl });
+    const c = marketingCompliance(body, { origin: publicOrigin, contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name, logoUrl, logoDarkUrl });
     body = c.body;
     headers = { ...headers, ...c.headers };
     footerHtml = c.footerHtml;
   }
   // Designed emails go out as their own HTML. Plain marketing mail keeps the marketing footer wrapper.
   // Every other plain email (reminders, receipts, workflow mail, test sends) uses the shared layout.
-  const html = m.design
+  const rendered = m.design
     ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml })
     : footerHtml
       ? layoutFromPlain({
@@ -850,6 +853,10 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
           reason: `You're receiving this because of your activity with ${brandName}.`,
           presentation: m.presentation,
         }).html;
+  // The email's own pictures (logo badges, countdown timers) come from the same address as its links.
+  const app = appOrigin();
+  const pictures = app && rendered.includes(`${app}/api/email/`) ? (publicOrigin ?? (await clientPublicOrigin(tx, m.subAccountId))) : null;
+  const html = app && pictures && pictures !== app ? rendered.replaceAll(`${app}/api/email/logo?`, `${pictures}/api/email/logo?`).replaceAll(`${app}/api/email/countdown?`, `${pictures}/api/email/countdown?`) : rendered;
 
   if (s.provider === "custom_smtp") {
     const [ch] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${m.subAccountId}::uuid, 'email')`);

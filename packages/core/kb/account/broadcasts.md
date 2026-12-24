@@ -31,7 +31,7 @@ Open **Broadcasts** in the left menu of a client account (it sits under Conversa
 5. Pick **Who gets it** (see below). The count shows how many contacts it reaches right now.
 6. Click **Save draft** whenever you like. Your draft is kept until you send it.
 
-Your business name, postal address and an unsubscribe link are added at the bottom automatically. Email apps also get a one-click unsubscribe option.
+Your business name, postal address and an unsubscribe link are added at the bottom automatically. Email apps also get a one-click unsubscribe option. Once your own domain is **Connected** under **All pages → Domains**, the unsubscribe link opens there.
 
 ## Create a WhatsApp broadcast
 

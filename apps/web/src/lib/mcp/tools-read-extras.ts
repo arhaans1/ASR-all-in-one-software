@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  shareLinkUrl,
   accountTimeZone,
   docHtmlToMarkdown,
   getAgencyAccess,
@@ -143,7 +144,8 @@ export function readExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, contact_id }) => {
       const a = await ctx.account(sub_account_id);
       const links = await ctx.as((tx) => listShareLinks(tx, a.scope.subAccountId));
-      return shareLinksForContact(links, contact_id).map((l) => ({ kind: l.kind, id: l.id, name: l.name, url: `${ctx.origin}${l.path}` }));
+      const origins = await ctx.audience(a.scope.subAccountId);
+      return shareLinksForContact(links, contact_id).map((l) => ({ kind: l.kind, id: l.id, name: l.name, url: shareLinkUrl(l, origins, a.scope.subAccountId) }));
     },
     { readOnly: true },
   );

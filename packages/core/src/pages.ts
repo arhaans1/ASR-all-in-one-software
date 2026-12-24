@@ -340,7 +340,7 @@ type PageValues = {
   custom_values: Record<string, string>;
   /** The business phone and address, only when the page uses them (0972). */
   location?: { phone: string | null; address: string | null } | null;
-  funnel: { name: string; settings: unknown; webinar_id?: string | null; next?: NextStepCandidate[] } | null;
+  funnel: { name: string; settings: unknown; webinar_id?: string | null; host?: string | null; next?: NextStepCandidate[] } | null;
 };
 
 /**
@@ -374,7 +374,8 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     const [v] = await tx.execute<{ v: PageValues | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);
     const values = v?.v;
     const origin = appOrigin();
-    const funnel = values?.funnel ? funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && origin ? `${origin}${webinarJoinPath(values.funnel.webinar_id)}` : null) : null;
+    const joinOrigin = values?.funnel?.host ? `https://${values.funnel.host}` : origin;
+    const funnel = values?.funnel ? funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && joinOrigin ? `${joinOrigin}${webinarJoinPath(values.funnel.webinar_id)}` : null) : null;
     if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name, phone: values?.location?.phone ?? undefined, address: values?.location?.address ?? undefined }, ...(funnel ? { funnel } : {}) } as MergeContext);
     const next = booking && funnel ? firstNextStepLink(values?.funnel?.next ?? [], { origin, subAccountId, merge: funnel }) : null;
     afterBooking = next?.url ?? null;

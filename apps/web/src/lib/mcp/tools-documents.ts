@@ -107,7 +107,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       const d = await ctx.as((tx) => getDocument(tx, a.scope.subAccountId, document_id));
       if (!d) throw new UserFacingError("No document with that id in this account.");
       const { signature, ...rest } = d;
-      return { ...rest, signed: Boolean(signature), url: url(a.scope.subAccountId, d.id), clientLink: d.status === "draft" ? null : documentLink(ctx.origin, d.id) };
+      return { ...rest, signed: Boolean(signature), url: url(a.scope.subAccountId, d.id), clientLink: d.status === "draft" ? null : documentLink((await ctx.audience(a.scope.subAccountId)).links ?? ctx.origin, d.id) };
     },
     { readOnly: true },
   );

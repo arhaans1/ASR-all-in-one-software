@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { InvoiceView } from "@/components/invoice/invoice-view";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Credit note", robots: { index: false } };
+export const metadata = { title: { absolute: "Credit note" }, robots: { index: false } };
 
 /** The buyer's copy of their GST credit note (emailed with the refund). The link is signed (see creditNoteToken), so no login. */
 export default async function BuyerCreditNotePage({ params }: { params: Promise<{ token: string }> }) {

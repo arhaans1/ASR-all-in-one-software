@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getDraftSiteChrome, getPage, pagePlace, listGlobalNodes, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
+import { clientPageUrl, calendarChoices, canManage, formChoices, getAccountBrandKit, getDraftSiteChrome, getPage, pagePlace, listGlobalNodes, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
@@ -6,7 +6,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigins } from "@/lib/audience-origin";
 import { readContentV2, treeStamp } from "@asr/core/page-tree/ops";
 import { HtmlPageEditor } from "./html-page-editor";
 import { PageEditor } from "./page-editor";
@@ -75,7 +75,7 @@ export default async function EditPage({ params, searchParams }: { params: Promi
     </div>
   );
   const inSync = page.liveInSync;
-  const liveUrl = `${await requestOrigin()}/p/${subAccountId}/${page.slug}`;
+  const liveUrl = clientPageUrl(await audienceOrigins(subAccountId), subAccountId, page.slug);
   if (page.content.html !== undefined) {
     return (
       <>
