@@ -5,12 +5,13 @@
  *   one line = one block, an empty line = an empty paragraph
  *   "- " and "1. " are lists (two spaces deeper = one level in), "# " to "### " headings
  *   "**bold**" (only around whole words, so a password like a**b stays as typed; <b>…</b> inside a word)
- *   "[text](address)" and plain addresses are links
+ *   "[text](address)" and plain addresses are links; "[address]()" is an address whose link was removed
  *
  * A backslash is written only where the text would otherwise read as one of these. Pure and browser-safe.
  */
 
-export type NoteRun = { text: string; bold?: boolean; href?: string };
+/** `plain`: an address whose link someone removed, so it isn't made a link again. */
+export type NoteRun = { text: string; bold?: boolean; href?: string; plain?: boolean };
 
 /** The part of a Tiptap / ProseMirror document a note uses. */
 export type NoteNode = {
@@ -54,10 +55,10 @@ function trimUrl(url: string): string {
   }
 }
 
-const same = (a: NoteRun, b: NoteRun) => !!a.bold === !!b.bold && (a.href ?? "") === (b.href ?? "");
+const same = (a: NoteRun, b: NoteRun) => !!a.bold === !!b.bold && (a.href ?? "") === (b.href ?? "") && !!a.plain === !!b.plain;
 function push(out: NoteRun[], run: NoteRun) {
   if (!run.text) return;
-  const clean: NoteRun = { text: run.text, ...(run.bold ? { bold: true } : {}), ...(run.href ? { href: run.href } : {}) };
+  const clean: NoteRun = { text: run.text, ...(run.bold ? { bold: true } : {}), ...(run.href ? { href: run.href } : {}), ...(run.plain ? { plain: true } : {}) };
   const last = out.at(-1);
   if (last && same(last, clean)) last.text += clean.text;
   else out.push(clean);
@@ -79,6 +80,10 @@ function autolink(text: string, bold?: boolean): NoteRun[] {
   return out;
 }
 
+/** Text with a removed link: its addresses stay plain, anything typed into it since is ordinary text. */
+const unlinked = (text: string, bold?: boolean): NoteRun[] => autolink(text, bold).map((r) => ({ text: r.text, bold, plain: !!r.href }));
+
+const UNLINKED = /^\[((?:\\.|[^\]\\])+)\]\(\)/;
 const LINK = /^\[((?:\\.|[^\]\\])+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/;
 /** An address written in "[text](address)" says what it is, so "x[1](2)" stays as typed. */
 const linkHref = (raw: string) => (/^(https?:\/\/|mailto:|tel:|www\.)/i.test(raw) ? safeNoteHref(raw) : null);
@@ -145,6 +150,14 @@ export function parseNoteLine(line: string): NoteRun[] {
         i += m[0].length;
         continue;
       }
+      const off = UNLINKED.exec(rest);
+      const address = off ? unlinked(off[1]!.replace(/\\(.)/g, "$1"), !!bold) : [];
+      if (off && address.length === 1 && address[0]!.plain) {
+        flush();
+        push(out, address[0]!);
+        i += off[0].length;
+        continue;
+      }
     }
     // An address is taken whole, so the ** or [ inside one is never read as bold or a link.
     const url = /^(?:https?:\/\/|www\.)/i.test(rest) && !(line[i - 1] && /[\w@./]/.test(line[i - 1]!)) ? trimUrl(/^[^\s<>"]+/.exec(rest)![0]) : "";
@@ -193,12 +206,14 @@ function normalRuns(runs: readonly NoteRun[]): NoteRun[] {
   const list: NoteRun[] = [];
   for (const r of runs) {
     const href = r.href ? safeNoteHref(r.href) : null;
-    push(list, { text: r.text.replace(/[\r\n]+/g, " "), bold: r.bold, ...(href ? { href: r.text === r.href || safeNoteHref(r.text) === href ? href : writtenHref(href) } : {}) });
+    const text = r.text.replace(/[\r\n]+/g, " ");
+    if (r.plain && !href) for (const x of unlinked(text, r.bold)) push(list, x);
+    else push(list, { text, bold: r.bold, ...(href ? { href: r.text === r.href || safeNoteHref(r.text) === href ? href : writtenHref(href) } : {}) });
   }
   for (let i = 0; i < list.length; ) {
     if (!list[i]!.bold) {
       const r = list[i++]!;
-      if (r.href) push(out, r);
+      if (r.href || r.plain) push(out, r);
       else for (const x of autolink(r.text)) push(out, x);
       continue;
     }
@@ -224,7 +239,7 @@ function normalRuns(runs: readonly NoteRun[]): NoteRun[] {
       else break;
     }
     push(out, { text: lead });
-    for (const r of group) if (r.href) push(out, r); else for (const x of autolink(r.text, true)) push(out, x);
+    for (const r of group) if (r.href || r.plain) push(out, r); else for (const x of autolink(r.text, true)) push(out, x);
     push(out, { text: trail });
   }
   return out;
@@ -240,7 +255,8 @@ function writeRuns(runs: readonly NoteRun[], { escape, tag }: Style): string {
       s += open ? (tag ? "</b>" : "**") : tag ? "<b>" : "**";
       open = !open;
     }
-    if (!r.href) s += plain(r.text);
+    if (r.plain) s += `[${r.text.replace(/[\\[\]]/g, "\\$&")}]()`;
+    else if (!r.href) s += plain(r.text);
     else if (safeNoteHref(r.text) === r.href && /^(https?:\/\/|www\.)/i.test(r.text)) s += r.text;
     else s += `[${r.text.replace(/[\\[\]]/g, "\\$&")}](${writtenHref(r.href)})`;
   }
@@ -267,7 +283,7 @@ const MARKER_ESCAPED = /^\\+(?:\s*(?:[-*•] |\d{1,3}[.)] )|#{1,3} )/;
 
 const textNodes = (runs: NoteRun[]): NoteNode[] =>
   runs.map((r) => {
-    const marks = [...(r.href ? [{ type: "link", attrs: { href: r.href } }] : []), ...(r.bold ? [{ type: "bold" }] : [])];
+    const marks = [...(r.href ? [{ type: "link", attrs: { href: r.href } }] : []), ...(r.plain ? [{ type: "plainAddress" }] : []), ...(r.bold ? [{ type: "bold" }] : [])];
     return { type: "text", text: r.text, ...(marks.length ? { marks } : {}) };
   });
 const block = (type: string, runs: NoteRun[], attrs?: Record<string, unknown>): NoteNode => ({ type, ...(attrs ? { attrs } : {}), ...(runs.length ? { content: textNodes(runs) } : {}) });
@@ -326,7 +342,7 @@ function linesOf(node: NoteNode): NoteRun[][] {
     if (n.type === "hardBreak") lines.push([]);
     else if (n.text) {
       const href = n.marks?.find((m) => m.type === "link")?.attrs?.href;
-      lines.at(-1)!.push({ text: n.text, bold: n.marks?.some((m) => m.type === "bold"), ...(typeof href === "string" ? { href } : {}) });
+      lines.at(-1)!.push({ text: n.text, bold: n.marks?.some((m) => m.type === "bold"), ...(typeof href === "string" ? { href } : {}), ...(n.marks?.some((m) => m.type === "plainAddress") ? { plain: true } : {}) });
     }
   }
   return lines;
