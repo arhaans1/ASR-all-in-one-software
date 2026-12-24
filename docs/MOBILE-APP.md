@@ -24,7 +24,7 @@ The code is complete, but these need ASR's own accounts:
 2. Apple Developer and Google Play Console accounts, in the company's name.
 3. The APNs key and the Firebase project (next two sections), and their settings in Vercel.
 4. The demo account for reviewers.
-5. A Mac with Xcode for the iOS build. Android can be built on any computer.
+5. For the iPhone app, the TestFlight workflow (below) or a Mac with Xcode. Android can be built on any computer.
 
 ## Apple push (APNs) key
 
@@ -53,8 +53,9 @@ production first and then the sandbox, so both work with the same settings.
    as `FCM_SERVICE_ACCOUNT_JSON` (Production, sensitive) and redeploy. A service account with only the "Firebase Cloud
    Messaging API Admin" role is enough. This one **is** a secret; `google-services.json` isn't, but stays out of git too.
 
-**`GoogleService-Info.plist` isn't needed.** iPhones are reached through Apple directly, so the iOS app has no Firebase
-in it. (It's git-ignored in case that changes.)
+**`GoogleService-Info.plist` isn't needed to build on a Mac.** iPhones are reached through Apple directly, so the iOS app has no
+Firebase in it. The TestFlight workflow puts the file in the app from a secret, ready for when that changes. It's git-ignored and
+not listed in the Xcode project, which wouldn't build without it: `scripts/ios-release-project.mjs` lists it in the workflow's checkout.
 
 ## Building
 
@@ -110,8 +111,9 @@ committed. That logo is a 512 px picture, so the 1024 px App Store icon is sligh
 
 1. [App Store Connect](https://appstoreconnect.apple.com) → Apps → **+** → New App: iOS, name "ASR CRM", bundle ID
    `com.asrmediapro.crm`, SKU `asr-crm`.
-2. In Xcode raise the build number for every upload (target → General → Build), choose "Any iOS Device", then
-   Product → Archive → Distribute App → App Store Connect.
+2. Upload a build: GitHub → Actions → **iPhone app to TestFlight** → Run workflow ("The TestFlight workflow" below). Or by hand, in
+   Xcode: raise the build number (target → General → Build), choose "Any iOS Device", then Product → Archive → Distribute App → App
+   Store Connect.
 3. TestFlight: add the team as **internal testers** (no review). External testers need a short beta review.
 4. For the App Store: screenshots, description, privacy policy `https://crm.asrmediapro.com/privacy`, support address, and
    the **App Privacy** answers (contact details, messages, photos, audio, user ID and device ID, linked to the person, for
@@ -122,6 +124,27 @@ committed. That logo is a 512 px picture, so the 1024 px App Store icon is sligh
    > there is no sign-up or purchase in the app. Sign in: enter the email above, tap "Email me a code", and enter the code
    > above (it is fixed for this demo account; no email is sent). The app uses native push for team chat, direct messages,
    > announcements and calls.
+
+### The TestFlight workflow
+
+`.github/workflows/ios-testflight.yml` builds, signs and uploads the iPhone app on a GitHub Mac. It runs only by hand:
+
+- `marketing_version`: the version people see, `1.1` unless changed.
+- `build_number`: empty takes the workflow's run number. Apple takes each build number once per version, and it must be higher than the
+  last one of that version. "Re-run jobs" keeps the run number, so after an upload start a new run instead.
+
+| Repository secret | What it is |
+| --- | --- |
+| `IOS_DIST_CERT_P12_B64`, `IOS_DIST_CERT_PASSWORD` | The Apple Distribution certificate with its key (`.p12`, exported with OpenSSL's `-legacy`) in base64, and its password |
+| `IOS_PROVISIONING_PROFILE_B64` | The App Store profile "ASR CRM App Store" in base64 |
+| `IOS_GOOGLE_SERVICE_INFO_PLIST_B64` | Firebase's `GoogleService-Info.plist` in base64 |
+| `ASC_API_KEY_P8_B64`, `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` | The App Store Connect API key in base64, its id and the issuer id |
+
+- The certificate and the profile last a year: replace both secrets then. A new certificate needs a new profile.
+- The profile must allow everything in `App.entitlements`: Push Notifications (production) and Time Sensitive Notifications. After turning
+  one on for the App ID, make the profile again. The workflow says so before it builds.
+- `aps-environment` comes from the target's `APS_ENVIRONMENT` setting: `development` in Debug, `production` in Release.
+- Signing by hand is set only in the workflow's checkout (`scripts/ios-release-project.mjs`), so Xcode on a Mac keeps signing automatically.
 
 ### Guidelines to know about
 
@@ -304,8 +327,8 @@ then the call is a banner that rings.
 
 1. Apply migration `1511_native_calls` to production **before** the web deploy. It only adds; the deploy before it keeps working.
 2. Deploy the web app. Nothing changes for phones with version 1.0.
-3. **Xcode**: open the project and check Signing & Capabilities → Background Modes shows **Voice over IP** and **Audio, AirPlay, and Picture in Picture**
-   (`Info.plist` has them). Push Notifications stays. The App ID needs nothing new, and the same APNs key sends VoIP pushes: no VoIP certificate.
+3. **Xcode**: open the project and check Signing & Capabilities → Background Modes shows **Voice over IP**, **Audio, AirPlay, and Picture in Picture**
+   and **Remote notifications** (`Info.plist` has them). Push Notifications stays. The App ID needs nothing new, and the same APNs key sends VoIP pushes: no VoIP certificate.
 4. **App Store Connect**, in the review note: "Voice over IP: the app receives voice calls between a business and its agency, shown with CallKit. Audio: the
    call goes on while the phone is locked." CallKit isn't allowed in mainland China: leave China out under Pricing and Availability.
 5. **Play Console** → App content:
