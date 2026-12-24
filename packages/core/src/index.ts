@@ -411,3 +411,4 @@ export * from "./support-chat";
 export * from "./member-messages";
 export * from "./member-message-files";
 export * from "./comm-calls";
+export * from "./comm-recordings";

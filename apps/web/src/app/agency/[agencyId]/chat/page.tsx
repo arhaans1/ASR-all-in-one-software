@@ -6,6 +6,7 @@ import {
   funnelTypeName,
   getCommConversation,
   getClientHubRail,
+  getCallRecordingSettings,
   getCommThread,
   getProject,
   getSubAccountAccess,
@@ -16,6 +17,7 @@ import {
   listCommCards,
   listCallbacks,
   listCallLog,
+  listCallRecordings,
   listCallSettings,
   listCommGroups,
   listCommMessages,
@@ -31,6 +33,7 @@ import {
 import { ArrowLeft, ExternalLink, FolderKanban, MessagesSquare, NotebookPen, Webhook } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
+import { AutoRecord } from "@/components/comm-calls/call-recordings";
 import { HubCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
@@ -51,7 +54,7 @@ import { TeamChatThread, TeamNotes } from "./panels";
 export const metadata = { title: "Client Hub" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string; project?: string } & LibrarySearch;
+type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string; project?: string; calls?: string } & LibrarySearch;
 
 /**
  * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
@@ -132,7 +135,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <ClientTabs base={base} client={client} tab={tab} />
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} pick={sp.project} me={ctx.userId} />
-            : tab === "calls" ? <CallsTab client={client} me={ctx.userId} />
+            : tab === "calls" ? <CallsTab agencyId={agencyId} client={client} me={ctx.userId} all={sp.calls === "all"} base={`${base}?c=${client}&tab=calls`} />
             : tab === "tickets" ? <TicketsTab agencyId={agencyId} client={client} />
             : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
@@ -250,9 +253,23 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
 }
 
 /** Every call with this client, newest first, with Call back (docs/COMM-HUB.md "Calls, callbacks and voice notes"). */
-async function CallsTab({ client, me }: { client: string; me: string }) {
-  const entries = await asUser((tx) => listCallLog(tx, client));
-  return <CallLog entries={entries} me={me} subAccountId={client} side="agency" />;
+async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string; client: string; me: string; all: boolean; base: string }) {
+  // Each call's recordings (docs/COMM-HUB.md "Call recordings"), read as the person: RLS gives them to the agency's team only.
+  const { entries, recordings, settings } = await asUser(async (tx) => {
+    const entries = await listCallLog(tx, client, all ? 200 : 50);
+    return {
+      entries,
+      recordings: await listCallRecordings(tx, { agencyId, subAccountId: client, callIds: entries.map((c) => c.id), limit: 500 }),
+      settings: await getCallRecordingSettings(tx, agencyId),
+    };
+  });
+  return (
+    <div className="mx-auto max-w-3xl space-y-3">
+      {settings ? <AutoRecord agencyId={agencyId} auto={settings.auto} canChange={settings.canChange} /> : null}
+      <CallLog entries={entries} me={me} subAccountId={client} side="agency" recordings={recordings} />
+      {!all && entries.length >= 50 ? <Link href={`${base}&calls=all`} className="block text-center text-sm font-medium text-brand hover:underline">Show older calls</Link> : null}
+    </div>
+  );
 }
 
 /**

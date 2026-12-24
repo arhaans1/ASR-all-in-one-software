@@ -28,6 +28,7 @@ const OPEN_PATHS = new Set([
   "/api/jobs/tick",
   "/api/jobs/warm",
   "/api/ai/jobs/run",
+  "/api/comm-calls/recordings/run",
   "/api/jobs/test-email",
   // Amazon SES (SNS-signed) and Supabase's send-email hook (signed).
   "/api/email/ses-events",

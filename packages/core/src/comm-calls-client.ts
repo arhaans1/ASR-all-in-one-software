@@ -62,7 +62,59 @@ export type CallView = {
   relayed: boolean | null;
   /** The conference this call has grown into, while that's on (someone was added). */
   roomId: string | null;
+  /** Whether it's being recorded (null: not on yet, or over). */
+  recording: CallRecordingState | null;
 };
+
+// ── Call recordings (docs/COMM-HUB.md "Call recordings") ──
+
+/** What someone on a client call knows about its recording. Clients only ever get `on`. */
+export type CallRecordingState = {
+  on: boolean;
+  /** The agency's side: they can start and stop it. */
+  can: boolean;
+  id?: string | null;
+  /** Whose page records. */
+  by?: string | null;
+  /** This call should be recorded on its own (the agency's setting, and nobody pressed Stop on it). */
+  auto?: boolean;
+  /** Someone pressed Stop and it hasn't been started again. */
+  stopped?: boolean;
+};
+export const CALL_RECORDINGS_BUCKET = "call-recordings";
+/** The page sends what it recorded this often, so a closed tab loses no more than this. */
+export const CALL_RECORDING_SLICE_MS = 10_000;
+/** Speech in Opus or AAC; a 4-hour call (the longest) is then about 43 MB, under the bucket's 50. */
+export const CALL_RECORDING_BITRATE = 24_000;
+/** What browsers record in, best first: Chrome, Edge, Firefox; Safari. */
+export const CALL_RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/ogg;codecs=opus"] as const;
+
+export type CallTranscriptStatus = "waiting" | "pending" | "processing" | "ready" | "failed";
+export type CallTranscriptSegment = { start: number; end: number; speaker: string | null; text: string };
+export type CallRecordingPerson = { id: string; name: string; side: "agency" | "client" };
+/** A recording, as the agency's Calls tab and the MCP tools show it. */
+export type CallRecordingEntry = {
+  id: string;
+  subAccountId: string;
+  callId: string | null;
+  startedAt: string;
+  durationMs: number;
+  /** recording: still being made. uploaded: being put together. ready: can be played. */
+  status: "recording" | "uploaded" | "ready";
+  participants: CallRecordingPerson[];
+  transcriptStatus: CallTranscriptStatus;
+  transcriptError: string | null;
+  /** The transcript's first words. */
+  snippet: string | null;
+};
+export type CallTranscript = { text: string; segments: CallTranscriptSegment[]; language: string | null };
+
+/** "0:05", "1:02:09": where a line of the transcript is in the recording. */
+export function formatCue(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
 
 // ── Calls with more people (docs/COMM-HUB.md "Group calls, huddles and team calls") ──
 
@@ -105,6 +157,8 @@ export type CallRoomView = {
   /** Whether this person can add others (the agency's side of a client call). */
   canAdd: boolean;
   people: CallRoomPerson[];
+  /** A conference's recording (null: a team call or huddle, which are never recorded). */
+  recording: CallRecordingState | null;
 };
 /** What a page on the call gets each time it asks: the call and its messages, or that it's over for this page. */
 export type CallRoomSync =
