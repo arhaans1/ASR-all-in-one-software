@@ -4,7 +4,7 @@ import { BellRing, Loader2, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { savePushDeviceAction } from "@/app/account/notifications/actions";
 import { Button } from "@/components/ui";
-import { browserKind, isIos, isStandalone, pushSupported, subscribeThisDevice, type BrowserKind } from "@/lib/push-browser";
+import { browserKind, pushGate, subscribeThisDevice, type BrowserKind } from "@/lib/push-browser";
 
 /** "quiet": the browser never showed its question (some hide it, or show only an icon by the address). */
 type GateState = "checking" | "ok" | "ask" | "quiet" | "denied" | "ios-install" | "unsupported" | "error";
@@ -19,7 +19,9 @@ const SAVED_KEY = "asr-push-saved";
  * pages, a person whose browser hasn't turned notifications on for the app sees this full screen until it has. There's
  * no way past it: the first time it's two taps (Turn on, then Allow), a blocked site gets the steps to unblock it and
  * "Check again", and an iPhone that hasn't added the app to its Home Screen gets those steps. Once allowed, this
- * device's subscription is saved (again once a session, quietly, so a device removed elsewhere comes back).
+ * device's subscription is saved (again once a session, quietly, so a device removed elsewhere comes back). Never shown
+ * in the phone app: the server leaves it out (lib/notifications-gate.ts), and so does the page itself (pushGate) when a
+ * request reached the server without the app's user agent.
  */
 export function NotificationsGate({ publicKey, me }: { publicKey: string; me: string }) {
   const [state, setState] = useState<GateState>("checking");
@@ -54,10 +56,8 @@ export function NotificationsGate({ publicKey, me }: { publicKey: string; me: st
   }, [publicKey, me]);
 
   const check = useCallback(async (): Promise<GateState> => {
-    if (!pushSupported()) return isIos() && !isStandalone() ? "ios-install" : "unsupported";
-    if (Notification.permission === "denied") return "denied";
-    if (Notification.permission === "default") return "ask";
-    return subscribe();
+    const gate = pushGate();
+    return gate === "granted" ? subscribe() : gate;
   }, [subscribe]);
 
   const refresh = useCallback(async () => {

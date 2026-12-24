@@ -131,3 +131,30 @@ test("notifications gate: a browser that never asks gets the steps after 10 seco
   await expect(gate).toBeHidden();
   await expect.poll(async () => (await db`select 1 from public.push_subscriptions where endpoint = ${fake.endpoint}`).length).toBe(1);
 });
+
+test("notifications gate: never in the phone app, also when the server didn't see it's the app and after coming back to it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { subAccountId } = await newWorkspace(page, "GatePhoneApp");
+  await gateOn(page);
+  // An Android WebView: no Web Push. The request keeps the browser's own user agent, so the server sends the gate.
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, "PushManager");
+    Reflect.deleteProperty(window, "Notification");
+    if (localStorage.getItem("e2e-app")) Object.assign(window, { Capacitor: { isNativePlatform: () => true, Plugins: {} } });
+  });
+  const gate = page.locator("[data-notifications-gate]");
+
+  // The same page in an in-app browser: still stopped.
+  await page.goto(`/s/${subAccountId}/contacts`);
+  await expect(gate).toHaveAttribute("data-notifications-gate", "unsupported");
+
+  // In the app it isn't, and coming back to it (a call ended) changes nothing.
+  await page.evaluate(() => localStorage.setItem("e2e-app", "1"));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Contacts", level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(gate).toHaveCount(0);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(500);
+  await expect(gate).toHaveCount(0);
+});

@@ -230,7 +230,8 @@ layouts next to the call dock). There's no way past it:
   stops and the same steps show, with "Check again" and "Ask again". An answer that comes later still counts.
 - iPhone or iPad in Safari: the Add to Home Screen steps (Web Push only works in the installed app). A browser with no
   push (private windows, in-app browsers): open the page in Chrome, Edge, Firefox or Safari.
-- Not shown in the ASR CRM phone app (it asks for its own push, and the App Store doesn't let an app require it), without push set up on the server (no `VAPID_PUBLIC_KEY`), to platform staff, or during "log in as" (the
+- Not shown in the ASR CRM phone app (it asks for its own push, and the App Store doesn't let an app require it; the server checks the
+  app's user agent, and the page checks again with `pushGate`, also by `window.Capacitor`), without push set up on the server (no `VAPID_PUBLIC_KEY`), to platform staff, or during "log in as" (the
   device would be saved for the person being viewed). `NOTIFICATIONS_GATE=off` turns it off; the e2e suite sets `e2e`,
   which shows it only on requests with the `asr-e2e-notifications-gate=on` cookie (`apps/web/src/lib/notifications-gate.ts`).
 - Your account → Notifications (outside these layouts) still lists and removes devices; turning this one off brings the
