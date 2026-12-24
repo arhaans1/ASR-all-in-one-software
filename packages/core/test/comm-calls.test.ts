@@ -4,7 +4,9 @@ import { createECDH } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  acceptInvite,
   addCallCandidates,
+  addToCall,
   answerCall,
   callBack,
   callClient,
@@ -17,6 +19,19 @@ import {
   createSubAccount,
   endCall,
   finishVoiceNote,
+  declineInvite,
+  getHuddle,
+  incomingInvites,
+  inviteLabel,
+  joinHuddle,
+  joinRoom,
+  leaveRoom,
+  listInvitees,
+  makesOffer,
+  namesOf,
+  nativeCallPayload,
+  startTeamCall,
+  syncRoom,
   describeCall,
   formatCallDuration,
   formatCallHours,
@@ -71,6 +86,20 @@ describe("calls without a database", () => {
     expect(formatCallHours({ days: ["mon", "tue", "wed", "thu", "fri"], from: "10:00", to: "19:00", timezone: "Asia/Kolkata" })).toBe("Mon–Fri, 10 am–7 pm (Asia/Kolkata)");
     expect(formatCallHours({ days: ["sat", "mon", "tue"], from: "09:00", to: "12:00", timezone: "UTC" })).toBe("Mon, Tue, Sat, 9 am–12 pm (UTC)");
     expect(formatCallHours({ days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "23:59", timezone: "UTC" })).toMatch(/^Every day/);
+  });
+
+  it("names the people on a call, what a ring says, and who of two makes the offer", () => {
+    expect(namesOf([])).toBe("");
+    expect(namesOf(["Asha Rao"])).toBe("Asha Rao");
+    expect(namesOf(["Asha Rao", "Ravi K"])).toBe("Asha and Ravi");
+    expect(namesOf(["Asha Rao", "Ravi K", "Mira S", "Zoe"])).toBe("Asha, Ravi and 2 more");
+    expect(inviteLabel({ kind: "direct", with: null })).toBe("is calling");
+    expect(inviteLabel({ kind: "conference", with: "Acme" })).toBe("is adding you to a call with Acme");
+    // Exactly one of any two, the one who joined later.
+    for (const [a, b] of [[{ id: "a", seq: 1 }, { id: "b", seq: 2 }], [{ id: "a", seq: 3 }, { id: "b", seq: 3 }]] as const) expect(makesOffer(a, b)).toBe(!makesOffer(b, a));
+    expect(makesOffer({ id: "a", seq: 2 }, { id: "b", seq: 1 })).toBe(true);
+    const native = (title: string) => nativeCallPayload({ tag: "call-1", title, link: "/x" }, 1000).callerName;
+    expect([native("Asha is calling"), native("Asha is calling you back"), native("Asha is adding you to a call with Acme")]).toEqual(["Asha", "Asha", "Asha · Acme"]);
   });
 
   it("uses STUN, and TURN only when it's set up", () => {
@@ -290,6 +319,62 @@ describe("calls, callbacks and voice notes", () => {
     const log = await as(am, (tx) => listCallLog(tx, subAccountId));
     expect(log[0]).toMatchObject({ id: r.id, status: "declined", endReason: "declined", caller: { id: am }, callee: { id: client }, durationS: null });
     expect((await as(client, (tx) => listCallLog(tx, subAccountId))).map((c) => c.id)).toContain(r.id);
+  });
+
+  it("a client rings someone else who takes calls, never a teammate who doesn't", async () => {
+    await t.admin.execute(sql`delete from comm_calls`);
+    await expect(as(client, (tx) => startCall(tx, subAccountId, SDP, owner))).rejects.toThrow("only call people who take client calls");
+    await as(owner, (tx) => saveCallSettings(tx, { agencyId, userId: owner, enabled: true, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "23:59", timezone: "Asia/Kolkata" }));
+    expect((await as(client, (tx) => getCallAvailability(tx, subAccountId)))!.people.map((p) => [p.id, p.manager])).toEqual([[am, true], [owner, false]]);
+    const r = await as(client, (tx) => startCall(tx, subAccountId, SDP, owner));
+    if (!r.ok) throw new Error("expected the call to start");
+    expect((await as(owner, (tx) => incomingCalls(tx))).map((c) => c.id)).toEqual([r.id]);
+    expect(await as(am, (tx) => incomingCalls(tx))).toEqual([]);
+    await as(client, (tx) => endCall(tx, r.id));
+  });
+
+  it("team calls, huddles and adding a teammate to a client call", async () => {
+    await t.admin.execute(sql`delete from comm_calls; delete from comm_call_rooms`);
+    const [s1, s2, s3] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const round = (u: string, room: string, session: string, more: Partial<Parameters<typeof syncRoom>[2]> = {}) => as(u, (tx) => syncRoom(tx, room, { session, muted: false, ack: [], messages: [], ...more }));
+
+    // 1:1: rings, is picked up, and the two pages exchange messages once.
+    const c = await as(owner, (tx) => startTeamCall(tx, agencyId, am, s1));
+    if (!c.ok) throw new Error(c.message);
+    expect(await as(am, (tx) => incomingInvites(tx))).toMatchObject([{ id: c.invite, kind: "direct", from: { id: owner } }]);
+    expect(await as(am, (tx) => acceptInvite(tx, c.invite, s2))).toBe(c.room);
+    await round(owner, c.room, s1, { messages: [{ to: am, session: s2, payload: { gen: 1, type: "offer", sdp: SDP } }] });
+    const got = await round(am, c.room, s2, { muted: true });
+    if (!got.on) throw new Error("expected to be on the call");
+    expect(got.signals).toMatchObject([{ from: owner, session: s1, payload: { gen: 1, type: "offer", sdp: SDP } }]);
+    expect(await round(am, c.room, s2, { ack: got.signals.map((x) => x.id) })).toMatchObject({ on: true, signals: [] });
+    await as(owner, (tx) => leaveRoom(tx, c.room, s1));
+    expect(await round(am, c.room, s2)).toMatchObject({ on: false, moved: false });
+
+    // A huddle, which a client gets nothing of.
+    const conv = (await as(owner, (tx) => tx.execute<{ v: string }>(sql`select app.comm_ensure_internal_team(${agencyId}::uuid) as v`)))[0]!.v;
+    const h = await as(owner, (tx) => joinHuddle(tx, conv, s1));
+    expect(await as(am, (tx) => getHuddle(tx, conv))).toMatchObject({ id: h, mine: false, people: [{ id: owner }] });
+    expect(await as(client, (tx) => getHuddle(tx, conv))).toBeNull();
+    await expect(as(client, (tx) => joinHuddle(tx, conv, s3))).rejects.toThrow(UserFacingError);
+    expect(await round(client, h, s3)).toMatchObject({ on: false });
+    await as(owner, (tx) => leaveRoom(tx, h, s1));
+
+    // A client call: its agency side adds someone; the client can't.
+    const r = await as(client, (tx) => startCall(tx, subAccountId, SDP, am));
+    if (!r.ok) throw new Error(r.message);
+    await as(am, (tx) => answerCall(tx, r.id, SDP));
+    const to = { callId: r.id, roomId: null };
+    await expect(as(client, (tx) => addToCall(tx, to, owner))).rejects.toThrow(UserFacingError);
+    expect((await as(am, (tx) => listInvitees(tx, to))).map((p) => p.id)).toContain(owner);
+    const added = await as(am, (tx) => addToCall(tx, to, owner));
+    if (!added.ok) throw new Error(added.message);
+    expect(await as(owner, (tx) => incomingInvites(tx))).toMatchObject([{ kind: "conference", from: { id: am }, with: "Dr Rao" }]);
+    expect((await as(client, (tx) => getCall(tx, r.id)))!.roomId).toBe(added.room);
+    await as(client, (tx) => joinRoom(tx, added.room, s3));
+    expect(await as(owner, (tx) => declineInvite(tx, added.invite))).toBe("declined");
+    expect((await as(client, (tx) => getCall(tx, r.id)))!.status).toBe("accepted");
+    await as(client, (tx) => endCall(tx, r.id));
   });
 
   it("voice notes: checked by their bytes, posted in # General and kept in the Library", async () => {

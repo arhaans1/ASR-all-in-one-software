@@ -1,10 +1,10 @@
 "use client";
 
-import { describeCall, type CallLogEntry } from "@asr/core/comm-calls-client";
+import { describeCall, type CallablePerson, type CallLogEntry } from "@asr/core/comm-calls-client";
 import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing } from "lucide-react";
 import { Avatar, cn, EmptyState } from "@/components/ui";
 import { useCalls } from "./call-dock";
-import { clientSideOf } from "./chat-extensions";
+import { callableFor, clientSideOf } from "./chat-extensions";
 
 // The same clock as the chat's times (India), so the server and the browser agree.
 const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -12,15 +12,15 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "
 /**
  * The Calls tab (docs/COMM-HUB.md "Calls, callbacks and voice notes"): a client account's calls, newest first. The
  * agency's team sees every call with this client and can call the client's person back; the client's people see the
- * calls they were on, and call back their Account Manager (when they take calls).
+ * calls they were on, and call back the person it was with (or their Account Manager, when that one doesn't take calls).
  */
-export function CallLog({ entries, me, subAccountId, side, managerName }: {
+export function CallLog({ entries, me, subAccountId, side, people = [] }: {
   entries: CallLogEntry[];
   me: string;
   subAccountId: string;
   side: "agency" | "client";
-  /** The client's side: their Account Manager when they take calls (null: no Call back). */
-  managerName?: string | null;
+  /** The client's side: whom they can call (nobody: no Call back). */
+  people?: CallablePerson[];
 }) {
   const calls = useCalls();
   if (!entries.length) {
@@ -30,14 +30,15 @@ export function CallLog({ entries, me, subAccountId, side, managerName }: {
       </EmptyState>
     );
   }
+  const otherOf = (c: CallLogEntry) => (c.caller.id === me ? c.callee : c.caller);
   const callBack = (c: CallLogEntry) => {
     if (!calls) return null;
     if (side === "agency") {
       const p = clientSideOf(c);
       return () => void calls.callClient(subAccountId, p.id, { name: p.name });
     }
-    if (!managerName) return null;
-    return () => void calls.placeCall(subAccountId, { name: managerName });
+    const p = callableFor(people, otherOf(c).id);
+    return p ? () => void calls.placeCall(subAccountId, { name: p.name, calleeId: p.id, manager: p.manager }) : null;
   };
   return (
     <ul className="mx-auto max-w-3xl divide-y divide-line rounded-xl border border-line bg-surface" data-call-log>
@@ -63,7 +64,7 @@ export function CallLog({ entries, me, subAccountId, side, managerName }: {
                 onClick={again}
                 disabled={calls?.busy}
                 className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-success/10 text-success hover:bg-success/20 disabled:opacity-50"
-                aria-label={`Call ${side === "agency" ? clientSideOf(c).name : managerName} back`}
+                aria-label={`Call ${side === "agency" ? clientSideOf(c).name : callableFor(people, otherOf(c).id)?.name} back`}
                 data-call-back
               >
                 <Phone className="size-4" />

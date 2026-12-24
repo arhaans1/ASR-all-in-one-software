@@ -4,7 +4,7 @@ import { withAnon, withService, withUser, type UserTx } from "../src/client";
 import { domains, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
-/** app.client_public_hosts (1512; docs/FUNNELS.md "Links in messages on the client's domain"): which domain, and who may ask. */
+/** app.client_public_hosts (1513; docs/FUNNELS.md "Links in messages on the client's domain"): which domain, and who may ask. */
 
 let t: TestDb;
 let owner: string;

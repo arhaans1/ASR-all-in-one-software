@@ -674,7 +674,7 @@ returned by `get_funnel` and `list_funnels`):
 
 Every link the CRM makes for a client's own audience opens on that account's working domain, so people never see the app's
 address. One lookup decides, for every sender: `clientOrigins` / `clientPublicOrigin` in `packages/core/src/client-origin.ts`
-over `app.client_public_hosts` (migration 1512; a run looks each account up once with `clientOriginsForRun`). Web pages use
+over `app.client_public_hosts` (migration 1513; a run looks each account up once with `clientOriginsForRun`). Web pages use
 `audienceOrigins` (`apps/web/src/lib/audience-origin.ts`) and the MCP tools `ctx.audience(...)`, as the signed-in person.
 
 - **Which address:** the working domain the link was asked for on, else the oldest `active` site domain, else an `active`
