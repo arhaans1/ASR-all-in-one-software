@@ -51,6 +51,8 @@ const ENTITY_LABEL: Record<string, string> = {
   comm_callbacks: "callback request",
   comm_voice_notes: "voice note",
   comm_call_settings: "call settings",
+  comm_call_rooms: "group call",
+  comm_call_room_members: "person on a group call",
   team_chat_messages: "team chat message",
   whatsapp_qr_auth: "WhatsApp (QR) sign-in data",
   whatsapp_templates: "WhatsApp template",

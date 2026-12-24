@@ -5,29 +5,42 @@ import {
   CALL_RECONNECT_MS,
   CALL_RING_TIMEOUT_MS,
   formatCallDuration,
+  inviteLabel,
+  namesOf,
   type CallCandidate,
   type CallEndDetail,
+  type CallInvite,
+  type CallInvitee,
+  type CallRoomView,
   type CallView,
   type IceServer,
 } from "@asr/core/comm-calls-client";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  acceptInviteAction,
+  addToCallAction,
   answerCallAction,
   callBackAction,
   callClientAction,
   callCandidatesAction,
   callConnectedAction,
   callIceAction,
+  callInviteesAction,
   endCallAction,
   getCallAction,
+  joinHuddleAction,
+  joinRoomAction,
   restartCallAction,
   declineWithMessageAction,
   startCallAction,
+  startTeamCallAction,
 } from "./actions";
 import { OPEN_EVENT } from "@/lib/native-bridge";
 import { callMicrophone, nativeCall, nativeCallInfo, nativeCalls, onNativeCall } from "@/lib/native-calls";
-import { CallScreen } from "./call-screen";
+import { useCallSound, useSpeaking } from "./call-audio";
+import { CallScreen, type ScreenPerson } from "./call-screen";
+import { CallMesh, leaveRoomNow, type MeshPeer } from "./mesh";
 
 /**
  * In-app voice calls (docs/COMM-HUB.md "Calls"): browser to browser audio (WebRTC). The two session descriptions travel
@@ -40,6 +53,10 @@ import { CallScreen } from "./call-screen";
  * tunnel) shows "Reconnecting…" while the caller restarts ICE, for up to 10 s. A tapped notification is handed to this
  * page by the service worker instead of reloading it, so a call that's on stays on.
  *
+ * Calls with more people (docs/COMM-HUB.md "Group calls, huddles and team calls") are a "room" run by mesh.ts: a call to
+ * a teammate, a huddle, or a client call someone was added to. In the last, the first two keep the connection they have
+ * and only reach the others through the room; if theirs ends while the room goes on, the room links them too.
+ *
  * In the phone app the phone itself rings (CallKit, ConnectionService; native-calls.ts): this page then stays quiet,
  * takes the call answered there, and tells the phone's call screen how the call is going.
  */
@@ -47,12 +64,18 @@ import { CallScreen } from "./call-screen";
 type Phase = "idle" | "preparing" | "outgoing" | "incoming" | "connecting" | "connected" | "reconnecting";
 type Fallback = (reason: "unavailable" | "no_answer", message: string) => void;
 type CallsApi = {
-  /** A client calls their Account Manager. `onFallback` offers a callback or voice note when they can't answer. */
-  placeCall: (subAccountId: string, opts: { name: string; onFallback?: Fallback }) => Promise<void>;
+  /** A client calls one of the people who take their calls (no `calleeId`: their Account Manager). `onFallback` offers a callback or voice note when they can't answer. */
+  placeCall: (subAccountId: string, opts: { name: string; calleeId?: string | null; manager?: boolean; onFallback?: Fallback }) => Promise<void>;
   /** The team calls back the person who asked (a callback card's "Call back now"). */
   callBack: (callbackId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
   /** The team calls one of the client's people (the chat's Call button, a call line's or the Calls tab's Call back). */
   callClient: (subAccountId: string, calleeId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
+  /** The agency's team calls a teammate. */
+  callTeammate: (agencyId: string, userId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
+  /** Starts or joins an internal chat's huddle. */
+  joinHuddle: (conversationId: string, opts: { title: string; onError?: (message: string) => void }) => Promise<void>;
+  /** The chat whose huddle this page is in. */
+  huddleIn: string | null;
   busy: boolean;
 };
 const CallsContext = createContext<CallsApi | null>(null);
@@ -99,76 +122,6 @@ async function relayedNow(conn: RTCPeerConnection): Promise<boolean> {
 
 /** The part of a path that decides which layout (and call dock) a page is in: /agency/<id> or /s/<id>. */
 const layoutRoot = (path: string) => path.split("/").slice(0, 3).join("/");
-
-// ── Sounds, vibration and the screen ─────────────────────────────────────────────────────────────────────────────
-// Browsers keep audio silent until the page was used once, so one shared AudioContext is woken by the first tap or
-// key press anywhere; an incoming call then rings even when it arrives later.
-let audio: AudioContext | null = null;
-function sharedAudio(): AudioContext | null {
-  if (typeof window === "undefined" || typeof AudioContext === "undefined") return null;
-  if (!audio || audio.state === "closed") {
-    try {
-      audio = new AudioContext();
-    } catch {
-      return null;
-    }
-  }
-  if (audio.state === "suspended") void audio.resume().catch(() => undefined);
-  return audio;
-}
-if (typeof window !== "undefined") {
-  const wake = () => {
-    if (sharedAudio()?.state === "running") {
-      window.removeEventListener("pointerdown", wake, true);
-      window.removeEventListener("keydown", wake, true);
-    }
-  };
-  window.addEventListener("pointerdown", wake, true);
-  window.addEventListener("keydown", wake, true);
-}
-
-/** Plays tones: [frequency(ies), start s, length s] at a volume, now. */
-function tones(ctx: AudioContext, parts: [number[], number, number][], volume: number) {
-  const now = ctx.currentTime;
-  for (const [freqs, at, len] of parts) {
-    for (const f of freqs) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0, now + at);
-      g.gain.linearRampToValueAtTime(volume, now + at + 0.03);
-      g.gain.setValueAtTime(volume, now + at + len - 0.05);
-      g.gain.linearRampToValueAtTime(0, now + at + len);
-      o.connect(g).connect(ctx.destination);
-      o.start(now + at);
-      o.stop(now + at + len + 0.02);
-    }
-  }
-}
-
-/**
- * The call's sounds: "ring" (incoming: a phone-style double ring every 3 s, with vibration where the device has it)
- * or "ringback" (outgoing: the quieter "ring-ring" a caller hears while it rings, India's 400 Hz cadence).
- */
-function useCallSound(kind: "ring" | "ringback" | null) {
-  useEffect(() => {
-    if (!kind) return;
-    const play = () => {
-      const ctx = sharedAudio();
-      if (ctx && ctx.state === "running") {
-        if (kind === "ring") tones(ctx, [[[880, 1180], 0, 0.4], [[880, 1180], 0.55, 0.4], [[880, 1180], 1.1, 0.4]], 0.12);
-        else tones(ctx, [[[400, 450], 0, 0.4], [[400, 450], 0.6, 0.4]], 0.05);
-      }
-      if (kind === "ring") navigator.vibrate?.([600, 250, 600]);
-    };
-    play();
-    const t = setInterval(play, 3000);
-    return () => {
-      clearInterval(t);
-      if (kind === "ring") navigator.vibrate?.(0);
-    };
-  }, [kind]);
-}
 
 /** Keeps the screen on during a call (where the browser allows it), again after the page comes back into view. */
 function useWakeLock(on: boolean) {
@@ -241,17 +194,31 @@ function useCallChannel(me: string, onPing: (callId: string) => void) {
   return connected;
 }
 
-/** Calls ringing for me, by GET (not a server action, which would queue the page's own saves behind each poll). */
-async function fetchIncoming(): Promise<CallView[] | null> {
+/** What rings for me, by GET (not a server action, which would queue the page's own saves behind each poll). */
+async function fetchIncoming(): Promise<{ calls: CallView[]; invites: CallInvite[] } | null> {
   try {
-    const res = await fetch("/api/comm-calls/incoming", { cache: "no-store", headers: { accept: "application/json" } });
+    const res = await fetch("/api/comm-calls/incoming?rooms=1", { cache: "no-store", headers: { accept: "application/json" } });
     if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
-    const calls: unknown = await res.json();
-    return Array.isArray(calls) ? (calls as CallView[]) : null;
+    const r = (await res.json()) as { calls?: unknown; invites?: unknown } | null;
+    return Array.isArray(r?.calls) && Array.isArray(r?.invites) ? { calls: r.calls as CallView[], invites: r.invites as CallInvite[] } : null;
   } catch {
     return null;
   }
 }
+
+/** One person's voice. */
+function PeerAudio({ stream, muted }: { stream: MediaStream; muted: boolean }) {
+  const el = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    if (!el.current) return;
+    el.current.srcObject = stream;
+    void el.current.play().catch(() => undefined);
+  }, [stream]);
+  return <audio ref={el} autoPlay muted={muted} className="hidden" data-peer-audio />;
+}
+
+/** How long a call to a teammate may take to connect, or to come back, before it's given up. */
+const TEAM_CALL_GIVE_UP_MS = 30_000;
 
 export function CallDock({ me, children }: { me: string; children: ReactNode }) {
   const router = useRouter();
@@ -266,6 +233,22 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   /** The call the phone's own call screen has (the phone app only). */
   const [onPhone, setOnPhone] = useState<string | null>(null);
   const [, tick] = useState(0);
+  // Calls with more people: the room, this page's connections on it, and a ring into one.
+  const [room, setRoom] = useState<CallRoomView | null>(null);
+  const [peers, setPeers] = useState<MeshPeer[]>([]);
+  const [invite, setInvite] = useState<CallInvite | null>(null);
+  const [voices, setVoices] = useState<{ mine: MediaStream | null; theirs: MediaStream | null }>({ mine: null, theirs: null });
+  const [soundOff, setSoundOff] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const mesh = useRef<CallMesh | null>(null);
+  const inviteRef = useRef<CallInvite | null>(null);
+  const joiningRoom = useRef(false);
+  const ice = useRef<IceServer[]>([]);
+  const ringAt = useRef(0);
+  const mutedRef = useRef(false);
+  /** The id the phone's own call screen has for this call: a client call's, or a ring's into a room. */
+  const phoneId = useRef<string | null>(null);
+  const [answering, setAnswering] = useState<string | null>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
   const local = useRef<MediaStream | null>(null);
   const remote = useRef<HTMLAudioElement | null>(null);
@@ -309,9 +292,8 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     retryTimer.current = null;
   };
 
-  /** Closes the connection and microphone; `message` stays on screen for a moment. */
-  const cleanup = useCallback((message: string | null = null) => {
-    attempt.current++;
+  /** Lets go of the client call's own connection (its room, if any, goes on). */
+  const resetBase = () => {
     if (ringTimer.current) clearTimeout(ringTimer.current);
     ringTimer.current = null;
     if (flushTimer.current) clearTimeout(flushTimer.current);
@@ -319,13 +301,8 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     clearReconnect();
     pc.current?.close();
     pc.current = null;
-    local.current?.getTracks().forEach((t) => t.stop());
-    local.current = null;
     if (remote.current) remote.current.srcObject = null;
-    if (callId.current) {
-      ignored.current.add(callId.current);
-      nativeCall.update(callId.current, "ended");
-    }
+    if (callId.current) ignored.current.add(callId.current);
     callId.current = null;
     role.current = null;
     fallback.current = null;
@@ -338,13 +315,112 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     restartApplied.current = 0;
     restarting.current = false;
     setCall(null);
+  };
+
+  /** Closes the connections and microphone; `message` stays on screen for a moment. */
+  const cleanup = useCallback((message: string | null = null) => {
+    attempt.current++;
+    const phoneCall = phoneId.current ?? callId.current;
+    if (phoneCall) {
+      ignored.current.add(phoneCall);
+      nativeCall.update(phoneCall, "ended");
+    }
+    phoneId.current = null;
+    resetBase();
+    mesh.current?.stop();
+    mesh.current = null;
+    joiningRoom.current = false;
+    inviteRef.current = null;
+    local.current?.getTracks().forEach((t) => t.stop());
+    local.current = null;
+    mutedRef.current = false;
+    setRoom(null);
+    setPeers([]);
+    setInvite(null);
+    setAnswering(null);
+    setVoices({ mine: null, theirs: null });
+    setSoundOff(false);
     setMuted(false);
     setSince(null);
     setMinimised(false);
     setSpeaker(false);
     go("idle");
     setNotice(message);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
   }, []);
+
+  // ── Calls with more people ──
+  /** What a room's people and connections mean for the screen (while a client call is on, that decides). */
+  const showRoom = (view: CallRoomView, list: MeshPeer[]) => {
+    setRoom(view);
+    setPeers(list);
+    if (callId.current) return;
+    const others = view.people.filter((p) => p.id !== me && p.state === "joined");
+    const up = list.some((p) => p.state === "connected");
+    if (others.length && ringTimer.current) {
+      clearTimeout(ringTimer.current);
+      ringTimer.current = null;
+    }
+    if (up || (!others.length && view.kind !== "direct")) {
+      if (phaseRef.current !== "connected") go("connected");
+      setSince((s) => s ?? Date.now());
+    } else if (others.length) {
+      const p = phaseRef.current;
+      if (p === "connected" || p === "reconnecting") {
+        if (view.kind === "direct" && p !== "reconnecting") go("reconnecting");
+      } else if (p !== "connecting") go("connecting");
+    }
+  };
+  const roomOver = (r: { moved: boolean; answer: string | null }) => {
+    const direct = phaseRef.current === "outgoing";
+    mesh.current = null;
+    if (callId.current) {
+      // The two's own call goes on here; whatever ended it says so there.
+      setRoom(null);
+      setPeers([]);
+      return;
+    }
+    cleanup(
+      r.moved ? "You're on this call on another page." :
+      direct && r.answer === "declined" ? "They can't take the call right now." :
+      direct ? "No answer." :
+      "Call ended.",
+    );
+  };
+  const roomHandlers = useRef({ showRoom, roomOver });
+  roomHandlers.current = { showRoom, roomOver };
+  const startMesh = (roomId: string, session: string, stream: MediaStream) => {
+    const m: CallMesh = new CallMesh({
+      roomId,
+      session,
+      me,
+      ice: ice.current,
+      stream,
+      muted: mutedRef.current,
+      onChange: (view, list) => mesh.current === m && roomHandlers.current.showRoom(view, list),
+      onOver: (r) => mesh.current === m && roomHandlers.current.roomOver(r),
+    });
+    mesh.current = m;
+    m.start();
+  };
+  /** This client call has someone added to it: this page joins the room, on top of the connection it has. */
+  const joinConference = async (roomId: string) => {
+    if (mesh.current || joiningRoom.current || !local.current) return;
+    joiningRoom.current = true;
+    const n = attempt.current;
+    const stream = local.current;
+    const session = crypto.randomUUID();
+    const r = await joinRoomAction(roomId, session);
+    if (n !== attempt.current) return void (r.ok && leaveRoomNow(roomId, session));
+    joiningRoom.current = false;
+    if (r.ok) startMesh(roomId, session, stream); // otherwise the next read of the call tries again
+  };
+  /** The two's own connection is over but the room goes on: the room carries them from here. */
+  const dropBase = () => {
+    resetBase();
+    setVoices((v) => ({ ...v, theirs: null }));
+    mesh.current?.poke();
+  };
 
   useEffect(() => {
     if (!notice) return;
@@ -393,7 +469,8 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   /** Ends a call whose connection never came up or didn't come back. */
   const giveUp = (detail: CallEndDetail) => {
     const id = callId.current;
-    if (id) void endCallAction(id, "failed", detail);
+    if (id) void endCallAction(id, "failed", detail).then(() => mesh.current?.poke());
+    if (mesh.current) return dropBase();
     cleanup(detail === "dropped" ? "The call dropped and couldn't reconnect." : "The call couldn't connect. Check your internet and try again.");
   };
   const giveUpRef = useRef(giveUp);
@@ -441,10 +518,10 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     if (!retryTimer.current) retryTimer.current = setInterval(() => stillDown() && void restartRef.current(), 5000);
   };
 
-  /** A connection with the microphone on, for either side; stops (and lets the microphone go) if the call was closed meanwhile. */
-  const connect = async (n: number): Promise<RTCPeerConnection> => {
-    const ice = await callIceAction();
-    const servers: IceServer[] = ice.ok ? ice.data : [{ urls: "stun:stun.l.google.com:19302" }];
+  /** The microphone and the network's addresses; stops (and lets the microphone go) if the call was closed meanwhile. */
+  const openMic = async (n: number): Promise<MediaStream> => {
+    const found = await callIceAction();
+    ice.current = found.ok ? found.data : [{ urls: "stun:stun.l.google.com:19302" }];
     let stream: MediaStream;
     try {
       stream = await callMicrophone({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -456,12 +533,21 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       throw new Error("The call was cancelled.");
     }
     local.current = stream;
-    const conn = new RTCPeerConnection({ iceServers: servers });
+    setVoices((v) => ({ ...v, mine: stream }));
+    return stream;
+  };
+
+  /** A connection with the microphone on, for either side of a client call. */
+  const connect = async (n: number): Promise<RTCPeerConnection> => {
+    const stream = await openMic(n);
+    const conn = new RTCPeerConnection({ iceServers: ice.current });
     pc.current = conn;
     stream.getTracks().forEach((t) => conn.addTrack(t, stream));
     conn.ontrack = (e) => {
       if (remote.current) {
-        remote.current.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+        const theirs = e.streams[0] ?? new MediaStream([e.track]);
+        remote.current.srcObject = theirs;
+        setVoices((v) => ({ ...v, theirs }));
         void remote.current.play().catch(() => undefined);
       }
     };
@@ -493,12 +579,21 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   /** Reads the call again (as the person) and acts on what changed. */
   const refresh = useCallback(async () => {
     const id = callId.current;
+    const ring = inviteRef.current;
+    if (!id && ring && phaseRef.current === "incoming") {
+      // A ring into a room: still ringing?
+      const now = await fetchIncoming();
+      if (now && phaseRef.current === "incoming" && inviteRef.current?.id === ring.id && !now.invites.some((i) => i.id === ring.id)) cleanup("Missed call.");
+      return;
+    }
     if (!id) return;
     const r = await getCallAction(id);
     if (!r.ok || id !== callId.current) return;
     const c = r.data;
+    if ((!c || ENDED.has(c.status)) && mesh.current) return dropBase();
     if (!c) return cleanup("The call ended.");
     setCall(c);
+    if (c.status === "accepted" && c.roomId) void joinConference(c.roomId);
     if (ENDED.has(c.status)) {
       const fb = fallback.current;
       const p = phaseRef.current;
@@ -566,21 +661,38 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   }, [cleanup]);
 
   // Ringing for me: the Realtime ping, a poll, and the push's ?call= link.
-  const checkIncoming = useCallback(async () => {
-    if (phaseRef.current !== "idle") return;
-    const calls = await fetchIncoming();
-    if (!calls || phaseRef.current !== "idle") return;
-    const c = calls.find((x) => !ignored.current.has(x.id) && x.status === "ringing" && x.offer);
-    if (!c) return;
+  const ringCall = (c: CallView) => {
     callId.current = c.id;
+    phoneId.current = c.id;
+    setAnswering(c.id);
     setCall(c);
     setPeer(c.direction === "to_agency" ? `${c.caller.name} · ${c.clientName}` : c.caller.name);
     go("incoming");
+  };
+  const ringInvite = (i: CallInvite) => {
+    inviteRef.current = i;
+    phoneId.current = i.id;
+    setAnswering(i.id);
+    setInvite(i);
+    setPeer(i.from.name);
+    ringAt.current = Date.parse(i.createdAt);
+    go("incoming");
+  };
+  const checkIncoming = useCallback(async () => {
+    if (phaseRef.current !== "idle") return;
+    const now = await fetchIncoming();
+    if (!now || phaseRef.current !== "idle") return;
+    const c = now.calls.find((x) => !ignored.current.has(x.id) && x.status === "ringing" && x.offer);
+    if (c) return ringCall(c);
+    const i = now.invites.find((x) => !ignored.current.has(x.id));
+    if (i) ringInvite(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
   }, []);
 
   const connected = useCallChannel(me, (id) => {
-    if (id && id === callId.current) void refresh();
-    else if (phaseRef.current === "idle") void checkIncoming();
+    if (phaseRef.current === "idle") void checkIncoming();
+    else if (id && id === mesh.current?.id) mesh.current.poke();
+    else void refresh();
   });
 
   // The poll behind the ping: every 15 s with Realtime, 5 s without, and at once when the page comes back into view
@@ -613,6 +725,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   useEffect(() => {
     const online = () => {
       if (phaseRef.current === "reconnecting" && role.current === "caller") void restartRef.current();
+      mesh.current?.poke();
     };
     window.addEventListener("online", online);
     return () => window.removeEventListener("online", online);
@@ -629,7 +742,9 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   // put aside (kept in the back/forward cache), and not a call still ringing here (it can be answered elsewhere).
   useEffect(() => {
     const leave = (e: PageTransitionEvent) => {
+      if (!e.persisted) mesh.current?.leave();
       const id = callId.current;
+      if (!e.persisted && !id && phoneId.current && phaseRef.current !== "incoming") nativeCall.update(phoneId.current, "ended");
       if (e.persisted || !id || phaseRef.current === "idle" || phaseRef.current === "incoming") return;
       void endCallAction(id, null, "page_closed");
       nativeCall.update(id, "ended");
@@ -685,21 +800,103 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     }
   };
 
+  /** A call to a teammate (rings them), or a huddle (rings nobody): the microphone, then the room. */
+  const startRoom = async (name: string, ring: boolean, start: (session: string) => Promise<{ ok: true; room: string } | { ok: false; error: string }>, onError: (m: string) => void) => {
+    if (phaseRef.current !== "idle") return onError("You're already on a call.");
+    setPeer(name);
+    setNotice(null);
+    go("preparing");
+    const n = ++attempt.current;
+    try {
+      const stream = await openMic(n);
+      const session = crypto.randomUUID();
+      const r = await start(session);
+      if (n !== attempt.current) return void (r.ok && leaveRoomNow(r.room, session));
+      if (!r.ok) throw new Error(r.error);
+      ringAt.current = Date.now();
+      go(ring ? "outgoing" : "connecting");
+      startMesh(r.room, session, stream);
+      if (!ring) return;
+      ringTimer.current = setTimeout(() => {
+        if (n !== attempt.current || phaseRef.current !== "outgoing") return;
+        mesh.current?.leave();
+        cleanup("No answer.");
+      }, CALL_RING_TIMEOUT_MS);
+    } catch (error) {
+      if (n !== attempt.current) return;
+      cleanup(null);
+      onError(error instanceof Error ? error.message : "The call couldn't start.");
+    }
+  };
+
+  // A call to a teammate that never connects, or doesn't come back, is given up (a huddle just waits for people).
+  const stuck = !call && room?.kind === "direct" && (phase === "connecting" || phase === "reconnecting") ? phase : null;
+  useEffect(() => {
+    if (!stuck) return;
+    const t = setTimeout(() => {
+      mesh.current?.leave();
+      cleanup(stuck === "reconnecting" ? "The call dropped and couldn't reconnect." : "The call couldn't connect. Check your internet and try again.");
+    }, TEAM_CALL_GIVE_UP_MS);
+    return () => clearTimeout(t);
+  }, [stuck, cleanup]);
+
+  const huddleIn = room?.kind === "huddle" ? room.conversationId : null;
   const api = useMemo<CallsApi>(
     () => ({
       busy: phase !== "idle",
-      placeCall: (subAccountId, opts) =>
-        startOutgoing(opts.name, (offer) => startCallAction(subAccountId, offer), opts.onFallback ?? null, (m) => setNotice(m)),
+      huddleIn,
+      placeCall: (subAccountId, opts) => {
+        setNote(opts.manager === false ? "" : "Account Manager");
+        return startOutgoing(opts.name, (offer) => startCallAction(subAccountId, offer, opts.calleeId ?? null), opts.onFallback ?? null, (m) => setNotice(m));
+      },
       callBack: (callbackId, opts) =>
         startOutgoing(opts.name, (offer) => callBackAction(callbackId, offer), null, (m) => (opts.onError ? opts.onError(m) : setNotice(m))),
       callClient: (subAccountId, calleeId, opts) =>
         startOutgoing(opts.name, (offer) => callClientAction(subAccountId, calleeId, offer), null, (m) => (opts.onError ? opts.onError(m) : setNotice(m))),
+      callTeammate: (agencyId, userId, opts) =>
+        startRoom(
+          opts.name,
+          true,
+          async (session) => {
+            const r = await startTeamCallAction(agencyId, userId, session);
+            return !r.ok ? { ok: false, error: r.error } : r.data.ok ? { ok: true, room: r.data.room } : { ok: false, error: r.data.message };
+          },
+          (m) => (opts.onError ? opts.onError(m) : setNotice(m)),
+        ),
+      joinHuddle: (conversationId, opts) =>
+        startRoom(
+          opts.title,
+          false,
+          async (session) => {
+            const r = await joinHuddleAction(conversationId, session);
+            return r.ok ? { ok: true, room: r.data } : { ok: false, error: r.error };
+          },
+          (m) => (opts.onError ? opts.onError(m) : setNotice(m)),
+        ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
-    [phase],
+    [phase, huddleIn],
   );
 
+  /** Picks up a ring into a room. */
+  const acceptRing = async (i: CallInvite) => {
+    if (phaseRef.current !== "incoming") return;
+    go("connecting");
+    const n = attempt.current;
+    try {
+      const stream = await openMic(n);
+      const session = crypto.randomUUID();
+      const r = await acceptInviteAction(i.id, session);
+      if (n !== attempt.current) return void (r.ok && leaveRoomNow(r.data, session));
+      if (!r.ok) throw new Error(r.error);
+      startMesh(r.data, session, stream);
+    } catch (error) {
+      if (n !== attempt.current) return;
+      cleanup(error instanceof Error ? error.message : "The call couldn't connect.");
+    }
+  };
   const accept = async () => {
+    if (inviteRef.current && !callId.current) return acceptRing(inviteRef.current);
     const c = call;
     if (!c?.offer || phaseRef.current !== "incoming") return;
     go("connecting");
@@ -726,21 +923,30 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
 
   /** Answers the call a tapped notification was for (the "?call=<id>" link). */
   const openCall = async (id: string): Promise<void> => {
-    if (callId.current === id) return phaseRef.current === "incoming" ? acceptRef.current() : undefined;
+    if (phoneId.current === id) return phaseRef.current === "incoming" ? acceptRef.current() : undefined;
     // Not taken here: the phone's call screen, if it was answered there, closes too.
     if (phaseRef.current !== "idle") return nativeCall.update(id, "ended");
     const r = await getCallAction(id);
-    if (callId.current === id) return openCallRef.current(id); // it started ringing in the page meanwhile
+    if (r.ok && !r.data) {
+      // Not a client call: a ring into a room.
+      const ring = (await fetchIncoming())?.invites.find((i) => i.id === id);
+      if (phoneId.current === id) return openCallRef.current(id);
+      if (!ring || phaseRef.current !== "idle") {
+        nativeCall.update(id, "ended");
+        if (!ring) setNotice("That call has ended.");
+        return;
+      }
+      ringInvite(ring);
+      return acceptRef.current();
+    }
+    if (phoneId.current === id) return openCallRef.current(id); // it started ringing in the page meanwhile
     const c = r.ok ? r.data : null;
     if (!c || c.role !== "callee" || c.status !== "ringing" || !c.offer || phaseRef.current !== "idle") {
       nativeCall.update(id, "ended");
       if (c && c.status !== "ringing") setNotice("That call has ended.");
       return;
     }
-    callId.current = c.id;
-    setCall(c);
-    setPeer(c.direction === "to_agency" ? `${c.caller.name} · ${c.clientName}` : c.caller.name);
-    go("incoming");
+    ringCall(c);
     await acceptRef.current();
   };
   const openCallRef = useRef(openCall);
@@ -802,8 +1008,29 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const hangUp = () => {
     const id = callId.current;
     const p = phaseRef.current;
+    const ring = inviteRef.current;
     if (id) void endCallAction(id);
-    cleanup(p === "incoming" ? null : p === "preparing" || p === "outgoing" ? "Call cancelled." : "Call ended.");
+    if (mesh.current) mesh.current.leave();
+    else if (!id && ring && p === "incoming") void fetch(`/api/comm-calls/${ring.id}/decline`, { method: "POST", keepalive: true }).catch(() => undefined);
+    cleanup(p === "incoming" ? null : p === "preparing" || p === "outgoing" ? "Call cancelled." : room && room.kind !== "direct" ? "You left the call." : "Call ended.");
+  };
+  /** "+ Add teammate", on the agency's side of a live client call only (the database checks it again). */
+  const agencySide = !!call && call.status === "accepted" && (call.direction === "to_agency" ? call.role === "callee" : call.role === "caller");
+  const canAdd = room ? room.canAdd : agencySide && (phase === "connected" || phase === "reconnecting");
+  const addTo = () => ({ callId: call?.id ?? null, roomId: call ? null : (room?.id ?? null) });
+  const loadInvitees = async (): Promise<CallInvitee[] | string> => {
+    const { callId: c, roomId } = addTo();
+    const r = await callInviteesAction(c, roomId);
+    return r.ok ? r.data : r.error;
+  };
+  const addPerson = async (userId: string): Promise<string | null> => {
+    const { callId: c, roomId } = addTo();
+    const r = await addToCallAction(c, roomId, userId);
+    if (!r.ok) return r.error;
+    if (!r.data.ok) return r.data.message;
+    if (mesh.current) mesh.current.poke();
+    else void refresh();
+    return null;
   };
   /** Declines and posts a short message in the client's chat instead. */
   const declineWithMessage = async (text: string) => {
@@ -830,11 +1057,13 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
 
   const mute = (next: boolean) => {
     local.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
+    mutedRef.current = next;
+    mesh.current?.setMuted(next);
     setMuted(next);
   };
   const toggleMute = () => {
     mute(!muted);
-    if (callId.current) nativeCall.setMuted(callId.current, !muted);
+    if (phoneId.current) nativeCall.setMuted(phoneId.current, !muted);
   };
 
   // The phone's own call screen, in the phone app: what the person did there, and how the call is going here.
@@ -846,47 +1075,75 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       onNativeCall<{ callId: string }>("ringing", (e) => setOnPhone(e.callId)),
       onNativeCall<{ callId: string }>("ended", (e) => {
         setOnPhone(null);
-        if (e.callId === callId.current) phone.current.hangUp();
+        if (e.callId === phoneId.current) phone.current.hangUp();
         else ignored.current.add(e.callId); // declined before it showed here
       }),
-      onNativeCall<{ callId: string; muted: boolean }>("muted", (e) => e.callId === callId.current && phone.current.mute(e.muted)),
+      onNativeCall<{ callId: string; muted: boolean }>("muted", (e) => e.callId === phoneId.current && phone.current.mute(e.muted)),
       // The phone gave the call its sound (after answering on the lock screen): start it again if it was held back.
-      onNativeCall("audio", () => remote.current?.srcObject && void remote.current.play().catch(() => undefined)),
+      onNativeCall("audio", () => document.querySelectorAll<HTMLAudioElement>("audio[data-peer-audio], audio[data-call-audio]").forEach((a) => a.srcObject && void a.play().catch(() => undefined))),
     ];
     void nativeCallInfo().then((info) => info?.callId && setOnPhone(info.callId));
     return () => stops.forEach((stop) => stop());
   }, []);
-  const mine = call?.role === "callee" ? call.id : null;
   const taken = phase === "connecting" ? "active" : phase === "connected" || phase === "reconnecting" ? "connected" : null;
   useEffect(() => {
-    if (mine && taken) nativeCall.update(mine, taken);
-  }, [mine, taken]);
-  const phoneHasIt = !!call && onPhone === call.id;
+    if (answering && taken) nativeCall.update(answering, taken);
+  }, [answering, taken]);
+  const phoneHasIt = !!answering && onPhone === answering;
   const phoneRings = phase === "incoming" && (phoneHasIt || (!!nativeCalls() && document.visibilityState === "hidden"));
 
   useCallSound(phase === "incoming" && !phoneRings ? "ring" : phase === "outgoing" ? "ringback" : null);
   useWakeLock(phase === "outgoing" || phase === "connecting" || phase === "connected" || phase === "reconnecting");
   useRingTitle(phase === "incoming" ? `📞 ${peer.split(" · ")[0] || "Someone"} is calling` : null);
+  // Who is on it: each person with how their connection to this page is doing.
+  const speaking = useSpeaking({
+    ...(room ? { [me]: muted ? null : voices.mine } : {}),
+    ...(room && call ? { [call.role === "caller" ? call.callee.id : call.caller.id]: voices.theirs } : {}),
+    ...Object.fromEntries(room ? peers.map((p) => [p.id, p.stream]) : []),
+  });
+  const people: ScreenPerson[] | null = room
+    ? [...room.people].sort((a, b) => Number(b.id === me) - Number(a.id === me)).map((p) => ({
+        id: p.id,
+        name: p.id === me ? "You" : p.name,
+        face: p.name,
+        client: p.side === "client",
+        muted: p.muted && p.state === "joined",
+        speaking: speaking.has(p.id) && !p.muted,
+        state:
+          p.state !== "joined" ? p.state :
+          p.id === me || (p.onCall && phase === "connected") ? "connected" :
+          p.onCall ? "connecting" :
+          (peers.find((x) => x.id === p.id)?.state ?? "connecting"),
+      }))
+    : null;
+  const others = room?.people.filter((p) => p.id !== me && p.state === "joined").map((p) => p.name) ?? [];
   const [peerName, peerSubtitle] = (() => {
+    if (room && room.kind !== "direct") {
+      const who = room.kind === "huddle" ? (room.title ?? "Huddle") : namesOf(others) || peer.split(" · ")[0]!;
+      return [who, room.kind === "huddle" ? "Huddle" : room.side === "agency" ? (room.title ?? "") : ""];
+    }
+    if (invite) return [invite.from.name, invite.kind === "direct" ? "Team call" : ""];
     const [n, sub] = peer.split(" · ");
     if (sub) return [n!, sub];
     // The client's people see their Account Manager; the team sees the client's name under the person's.
-    return [peer, call ? (call.role === "caller" ? (call.direction === "to_agency" ? "Account Manager" : call.clientName) : call.direction === "to_client" ? "Account Manager" : call.clientName) : ""];
+    return [peer, call ? (call.role === "caller" ? (call.direction === "to_agency" ? (note ?? "") : call.clientName) : call.direction === "to_client" ? "Account Manager" : call.clientName) : room ? "Team call" : ""];
   })();
   const elapsed = since ? formatCallDuration(Date.now() - since) : null;
-  const ringing = call ? formatCallDuration(Date.now() - new Date(call.createdAt).getTime()) : "";
+  const ringing = call ? formatCallDuration(Date.now() - new Date(call.createdAt).getTime()) : ringAt.current ? formatCallDuration(Date.now() - ringAt.current) : "";
 
   return (
     <CallsContext.Provider value={api}>
       {children}
       {/* The other side's voice. */}
-      <audio ref={remote} autoPlay className="hidden" />
+      <audio ref={remote} autoPlay muted={soundOff} className="hidden" data-call-audio />
+      {/* And everyone else's, on a call with more people. */}
+      {peers.map((p) => (p.stream ? <PeerAudio key={p.id} stream={p.stream} muted={soundOff} /> : null))}
       {phase !== "idle" ? (
         <CallScreen
           phase={phase}
           name={peerName}
           subtitle={peerSubtitle}
-          incomingLabel={call?.direction === "to_client" && call.callbackId ? "is calling you back" : "is calling"}
+          incomingLabel={invite ? inviteLabel(invite) : call?.direction === "to_client" && call.callbackId ? "is calling you back" : "is calling"}
           elapsed={elapsed}
           ringingFor={ringing}
           muted={muted}
@@ -898,11 +1155,16 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
             void accept();
           }}
           onDecline={hangUp}
-          onDeclineWithMessage={(text) => void declineWithMessage(text)}
+          onDeclineWithMessage={invite ? null : (text) => void declineWithMessage(text)}
+          kind={room?.kind ?? (invite?.kind === "conference" ? "conference" : null)}
+          people={room && room.kind !== "direct" ? people : null}
+          add={canAdd ? { load: loadInvitees, add: addPerson } : null}
           onHangUp={hangUp}
           onToggleMute={toggleMute}
-          speaker={phoneHasIt ? speaker : null}
+          speaker={phoneHasIt ? speaker : room ? !soundOff : null}
           onToggleSpeaker={() => {
+            // In a browser it turns the others' sound off and on; the phone app switches the loudspeaker.
+            if (!phoneHasIt) return setSoundOff(!soundOff);
             nativeCall.setSpeaker(!speaker);
             setSpeaker(!speaker);
           }}

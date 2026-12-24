@@ -28,9 +28,8 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}/team-chat`;
   if (sp.view === "calls") {
-    // The calls they were on (docs/COMM-HUB.md "Calls, callbacks and voice notes"), with Call back to their manager.
+    // The calls they were on (docs/COMM-HUB.md "Calls, callbacks and voice notes"), with Call back.
     const { entries, availability, dmUnread } = await asUser(async (tx) => ({ entries: await listCallLog(tx, subAccountId), availability: await getCallAvailability(tx, subAccountId), dmUnread: unreadOf(await listCommClientDms(tx, subAccountId)) }));
-    const manager = availability?.enabled && availability.canCall ? (availability.manager?.name ?? "your Account Manager") : null;
     return (
       <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
         <header className="border-b border-line px-3 py-2 sm:px-4">
@@ -39,7 +38,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
         </header>
         <ChatTabs base={base} tab="calls" dmUnread={dmUnread} />
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-          <CallLog entries={entries} me={ctx.userId} subAccountId={subAccountId} side="client" managerName={manager} />
+          <CallLog entries={entries} me={ctx.userId} subAccountId={subAccountId} side="client" people={availability?.people} />
         </div>
       </ChatScreen>
     );

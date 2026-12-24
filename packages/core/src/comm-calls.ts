@@ -30,6 +30,14 @@ import {
   type CallDay,
   type CallEndDetail,
   type CallEndReason,
+  type CallInvite,
+  type CallInvitee,
+  type CallRoomPerson,
+  type CallRoomView,
+  type Huddle,
+  type CallRoomMessage,
+  type CallRoomSignal,
+  type CallRoomSync,
   type CallLogEntry,
   type CallSettings,
   type CallStatus,
@@ -121,12 +129,12 @@ export async function listCallSettings(tx: UserTx, agencyId: string): Promise<Ca
 
 /** What the person sees next to "Call Account Manager" (null when they can't open the client's chat). */
 export async function getCallAvailability(tx: UserTx, subAccountId: string): Promise<CallAvailability | null> {
-  const v = await call<{ enabled: boolean; manager: { id: string; name: string } | null; state: CallAvailability["state"]; can_call: boolean; hours: CallAvailability["hours"] } | null>(
+  const v = await call<{ enabled: boolean; manager: { id: string; name: string } | null; state: CallAvailability["state"]; can_call: boolean; hours: CallAvailability["hours"]; people?: CallAvailability["people"] | null } | null>(
     tx,
     sql`select app.comm_call_availability(${subAccountId}::uuid) as v`,
   );
   if (!v) return null;
-  return { enabled: v.enabled, manager: v.manager ?? null, state: v.state, canCall: !!v.can_call, hours: v.hours ?? null };
+  return { enabled: v.enabled, manager: v.manager ?? null, state: v.state, canCall: !!v.can_call, hours: v.hours ?? null, people: v.people ?? [] };
 }
 
 // ── Calls ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -149,10 +157,13 @@ async function starting(tx: UserTx, query: ReturnType<typeof sql>): Promise<Call
   }
 }
 
-/** A client calls their Account Manager with their WebRTC offer. */
-export function startCall(tx: UserTx, subAccountId: string, offer: string): Promise<CallStartResult> {
+/**
+ * A client calls one of the agency's people with their WebRTC offer: `calleeId` (someone with Client calls on for this
+ * account; the database refuses anyone else), or their Account Manager when none was picked.
+ */
+export function startCall(tx: UserTx, subAccountId: string, offer: string, calleeId: string | null = null): Promise<CallStartResult> {
   checkSdp(offer, "call");
-  return starting(tx, sql`select app.comm_call_start(${subAccountId}::uuid, ${offer}) as v`);
+  return starting(tx, sql`select app.comm_call_start(${subAccountId}::uuid, ${offer}, ${calleeId}::uuid) as v`);
 }
 
 /** The team calls back the person who asked for a callback ("Call back now"). */
@@ -195,7 +206,7 @@ type CallJson = {
   caller: { id: string; name: string }; callee: { id: string; name: string }; client_name: string; callback_id: string | null;
   created_at: string; answered_at: string | null; ended_at: string | null; offer: string | null; answer: string | null;
   candidates?: CallCandidate[] | null; restart?: { seq: number; offer: string | null; answer: string | null } | null;
-  end_reason?: CallEndReason | null; relayed?: boolean | null;
+  end_reason?: CallEndReason | null; relayed?: boolean | null; room_id?: string | null;
 };
 const toCall = (c: CallJson): CallView => ({
   id: c.id,
@@ -218,6 +229,7 @@ const toCall = (c: CallJson): CallView => ({
   restart: c.restart ?? null,
   endReason: c.end_reason ?? null,
   relayed: c.relayed ?? null,
+  roomId: c.room_id ?? null,
 });
 
 /** One call as one of its two people sees it, or null. */
@@ -275,6 +287,84 @@ export async function restartCall(tx: UserTx, callId: string, seq: number | null
 /** The call's audio is flowing; records whether it went through a TURN relay. */
 export async function callConnected(tx: UserTx, callId: string, relayed: boolean): Promise<void> {
   await call(tx, sql`select app.comm_call_connected(${callId}::uuid, ${relayed}) as v`);
+}
+
+// ── Calls with more people (docs/COMM-HUB.md "Group calls, huddles and team calls"; migration 1512) ──────────────────
+
+/** A team call or an added person that rang (`invite` is its push), or why it couldn't. */
+export type RingResult = { ok: true; room: string; invite: string } | { ok: false; message: string };
+async function ringing(tx: UserTx, query: ReturnType<typeof sql>): Promise<RingResult> {
+  const r = await starting(tx, query);
+  if (!r.ok) return { ok: false, message: r.message };
+  return { ok: true, ...(r.id as unknown as { room: string; invite: string }) };
+}
+
+/** Rings a teammate (both on the agency's own team). `session` is this page. */
+export const startTeamCall = (tx: UserTx, agencyId: string, userId: string, session: string) =>
+  ringing(tx, sql`select app.comm_room_start_direct(${agencyId}::uuid, ${userId}::uuid, ${session}::uuid) as v`);
+
+/** Starts an internal chat's huddle, or joins the one that's on. Returns the room. */
+export const joinHuddle = (tx: UserTx, conversationId: string, session: string) => call<string>(tx, sql`select app.comm_room_huddle_join(${conversationId}::uuid, ${session}::uuid) as v`);
+
+/** An internal chat's live huddle, or null (also for anyone who can't read that chat). */
+export async function getHuddle(tx: UserTx, conversationId: string): Promise<Huddle | null> {
+  const h = await call<{ id: string; started_at: string; people: Huddle["people"]; mine: boolean } | null>(tx, sql`select app.comm_room_huddle(${conversationId}::uuid) as v`);
+  return h ? { id: h.id, startedAt: h.started_at, people: h.people, mine: h.mine } : null;
+}
+
+/** Which live call: a client call (`callId`), or the conference it became. */
+export type AddTo = { callId: string | null; roomId: string | null };
+/** Whom the agency's side of a live client call can add: teammates (Client calls on or off), then the client's others. */
+export const listInvitees = (tx: UserTx, to: AddTo) => call<CallInvitee[]>(tx, sql`select app.comm_room_invitees(${to.callId}::uuid, ${to.roomId}::uuid) as v`);
+/** Rings someone into a live client call. Only the agency's side of it can. */
+export const addToCall = (tx: UserTx, to: AddTo, userId: string) => ringing(tx, sql`select app.comm_room_invite(${to.callId}::uuid, ${to.roomId}::uuid, ${userId}::uuid) as v`);
+
+/** Rings into team calls and conferences for the signed-in person now (newest first). */
+export async function incomingInvites(tx: UserTx): Promise<CallInvite[]> {
+  const rows = await call<{ id: string; room_id: string; kind: CallInvite["kind"]; side: CallInvite["side"]; created_at: string; from: CallInvite["from"]; with: string | null }[]>(tx, sql`select app.comm_room_incoming() as v`);
+  return rows.map((r) => ({ id: r.id, roomId: r.room_id, kind: r.kind, side: r.side, createdAt: r.created_at, from: r.from, with: r.with }));
+}
+/** Picks up a ring; returns the room. */
+export const acceptInvite = (tx: UserTx, inviteId: string, session: string) => call<string>(tx, sql`select app.comm_room_accept(${inviteId}::uuid, ${session}::uuid) as v`);
+/** Declines a ring that's still ringing; returns its state, or null when it isn't this person's. */
+export const declineInvite = (tx: UserTx, inviteId: string) => call<string | null>(tx, sql`select app.comm_room_decline(${inviteId}::uuid) as v`);
+/** A client call's two people bring their page onto the conference it became. */
+export const joinRoom = (tx: UserTx, roomId: string, session: string) => call<null>(tx, sql`select app.comm_room_join(${roomId}::uuid, ${session}::uuid) as v`);
+export const leaveRoom = (tx: UserTx, roomId: string, session: string) => call<null>(tx, sql`select app.comm_room_leave(${roomId}::uuid, ${session}::uuid) as v`);
+
+export const roomSyncInput = z.object({
+  session: z.uuid(),
+  leave: z.boolean().default(false),
+  muted: z.boolean().default(false),
+  /** Messages this page has handled. */
+  ack: z.array(z.number().int().positive()).max(200).default([]),
+  messages: z
+    .array(z.object({ to: z.uuid(), session: z.uuid(), payload: z.record(z.string(), z.unknown()) }))
+    .max(50)
+    .default([]),
+});
+type RoomJson = {
+  ended?: boolean; moved?: boolean; answer?: string | null;
+  id: string; kind: CallRoomView["kind"]; agency_id: string; sub_account_id: string | null; conversation_id: string; call_id: string | null; call_live: boolean;
+  title: string | null; side: CallRoomView["side"]; can_add: boolean;
+  people: (Omit<CallRoomPerson, "onCall"> & { on_call: boolean })[];
+  signals: CallRoomSignal[];
+};
+
+/** One round for a page on a call: what it handled and has to say goes out, and it gets the call as it is now. */
+export async function syncRoom(tx: UserTx, roomId: string, input: { session: string; muted: boolean; ack: number[]; messages: CallRoomMessage[] }): Promise<CallRoomSync> {
+  const r = await call<RoomJson | null>(tx, sql`select app.comm_room_sync(${roomId}::uuid, ${input.session}::uuid, ${input.muted}, ${`{${input.ack.join(",")}}`}::bigint[]) as v`);
+  if (!r || r.ended || r.moved) return { on: false, moved: !!r?.moved, answer: r?.answer ?? null };
+  if (input.messages.length) await call(tx, sql`select app.comm_room_signal(${roomId}::uuid, ${input.session}::uuid, ${JSON.stringify(input.messages)}::jsonb) as v`);
+  return {
+    on: true,
+    signals: r.signals,
+    room: {
+      id: r.id, kind: r.kind, agencyId: r.agency_id, subAccountId: r.sub_account_id, conversationId: r.conversation_id, callId: r.call_id, callLive: r.call_live,
+      title: r.title, side: r.side, canAdd: r.can_add,
+      people: r.people.map(({ on_call, ...p }) => ({ ...p, onCall: on_call })),
+    },
+  };
 }
 
 /** How long Cloudflare's TURN credentials last (calls end after 4 hours; the server reuses one set for an hour). */
@@ -446,12 +536,13 @@ async function deliver(run: Run, subs: PushTarget[] | null, message: PushMessage
 
 /** A call's details for the phone app (NativeCallPayload), from what its push says. */
 export function nativeCallPayload(row: { tag: string; title: string; link: string }, ringLeftMs: number, now = Date.now(), state?: NativeCallEnd): NativeCallPayload {
-  return { v: 1, callId: row.tag.replace(/^call-/, ""), callerName: row.title.replace(CALLING, ""), url: row.link, expiresAt: new Date(now + Math.max(0, ringLeftMs)).toISOString(), ...(state ? { state } : {}) };
+  return { v: 1, callId: row.tag.replace(/^call-/, ""), callerName: callerOf(row.title), url: row.link, expiresAt: new Date(now + Math.max(0, ringLeftMs)).toISOString(), ...(state ? { state } : {}) };
 }
-const CALLING = / is calling( you back)?$/;
+/** Who a ring's title is about: "Asha is calling" → "Asha"; "Asha is adding you to a call with Acme" → "Asha · Acme". */
+const callerOf = (title: string) => title.replace(/ is calling( you back)?$/, "").replace(" is adding you to a call with ", " · ");
 
 /**
- * Pushes an incoming call ("<Client> is calling"), a callback request or a voice note to its one person's devices.
+ * Pushes an incoming call ("<Client> is calling"; `room`: a ring into a team call or conference), a callback request or a voice note to its one person's devices.
  * `run` is withService; call it only right after the person's own write went through. Never throws (push is a bonus).
  * A call's push goes out again every 2 seconds while it rings (for as long as the caller waits, 45 s), and once it
  * stops ringing a last push replaces it: "Missed call from …" when nobody answered, or quietly "Answered" /
@@ -459,11 +550,12 @@ const CALLING = / is calling( you back)?$/;
  */
 export async function sendCallAlert(
   run: Run,
-  kind: "call" | "callback" | "voice_note",
+  kind: "call" | "room" | "callback" | "voice_note",
   id: string,
   opts: PushTransports & { sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<{ sent: number }> {
   if (!pushEnabled()) return { sent: 0 };
+  const ring = kind === "call" || kind === "room";
   try {
     const rows = [...(await run((tx) => tx.execute<AlertRow>(sql`select * from app.comm_call_alert_claim(${kind}, ${id}::uuid)`)))];
     // The agency's own icon, looked up once for the whole ring (the links stay on the same screens).
@@ -475,12 +567,12 @@ export async function sendCallAlert(
       sent += await deliver(
         run,
         r.subs,
-        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null, icon: iconOf(r.link), call: kind === "call" ? nativeCallPayload(r, CALL_RING_TIMEOUT_MS) : null },
-        kind === "call" ? { ttl: 60, urgency: "high" } : { ttl: 86_400 },
+        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: ring ? "call" : null, icon: iconOf(r.link), call: ring ? nativeCallPayload(r, CALL_RING_TIMEOUT_MS) : null },
+        ring ? { ttl: 60, urgency: "high" } : { ttl: 86_400 },
         { ...opts, rung },
       );
     }
-    if (kind === "call" && rows.length) sent += await ringAgain(run, id, { ...opts, icon: iconOf(rows[0]!.link), rung });
+    if (ring && rows.length) sent += await ringAgain(run, id, { ...opts, icon: iconOf(rows[0]!.link), rung });
     return { sent };
   } catch (error) {
     console.error("call push failed", error instanceof Error ? error.message : "error");
@@ -510,7 +602,7 @@ async function ringAgain(run: Run, id: string, opts: PushTransports & { sleep?: 
     const call = nativeCallPayload(r, 0, Date.now(), r.status === "missed" || r.status === "cancelled" || r.status === "declined" ? r.status : "answered");
     const message: PushMessage = missed
       ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call", icon: opts.icon, call }
-      : { title: r.title.replace(CALLING, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon, call };
+      : { title: callerOf(r.title), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon, call };
     sent += await deliver(run, r.subs, message, missed ? { ttl: 86_400 } : { ttl: 60, urgency: "high" }, opts);
     return sent;
   }

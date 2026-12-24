@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, Volume2, X } from "lucide-react";
+import { CALL_MAX_PEOPLE, type CallInvitee, type CallRoomKind } from "@asr/core/comm-calls-client";
+import { ChevronDown, Headphones, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
@@ -12,6 +13,20 @@ import { cn } from "@/components/ui";
  */
 
 export type CallScreenPhase = "preparing" | "outgoing" | "incoming" | "connecting" | "connected" | "reconnecting";
+
+/** One person on a call with more people. */
+export type ScreenPerson = {
+  id: string;
+  /** "You" for this page's own person; `face` is always their name, for the initials. */
+  name: string;
+  face: string;
+  client: boolean;
+  muted: boolean;
+  speaking: boolean;
+  state: "connected" | "connecting" | "reconnecting" | "ringing" | "declined" | "missed";
+};
+/** "+ Add teammate": who can be added, and ringing one (null when it worked, else why not). */
+export type AddPeople = { load: () => Promise<CallInvitee[] | string>; add: (userId: string) => Promise<string | null> };
 
 /** Quick replies for "Decline with a message" (posted in the client's chat). */
 export const CALL_QUICK_REPLIES = [
@@ -61,6 +76,109 @@ function RoundButton({ label, onClick, tone, pressed, disabled, children, big }:
   );
 }
 
+const PERSON_NOTE: Record<ScreenPerson["state"], string> = {
+  connected: "",
+  connecting: "Connecting…",
+  reconnecting: "Reconnecting…",
+  ringing: "Ringing…",
+  declined: "Can't join now",
+  missed: "No answer",
+};
+
+/** Who is on the call: a ring around whoever is speaking, a crossed microphone on whoever is muted. */
+function PeopleGrid({ people }: { people: ScreenPerson[] }) {
+  return (
+    <ul className="grid w-full max-w-xs grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3" aria-label="On this call" data-call-people>
+      {people.map((p) => {
+        const here = p.state === "connected";
+        return (
+          <li key={p.id} className="flex min-w-0 flex-col items-center gap-1.5 text-center" data-call-participant={p.id} data-state={p.state} data-speaking={p.speaking ? "true" : "false"}>
+            <span className={cn("relative grid size-16 place-items-center rounded-full bg-gradient-to-br from-brand to-brand/60 text-xl font-semibold ring-offset-2 ring-offset-zinc-900 transition-shadow", p.speaking && here && "ring-3 ring-green-400", !here && "opacity-50", p.state === "ringing" && "animate-pulse")}>
+              {initials(p.face)}
+              {p.muted ? (
+                <span className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-zinc-700" title="Muted">
+                  <MicOff className="size-3.5" aria-label="Muted" />
+                </span>
+              ) : null}
+            </span>
+            <span className="w-full truncate text-sm font-medium">{p.name}</span>
+            <span className="-mt-1.5 w-full truncate text-xs text-white/60">{PERSON_NOTE[p.state] || (p.speaking ? "Speaking" : p.client ? "Client" : "")}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Whom the agency's side can add to a live client call: teammates first, then the client's other people. */
+function AddPeoplePanel({ add, onClose }: { add: AddPeople; onClose: () => void }) {
+  const [list, setList] = useState<CallInvitee[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const load = useRef(add.load);
+  load.current = add.load;
+  useEffect(() => {
+    let on = true;
+    void load.current().then((r) => {
+      if (!on) return;
+      if (typeof r === "string") setError(r);
+      else setList(r);
+    });
+    return () => {
+      on = false;
+    };
+  }, []);
+  const pick = async (id: string) => {
+    setAdding(id);
+    setError(null);
+    const problem = await add.add(id);
+    setAdding(null);
+    if (problem) setError(problem);
+    else onClose();
+  };
+  const group = (side: CallInvitee["side"], title: string) => {
+    const people = list?.filter((p) => p.side === side) ?? [];
+    if (!people.length) return null;
+    return (
+      <div>
+        <p className="px-1 pb-1 text-xs font-medium text-white/50">{title}</p>
+        <ul className="space-y-1">
+          {people.map((p) => (
+            <li key={p.id}>
+              <button type="button" disabled={p.busy || adding !== null} onClick={() => void pick(p.id)} data-add-person={p.id} className="flex w-full items-center gap-3 rounded-xl bg-white/10 px-3 py-2 text-left text-sm hover:bg-white/20 disabled:opacity-50">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/15 text-xs font-semibold">{initials(p.name)}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-white/60">
+                  <span className={cn("size-2 rounded-full", p.busy ? "bg-amber-400" : p.online ? "bg-green-400" : "bg-white/30")} aria-hidden />
+                  {adding === p.id ? "Ringing…" : p.busy ? "On a call" : p.online ? "Online" : "Offline"}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-5 pb-4" data-add-people>
+      <div className="flex items-center justify-between pb-2">
+        <p className="text-sm font-medium text-white/80">Add someone to this call</p>
+        <button type="button" onClick={onClose} aria-label="Back to the call" className="grid size-8 place-items-center rounded-full hover:bg-white/10">
+          <X className="size-4" />
+        </button>
+      </div>
+      {error ? <p role="alert" className="pb-2 text-sm text-amber-300">{error}</p> : null}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        {list === null && !error ? <p className="text-sm text-white/60">Loading…</p> : null}
+        {list?.length === 0 ? <p className="text-sm text-white/60">There&apos;s nobody else to add.</p> : null}
+        {group("agency", "Your team")}
+        {group("client", "Client")}
+      </div>
+      <p className="pt-2 text-xs text-white/50">Up to {CALL_MAX_PEOPLE} people on a call.</p>
+    </div>
+  );
+}
+
 export function CallScreen(props: {
   phase: CallScreenPhase;
   name: string;
@@ -75,14 +193,24 @@ export function CallScreen(props: {
   onRestore: () => void;
   onAccept: () => void;
   onDecline: () => void;
-  onDeclineWithMessage: (text: string) => void;
+  /** Null where there's no chat to answer in. */
+  onDeclineWithMessage: ((text: string) => void) | null;
   onHangUp: () => void;
   onToggleMute: () => void;
-  /** Loudspeaker on or off, in the phone app; null where the page can't switch it. */
+  /** What kind of call with more people this is (null: a client call). */
+  kind: CallRoomKind | null;
+  /** Who is on it, when there can be more than two. */
+  people: ScreenPerson[] | null;
+  /** "+ Add teammate" (the agency's side of a live client call only). */
+  add: AddPeople | null;
+  /** The loudspeaker in the phone app, or the others' sound in a browser (calls with more people); null: no switch. */
   speaker: boolean | null;
   onToggleSpeaker: () => void;
 }) {
-  const { phase, name, subtitle, minimised } = props;
+  const { phase, name, subtitle, minimised, people } = props;
+  const [adding, setAdding] = useState(false);
+  const leave = people ? "Leave" : "Hang up";
+  const here = people?.filter((p) => p.state !== "ringing" && p.state !== "declined" && p.state !== "missed").length ?? 0;
   const [replying, setReplying] = useState(false);
   const [custom, setCustom] = useState("");
   const panel = useRef<HTMLDivElement | null>(null);
@@ -92,6 +220,9 @@ export function CallScreen(props: {
   useEffect(() => {
     if (!incoming) setReplying(false);
   }, [incoming]);
+  useEffect(() => {
+    if (!props.add) setAdding(false);
+  }, [props.add]);
   // The screen takes focus when it opens, so keyboard and screen-reader users land on it.
   useEffect(() => {
     if (!minimised) panel.current?.focus();
@@ -119,10 +250,11 @@ export function CallScreen(props: {
         )}
       >
         <button type="button" onClick={props.onRestore} className="flex h-11 min-w-0 flex-1 items-center gap-2 text-left">
-          <Phone className={cn("size-4 shrink-0", incoming && "animate-pulse")} />
+          {props.kind === "huddle" ? <Headphones className="size-4 shrink-0" /> : <Phone className={cn("size-4 shrink-0", incoming && "animate-pulse")} />}
           <span className="truncate font-medium">{name}</span>
           <span className="shrink-0 text-white/80" aria-live="polite">
             {status}
+            {people ? ` · ${here} on the call` : null}
           </span>
           <span className="ml-auto hidden shrink-0 text-white/70 sm:inline">Tap to return to the call</span>
         </button>
@@ -136,9 +268,16 @@ export function CallScreen(props: {
             </button>
           </>
         ) : (
-          <button type="button" onClick={props.onHangUp} aria-label={phase === "outgoing" || phase === "preparing" ? "Cancel" : "Hang up"} className="grid size-8 place-items-center rounded-full bg-red-500">
+          <>
+          {onCall ? (
+            <button type="button" onClick={props.onToggleMute} aria-label={props.muted ? "Unmute" : "Mute"} aria-pressed={props.muted} className={cn("grid size-8 place-items-center rounded-full", props.muted ? "bg-white text-zinc-900" : "bg-white/20")}>
+              {props.muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            </button>
+          ) : null}
+          <button type="button" onClick={props.onHangUp} aria-label={phase === "outgoing" || phase === "preparing" ? "Cancel" : leave} className="grid size-8 place-items-center rounded-full bg-red-500">
             <PhoneOff className="size-4" />
           </button>
+          </>
         )}
       </div>
     );
@@ -151,8 +290,9 @@ export function CallScreen(props: {
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={`Call with ${name}`}
+        aria-label={props.kind === "huddle" ? `Huddle in ${name}` : `Call with ${name}`}
         data-call-dock={phase}
+        data-call-room={props.kind ?? undefined}
         className={cn(
           "relative flex h-full w-full flex-col overflow-hidden bg-gradient-to-b from-zinc-800 via-zinc-900 to-zinc-950 text-white outline-none",
           "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
@@ -163,10 +303,25 @@ export function CallScreen(props: {
           <button type="button" onClick={props.onMinimise} aria-label="Minimise" className="grid size-10 place-items-center rounded-full text-white/80 hover:bg-white/10">
             <ChevronDown className="size-6" />
           </button>
-          <span className="text-xs font-medium tracking-wide text-white/60 uppercase">{incoming ? "Incoming call" : "Voice call"}</span>
+          <span className="text-xs font-medium tracking-wide text-white/60 uppercase">{incoming ? "Incoming call" : props.kind === "huddle" ? "Huddle" : people ? "Group call" : "Voice call"}</span>
           <span className="size-10" />
         </div>
 
+        {adding && props.add ? (
+          <AddPeoplePanel add={props.add} onClose={() => setAdding(false)} />
+        ) : people ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-5 overflow-y-auto px-6 pt-4 text-center">
+            <div className="min-w-0 max-w-full">
+              <p className="truncate text-xl font-semibold">{name}</p>
+              <p className={cn("mt-1 truncate text-sm tabular-nums", phase === "reconnecting" ? "text-amber-300" : "text-white/60")} aria-live="polite">
+                {subtitle && props.kind !== "huddle" ? `${subtitle} · ` : null}
+                {status}
+              </p>
+            </div>
+            <PeopleGrid people={people} />
+            {props.kind === "huddle" && people.length === 1 ? <p className="text-sm text-white/60">Waiting for others. Anyone in this chat can join.</p> : null}
+          </div>
+        ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
           <div className="relative">
             {incoming || phase === "outgoing" ? <span className="absolute inset-0 animate-ping rounded-full bg-white/15" /> : null}
@@ -180,6 +335,7 @@ export function CallScreen(props: {
             {status}
           </p>
         </div>
+        )}
 
         {incoming && replying ? (
           <div className="space-y-2 px-5 pb-6" data-call-replies>
@@ -190,7 +346,7 @@ export function CallScreen(props: {
               </button>
             </div>
             {CALL_QUICK_REPLIES.map((text) => (
-              <button key={text} type="button" onClick={() => props.onDeclineWithMessage(text)} className="block w-full rounded-xl bg-white/10 px-4 py-3 text-left text-sm hover:bg-white/20">
+              <button key={text} type="button" onClick={() => props.onDeclineWithMessage?.(text)} className="block w-full rounded-xl bg-white/10 px-4 py-3 text-left text-sm hover:bg-white/20">
                 {text}
               </button>
             ))}
@@ -198,7 +354,7 @@ export function CallScreen(props: {
               className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (custom.trim()) props.onDeclineWithMessage(custom.trim());
+                if (custom.trim()) props.onDeclineWithMessage?.(custom.trim());
               }}
             >
               <input
@@ -216,11 +372,11 @@ export function CallScreen(props: {
           </div>
         ) : incoming ? (
           <div className="px-8 pb-10">
-            <div className="mb-8 flex justify-center">
+            {props.onDeclineWithMessage ? <div className="mb-8 flex justify-center">
               <button type="button" onClick={() => setReplying(true)} className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
                 <MessageSquare className="size-4" /> Message
               </button>
-            </div>
+            </div> : null}
             <div className="flex items-start justify-between">
               <RoundButton label="Decline" tone="end" big onClick={props.onDecline}>
                 <PhoneOff className="size-7" />
@@ -231,19 +387,26 @@ export function CallScreen(props: {
             </div>
           </div>
         ) : (
-          <div className="px-8 pb-10">
+          <div className="px-8 pt-3 pb-10">
+            {props.add && !adding ? (
+              <div className="mb-6 flex justify-center">
+                <button type="button" onClick={() => setAdding(true)} data-call-add className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20">
+                  <UserPlus className="size-4" /> Add teammate
+                </button>
+              </div>
+            ) : null}
             <div className="flex items-start justify-center gap-10">
               {onCall ? (
                 <RoundButton label={props.muted ? "Unmute" : "Mute"} tone="plain" pressed={props.muted} onClick={props.onToggleMute}>
                   {props.muted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
                 </RoundButton>
               ) : null}
-              <RoundButton label={phase === "outgoing" || phase === "preparing" ? "Cancel" : "Hang up"} tone="end" big onClick={props.onHangUp}>
+              <RoundButton label={phase === "outgoing" || phase === "preparing" ? "Cancel" : leave} tone="end" big onClick={props.onHangUp}>
                 <PhoneOff className="size-7" />
               </RoundButton>
               {onCall && props.speaker !== null ? (
                 <RoundButton label="Speaker" tone="plain" pressed={props.speaker} onClick={props.onToggleSpeaker}>
-                  <Volume2 className="size-6" />
+                  {props.speaker ? <Volume2 className="size-6" /> : <VolumeX className="size-6" />}
                 </RoundButton>
               ) : null}
             </div>

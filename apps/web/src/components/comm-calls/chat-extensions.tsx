@@ -1,19 +1,22 @@
 "use client";
 
 import {
+  CALL_MAX_PEOPLE,
   CALL_STATE_LABELS,
   CALLBACK_NOTE_MAX,
   formatCallDuration,
   formatCallHours,
   microphoneProblem,
   VOICE_NOTE_MAX_MS,
+  type CallablePerson,
   type CallAvailability,
   type CallbackCard,
   type CallStatus,
+  type Huddle,
 } from "@asr/core/comm-calls-client";
 import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
 import type { CommCallEvent, CommMessage, CommPerson } from "@asr/core/comm-hub-client";
-import { CalendarClock, Check, ChevronDown, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, Headphones, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
@@ -37,8 +40,9 @@ import { useCalls } from "./call-dock";
  */
 
 /** Adds this provider's header actions and message footers to the ones already provided. */
-function Extend({ headerActions, messageFooter, callBack, callPerson, children }: {
+function Extend({ headerActions, banner, messageFooter, callBack, callPerson, children }: {
   headerActions?: ReactNode;
+  banner?: ReactNode;
   messageFooter?: (m: CommMessage) => ReactNode;
   callBack?: (e: CommCallEvent) => (() => void) | null;
   callPerson?: (p: CommPerson) => (() => void) | null;
@@ -50,6 +54,7 @@ function Extend({ headerActions, messageFooter, callBack, callPerson, children }
       ...parent,
       callBack: callBack ?? parent.callBack,
       callPerson: callPerson ?? parent.callPerson,
+      banner: parent.banner || banner ? <>{parent.banner}{banner}</> : undefined,
       headerActions: parent.headerActions || headerActions ? <>{parent.headerActions}{headerActions}</> : undefined,
       messageFooter:
         parent.messageFooter || messageFooter
@@ -60,7 +65,7 @@ function Extend({ headerActions, messageFooter, callBack, callPerson, children }
             }
           : undefined,
     }),
-    [parent, headerActions, messageFooter, callBack, callPerson],
+    [parent, headerActions, banner, messageFooter, callBack, callPerson],
   );
   return <CommExtensionsContext.Provider value={value}>{children}</CommExtensionsContext.Provider>;
 }
@@ -201,9 +206,11 @@ const STATE_DOT: Record<CallAvailability["state"], string> = {
 };
 
 /**
- * The client's Team Chat: "Call Account Manager" with their live status (only when the manager turned calls on), and
- * when they can't answer (Busy, Offline, after hours, or 45 seconds of ringing) "Request a callback" or "Send a voice
- * note" instead. Callback cards under their messages.
+ * The client's Team Chat: "Call Account Manager" with their live status. When two or more of the agency's people take
+ * this client's calls it's a list of them (name and status) to pick from; with one, one click rings them; with none,
+ * there's no button. When the person can't answer (Busy, Offline, after hours, or 45 seconds of ringing): "Request a
+ * callback" or "Send a voice note" instead. Callback cards under their messages. The database refuses a call to anyone
+ * who isn't on that list (app.comm_call_start).
  */
 export function ClientCallExtensions({ subAccountId, conversationId, me, timeZone, initialAvailability, initialCallbacks, children }: {
   subAccountId: string;
@@ -217,10 +224,10 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
 }) {
   const calls = useCalls();
   const [availability, setAvailability] = useState(initialAvailability);
-  const [fallback, setFallback] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<{ who: string; why: string } | null>(null);
   const { byMessage, reload, missing } = useCallbacks(conversationId, initialCallbacks);
 
-  // The manager's status follows them (every 30 s while the chat is open).
+  // Their status follows them (every 30 s while the chat is open).
   useEffect(() => {
     const t = setInterval(async () => {
       if (document.visibilityState !== "visible") return;
@@ -230,41 +237,61 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
     return () => clearInterval(t);
   }, [subAccountId]);
 
-  const a = availability;
-  const managerName = a?.manager?.name ?? "your Account Manager";
-  const first = managerName.split(" ")[0];
-  const call = () => {
-    if (!a) return;
-    if (a.state !== "online") {
-      setFallback(
-        a.state === "after_hours"
-          ? `${first} takes calls ${a.hours ? formatCallHours(a.hours) : "in office hours"}.`
-          : `${first} is ${a.state === "busy" ? "busy" : "offline"} right now.`,
-      );
-      return;
+  const people = availability?.people ?? [];
+  const managerName = availability?.manager?.name ?? "your Account Manager";
+  const call = (p: CallablePerson) => {
+    const first = p.name.split(" ")[0];
+    if (p.state !== "online") {
+      return setFallback({
+        who: p.name,
+        why: p.state === "after_hours" ? `${first} takes calls ${p.hours ? formatCallHours(p.hours) : "in office hours"}.` : `${first} is ${p.state === "busy" ? "busy" : "offline"} right now.`,
+      });
     }
     void calls?.placeCall(subAccountId, {
-      name: managerName,
-      onFallback: (_reason, message) => {
-        setFallback(message);
+      name: p.name,
+      calleeId: p.id,
+      manager: p.manager,
+      onFallback: (_reason, why) => {
+        setFallback({ who: p.name, why });
         void callAvailabilityAction(subAccountId).then((r) => r.ok && setAvailability(r.data));
       },
     });
   };
 
-  const headerActions =
-    a?.enabled && a.canCall ? (
-      <Button size="sm" variant={a.state === "online" ? "primary" : "secondary"} onClick={call} disabled={!calls || calls.busy} data-call-manager={a.state}
-        title={a.hours ? `Calls: ${formatCallHours(a.hours)}` : undefined}>
-        <Phone />
-        <span className="hidden sm:inline">Call Account Manager</span>
-        <span className="sm:hidden">Call</span>
-        <span className="inline-flex items-center gap-1 text-xs font-normal opacity-90">
-          <span className={cn("size-2 rounded-full", STATE_DOT[a.state])} aria-hidden />
-          {CALL_STATE_LABELS[a.state]}
-        </span>
-      </Button>
-    ) : null;
+  const only = people.length === 1 ? people[0]! : null;
+  const headerActions = only ? (
+    <Button size="sm" variant={only.state === "online" ? "primary" : "secondary"} onClick={() => call(only)} disabled={!calls || calls.busy} data-call-manager={only.state}
+      title={only.hours ? `Calls: ${formatCallHours(only.hours)}` : undefined}>
+      <Phone />
+      <span className="hidden sm:inline">{only.manager ? "Call Account Manager" : `Call ${only.name.split(" ")[0]}`}</span>
+      <span className="sm:hidden">Call</span>
+      <CallStateMark state={only.state} />
+    </Button>
+  ) : people.length ? (
+    <DropdownMenu
+      className="min-w-64"
+      trigger={
+        <Button size="sm" variant={people.some((p) => p.state === "online") ? "primary" : "secondary"} disabled={!calls || calls.busy} data-call-manager="menu" aria-label="Call Account Manager">
+          <Phone />
+          <span className="hidden sm:inline">Call Account Manager</span>
+          <span className="sm:hidden">Call</span>
+          <ChevronDown className="size-3.5" />
+        </Button>
+      }
+    >
+      {people.map((p) => (
+        <DropdownItem key={p.id} onSelect={() => call(p)}>
+          <span className="flex min-w-0 flex-1 items-center" data-call-pick={p.id} data-state={p.state}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{p.name}</span>
+              {p.manager ? <span className="block text-xs text-muted">Your Account Manager</span> : null}
+            </span>
+            <span className="ml-auto pl-3 text-muted"><CallStateMark state={p.state} /></span>
+          </span>
+        </DropdownItem>
+      ))}
+    </DropdownMenu>
+  ) : null;
 
   const messageFooter = useCallback(
     (m: CommMessage) => {
@@ -276,18 +303,24 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
     [byMessage, me, reload, missing],
   );
 
-  // A call line they were on: Call back rings their Account Manager (with the same callback / voice note fallback).
-  const canCall = !!(a?.enabled && a.canCall);
+  // A call line they were on: Call back rings the person it was with, or their Account Manager if that one doesn't take
+  // calls (with the same callback / voice note fallback).
   const callBack = useCallback(
-    (e: CommCallEvent) => (canCall && calls && (e.caller === me || e.callee === me) ? () => call() : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` reads the latest availability
-    [canCall, calls, me, availability],
+    (e: CommCallEvent) => {
+      const p = calls && (e.caller === me || e.callee === me) ? callableFor(people, e.caller === me ? e.callee : e.caller) : null;
+      return p ? () => call(p) : null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` and `people` come from the latest availability
+    [calls, me, availability],
   );
-  // A person's card: Call on their Account Manager (the only one they can call).
+  // A person's card: Call, on the people who take their calls (nobody else at the agency).
   const callPerson = useCallback(
-    (p: CommPerson) => (canCall && calls && p.manager && p.side === "agency" ? () => call() : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` reads the latest availability
-    [canCall, calls, availability],
+    (person: CommPerson) => {
+      const p = calls ? people.find((x) => x.id === person.id) : null;
+      return p ? () => call(p) : null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` and `people` come from the latest availability
+    [calls, availability],
   );
 
   return (
@@ -295,7 +328,8 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
       {children}
       <FallbackDialog
         open={fallback !== null}
-        reason={fallback ?? ""}
+        who={fallback?.who ?? managerName}
+        reason={fallback?.why ?? ""}
         managerName={managerName}
         subAccountId={subAccountId}
         timeZone={timeZone}
@@ -306,9 +340,23 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
   );
 }
 
-/** "Request a callback" or "Send a voice note", when the Account Manager can't take a call. */
-function FallbackDialog({ open, reason, managerName, subAccountId, timeZone, onClose, onSent }: {
+/** A person's status, with its dot. */
+function CallStateMark({ state }: { state: CallAvailability["state"] }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-normal opacity-90">
+      <span className={cn("size-2 rounded-full", STATE_DOT[state])} aria-hidden />
+      {CALL_STATE_LABELS[state]}
+    </span>
+  );
+}
+
+/** Whom a client's "Call back" rings: that person when they take calls, else the Account Manager (else whoever does). */
+export const callableFor = <T extends Pick<CallablePerson, "id" | "manager">>(people: T[], id: string): T | null => people.find((p) => p.id === id) ?? people.find((p) => p.manager) ?? people[0] ?? null;
+
+/** "Request a callback" or "Send a voice note" (both go to the Account Manager), when the person called can't answer. */
+function FallbackDialog({ open, who, reason, managerName, subAccountId, timeZone, onClose, onSent }: {
   open: boolean;
+  who: string;
   reason: string;
   managerName: string;
   subAccountId: string;
@@ -324,7 +372,7 @@ function FallbackDialog({ open, reason, managerName, subAccountId, timeZone, onC
     onClose();
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()} title={`${managerName.split(" ")[0]} can't take your call right now`} description={reason || undefined}>
+    <Dialog open={open} onOpenChange={(o) => !o && close()} title={`${who.split(" ")[0]} can't take your call right now`} description={reason || undefined}>
       {done ? (
         <div className="space-y-4" role="status">
           <p className="text-sm text-ink">{done}</p>
@@ -530,12 +578,14 @@ export function VoiceNoteRecorder({ subAccountId, onDone }: { subAccountId: stri
  * A client's chat in the Client Hub: callback cards with "Call back now" and "Schedule", and (for teammates who take
  * client calls) their own Online / Busy / Offline in the header.
  */
-export function HubCallExtensions({ agencyId, subAccountId, conversationId, me, callsEnabled, initialStatus, initialCallbacks, children }: {
+export function HubCallExtensions({ agencyId, subAccountId, conversationId, me, callsEnabled, teamCalls, initialStatus, initialCallbacks, children }: {
   agencyId: string;
   subAccountId: string;
   conversationId: string;
   me: string;
   callsEnabled: boolean;
+  /** Whether this person can call teammates (the agency-wide team; not someone who only has some clients). */
+  teamCalls: boolean;
   initialStatus: CallStatus;
   initialCallbacks: CallbackCard[];
   children: ReactNode;
@@ -553,8 +603,12 @@ export function HubCallExtensions({ agencyId, subAccountId, conversationId, me, 
   const callBack = useClientCallBack(subAccountId);
   const calls = useCalls();
   const callPerson = useCallback(
-    (p: CommPerson) => (calls && p.side === "client" ? () => void calls.callClient(subAccountId, p.id, { name: p.name }) : null),
-    [calls, subAccountId],
+    (p: CommPerson) =>
+      !calls ? null
+      : p.side === "client" ? () => void calls.callClient(subAccountId, p.id, { name: p.name })
+      : p.side === "agency" && teamCalls && p.id !== me ? () => void calls.callTeammate(agencyId, p.id, { name: p.name })
+      : null,
+    [calls, subAccountId, agencyId, teamCalls, me],
   );
   const headerActions = (
     <>
@@ -565,8 +619,113 @@ export function HubCallExtensions({ agencyId, subAccountId, conversationId, me, 
   return <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack} callPerson={callPerson}>{children}</Extend>;
 }
 
+// ── The agency's own chats ───────────────────────────────────────────────────────────────────────────────────────
+
+/** A chat's live huddle: read when the chat's Realtime ping comes, every few seconds without one. */
+function useHuddle(conversationId: string, on: boolean) {
+  const [huddle, setHuddle] = useState<Huddle | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/comm-calls/huddle?conversation=${conversationId}`, { cache: "no-store" });
+      if (res.ok && res.headers.get("content-type")?.includes("application/json")) setHuddle(((await res.json()) as { huddle: Huddle | null }).huddle);
+    } catch {
+      // The next look tries again.
+    }
+  }, [conversationId]);
+  const connected = useCommChannel(on ? `comm-${conversationId}` : null, { onChange: () => void load() });
+  useEffect(() => {
+    if (!on) return;
+    void load();
+    const look = () => document.visibilityState === "visible" && void load();
+    const t = setInterval(look, connected ? 20_000 : 5_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [on, connected, load]);
+  return { huddle, load };
+}
+
+/**
+ * Internal Team, a group or a direct message (docs/COMM-HUB.md "Group calls, huddles and team calls"): Call in a direct
+ * message, Huddle in the others with a banner while one is on, and Call on every teammate's card. Clients never open
+ * these chats, and the database gives them nothing of these calls.
+ */
+export function InternalCallExtensions({ agencyId, conversationId, kind, title, me, otherUserId, archived, children }: {
+  agencyId: string;
+  conversationId: string;
+  kind: "dm" | "internal_team" | "internal_group";
+  title: string;
+  me: string;
+  /** A direct message's other person. */
+  otherUserId: string | null;
+  archived: boolean;
+  children: ReactNode;
+}) {
+  const calls = useCalls();
+  const [error, setError] = useState<string | null>(null);
+  const canHuddle = kind !== "dm" && !archived;
+  const { huddle, load } = useHuddle(conversationId, canHuddle);
+  const ring = useCallback((id: string, name: string) => void calls?.callTeammate(agencyId, id, { name, onError: setError }), [calls, agencyId]);
+  const inIt = calls?.huddleIn === conversationId;
+  const join = () => {
+    setError(null);
+    void calls?.joinHuddle(conversationId, { title, onError: setError });
+  };
+  // Joined or left here: the banner follows at once.
+  useEffect(() => {
+    if (canHuddle) void load();
+  }, [canHuddle, inIt, load]);
+
+  const headerActions = !calls ? null : kind === "dm" && otherUserId ? (
+    <Button size="sm" variant="secondary" onClick={() => ring(otherUserId, title)} disabled={calls.busy} data-call-teammate={otherUserId} title={`Call ${title}`}>
+      <Phone /> <span className="hidden sm:inline">Call</span>
+    </Button>
+  ) : canHuddle && !huddle ? (
+    <Button size="sm" variant="secondary" onClick={join} disabled={calls.busy} data-huddle-start title="Start a voice huddle with this chat">
+      <Headphones /> <span className="hidden sm:inline">Huddle</span>
+    </Button>
+  ) : null;
+  const banner = (
+    <>
+      {error ? (
+        <p role="alert" className="flex items-center justify-between gap-2 border-b border-danger/20 bg-danger/5 px-4 py-2 text-sm text-danger">
+          {error}
+          <button type="button" onClick={() => setError(null)} aria-label="Dismiss"><X className="size-4" /></button>
+        </p>
+      ) : null}
+      {huddle && canHuddle ? (
+        <div role="status" data-huddle-banner={huddle.id} className="flex items-center gap-2 border-b border-success/20 bg-success/10 px-3 py-2 text-sm sm:px-4">
+          <Headphones className="size-4 shrink-0 text-success" aria-hidden />
+          <p className="min-w-0 flex-1 truncate text-ink">
+            <span className="font-medium">Huddle</span>
+            <span className="text-muted"> · {huddle.people.map((p) => (p.id === me ? "You" : p.name.split(" ")[0])).join(", ")}</span>
+          </p>
+          {inIt ? (
+            <span className="shrink-0 text-xs font-medium text-success">You&apos;re in</span>
+          ) : huddle.people.length >= CALL_MAX_PEOPLE && !huddle.mine ? (
+            <span className="shrink-0 text-xs text-muted">Full</span>
+          ) : (
+            <Button size="sm" onClick={join} disabled={!calls || calls.busy} data-huddle-join>Join</Button>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+  const callPerson = useCallback((p: CommPerson) => (calls && p.side === "agency" && p.id !== me ? () => ring(p.id, p.name) : null), [calls, me, ring]);
+  const callBack = useCallback(
+    (e: CommCallEvent) => {
+      if (!calls || (e.caller !== me && e.callee !== me)) return null;
+      return e.caller === me ? () => ring(e.callee, e.callee_name) : () => ring(e.caller, e.caller_name);
+    },
+    [calls, me, ring],
+  );
+  return <Extend headerActions={headerActions} banner={banner} callBack={callBack} callPerson={callPerson}>{children}</Extend>;
+}
+
 /** The client's person on a call (the caller when they called, the callee when the team did). */
-export function clientSideOf(c: { direction: "to_agency" | "to_client"; caller: { id: string; name: string }; callee: { id: string; name: string } }) {
+export function clientSideOf(c: { direction: CommCallEvent["direction"]; caller: { id: string; name: string }; callee: { id: string; name: string } }) {
   return c.direction === "to_agency" ? c.caller : c.callee;
 }
 

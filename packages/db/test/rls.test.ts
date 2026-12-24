@@ -8953,6 +8953,31 @@ describe("client calls, callbacks and voice notes (Communication Hub Phase C)", 
   });
 });
 
+describe("calls with more people (call rooms, 1512)", () => {
+  it("only the agency's team sees an internal huddle; nothing is written directly", async () => {
+    const run = <T>(user: string, q: ReturnType<typeof sql>) => as(user, async (tx) => [...(await tx.execute<{ v: T }>(q))][0]!.v);
+    const conv = await run<string>(ids.ownerA, sql`select app.comm_ensure_internal_team(${ids.agencyA}::uuid) as v`);
+    const session = "11111111-1111-4111-8111-111111111111";
+    const room = await run<string>(ids.ownerA, sql`select app.comm_room_huddle_join(${conv}::uuid, ${session}::uuid) as v`);
+    const count = (user: string, table: string) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table}`))).length);
+    expect(await count(ids.ownerA, "comm_call_rooms")).toBe(1);
+    expect(await count(ids.ownerA, "comm_call_room_members")).toBe(1);
+    // The agency's own clients and other agencies: no rows, no banner, no way in.
+    for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) {
+      for (const table of ["comm_call_rooms", "comm_call_room_members"]) expect(await count(user, table)).toBe(0);
+      expect(await run(user, sql`select app.comm_room_huddle(${conv}::uuid) as v`)).toBeNull();
+      expect(await pgError(run(user, sql`select app.comm_room_huddle_join(${conv}::uuid, ${session}::uuid) as v`))).toBe("42501");
+      expect(await pgError(run(user, sql`select app.comm_room_join(${room}::uuid, ${session}::uuid) as v`))).toBe("42501");
+    }
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`update comm_call_rooms set ended_at = now()`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into comm_call_room_members (room_id, user_id) values (${room}, ${ids.clientAdmin})`)))).toBe("42501");
+    // Not even its own people read the pages' connection messages straight from the table.
+    await t.admin.execute(sql`insert into comm_call_room_signals (room_id, agency_id, from_user, to_user, from_session, to_session, payload) values (${room}, ${ids.agencyA}, ${ids.ownerA}, ${ids.ownerA}, ${session}, ${session}, '{}')`);
+    expect(await count(ids.ownerA, "comm_call_room_signals")).toBe(0);
+    await run(ids.ownerA, sql`select app.comm_room_leave(${room}::uuid, null) as v`);
+  });
+});
+
 describe("google ads", () => {
   beforeAll(async () => {
     await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);

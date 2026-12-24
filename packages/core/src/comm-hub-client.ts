@@ -185,7 +185,8 @@ export type CommCallEvent = {
   call_id: string;
   status: "declined" | "missed" | "cancelled" | "ended" | "failed";
   end_reason: string | null;
-  direction: "to_agency" | "to_client";
+  /** internal: a 1:1 team call, in the two's direct messages. */
+  direction: "to_agency" | "to_client" | "internal";
   caller: string;
   caller_name: string;
   callee: string;
