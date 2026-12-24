@@ -31,7 +31,7 @@ import {
 import { ArrowLeft, ExternalLink, FolderKanban, MessagesSquare, NotebookPen, Webhook } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
-import { HubCallExtensions } from "@/components/comm-calls/chat-extensions";
+import { HubCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { ClientTickets } from "@/components/comm-hub/client-tickets";
@@ -193,9 +193,13 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <>
         {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
         {data.calls ? (
-          <HubCallExtensions key={conv.id} agencyId={agencyId} subAccountId={conv.subAccountId ?? client ?? ""} conversationId={conv.id} me={ctx.userId} callsEnabled={!!data.calls.mine?.enabled} initialStatus={data.calls.mine?.status ?? "online"} initialCallbacks={data.calls.callbacks}>
+          <HubCallExtensions key={conv.id} agencyId={agencyId} subAccountId={conv.subAccountId ?? client ?? ""} conversationId={conv.id} me={ctx.userId} teamCalls={rail.agency_wide} callsEnabled={!!data.calls.mine?.enabled} initialStatus={data.calls.mine?.status ?? "online"} initialCallbacks={data.calls.callbacks}>
             {pane}
           </HubCallExtensions>
+        ) : conv.kind === "dm" || conv.kind === "internal_team" || conv.kind === "internal_group" ? (
+          <InternalCallExtensions key={conv.id} agencyId={agencyId} conversationId={conv.id} kind={conv.kind} title={conv.name} me={ctx.userId} otherUserId={conv.otherUserId} archived={conv.archived}>
+            {pane}
+          </InternalCallExtensions>
         ) : pane}
         </>
       );

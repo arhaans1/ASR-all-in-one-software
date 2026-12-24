@@ -263,6 +263,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
         </DropdownMenu>
       </header>
       {tabs}
+      {ext.banner}
       {!isDm ? <TopicBar conv={conv} topicId={topicId} onOpen={openTopic} run={run} /> : null}
       {notice ? (
         <p role="alert" className="flex items-center justify-between gap-2 border-b border-danger/20 bg-danger/5 px-4 py-2 text-sm text-danger">

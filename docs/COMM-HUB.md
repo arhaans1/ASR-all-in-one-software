@@ -343,13 +343,19 @@ Clients call their Account Manager from Team Chat in the browser (WebRTC, audio 
 shown or dialled anywhere.
 
 - **Account Manager**: `app.comm_account_manager(sub)`, the operator of the client's latest non-archived project, if
-  they're still an agency-wide member. No manager means no call button.
+  they're still an agency-wide member.
+- **Whom a client can call** (`people` in `app.comm_call_availability`, from `app.comm_call_people(sub)`): everyone at
+  the agency with Client calls on who is on this client's team, the Account Manager first, each with their name, state
+  and hours. One person: a direct button ("Call Account Manager", or "Call <name>" when it isn't the manager). Two or
+  more: the button opens a list (`[data-call-manager="menu"]`, `[data-call-pick=<user>]` with `data-state`) to pick
+  from. Nobody: no button. The database checks the pick again: `app.comm_call_start(sub, offer, callee)` refuses
+  (42501) anyone who doesn't take client calls or isn't on this client's team, whatever the page sends.
 - **Settings** (`comm_call_settings`, one row per agency and person): "Enable client voice calls", office hours (days,
   from / to, time zone; default Mon–Fri 10:00–19:00, Asia/Kolkata) and a status (Online / Busy / Offline). People set
   their own on the Team page ("Client calls"); owners and people who manage the team can set anyone's
   (`app.comm_call_save_settings`). The status picker sits in the Client Hub header (`app.comm_call_set_status`).
-- **Availability**: `app.comm_call_availability(sub)` gives the client the manager's name, state (`available`, `busy`,
-  `offline`, `after_hours`, `off`) and hours, never their contact details. The button
+- **Availability**: `app.comm_call_availability(sub)` gives the client the manager's name, state (`online`, `busy`,
+  `offline`, `after_hours`, `disabled`) and hours, never their contact details. The button
   (`[data-call-manager=<state>]`) only shows when calls are on, and re-checks every 30 s.
 - **Calls** (`comm_calls`, `comm_call_signals`): `app.comm_call_start` (client → manager) and `app.comm_call_back`
   (manager → client, from a callback) refuse when the other side isn't available (hint `unavailable`; the client then
@@ -405,7 +411,8 @@ shown or dialled anywhere.
   (`[data-call-line=<status>]`, `describeCall`). Unlike move notes, everyone in the chat reads them (RLS:
   `comm_messages_select`); they don't push or count as unread (the missed-call push comes from the call itself).
   **Call back** on a line (`callBack` extension slot, `[data-call-back]`): for the team, it rings that client person;
-  for the client, it calls their Account Manager (only on calls they were on, and only when the manager takes calls).
+  for the client, it calls the person it was with, or their Account Manager when that one doesn't take calls (only on
+  calls they were on).
 - **Calls tab** (`app.comm_call_log(sub, limit)`, newest first, up to 200): the Client Hub's `?c=<sub>&tab=calls` lists
   every call with the client for the team; Team Chat's `?view=calls` lists the client person's own calls
   (`[data-call-log]`, `[data-call-entry=<status>]`), each with Call back.
@@ -440,6 +447,51 @@ shown or dialled anywhere.
   a call (Wake Lock, where the browser allows it).
 - The extension providers merge with any parent `CommExtensionsContext`, so other phases' buttons and footers still
   show next to these.
+
+## Group calls, huddles and team calls
+
+Calls with more than two people, and calls between teammates (migration 1512). Audio goes straight between browsers: a
+mesh, where each page has its own WebRTC connection to every other page. No media server, so no cost beyond TURN; that
+is why a call holds at most **6 people** (`CALL_MAX_PEOPLE`, counting those being rung; the database enforces it under
+a lock). The same ICE servers, call screen, sounds, push and phone ringing as client calls.
+
+- **Rooms** (`comm_call_rooms`; `comm_call_room_members`: who is ringing, joined, left, declined or missed;
+  `comm_call_room_signals`: the pages' connection messages, removed once handled). Kinds: `direct` (two teammates),
+  `huddle` (one live per internal chat) and `conference` (a client call someone was added to). Nobody writes these
+  tables directly: every step is an `app.comm_room_*` function that checks the person.
+- **Team calls**: the direct message's **Call** button (`[data-call-teammate]`), or Call on a teammate's card
+  (`app.comm_room_start_direct`). Both people must be on the agency's agency-wide team. It rings like a client call
+  (45 s), and leaves a call line in the direct message ("You called Asha · 3:12") with Call back. Someone on a team call
+  or huddle shows as Busy to clients.
+- **Huddles**: **Huddle** (`[data-huddle-start]`) in Internal Team and in groups starts one, ringing nobody; while it's
+  on, everyone in that chat sees a strip under the header with who is in and **Join** (`[data-huddle-banner]`,
+  `[data-huddle-join]`, read by GET `/api/comm-calls/huddle?conversation=`). Only people who can read the chat can see or
+  join its huddle. It ends when the last person leaves.
+- **"+ Add teammate"** (`[data-call-add]`) on a live client call, whichever side called: only the agency's side has it.
+  It lists the agency's team (Client calls on or off) and the client's other people (`app.comm_room_invitees`), and rings
+  the one picked (`app.comm_room_invite`): "<name> is adding you to a call with <client>". The database refuses the
+  client's side, and people of other clients. The client sees who joined, not who is being rung. When they accept, the call becomes a
+  conference. The first two keep the connection they have, so their sound isn't interrupted, and each connects to the
+  newcomer. Being added gives no right to be called: the client still can't ring that teammate.
+- **Hanging up** a conference takes that person off; the others go on. It ends once nobody from the agency, or only one
+  person, is left. If the first two's own connection drops while both are on the conference, the room links them instead.
+- **Clients** never see, join or signal an internal call: they aren't on the agency-wide team, RLS returns no rows for
+  rooms they weren't let into (`app.comm_room_can_read`), and the functions refuse them. Tests:
+  `packages/db/test/comm-call-rooms.test.ts`, `packages/db/test/rls.test.ts`, `apps/e2e/tests/326-call-rooms.spec.ts`.
+- **The mesh** (`components/comm-calls/mesh.ts`): one POST to `/api/comm-calls/rooms/<id>` per round says this page is
+  there (with its mute), hands back the messages it handled, sends its own, and returns who is on the call: every
+  second while someone is connecting, every 4 s after, and at once on a Realtime ping (`comm-call-<userId>`, the room's
+  id only). Of two people the one who joined later makes the offer. A pair that fails, stays down 3 s or doesn't connect
+  in 12 s starts over by itself, without touching the others. A page not heard from for a while is taken off; opening the
+  call on another page moves it there.
+- **On screen**: huddles and conferences show everyone (`[data-call-participant=<user>]` with `data-state` and
+  `data-speaking`): a ring around whoever is speaking (measured in the browser, sent nowhere), who is muted, ringing,
+  or couldn't join. **Leave** instead of Hang up, Mute (also on the minimised bar), and Speaker, which in a browser
+  turns the others' sound off and on.
+- **Push and phones**: `sendCallAlert(…, "room", <ring>)` (`app.comm_call_alert_claim` kind `room`, then
+  `app.comm_call_ring_state`), the same payload as a client call with the ring's id as the call id, so the phone apps ring
+  without an update. `/api/comm-calls/incoming?rooms=1` returns `{ calls, invites }`; `/api/comm-calls/<id>/decline` takes a
+  ring's id too.
 
 ## URLs
 

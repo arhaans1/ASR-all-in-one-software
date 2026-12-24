@@ -26,7 +26,11 @@ export type CallAvailability = {
   /** Whether this person sees "Call Account Manager" (the client's people only). */
   canCall: boolean;
   hours: CallHours | null;
+  /** Whom this person can call (the client's people only): the team's people with Client calls on, the Account Manager first. */
+  people: CallablePerson[];
 };
+/** One of the agency's people a client can call. */
+export type CallablePerson = { id: string; name: string; manager: boolean; state: CallState; hours: CallHours | null };
 
 export type CallRole = "caller" | "callee";
 export type CallStatusValue = "ringing" | "accepted" | "declined" | "missed" | "cancelled" | "ended" | "failed";
@@ -56,7 +60,83 @@ export type CallView = {
   endReason: CallEndReason | null;
   /** Whether the audio went through a TURN relay. */
   relayed: boolean | null;
+  /** The conference this call has grown into, while that's on (someone was added). */
+  roomId: string | null;
 };
+
+// ── Calls with more people (docs/COMM-HUB.md "Group calls, huddles and team calls") ──
+
+/** Most people on one call: everyone's browser sends its sound to everyone else's (a WebRTC mesh). */
+export const CALL_MAX_PEOPLE = 6;
+/** direct: two teammates. huddle: a team chat's open call. conference: a client call someone was added to. */
+export type CallRoomKind = "direct" | "huddle" | "conference";
+export type CallRoomPerson = {
+  id: string;
+  name: string;
+  side: "agency" | "client";
+  /** Clients only ever see "joined". */
+  state: "joined" | "ringing" | "declined" | "missed";
+  /** The page they're on it from (null: it hasn't connected yet). */
+  session: string | null;
+  /** Of two people, the one who joined later (the higher number) makes the offer. */
+  seq: number;
+  muted: boolean;
+  /** You two talk over the client call's own connection. */
+  onCall: boolean;
+};
+/** One WebRTC message from another page on the call. `gen` numbers the tries at connecting those two. */
+export type CallRoomPayload =
+  | { gen: number; type: "offer" | "answer"; sdp: string }
+  | { gen: number; type: "ice"; candidates: CallCandidate[] }
+  | { gen: number; type: "again" };
+export type CallRoomSignal = { id: number; from: string; session: string; payload: CallRoomPayload };
+export type CallRoomMessage = { to: string; session: string; payload: CallRoomPayload };
+export type CallRoomView = {
+  id: string;
+  kind: CallRoomKind;
+  agencyId: string;
+  subAccountId: string | null;
+  conversationId: string;
+  callId: string | null;
+  callLive: boolean;
+  /** The huddle's chat, or the client's name. */
+  title: string | null;
+  side: "agency" | "client";
+  /** Whether this person can add others (the agency's side of a client call). */
+  canAdd: boolean;
+  people: CallRoomPerson[];
+};
+/** What a page on the call gets each time it asks: the call and its messages, or that it's over for this page. */
+export type CallRoomSync =
+  | { on: true; room: CallRoomView; signals: CallRoomSignal[] }
+  | { on: false; moved: boolean; /** What the other person of a 1:1 team call did. */ answer: string | null };
+/** A ring into a call: a teammate calling, or someone adding you to a client call. */
+export type CallInvite = {
+  id: string;
+  roomId: string;
+  kind: "direct" | "conference";
+  side: "agency" | "client";
+  createdAt: string;
+  from: { id: string; name: string };
+  /** Who the call is with (the client's name for the team, their person for the client's people). */
+  with: string | null;
+};
+export type CallInvitee = { id: string; name: string; side: "agency" | "client"; online: boolean; busy: boolean };
+export type Huddle = { id: string; startedAt: string; people: { id: string; name: string }[]; mine: boolean };
+
+/** "is calling", or "is adding you to a call with Acme". */
+export const inviteLabel = (i: Pick<CallInvite, "kind" | "with">) => (i.kind === "direct" ? "is calling" : `is adding you to a call with ${i.with ?? "a client"}`);
+
+/** Whether this page makes the offer to that person (so the two never both do). */
+export const makesOffer = (me: { id: string; seq: number }, them: { id: string; seq: number }) => (me.seq === them.seq ? me.id > them.id : me.seq > them.seq);
+
+/** "Asha", "Asha and Ravi", "Asha, Ravi and 2 more". */
+export function namesOf(names: string[]): string {
+  const first = names.map((n) => n.split(" ")[0] || n);
+  if (first.length <= 1) return names[0] ?? "";
+  if (first.length <= 3) return `${first.slice(0, -1).join(", ")} and ${first.at(-1)}`;
+  return `${first.slice(0, 2).join(", ")} and ${first.length - 2} more`;
+}
 /** One line of the Calls tab. */
 export type CallLogEntry = {
   id: string;

@@ -1,7 +1,9 @@
 "use server";
 
 import {
+  acceptInvite,
   addCallCandidates,
+  addToCall,
   answerCall,
   callBack,
   callClient,
@@ -13,7 +15,10 @@ import {
   finishVoiceNote,
   getCall,
   getCallAvailability,
+  joinHuddle,
+  joinRoom,
   listCallbacks,
+  listInvitees,
   postCommMessage,
   recordVoiceNote,
   requestCallback,
@@ -22,6 +27,7 @@ import {
   sendCallAlert,
   setCallStatus,
   startCall,
+  startTeamCall,
   updateCallback,
   UserFacingError,
   voiceNoteFileInput,
@@ -29,6 +35,7 @@ import {
   type CallAvailability,
   type CallbackCard,
   type CallCandidate,
+  type CallInvitee,
   type CallEndDetail,
   type CallbackStatus,
   type CallSettingsInput,
@@ -37,6 +44,7 @@ import {
   type CallView,
   type ChatUpload,
   type IceServer,
+  type RingResult,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -60,7 +68,7 @@ const id = (v: unknown, what: string) => {
   return r.data;
 };
 /** The push goes out once the response is on its way (never slows the call down). */
-const alert = (kind: "call" | "callback" | "voice_note", itemId: string) =>
+const alert = (kind: "call" | "room" | "callback" | "voice_note", itemId: string) =>
   after(() => sendCallAlert((fn) => withService(getDatabase(), fn), kind, itemId).then(() => undefined));
 
 /**
@@ -84,9 +92,9 @@ export async function callAvailabilityAction(subAccountId: string): Promise<Data
   return runDataAction(() => asUser((tx) => getCallAvailability(tx, id(subAccountId, "that account"))), "callAvailability");
 }
 
-export async function startCallAction(subAccountId: string, offer: string): Promise<DataResult<CallStartResult>> {
+export async function startCallAction(subAccountId: string, offer: string, calleeId: string | null = null): Promise<DataResult<CallStartResult>> {
   return runDataAction(async () => {
-    const r = await asUser((tx) => startCall(tx, id(subAccountId, "that account"), String(offer ?? "")));
+    const r = await asUser((tx) => startCall(tx, id(subAccountId, "that account"), String(offer ?? ""), calleeId ? id(calleeId, "that person") : null));
     if (r.ok) alert("call", r.id);
     return r;
   }, "startCall");
@@ -172,6 +180,55 @@ export async function restartCallAction(callId: string, seq: number | null, sdp:
 /** The call connected; whether its audio goes through a TURN relay. */
 export async function callConnectedAction(callId: string, relayed: boolean): Promise<DataResult<null>> {
   return runDataAction(async () => (await asUser((tx) => callConnected(tx, id(callId, "that call"), relayed === true)), null), "callConnected");
+}
+
+// ── Calls with more people (docs/COMM-HUB.md "Group calls, huddles and team calls") ──────────────────────────────────
+// `session` is the page's own id for the call. Once on it, a page keeps up through /api/comm-calls/rooms/<id>.
+
+/** Rings a teammate. */
+export async function startTeamCallAction(agencyId: string, userId: string, session: string): Promise<DataResult<RingResult>> {
+  return runDataAction(async () => {
+    const r = await asUser((tx) => startTeamCall(tx, id(agencyId, "that agency"), id(userId, "that person"), id(session, "that call")));
+    if (r.ok) alert("room", r.invite);
+    return r;
+  }, "startTeamCall");
+}
+
+/** Starts or joins an internal chat's huddle. */
+export async function joinHuddleAction(conversationId: string, session: string): Promise<DataResult<string>> {
+  return runDataAction(() => asUser((tx) => joinHuddle(tx, id(conversationId, "that chat"), id(session, "that call"))), "joinHuddle");
+}
+
+/** Whom the agency's side of a live client call can add. */
+export async function callInviteesAction(callId: string | null, roomId: string | null): Promise<DataResult<CallInvitee[]>> {
+  return runDataAction(() => asUser((tx) => listInvitees(tx, { callId: callId ? id(callId, "that call") : null, roomId: roomId ? id(roomId, "that call") : null })), "callInvitees");
+}
+
+/** "+ Add teammate": rings them into the live client call (the database lets only the agency's side do this). */
+export async function addToCallAction(callId: string | null, roomId: string | null, userId: string): Promise<DataResult<RingResult>> {
+  return runDataAction(async () => {
+    const r = await asUser((tx) => addToCall(tx, { callId: callId ? id(callId, "that call") : null, roomId: roomId ? id(roomId, "that call") : null }, id(userId, "that person")));
+    if (r.ok) alert("room", r.invite);
+    return r;
+  }, "addToCall");
+}
+
+/** Picks up a ring into a team call or conference. */
+export async function acceptInviteAction(inviteId: string, session: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const invite = id(inviteId, "that call");
+    const done = await nativeCallDone();
+    return asUser(async (tx) => {
+      const room = await acceptInvite(tx, invite, id(session, "that call"));
+      await done(tx, invite);
+      return room;
+    });
+  }, "acceptInvite");
+}
+
+/** A client call's two people move onto the conference it became. */
+export async function joinRoomAction(roomId: string, session: string): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => joinRoom(tx, id(roomId, "that call"), id(session, "that call"))), null), "joinRoom");
 }
 
 export async function requestCallbackAction(input: { subAccountId: string; preferredAt: string; note: string }): Promise<DataResult<string>> {

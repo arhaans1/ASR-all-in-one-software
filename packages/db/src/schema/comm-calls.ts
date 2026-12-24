@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { commAttachments, commConversations, commMessages } from "./comm-hub";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -197,5 +197,114 @@ export const commVoiceNotes = pgTable(
     uniqueIndex("comm_voice_notes_message_key").on(t.messageId),
     index("comm_voice_notes_conversation_idx").on(t.conversationId, t.createdAt),
     check("comm_voice_notes_duration_check", sql`${t.durationMs} between 0 and 600000`),
+  ],
+);
+
+/**
+ * A call with more than two possible people (docs/COMM-HUB.md "Group calls, huddles and team calls"), browser to browser
+ * between every pair (a mesh, at most 6 people): `direct` is a 1:1 call between two teammates, `huddle` an open call in
+ * the Internal Team or a group, `conference` a client call the team added people to. A conference belongs to the client
+ * account and its 1:1 call; the other two are the agency's own (no client account), and clients never see them.
+ */
+export const commCallRooms = pgTable(
+  "comm_call_rooms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    /** Only a conference has a client account. */
+    subAccountId: uuid("sub_account_id"),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => commConversations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    /** The 1:1 client call a conference grew from: its two people keep their own connection while it's on. */
+    callId: uuid("call_id").references(() => commCalls.id, { onDelete: "cascade" }),
+    startedBy: uuid("started_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** Counts joins: in each pair, the later one offers. */
+    joins: integer("joins").notNull().default(0),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_call_rooms_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("comm_call_rooms_call_key").on(t.callId),
+    uniqueIndex("comm_call_rooms_huddle_key").on(t.conversationId).where(sql`kind = 'huddle' and ended_at is null`),
+    index("comm_call_rooms_conversation_idx").on(t.conversationId, t.createdAt),
+    index("comm_call_rooms_sub_account_idx").on(t.subAccountId, t.createdAt),
+    check("comm_call_rooms_kind_check", sql`${t.kind} in ('direct', 'huddle', 'conference')`),
+    check("comm_call_rooms_client_check", sql`(${t.kind} = 'conference') = (${t.subAccountId} is not null) and (${t.kind} = 'conference') = (${t.callId} is not null)`),
+  ],
+);
+
+/** A person in a room: rung (`id` is what rings, new for each ring), on it, or no longer. */
+export const commCallRoomMembers = pgTable(
+  "comm_call_room_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => commCallRooms.id, { onDelete: "cascade" }),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    side: text("side").notNull(),
+    state: text("state").notNull(),
+    invitedBy: uuid("invited_by").references(() => profiles.id, { onDelete: "set null" }),
+    invitedAt: timestamp("invited_at", { withTimezone: true }),
+    /** When the push for this ring went out (once). */
+    alertedAt: timestamp("alerted_at", { withTimezone: true }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }),
+    leftAt: timestamp("left_at", { withTimezone: true }),
+    /** The page the person is on the call from (a random id): opening it elsewhere takes over. */
+    session: uuid("session"),
+    joinSeq: integer("join_seq").notNull().default(0),
+    muted: boolean("muted").notNull().default(false),
+    /** The page's last sign of life; people who went quiet are taken off. */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_call_room_members_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("comm_call_room_members_key").on(t.roomId, t.userId),
+    index("comm_call_room_members_user_idx").on(t.userId, t.state),
+    check("comm_call_room_members_side_check", sql`${t.side} in ('agency', 'client')`),
+    check("comm_call_room_members_state_check", sql`${t.state} in ('ringing', 'joined', 'declined', 'missed', 'cancelled', 'left')`),
+  ],
+);
+
+/**
+ * WebRTC messages between two pages in a room (an offer, an answer, ICE candidates), read by the one they're for and
+ * then removed. They hold network addresses: not audited, and nobody can select them.
+ */
+export const commCallRoomSignals = pgTable(
+  "comm_call_room_signals",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => commCallRooms.id, { onDelete: "cascade" }),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id"),
+    fromUser: uuid("from_user").notNull(),
+    toUser: uuid("to_user").notNull(),
+    fromSession: uuid("from_session").notNull(),
+    toSession: uuid("to_session").notNull(),
+    payload: jsonb("payload").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_call_room_signals_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("comm_call_room_signals_to_idx").on(t.roomId, t.toUser, t.id),
+    check("comm_call_room_signals_size_check", sql`length(${t.payload}::text) <= 60000`),
   ],
 );

@@ -27,6 +27,8 @@ export function dayLabel(iso: string, now = new Date()) {
  */
 export type CommExtensions = {
   headerActions?: ReactNode;
+  /** A strip under the header (a live huddle). */
+  banner?: ReactNode;
   menuItems?: ReactNode;
   messageMenuItems?: (m: CommMessage) => ReactNode;
   messageFooter?: (m: CommMessage) => ReactNode;

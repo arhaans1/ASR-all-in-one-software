@@ -1,4 +1,4 @@
-import { endCall, getCall } from "@asr/core";
+import { declineInvite, endCall, getCall } from "@asr/core";
 import { nativeCallDone } from "@/lib/native-app";
 import { asUser } from "@/lib/session";
 
@@ -20,7 +20,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
   const done = await nativeCallDone();
   const status = await asUser(async (tx) => {
     const call = await getCall(tx, callId);
-    if (!call) return null;
+    if (!call) {
+      // A ring into a team call or conference (the notification carries the ring's own id).
+      const state = await declineInvite(tx, callId);
+      if (state === "declined") await done(tx, callId);
+      return state;
+    }
     if (call.role !== "callee" || call.status !== "ringing") return call.status;
     const ended = await endCall(tx, callId);
     await done(tx, callId);
