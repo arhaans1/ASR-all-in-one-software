@@ -5,6 +5,7 @@ import { EditorContent, Mark, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Baseline, Bold, Highlighter, Italic, Link2, List, ListOrdered, Strikethrough, Underline, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { cn } from "@/components/ui/cn";
 
 /** A word's colour: `<span style="color:…">` (cleanRichText keeps it as hex). */
@@ -134,6 +135,18 @@ export function RichTextBox({
               const href = window.prompt("Link (https://…, #section, tel:… or mailto:…)", "https://");
               if (href && href !== "https://") chain().extendMarkRange("link").setLink({ href }).run();
             })}
+        {inline || canvas ? null : (
+          <LibraryLinkPicker
+            className="order-last ml-auto h-7 text-xs"
+            ariaLabel="Link the text to a Library file"
+            onLink={(href, file) =>
+              // The selected text becomes the link; with nothing selected, the file's name goes in as one.
+              editor.state.selection.empty && !editor.isActive("link")
+                ? chain().insertContent({ type: "text", text: file.name, marks: [{ type: "link", attrs: { href } }] }).run()
+                : chain().extendMarkRange("link").setLink({ href }).run()
+            }
+          />
+        )}
         {btn(state?.color || palette === "color", "Text colour", <Baseline />, () => setPalette(palette === "color" ? null : "color"))}
         {btn(state?.highlight || palette === "highlight", "Highlight", <Highlighter />, () => setPalette(palette === "highlight" ? null : "highlight"))}
         {inline ? null : btn(state?.ul, "Bulleted list", <List />, () => chain().toggleBulletList().run())}

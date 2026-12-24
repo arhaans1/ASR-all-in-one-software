@@ -70,6 +70,19 @@ describe("the worker's database connections", () => {
     await vi.waitFor(() => expect(sockets.size).toBe(1));
   });
 
+  it("calls that joined the line later end as timed out too, when the first one's limit replaces the connections", async () => {
+    const db = make();
+    await Promise.all([one(db), one(db)]);
+    for (const s of sockets) dead.add(s);
+    const calls: Promise<unknown>[] = [];
+    for (let i = 0; i < 5; i++) {
+      calls.push(one(db).then(() => "ok", (e: { code?: string }) => e.code));
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(await Promise.all(calls)).toEqual(Array(5).fill("DB_TIMEOUT"));
+    expect(await one(db)).toEqual([{ n: 1 }]);
+  });
+
   it("the database ends a slow statement or a wait for a lock itself, and the connection stays", async () => {
     const db = make({ timeoutMs: 5000, limits: { statementMs: 200, lockMs: 100, idleMs: 1000 } });
     const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; cause?: { code?: string } }) => e.cause?.code ?? e.code);

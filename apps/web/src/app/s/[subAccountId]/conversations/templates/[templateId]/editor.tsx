@@ -5,6 +5,7 @@ import { ExternalLink, Phone, Plus, Reply, Send, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { deleteTemplateAction, saveTemplateAction } from "../actions";
@@ -90,6 +91,7 @@ export function TemplateEditor({ subAccountId, canEdit, template, folderId = nul
                 {editable ? <Button size="sm" variant="ghost" onClick={addVariable}><Plus /> Add variable</Button> : null}
               </div>
               <Textarea id="t-body" rows={6} value={t.body} disabled={!editable} maxLength={1024} onChange={(e) => set({ body: e.target.value })} />
+              {editable ? <LibraryLinkPicker className="mt-1.5" target={() => document.getElementById("t-body")} ariaLabel="Library file link in the message" /> : null}
             </div>
             {vars.length ? (
               <div className="space-y-2 rounded-lg bg-surface-muted p-3">
@@ -140,6 +142,7 @@ export function TemplateEditor({ subAccountId, canEdit, template, folderId = nul
                       <div className="min-w-48 flex-1">
                         <Label htmlFor={`t-bu${i}`} hint="may end with {{1}}">Link</Label>
                         <Input id={`t-bu${i}`} value={b.url} disabled={!editable} onChange={(e) => setButton(i, { ...b, url: e.target.value.trim() })} />
+                        {editable ? <LibraryLinkPicker className="mt-1.5" onLink={(url) => setButton(i, { ...b, url })} ariaLabel={`Link button ${i + 1} to a Library file`} /> : null}
                       </div>
                       {b.url.endsWith("{{1}}") ? (
                         <div className="min-w-48 flex-1">

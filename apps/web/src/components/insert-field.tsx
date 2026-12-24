@@ -83,7 +83,8 @@ const isTextField = (el: Element | null): el is TextField =>
 /** Remembers the last text box focused inside a container (for menus that insert into "where you were typing"). */
 export function rememberTextField(ref: RefObject<TextField | null>) {
   return (e: React.FocusEvent) => {
-    if (isTextField(e.target)) ref.current = e.target;
+    // Not the boxes of a window opened from here (React passes their events up too).
+    if (isTextField(e.target) && e.currentTarget.contains(e.target)) ref.current = e.target;
   };
 }
 

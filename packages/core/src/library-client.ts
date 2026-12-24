@@ -18,9 +18,10 @@ export type LibraryTemplateFolder = {
 /**
  * What a field takes from the Library ("Add from Library"): images, videos, or either; or "download", a lesson's
  * downloads (docs/COURSES.md "Library files as downloads"): any file but the videos lessons play
- * themselves, picked by id rather than by address.
+ * themselves, picked by id rather than by address; or "link", any file at all, for a link that opens it (its public link:
+ * docs/ONBOARDING-REVAMP.md §4 "Public links").
  */
-export type LibraryPickKind = "image" | "video" | "media" | "download";
+export type LibraryPickKind = "image" | "video" | "media" | "download" | "link";
 
 export type LibraryFolder = {
   id: string;
@@ -58,6 +59,8 @@ export type LibraryFile = {
   hasPreview?: boolean;
   /** Widths of an image's stored WebP copies for published pages (null: not made yet; empty: it has none). */
   copies?: number[] | null;
+  /** A private document whose public link is on: anyone with the link can open it. */
+  publicLink?: boolean;
 };
 
 export const LIBRARY_DOC_MIMES = {

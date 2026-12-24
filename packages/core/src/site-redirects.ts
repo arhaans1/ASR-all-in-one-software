@@ -211,12 +211,26 @@ export function redirectLocation(target: string, origin: string, search: string)
   return url.toString();
 }
 
-/** robots.txt: the domain's own text (with the sitemap added when it doesn't name one), or allow everything. */
+/** Library files' public links (docs/ONBOARDING-REVAMP.md §4 "Public links"), on every address: never for search engines. */
+export const FILES_DISALLOW = "Disallow: /files/";
+
+/** `own` with FILES_DISALLOW in every group (a crawler reads only the group that names it), and in one for the rest. */
+function withFilesDisallowed(own: string) {
+  const lines = own.split(/\r?\n/);
+  const agent = (l: string | undefined) => /^\s*user-agent\s*:/i.test(l ?? "");
+  // The next line that says something: blank lines and comments between two User-agent lines keep them in one group.
+  const next = (i: number) => lines.slice(i + 1).find((l) => l.replace(/#.*/, "").trim());
+  const out = lines.flatMap((l, i) => (agent(l) && !agent(next(i)) ? [l, FILES_DISALLOW] : [l]));
+  if (!lines.some((l) => /^\s*user-agent\s*:\s*\*/i.test(l))) out.push("", "User-agent: *", FILES_DISALLOW);
+  return out.join("\n");
+}
+
+/** robots.txt: the domain's own text (with the sitemap added when it doesn't name one), or allow everything; never /files/. */
 export function robotsTxt(files: Pick<DomainSiteFiles, "robots"> | null, hostname: string) {
   const sitemap = `Sitemap: https://${hostname}/sitemap.xml`;
   const own = files?.robots?.trim();
-  if (own) return `${own}\n${/^sitemap:/im.test(own) ? "" : `\n${sitemap}\n`}`;
-  return `User-agent: *\nAllow: /\n\n${sitemap}\n`;
+  if (own) return `${withFilesDisallowed(own)}\n${/^sitemap:/im.test(own) ? "" : `\n${sitemap}\n`}`;
+  return `User-agent: *\nAllow: /\n${FILES_DISALLOW}\n\n${sitemap}\n`;
 }
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

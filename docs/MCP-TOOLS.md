@@ -561,6 +561,9 @@ The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the t
 | `get_drive_import` | `import_id`: progress, and what was copied, skipped or failed with why. Without it: the latest imports. |
 | `cancel_drive_import` | Stops one; files already copied stay. |
 | `get_library_file` | `file_id`: details and a link (documents: a private link for 10 minutes). |
+| `get_library_file_public_link` | `file_id`: whether a private document's public link is on, and its `url` (null while off), on the client's own working domain when it has one. |
+| `set_library_file_public_link` | `file_id`, `enabled`: turns it on (anyone with the link can open the file without signing in) or off (stops at once), one file at a time. The same link comes back when it's turned on again. Not for images and videos, which are public already. |
+| `replace_library_file` | `file_id` and one of `url`, `base64` (with `name`) or `new_file_id`: a newer version of a document, keeping its id, name, folder and public link. The older version goes to Archived. |
 | `move_library_files` | `file_ids`, `to_path` (`""` / `Unfiled` = no folder). |
 | `rename_library_file` | `file_id`, `name`. |
 | `delete_library_file` | `file_id` (archived), `restore: true` brings it back. |

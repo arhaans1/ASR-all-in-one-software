@@ -70,7 +70,7 @@ test("Library: a .docx previews formatted and opens in Docs from the preview and
   const menu = page.getByTestId("context-menu");
   const card = files.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Preview Welcome pack.docx" }) });
   await card.click({ button: "right", position: { x: 30, y: 30 } });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Preview", "Open in Docs", "Download", "Copy link", "Rename", "Move", "Delete"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Preview", "Open in Docs", "Download", "Public link", "Rename", "Move", "Replace with a new version", "Delete"]);
   await menu.getByRole("menuitem", { name: "Open in Docs" }).click();
   await page.waitForURL((url) => /\/docs\/[0-9a-f-]{36}$/.test(url.pathname) && !url.pathname.endsWith(first));
   const second = page.url().split("/").pop()!;

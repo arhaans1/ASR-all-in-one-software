@@ -3,6 +3,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { useTransition } from "react";
 import { toast } from "sonner";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { FormDialog } from "@/components/form-dialog";
 import { Input, Label, Textarea } from "@/components/ui";
 import { createSnippetAction, deleteSnippetAction, updateSnippetAction } from "./actions";
@@ -19,6 +20,7 @@ function Fields({ s }: { s?: S }) {
       <div>
         <Label htmlFor="snip-body" hint="merge fields work: {{contact.first_name | there}}, {{user.first_name}}, {{custom_values.…}}">Reply</Label>
         <Textarea id="snip-body" name="body" required rows={6} maxLength={5000} defaultValue={s?.body ?? ""} placeholder={"Hi {{contact.first_name | there}}, thanks for asking! Our prices are…\n\n{{user.first_name}}, {{location.name}}"} />
+        <LibraryLinkPicker className="mt-1.5" target={() => document.getElementById("snip-body")} ariaLabel="Library file link" />
       </div>
       <div>
         <Label htmlFor="snip-subject" hint="optional · used when the email has no subject yet">Email subject</Label>

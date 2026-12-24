@@ -2,6 +2,7 @@
 
 import type { TemplateChoice } from "@asr/core";
 import { fillTemplate } from "@asr/core/whatsapp-template-text";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { Input, Label, Select } from "@/components/ui";
 
 export type TemplateValue = { name: string; language: string; params: string[]; header: string; urlButtons: { index: number; param: string }[] };
@@ -84,6 +85,13 @@ export function TemplatePicker({
                   params[i] = e.target.value;
                   onChange({ ...value, params });
                 }}
+              />
+              <LibraryLinkPicker
+                className="mt-1.5"
+                disabled={disabled}
+                target={() => document.getElementById(`${idPrefix}-p${i}`)}
+                label="Link to a Library file"
+                ariaLabel={`Link to a Library file in {{${i + 1}}}`}
               />
             </div>
           ))}

@@ -186,12 +186,24 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await expect(preview.getByRole("link", { name: "Download" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // A document: the same short link every time, one per file.
-  const briefLink = await copyLink("brief.pdf");
-  expect(await copyLink("brief.pdf")).toBe(briefLink);
-  const [briefRow] = await db`select l.code from media_short_links l join media_assets a on a.id = l.media_asset_id where a.sub_account_id = ${subAccountId} and a.name = 'brief.pdf'`;
-  expect(`${origin}/f/${briefRow!.code}`).toBe(briefLink);
-  const aLink = await copyLink("a.pdf");
+  // A document has a public link instead, off until it's turned on (329-library-public-links.spec.ts opens it).
+  const publicLink = async (name: string) => {
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Public link" }).click();
+    const dialog = page.getByRole("dialog", { name: "Public link" });
+    const toggle = dialog.getByRole("switch", { name: "Public link" });
+    await expect(toggle).toBeEnabled();
+    if (!(await toggle.isChecked())) await toggle.click();
+    await expect(toggle).toBeChecked();
+    const link = await dialog.getByLabel("Link to the file").inputValue();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    return link;
+  };
+  const briefLink = await publicLink("brief.pdf");
+  expect(briefLink).toMatch(new RegExp(`^${origin}/files/[0-9a-f]{32}$`));
+  expect(await publicLink("brief.pdf")).toBe(briefLink);
+  const aLink = await publicLink("a.pdf");
   expect(aLink).not.toBe(briefLink);
   // Signed out, a code that never was: the friendly page, 404, nothing cached.
   const missing = await fetch(`${origin}/f/zzzzzzzz`, { redirect: "manual" });

@@ -1,8 +1,9 @@
 "use server";
 
-import { archiveMedia, dimensions, folderCategory, listLibraryFolders, listMedia, MEDIA_FOLDERS, MEDIA_MIME, mediaFileUrl, mediaUploadPath, registerMediaUpload, pickLibraryMedia, syncOnboardingFiles, updateMedia, UserFacingError, type LibraryFile, type LibraryFolder, type LibraryPickKind, type MediaItem } from "@asr/core";
+import { archiveMedia, dimensions, folderCategory, listLibraryFolders, listMedia, MEDIA_FOLDERS, MEDIA_MIME, mediaFileUrl, mediaUploadPath, registerMediaUpload, pickLibraryMedia, shareableFileLink, syncOnboardingFiles, updateMedia, UserFacingError, type LibraryFile, type LibraryFolder, type LibraryPickKind, type MediaItem } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { putServerFile, removeFile } from "@/lib/library-storage";
 import { asUser, canUseLibrary, requireMediaLibrary, requireSubAccount } from "@/lib/session";
 
@@ -95,7 +96,7 @@ export async function listMediaAction(subAccountId: string, folder: string | nul
   });
 }
 
-const PICK_KINDS: readonly LibraryPickKind[] = ["image", "video", "media", "download"];
+const PICK_KINDS: readonly LibraryPickKind[] = ["image", "video", "media", "download", "link"];
 
 /**
  * "Add from Library" on media fields (components/library-picker.tsx): one page of the account's images and/or videos
@@ -118,4 +119,21 @@ export async function pickLibraryMediaAction(
       return { ...page, folders: before ? null : (await listLibraryFolders(tx, subAccountId)).filter((f) => !f.hidden) };
     });
   }, "pickLibraryMedia");
+}
+
+/**
+ * A link that opens a Library file, for a message, email, automation or button (components/library-link-picker.tsx), on
+ * the client's own working domain when it has one. A private document's public link is turned on if it was off
+ * (`turnedOn`), as the signed-in person (RLS).
+ */
+export async function libraryFileLinkAction(subAccountId: string, fileId: string): Promise<DataResult<{ url: string; turnedOn: boolean }>> {
+  return runDataAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    if (!canUseLibrary(ctx)) throw new UserFacingError("You don't have access to this account's Library.");
+    const id = uuidOrNull(fileId);
+    if (!id) throw new UserFacingError("That file isn't in this Library.");
+    const link = await asUser((tx) => shareableFileLink(tx, { subAccountId, userId: ctx.userId }, id));
+    if (link.turnedOn) revalidateLibrary(subAccountId);
+    return { url: `${await audienceOrigin(subAccountId)}${link.path}`, turnedOn: link.turnedOn };
+  }, "libraryFileLink");
 }

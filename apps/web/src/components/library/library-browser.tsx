@@ -15,7 +15,7 @@ import {
   type LibraryNative,
   type LibraryView,
 } from "@asr/core/library-client";
-import { bytesLabel, isHeic, opensInline, storedFileType } from "@asr/core/file-types";
+import { bytesLabel, fileTypeOf, isHeic, opensInline, storedFileType } from "@asr/core/file-types";
 import {
   Archive,
   ArchiveRestore,
@@ -38,6 +38,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  Globe,
   LayoutGrid,
   Link2,
   List,
@@ -46,6 +47,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -62,6 +64,7 @@ import {
   fileLinkAction,
   moveFilesAction,
   renameFileAction,
+  replaceFileAction,
   shortLinkAction,
   updateFolderAction,
 } from "@/app/library-actions";
@@ -71,9 +74,11 @@ import { useEdgeFade } from "@/components/ui/edge-fade";
 import { ContextMenu, Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator, useContextMenu, type MenuPoint } from "@/components/ui/overlay";
 import { droppedFiles, inputFiles } from "@/lib/dropped-files";
 import { addLibraryFiles, onUploaded, type PickedFile } from "@/lib/upload-store";
+import { uploadToLibrary } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
 import { DriveImportButton } from "./drive-import";
 import { DocxPreview, useOpenInDocs } from "./library-docx";
+import { PublicLinkDialog } from "./public-link-dialog";
 import { NativeItem, NewFileMenu, useNewNative, type NativeAccess } from "./library-natives";
 
 export type { LibraryView };
@@ -1029,8 +1034,18 @@ function FileItem({
   run: <T>(fn: () => Promise<Result<T>>, done?: string) => void;
   onDone: () => void;
 }) {
-  const [dialog, setDialog] = useState<"rename" | "move" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "move" | "link" | null>(null);
   const [target, setTarget] = useState(item.folderId ?? "");
+  /** Private documents: shared by a public link that's turned on and off, and replaced with newer versions. */
+  const isDocument = item.bucket === "library";
+  const newVersion = useRef<HTMLInputElement>(null);
+  const replaceWith = async (file: File) => {
+    if (fileTypeOf(file.name, file.type).bucket !== "library") return void toast.error("A document can only be replaced with another document, not an image or video.");
+    // Uploaded into the same folder (the tray shows how far it is), then the two files trade places.
+    const up = await uploadToLibrary(subAccountId, file, item.category, item.folderId);
+    if (!up.ok) return void toast.error(up.error);
+    run(() => replaceFileAction(subAccountId, item.id, up.id), `New version of ${item.name} is in. The older one is under Archived.`);
+  };
   const download = () =>
     run(async () => {
       const res = await fileLinkAction(subAccountId, item.id, true);
@@ -1061,7 +1076,11 @@ function FileItem({
       <DropdownItem onSelect={download}>
         <Download /> Download
       </DropdownItem>
-      {!item.archived && (
+      {item.archived ? null : isDocument ? (
+        <DropdownItem onSelect={() => setDialog("link")}>
+          <Globe /> Public link
+        </DropdownItem>
+      ) : (
         <DropdownItem onSelect={copyLink}>
           <Link2 /> Copy link
         </DropdownItem>
@@ -1084,6 +1103,11 @@ function FileItem({
           >
             <FolderInput /> Move
           </DropdownItem>
+          {isDocument ? (
+            <DropdownItem onSelect={() => newVersion.current?.click()}>
+              <RefreshCw /> Replace with a new version
+            </DropdownItem>
+          ) : null}
           <DropdownItem danger onSelect={() => run(() => archiveFileAction(subAccountId, item.id, true), "File deleted. Find it under Archived.")}>
             <Trash2 /> Delete
           </DropdownItem>
@@ -1102,6 +1126,11 @@ function FileItem({
       {items}
     </DropdownMenu>
   );
+  const publicBadge = item.publicLink ? (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand" title="Public link on: anyone with the link can open this file">
+      <Globe className="size-3" aria-hidden /> Public
+    </span>
+  ) : null;
   // Right-click (or the Menu key) on the card: the same menu, at the pointer.
   const context = useContextMenu();
   return (
@@ -1122,6 +1151,7 @@ function FileItem({
               <p className="text-xs text-muted">
                 {kindLabel(item)} · {sizeLabel(item.sizeBytes)}
               </p>
+              {publicBadge}
             </div>
             {menu}
           </div>
@@ -1134,6 +1164,7 @@ function FileItem({
           <button type="button" onClick={onPreview} className="min-w-0 flex-1 truncate text-left text-sm text-ink" title={item.name}>
             {item.name}
           </button>
+          {publicBadge}
           <span className="hidden w-24 text-xs text-muted sm:block">{kindLabel(item)}</span>
           <span className="hidden w-20 text-right text-xs text-muted tabular-nums sm:block">{sizeLabel(item.sizeBytes)}</span>
           <span className="hidden w-28 text-right text-xs text-muted md:block">{dateLabel(item.createdAt)}</span>
@@ -1141,6 +1172,22 @@ function FileItem({
         </>
       )}
       <NameDialog open={dialog === "rename"} onOpenChange={(o) => setDialog(o ? "rename" : null)} title="Rename file" label="File name" submit="Save" initial={item.name} onSave={(name) => renameFileAction(subAccountId, item.id, name)} onDone={onDone} />
+      {isDocument && !item.archived ? (
+        <>
+          <PublicLinkDialog subAccountId={subAccountId} item={item} open={dialog === "link"} onOpenChange={(o) => setDialog(o ? "link" : null)} onChanged={onDone} />
+          <input
+            ref={newVersion}
+            type="file"
+            hidden
+            aria-label={`New version of ${item.name}`}
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (file) void replaceWith(file);
+            }}
+          />
+        </>
+      ) : null}
       <Dialog open={dialog === "move"} onOpenChange={(o) => setDialog(o ? "move" : null)} title={`Move “${item.name}”`}>
         <form
           className="space-y-4"
