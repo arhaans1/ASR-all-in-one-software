@@ -2,7 +2,8 @@
 
 import { docToNote, noteToDoc, safeNoteHref, type NoteNode } from "@asr/core/note-format";
 import { Placeholder } from "@tiptap/extensions";
-import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import type { EditorView } from "@tiptap/pm/view";
+import { EditorContent, Mark, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Bold, ExternalLink, Heading2, Link2, List, Pencil, Unlink } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -27,6 +28,24 @@ const LOOK = [
   "[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_li_p]:my-0",
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-subtle [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
 ].join(" ");
+
+const ADDRESS = /^(https?:\/\/|www\.)/i;
+
+/** An address whose link was removed: it's saved so, and never made a link again by itself (`plain` in note-format). */
+const PlainAddress = Mark.create({
+  name: "plainAddress",
+  inclusive: false,
+  excludes: "plainAddress link",
+  parseHTML: () => [{ tag: "span[data-plain-address]" }],
+  renderHTML: () => ["span", { "data-plain-address": "" }, 0],
+});
+
+/** Typing or pasting over such an address is a new text: it links as usual. */
+function forgetPlain(view: EditorView) {
+  const { from, to, empty } = view.state.selection;
+  const mark = view.state.schema.marks.plainAddress!;
+  if (!empty && view.state.doc.rangeHasMark(from, to, mark)) view.dispatch(view.state.tr.removeMark(from, to, mark).setMeta("preventAutolink", true));
+}
 
 /**
  * A note's text, edited where it's read: click anywhere and type. "- ", "1. " and "# " make lists and headings, Ctrl+B
@@ -84,10 +103,11 @@ export function NoteEditor({ content, onChange, onReady, ref }: { content: strin
           linkOnPaste: true,
           defaultProtocol: "https",
           isAllowedUri: (url) => safeNoteHref(url) !== null,
-          shouldAutoLink: (url) => /^(https?:\/\/|www\.)/i.test(url),
+          shouldAutoLink: (url) => ADDRESS.test(url),
           HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" },
         },
       }),
+      PlainAddress,
       Placeholder.configure({ placeholder: "Logins, preferences, links: anything the team should remember about this client…" }),
     ],
     // Copying a login or an address gives the lines as they look, without empty ones in between.
@@ -111,7 +131,12 @@ export function NoteEditor({ content, onChange, onReady, ref }: { content: strin
         window.open(href, "_blank", "noopener,noreferrer");
         return true;
       },
-      handleKeyDown: (_view, event) => {
+      handlePaste: (view) => {
+        forgetPlain(view);
+        return false;
+      },
+      handleKeyDown: (view, event) => {
+        if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) forgetPlain(view);
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
           event.preventDefault();
           editLink();
@@ -161,7 +186,10 @@ export function NoteEditor({ content, onChange, onReady, ref }: { content: strin
   }, [editor]);
 
   const removeLink = (p: { from: number; to: number }) => {
-    editor?.chain().focus().setTextSelection({ from: p.from, to: p.to }).unsetLink().setTextSelection(p.to).run();
+    if (!editor) return;
+    const chain = editor.chain().focus().setTextSelection({ from: p.from, to: p.to }).unsetLink();
+    if (ADDRESS.test(editor.state.doc.textBetween(p.from, p.to))) chain.setMark("plainAddress");
+    chain.setTextSelection(p.to).run();
     setPop(null);
   };
   const saveLink = (p: { from: number; to: number }, text: string, href: string) => {

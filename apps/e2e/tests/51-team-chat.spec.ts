@@ -118,6 +118,32 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
   await expect(text(page).getByRole("link")).toHaveCount(0);
   await expect.poll(savedText).toBe("WordPress: admin / a**b**c*1\n- Site: the login page now");
 
+  // A bare address: removed, it stays plain while typing on and after a reload; a new one still links.
+  await text(page).press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Old: https://old.example.com ");
+  await text(page).getByRole("link", { name: "https://old.example.com" }).hover();
+  await notes(page).getByRole("button", { name: "Remove link" }).click();
+  await expect(text(page).getByRole("link")).toHaveCount(0);
+  await page.keyboard.type(" "); // right after it: not a link again
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("new: https://new.example.com");
+  await expect.poll(savedText).toContain("Old: [https://old.example.com]()  new: https://new.example.com");
+  await expect(saved(page)).toBeVisible();
+  await page.reload();
+  await tab(page, "Logins").click();
+  await expect(text(page)).toContainText("Old: https://old.example.com");
+  await expect(text(page).getByRole("link")).toHaveText(["https://new.example.com"]);
+  // Pasted over, it's a new address: a link.
+  await text(page).locator("[data-plain-address]").click({ clickCount: 1 });
+  await text(page).locator("[data-plain-address]").evaluate((el) => window.getSelection()!.selectAllChildren(el));
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "https://again.example.com");
+    document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(text(page).locator('a[href="https://again.example.com"]')).toBeVisible();
+
   // A long note scrolls inside the card, which keeps its size.
   const height = (await notes(page).boundingBox())!.height;
   await db`update team_notes set content = ${Array.from({ length: 120 }, (_, i) => `Line ${i + 1}`).join("\n")} where sub_account_id = ${subAccountId} and title = 'Preferences'`;

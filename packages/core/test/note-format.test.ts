@@ -90,6 +90,20 @@ describe("team notes: text and document", () => {
     expect(parseNoteLine("[x](javascript:alert(1))")).toEqual([{ text: "[x](javascript:alert(1))" }]);
   });
 
+  it("an address whose link was removed stays plain, and only that one", () => {
+    const saved = "Old: [https://a.co/x]() new: https://a.co/x";
+    expect(parseNoteLine(saved)).toEqual([{ text: "Old: " }, { text: "https://a.co/x", plain: true }, { text: " new: " }, { text: "https://a.co/x", href: "https://a.co/x" }]);
+    expect(round(saved)).toBe(saved);
+    for (const s of ["[www.a.co]()", "**[https://a.co]()**", "- [https://a.co/b_(c)]()", "### [https://a.co]() x"]) expect(round(s), s).toBe(s);
+    // Bold, brackets, and what's typed after or into it.
+    expect(parseNoteLine(writeNoteLine([{ text: "https://a.co/[1]/x", plain: true }]))).toEqual([{ text: "https://a.co/[1]/x", plain: true }]);
+    expect(parseNoteLine(writeNoteLine([{ text: "https://a.co", plain: true }, { text: "/more" }])).map((r) => r.href ?? null)).toEqual([null, null]);
+    expect(writeNoteLine([{ text: "https://a.co is old", plain: true }])).toBe("[https://a.co]() is old");
+    // Never marked: an address typed or pasted is still a link, and other text in brackets stays as typed.
+    expect(parseNoteLine(writeNoteLine([{ text: "https://a.co" }]))).toEqual([{ text: "https://a.co", href: "https://a.co" }]);
+    for (const s of ["[todo]()", "f[0]()", "[x https://a.co]()"]) expect(parseNoteLine(s).map((r) => r.text).join(""), s).toBe(s);
+  });
+
   it("finds addresses in running text without the punctuation after them", () => {
     expect(parseNoteLine("see https://a.co/b_(c). ok")).toEqual([{ text: "see " }, { text: "https://a.co/b_(c)", href: "https://a.co/b_(c)" }, { text: ". ok" }]);
     expect(noteLinkParts("Review the [sales page draft](https://docs.google.com/d/1) and www.a.co")).toEqual([

@@ -98,6 +98,7 @@ inside), under them from `lg` (no room for two columns next to the menu and the 
 - **Text**: stored as readable text with a little Markdown (`packages/core/src/note-format.ts`), so older notes, search and
   the MCP tools keep working and a password like `a**b` is shown as typed. The editor is Tiptap; links open in a new tab,
   with edit and remove in a small box under them, and only web, email and phone addresses are ever links.
+  A plain address is a link when the note is read, so one whose link was removed is saved as `[address]()`.
 
 ## My team
 
