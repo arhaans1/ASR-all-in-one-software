@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Xcode changes this to production when the app is archived for TestFlight or the App Store. -->
+	<!-- A build setting of the App target: development in Debug, production in Release (TestFlight and the App Store). -->
 	<key>aps-environment</key>
-	<string>development</string>
+	<string>$(APS_ENVIRONMENT)</string>
 	<!-- Incoming calls break through Focus and the notification summary. -->
 	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>

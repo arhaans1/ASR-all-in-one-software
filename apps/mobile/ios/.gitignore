@@ -12,6 +12,6 @@ capacitor-cordova-ios-plugins
 App/App/capacitor.config.json
 App/App/config.xml
 
-# Firebase (only if the iOS app ever uses it; docs/MOBILE-APP.md)
+# Firebase: the TestFlight workflow puts it in place from a secret (docs/MOBILE-APP.md)
 GoogleService-Info.plist
 *.p8
