@@ -33,6 +33,7 @@ import {
   type CallInvite,
   type CallInvitee,
   type CallRoomPerson,
+  type CallRecordingState,
   type CallRoomView,
   type Huddle,
   type CallRoomMessage,
@@ -44,40 +45,13 @@ import {
   type CallView,
   type IceServer,
 } from "./comm-calls-client";
+import { call, friendly, pgHint, pgMessage, sentence } from "./comm-rpc";
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
 import { hasPgCode, UserFacingError } from "./errors";
 import { deliverPushes, pushEnabled, pushIconsVia, type PushMessage, type PushTarget, type PushTransports } from "./push";
 import type { NativeCallEnd, NativeCallPayload } from "./push-native";
 
 export * from "./comm-calls-client";
-
-/** The database's own checks as messages people see (42501 not allowed, 22023 bad input). */
-function friendly(error: unknown): never {
-  if (hasPgCode(error, "42501") || hasPgCode(error, "22023")) {
-    const raw = pgMessage(error);
-    const text = hasPgCode(error, "42501") && (!raw || raw === "not allowed") ? "You can't do that here." : raw || "That didn't work.";
-    throw new UserFacingError(sentence(text));
-  }
-  throw error;
-}
-function pgMessage(error: unknown): string {
-  const e = error as { message?: string; cause?: { message?: string } };
-  return String(e.cause?.message ?? e.message ?? "").replace(/^.*?:\s*/, "").trim();
-}
-function pgHint(error: unknown): string | undefined {
-  const e = error as { hint?: string; cause?: { hint?: string } };
-  return e.cause?.hint ?? e.hint;
-}
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
-
-async function call<T>(tx: UserTx, query: ReturnType<typeof sql>): Promise<T> {
-  try {
-    const rows = await tx.execute<{ v: T }>(query);
-    return rows[0]!.v;
-  } catch (error) {
-    friendly(error);
-  }
-}
 
 // ── Settings and availability ────────────────────────────────────────────────────────────────────────────────────
 
@@ -230,12 +204,13 @@ const toCall = (c: CallJson): CallView => ({
   endReason: c.end_reason ?? null,
   relayed: c.relayed ?? null,
   roomId: c.room_id ?? null,
+  recording: null,
 });
 
 /** One call as one of its two people sees it, or null. */
 export async function getCall(tx: UserTx, callId: string): Promise<CallView | null> {
-  const c = await call<CallJson | null>(tx, sql`select app.comm_call_get(${callId}::uuid) as v`);
-  return c ? toCall(c) : null;
+  const r = await call<{ c: CallJson | null; r: CallRecordingState | null }>(tx, sql`select jsonb_build_object('c', app.comm_call_get(${callId}::uuid), 'r', app.comm_recording_state(${callId}::uuid)) as v`);
+  return r.c ? { ...toCall(r.c), recording: r.r } : null;
 }
 
 /** Calls ringing for the signed-in person now (newest first). */
@@ -353,7 +328,9 @@ type RoomJson = {
 
 /** One round for a page on a call: what it handled and has to say goes out, and it gets the call as it is now. */
 export async function syncRoom(tx: UserTx, roomId: string, input: { session: string; muted: boolean; ack: number[]; messages: CallRoomMessage[] }): Promise<CallRoomSync> {
-  const r = await call<RoomJson | null>(tx, sql`select app.comm_room_sync(${roomId}::uuid, ${input.session}::uuid, ${input.muted}, ${`{${input.ack.join(",")}}`}::bigint[]) as v`);
+  const { r, rec } = await call<{ r: RoomJson | null; rec: CallRecordingState | null }>(tx, sql`
+    with room as materialized (select app.comm_room_sync(${roomId}::uuid, ${input.session}::uuid, ${input.muted}, ${`{${input.ack.join(",")}}`}::bigint[]) as v)
+    select jsonb_build_object('r', v, 'rec', case when v ->> 'kind' = 'conference' then app.comm_recording_state((v ->> 'call_id')::uuid) end) as v from room`);
   if (!r || r.ended || r.moved) return { on: false, moved: !!r?.moved, answer: r?.answer ?? null };
   if (input.messages.length) await call(tx, sql`select app.comm_room_signal(${roomId}::uuid, ${input.session}::uuid, ${JSON.stringify(input.messages)}::jsonb) as v`);
   return {
@@ -363,6 +340,7 @@ export async function syncRoom(tx: UserTx, roomId: string, input: { session: str
       id: r.id, kind: r.kind, agencyId: r.agency_id, subAccountId: r.sub_account_id, conversationId: r.conversation_id, callId: r.call_id, callLive: r.call_live,
       title: r.title, side: r.side, canAdd: r.can_add,
       people: r.people.map(({ on_call, ...p }) => ({ ...p, onCall: on_call })),
+      recording: rec,
     },
   };
 }

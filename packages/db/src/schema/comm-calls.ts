@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { commAttachments, commConversations, commMessages } from "./comm-hub";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -306,5 +306,103 @@ export const commCallRoomSignals = pgTable(
     foreignKey({ name: "comm_call_room_signals_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     index("comm_call_room_signals_to_idx").on(t.roomId, t.toUser, t.id),
     check("comm_call_room_signals_size_check", sql`length(${t.payload}::text) <= 60000`),
+  ],
+);
+
+/**
+ * Whether an agency's client calls are recorded on their own (docs/COMM-HUB.md "Call recordings"). No row: yes. A table of
+ * its own, so the deploy before it keeps reading `agencies` as before.
+ */
+export const commCallRecordingSettings = pgTable("comm_call_recording_settings", {
+  agencyId: uuid("agency_id")
+    .primaryKey()
+    .references(() => agencies.id, { onDelete: "cascade" }),
+  autoRecord: boolean("auto_record").notNull().default(true),
+  updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A recording of a client call (docs/COMM-HUB.md "Call recordings"), made by the page of one of the agency's people on it
+ * and sent to the private "call-recordings" bucket a few seconds at a time. Only the agency's team on that client can
+ * read it. Team calls and huddles have no client account and are never recorded.
+ */
+export const commCallRecordings = pgTable(
+  "comm_call_recordings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    callId: uuid("call_id").references(() => commCalls.id, { onDelete: "set null" }),
+    /** Whose page records, and which page (a random id). */
+    recorderUserId: uuid("recorder_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    session: uuid("session").notNull(),
+    /** Started on its own (the agency's setting), not with the Record button. */
+    auto: boolean("auto").notNull().default(false),
+    /** recording: parts are arriving. uploaded: they all have. ready: joined into one file (`path`). */
+    status: text("status").notNull().default("recording"),
+    /** Why it stopped: the call ended or the person left it, someone pressed Stop, or the page went quiet. */
+    stopReason: text("stop_reason"),
+    stoppedBy: uuid("stopped_by").references(() => profiles.id, { onDelete: "set null" }),
+    mime: text("mime").notNull(),
+    parts: integer("parts").notNull().default(0),
+    bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+    durationMs: integer("duration_ms").notNull().default(0),
+    /** Who was on the call: [{ id, name, side }], as they were then. */
+    participants: jsonb("participants").$type<{ id: string; name: string; side: "agency" | "client" }[]>().notNull().default([]),
+    path: text("path"),
+    transcriptStatus: text("transcript_status").notNull().default("waiting"),
+    transcriptError: text("transcript_error"),
+    /** The runner's tries, when the next one is due, and its hold on the row. */
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    claim: uuid("claim"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    lastPartAt: timestamp("last_part_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_call_recordings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("comm_call_recordings_place_key").on(t.id, t.subAccountId, t.agencyId),
+    // One page records a call at a time.
+    uniqueIndex("comm_call_recordings_live_key").on(t.callId).where(sql`status = 'recording' and stop_reason is null`),
+    index("comm_call_recordings_call_idx").on(t.callId),
+    index("comm_call_recordings_sub_account_idx").on(t.subAccountId, t.startedAt.desc()),
+    index("comm_call_recordings_agency_idx").on(t.agencyId, t.startedAt.desc()),
+    index("comm_call_recordings_open_idx").on(t.lastPartAt).where(sql`status = 'recording'`),
+    index("comm_call_recordings_due_idx").on(t.nextAttemptAt).where(sql`transcript_status in ('pending', 'processing')`),
+    check("comm_call_recordings_status_check", sql`${t.status} in ('recording', 'uploaded', 'ready')`),
+    check("comm_call_recordings_stop_check", sql`${t.stopReason} is null or ${t.stopReason} in ('ended', 'manual', 'lost')`),
+    check("comm_call_recordings_mime_check", sql`${t.mime} in ('audio/webm', 'audio/mp4', 'audio/ogg')`),
+    check("comm_call_recordings_transcript_check", sql`${t.transcriptStatus} in ('waiting', 'pending', 'processing', 'ready', 'failed')`),
+    check("comm_call_recordings_size_check", sql`${t.parts} >= 0 and ${t.bytes} >= 0 and ${t.durationMs} >= 0`),
+  ],
+);
+
+/** What was said on a recorded call: the whole text, and its lines with times and speakers when the provider gives them. */
+export const commCallTranscripts = pgTable(
+  "comm_call_transcripts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recordingId: uuid("recording_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    text: text("text").notNull(),
+    /** [{ start, end, speaker, text }], times in seconds. */
+    segments: jsonb("segments").$type<{ start: number; end: number; speaker: string | null; text: string }[]>().notNull().default([]),
+    language: text("language"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_call_transcripts_recording_fk", columns: [t.recordingId, t.subAccountId, t.agencyId], foreignColumns: [commCallRecordings.id, commCallRecordings.subAccountId, commCallRecordings.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "comm_call_transcripts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("comm_call_transcripts_recording_key").on(t.recordingId),
+    check("comm_call_transcripts_segments_check", sql`jsonb_typeof(${t.segments}) = 'array'`),
   ],
 );

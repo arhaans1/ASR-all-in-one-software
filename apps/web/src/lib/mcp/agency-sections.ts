@@ -43,6 +43,8 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   comm_hub_move_message: "chat",
   comm_hub_list_groups: "chat",
   comm_hub_create_group: "chat",
+  list_call_recordings: "chat",
+  get_call_recording_transcript: "chat",
   list_team_chat_webhooks: "chat",
   create_team_chat_webhook: "chat",
   update_team_chat_webhook: "chat",

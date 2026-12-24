@@ -15,6 +15,7 @@ import {
   finishVoiceNote,
   getCall,
   getCallAvailability,
+  getCallRecording,
   joinHuddle,
   joinRoom,
   listCallbacks,
@@ -23,8 +24,10 @@ import {
   recordVoiceNote,
   requestCallback,
   restartCall,
+  retryCallTranscript,
   saveCallSettings,
   sendCallAlert,
+  setCallRecordingAuto,
   setCallStatus,
   startCall,
   startTeamCall,
@@ -41,6 +44,7 @@ import {
   type CallSettingsInput,
   type CallStartResult,
   type CallStatus,
+  type CallTranscript,
   type CallView,
   type ChatUpload,
   type IceServer,
@@ -52,6 +56,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
+import { kickCallTranscripts } from "@/lib/call-transcripts";
 import { nativeCallDone } from "@/lib/native-app";
 import { asUser, requireUser } from "@/lib/session";
 
@@ -295,4 +300,29 @@ export async function sendVoiceNoteAction(subAccountId: string, file: z.input<ty
       throw error;
     }
   }, "sendVoiceNote");
+}
+
+// ── Call recordings (docs/COMM-HUB.md "Call recordings"): the agency's team on that client only (RLS) ──
+
+/** A recording's whole transcript, when it's opened. */
+export async function callTranscriptAction(recordingId: string): Promise<DataResult<CallTranscript | null>> {
+  return runDataAction(async () => (await asUser((tx) => getCallRecording(tx, z.uuid().parse(recordingId))))?.transcript ?? null, "callTranscript");
+}
+
+/** Transcribes a failed recording again. */
+export async function retryCallTranscriptAction(recordingId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await asUser((tx) => retryCallTranscript(tx, z.uuid().parse(recordingId)));
+    after(() => kickCallTranscripts());
+    return null;
+  }, "retryCallTranscript");
+}
+
+/** Whether client calls are recorded on their own, for the whole agency (its owner and team managers). */
+export async function setCallRecordingAutoAction(agencyId: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await asUser((tx) => setCallRecordingAuto(tx, z.uuid().parse(agencyId), on === true));
+    revalidatePath(`/agency/${agencyId}/chat`);
+    return null;
+  }, "setCallRecordingAuto");
 }
