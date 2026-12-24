@@ -281,6 +281,60 @@ body {
   }
 }
 
+/*
+ * A chat that fills the screen on a phone or tablet (components/shell/chat-screen.tsx, docs/UI.md "Chat screens"): the
+ * frame is exactly as tall as what's visible, and only the message list scrolls. --chat-height and --chat-top follow the
+ * keyboard (lib/chat-viewport.ts); the chat takes what the top bar and any notices leave. Unlayered, like the above.
+ */
+@media screen and (width < 64rem) {
+  :root:has([data-chat-screen]) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  body:has([data-chat-screen]) {
+    position: fixed;
+    top: var(--chat-top, 0px);
+    right: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    height: var(--chat-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  [data-app-shell]:has([data-chat-screen]),
+  [data-app-content]:has([data-chat-screen]),
+  [data-app-content]:has([data-chat-screen]) > main {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* The chat's own -my-6 takes back exactly this; the home bar's room is in the message box. */
+  [data-app-content]:has([data-chat-screen]) > main {
+    padding-bottom: 1.5rem;
+  }
+  body:has([data-chat-screen]) [data-safe-area="topbar"] {
+    flex-shrink: 0;
+  }
+  /* Many or long notices scroll on their own instead of pushing the message box off the screen. */
+  [data-app-content]:has([data-chat-screen]) [data-shell-notices] {
+    flex-shrink: 0;
+    max-height: 25%;
+    overflow-y: auto;
+  }
+  [data-chat-screen] {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* The keyboard covers the home bar: no room left for it between the message box and the keyboard. */
+  :root[data-chat-keyboard] [data-chat-composer] {
+    padding-bottom: 0.5rem;
+  }
+}
+
 ::selection {
   background: color-mix(in srgb, var(--brand) 25%, transparent);
 }

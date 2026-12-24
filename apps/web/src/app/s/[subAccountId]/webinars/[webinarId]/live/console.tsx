@@ -12,6 +12,7 @@ import { cn } from "@/components/ui/cn";
 import { ConfirmButton } from "@/components/confirm-button";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import type { ActionState } from "@/lib/actions";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { zoneTime } from "@/lib/zone-time";
 
 type Message = { id: string; name: string; kind: string; body: string; host: boolean; registrationId: string | null; replyTo: string | null; private: boolean; pinned: boolean; highlighted: boolean; hidden: boolean; createdAt: Date | string };
@@ -217,7 +218,7 @@ export function HostConsole({ load, act, copy, timeZone }: { timeZone?: string |
                 </p>
               ) : null}
               <div className="flex items-end gap-2">
-                <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder={answering ? "Type your answer…" : "Message everyone as the host…"} aria-label="Host message" className="min-h-0 flex-1" onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+                <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder={answering ? "Type your answer…" : "Message everyone as the host…"} aria-label="Host message" className="min-h-0 flex-1" enterKeyHint="enter" onKeyDown={(e) => { if (chatEnterSends(e)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
                 <Button type="submit" disabled={pending || !text.trim()}><Send /> Send</Button>
               </div>
             </form>

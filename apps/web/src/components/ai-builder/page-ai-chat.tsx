@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button, cn, Textarea } from "@/components/ui";
 import { pageChatAction, pageChatHistoryAction, restoreBuildVersionAction } from "@/app/s/[subAccountId]/build/actions";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { streamBuildTurn } from "@/lib/ai-builder/stream";
 
 /** What "Ask AI" picked: a builder block (its node id) or an HTML page's element (its HTML). */
@@ -213,8 +214,9 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
           maxLength={20_000}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          enterKeyHint="enter"
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (chatEnterSends(e)) {
               e.preventDefault();
               void send();
             }

@@ -377,6 +377,7 @@ export default async function SubAccountLayout({
         </div>
       ) : (
         <>
+          <div data-shell-notices="">
           {agencyPaused && ctx.agencyBilling.pausedAt ? <AgencyPauseBanner agencyId={ctx.agency.id} pausedAt={ctx.agencyBilling.pausedAt} payUrl={null} canPay={false} noPay={noPlans} /> : null}
           {banner}
           <TeamAlerts
@@ -389,6 +390,7 @@ export default async function SubAccountLayout({
               link: a.link,
             }))}
           />
+          </div>
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
           <CallDock me={ctx.userId}>{children}</CallDock>
           <UploadTray me={ctx.userId} />

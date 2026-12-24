@@ -31,6 +31,7 @@ import { MediaPicker } from "@/components/media-picker";
 import type { LaterRecord } from "@asr/core";
 import type { BuildState, BuildView, PublicMessageContent } from "@/lib/ai-builder/state";
 import { EmbedFrame } from "@/components/embed-frame";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { PAGES_IFRAME_ALLOW, PAGES_IFRAME_SANDBOX, SITE_IFRAME_SANDBOX } from "@/lib/site-html";
 import {
   briefTextAction,
@@ -623,8 +624,9 @@ export function Builder({ subAccountId, initial, keys, agencyAi, firstPrompt }: 
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
+                enterKeyHint="enter"
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  if (chatEnterSends(e)) {
                     e.preventDefault();
                     if (text.trim() && !busy) void send({ text: text.trim() });
                   }

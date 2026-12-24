@@ -114,12 +114,14 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       support={can("help") && (await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help`, who: "ASR support" } : null}
     >
       {ctx.role !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
+      <div data-shell-notices="">
       {visit === "open" ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
           You're viewing this agency on a support visit (logged). It ends on its own; end it early from Super admin.
         </div>
       ) : null}
       {pause ? <AgencyPauseBanner agencyId={agencyId} pausedAt={pause.pausedAt} payUrl={pause.payUrl} canPay={ctx.permissions.includes("billing.manage")} noPay={await hidePlanPurchases()} /> : null}
+      </div>
       {visit === "none" ? (
         <div className="rounded-xl border border-line bg-surface p-6 text-sm">
           <p className="font-semibold text-ink">You can't see this agency's data right now</p>

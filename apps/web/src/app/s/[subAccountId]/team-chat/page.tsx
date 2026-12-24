@@ -7,6 +7,7 @@ import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { ClientDmList } from "@/components/comm-hub/client-dms";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { IntentLink as Link } from "@/components/intent-link";
+import { ChatScreen } from "@/components/shell/chat-screen";
 import { cn } from "@/components/ui";
 import { DropdownItem } from "@/components/ui/overlay";
 import { asUser, requireSubAccount } from "@/lib/session";
@@ -31,7 +32,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     const { entries, availability, dmUnread } = await asUser(async (tx) => ({ entries: await listCallLog(tx, subAccountId), availability: await getCallAvailability(tx, subAccountId), dmUnread: unreadOf(await listCommClientDms(tx, subAccountId)) }));
     const manager = availability?.enabled && availability.canCall ? (availability.manager?.name ?? "your Account Manager") : null;
     return (
-      <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
         <header className="border-b border-line px-3 py-2 sm:px-4">
           <h2 className="font-semibold text-ink">Team Chat</h2>
           <p className="text-xs text-muted">{`You and the ${ctx.agency.name} team`}</p>
@@ -40,14 +41,14 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           <CallLog entries={entries} me={ctx.userId} subAccountId={subAccountId} side="client" managerName={manager} />
         </div>
-      </div>
+      </ChatScreen>
     );
   }
   if (sp.view === "messages") {
     // Private messages with one person on the agency's team (docs/COMM-HUB.md "Direct messages with clients").
     const people = await asUser((tx) => listCommClientDms(tx, subAccountId));
     return (
-      <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
         <header className="border-b border-line px-3 py-2 sm:px-4">
           <h2 className="font-semibold text-ink">Team Chat</h2>
           <p className="text-xs text-muted">Private messages: only you and the person you message see them.</p>
@@ -56,7 +57,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
         <div className="min-h-0 flex-1 overflow-y-auto">
           <ClientDmList base={base} me={ctx.userId} people={people} />
         </div>
-      </div>
+      </ChatScreen>
     );
   }
   const dm = sp.dm && UUID.test(sp.dm) ? sp.dm : null;
@@ -82,7 +83,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   if (!data) notFound();
   if (dm) {
     return (
-      <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
         <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
         <CommHubExtras>
         <ChatPane
@@ -100,11 +101,11 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
         />
         </CommHubExtras>
         </ClientCallExtensions>
-      </div>
+      </ChatScreen>
     );
   }
   return (
-    <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+    <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
       <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
       <CommHubExtras>
       <ChatPane
@@ -125,7 +126,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
       />
       </CommHubExtras>
       </ClientCallExtensions>
-    </div>
+    </ChatScreen>
   );
 }
 

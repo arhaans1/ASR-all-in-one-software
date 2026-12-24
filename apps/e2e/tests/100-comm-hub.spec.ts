@@ -57,6 +57,21 @@ test("Client Hub: topics, threads, moves the client never sees, chat files saved
   await expect(general).toHaveValue("Line one\nline two");
   await general.fill("");
 
+  // With the @ list open, Enter picks the person and sends nothing: with a mouse, and on a phone (where Enter is otherwise a new line).
+  const touchCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, storageState: await page.context().storageState() });
+  const touch = await touchCtx.newPage();
+  await touch.goto(page.url());
+  for (const p of [page, touch]) {
+    const box = p.getByRole("textbox", { name: "Message #General" });
+    await box.click();
+    await box.pressSequentially("@Car");
+    await expect(p.getByRole("listbox", { name: "Mention someone" })).toBeVisible();
+    await box.press("Enter");
+    await expect(box).toHaveValue(/^@Cara[ _]?Client $/);
+    await box.fill("");
+  }
+  await touchCtx.close();
+
   // A topic, and a file in it (saved to the client's Library under Chat Uploads / # Ads).
   await page.getByRole("button", { name: "New topic" }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Ads");

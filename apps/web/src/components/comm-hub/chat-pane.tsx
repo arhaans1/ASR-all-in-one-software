@@ -22,6 +22,7 @@ import {
   setCommMutedAction,
 } from "./actions";
 import { Composer } from "./composer";
+import { useKeepAtBottom } from "@/lib/chat-viewport";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
 import { CommPaneContext, dayKey, dayLabel, MessageBubble, MessageFiles, MessageMeta, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
@@ -182,6 +183,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     sw.startMessages?.();
     return () => sw.removeEventListener("message", onMessage);
   }, [topicId]);
+  useKeepAtBottom(list);
   // Stay at the bottom while the person is there.
   useEffect(() => {
     const el = list.current;
@@ -272,7 +274,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
         <div className="flex min-w-0 flex-1 flex-col">
           <div
             ref={list}
-            className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-3"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-3"
             onScroll={(e) => {
               const el = e.currentTarget;
               stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -561,13 +563,15 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
   run: (p: Promise<{ ok?: boolean; error?: string }>) => Promise<boolean>;
 }) {
   const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useKeepAtBottom(list);
   // A block body on purpose: scrollIntoView returns a Promise in current browsers, and React would call a returned
   // value as the effect's cleanup ("is not a function") on the next reply or when the panel closes.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [thread?.replies.length]);
   return (
-    <aside className="fixed inset-0 z-30 flex flex-col bg-surface md:static md:z-auto md:w-[22rem] md:shrink-0 md:border-l md:border-line lg:w-[26rem]" aria-label="Thread">
+    <aside className="fixed inset-x-0 top-[var(--chat-top,0px)] z-30 flex h-[var(--chat-height,100dvh)] flex-col bg-surface max-md:pt-[env(safe-area-inset-top)] md:static md:z-auto md:h-auto md:w-[22rem] md:shrink-0 md:border-l md:border-line lg:w-[26rem]" aria-label="Thread">
       <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div className="min-w-0">
           <h3 className="font-semibold text-ink">Thread</h3>
@@ -575,7 +579,7 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
         </div>
         <button type="button" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Close thread"><X className="size-4" /></button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3">
         {!thread ? (
           <p className="px-3 py-8 text-center text-sm text-muted">Loading…</p>
         ) : (

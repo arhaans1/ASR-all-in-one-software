@@ -42,6 +42,7 @@ import { Card, cn, EmptyState } from "@/components/ui";
 import { DropdownItem } from "@/components/ui/overlay";
 import { asUser, requireAgencySection } from "@/lib/session";
 import { FormDialog } from "@/components/form-dialog";
+import { ChatScreen } from "@/components/shell/chat-screen";
 import { ProjectFields } from "@/components/projects/fields";
 import { createAgencyProjectAction } from "../projects/actions";
 import { ProjectPeek } from "../projects/peek";
@@ -202,7 +203,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   }
 
   return (
-    <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+    <ChatScreen wide className="lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
       <div className={cn("flex items-center gap-2 border-b border-line px-4 py-3 sm:px-6", (opened || notesFor) && "hidden lg:flex")}>
         <MessagesSquare className="size-5 text-brand" />
         <h1 className="text-lg font-semibold text-ink">Client Hub</h1>
@@ -221,7 +222,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           </div>
         )}
       </div>
-    </div>
+    </ChatScreen>
   );
 }
 

@@ -46,6 +46,22 @@ surface, `--bubble-own-mix`: 14% in light mode, 32% in dark), everyone else's `b
 hairline. Text is `text-ink` on both; links and mentions in a bubble are `text-bubble-link`, the brand colour pulled
 towards the ink so it reads on either fill.
 
+## Chat boxes
+
+- **Enter** (`chatEnterSends` in `apps/web/src/lib/chat-enter.ts`): with a mouse, Enter sends and Shift+Enter is a new
+  line. On a phone or tablet (`pointer: coarse`, or the ASR CRM app) Enter is a new line and the Send button sends.
+  Ctrl/Cmd+Enter always sends. Every chat box uses it, with `enterKeyHint="enter"`; an open @mention list takes Enter
+  first. Conversations and the comment boxes send with Ctrl/Cmd+Enter only, everywhere.
+
+## Chat screens
+
+`ChatScreen` (`apps/web/src/components/shell/chat-screen.tsx`) wraps a chat that fills the page: Team Chat, the Client Hub
+and an open thread in Conversations. Below `lg` the app frame is locked to the visible screen (`[data-chat-screen]` in
+`globals.css`): the page never scrolls, only the message list does, and the message box stays at the bottom, also
+above the keyboard (`useChatViewport` follows `visualViewport`, because an iPhone's keyboard doesn't change `100dvh`).
+Don't add heights like `calc(100dvh - 3.5rem)` or a `min-h` on phones: the top bar is taller under a notch, and the page
+then scrolls past the message box. Mark the message box `data-chat-composer`.
+
 ## Scrollbars
 
 Every scrollbar in the app and the member portal, up-down and sideways, is 6px, rounded and on a clear track, from
