@@ -13,14 +13,14 @@
 | Android | 7 (API 24) and later, target API 36 |
 | Cost | Apple Developer Program 99 USD a year, Google Play 25 USD once; APNs and Firebase Cloud Messaging are free |
 
-**Phase 1 (this version)**: notifications as below; an incoming call shows a time-sensitive notification with a 28-second
-ring. **Phase 2**: real full-screen ringing on the lock screen (see the end).
+**Version 1.0**: notifications as below; an incoming call shows a time-sensitive notification with a 28-second ring. **Version 1.1**: calls
+ring on the lock screen like a phone call (see "Calls").
 
 ## What still has to be set up
 
 The code is complete, but these need ASR's own accounts:
 
-1. Apply migration `1510_device_push_tokens` to production before the web deploy that uses it.
+1. Apply migration `1511_native_calls` to production before the web deploy that uses it (`1510_device_push_tokens` is applied).
 2. Apple Developer and Google Play Console accounts, in the company's name.
 3. The APNs key and the Firebase project (next two sections), and their settings in Vercel.
 4. The demo account for reviewers.
@@ -125,7 +125,7 @@ committed. That logo is a 512 px picture, so the 1024 px App Store icon is sligh
 
 - **3.1.1 (in-app purchase)**: handled, see "Plans in the iPhone app".
 - **4.2 (minimum functionality)**: Apple can turn down apps that are only a website. Native push for chat and calls is this
-  app's case for being an app; say so in the review note. Phase 2's CallKit ringing makes it stronger.
+  app's case for being an app, with calls that ring through CallKit; say so in the review note.
 - **4.5.4 (push)**: an app can't require notifications. The web app's "turn on notifications" screen isn't shown in the app.
 - **4.8 (sign in with Apple)**: needed only when an app offers Google or similar sign-in. The app doesn't.
 - **5.1.1(v) (deleting accounts)**: applies to apps where people can create an account. The app has no open signup.
@@ -188,7 +188,7 @@ account is best done on a computer. White-label agencies' people can use this ap
 
 - `NativeAppBridge` (`apps/web/src/components/native-app-bridge.tsx`, in `AppShell`) asks once for permission, registers, and saves the
   token with `POST /api/push/native` each time the app opens or comes back. That handles changed tokens and puts the badge back to 0.
-- `device_push_tokens` (migration 1510): the person, `platform`, `push_provider`, `token`, `voip_token` (Phase 2), `device_id`,
+- `device_push_tokens` (migration 1510): the person, `platform`, `push_provider`, `token`, `voip_token`, `call_version` ("Calls"), `device_id`,
   `app_version`, `badge_count`, `last_seen_at`, `disabled_at`. People see and remove only their own (RLS); saving goes only through
   `app.device_push_register`. A phone belongs to whoever signed in on it last, up to 10 phones each.
 - `device_id` is a random id in an httpOnly cookie, so a phone's new token replaces its old one.
@@ -204,7 +204,7 @@ account is best done on a computer. White-label agencies' people can use this ap
 | --- | --- | --- |
 | Team Chat and client chat messages, DMs, contacts' messages in assigned conversations | Messages | default sound |
 | Messages in a topic named "Announcements"; team alerts (mentions, warnings, approvals) | Announcements | default sound |
-| Incoming calls | Calls (28 s ring) | time-sensitive, `ring.wav` |
+| Incoming calls, to phones that don't ring by themselves ("Calls") | Calls (28 s ring) | time-sensitive, `ring.wav` |
 | "Answered" / "Declined", replacing the ring | Answered and ended calls (silent) | passive, silent |
 
 - Each carries `title`, `body`, `badge`, `sound` and, as data, `url` (a path in the app), `kind`, `tag` and `topic`.
@@ -232,39 +232,92 @@ documents are untouched: those are what a business sells to its own customers. A
 
 **A new screen that sells or links to an ASR or client-account plan must check `hidePlanPurchases()`.**
 
-## Phase 2: full-screen ringing
+## Calls
 
-In place already: `voip_token` (the API and `app.device_push_register` take it), the call payload below, and one place each where native
-code starts (`AppDelegate.swift`, `MainActivity.java`).
+From version 1.1 (build 2) the app rings by itself, also on a locked phone or when it was closed: with CallKit on iPhones and with a
+self-managed `ConnectionService` and a full-screen `CallStyle` notification on Android. The call itself, its sound included, stays the web
+page's (WebRTC in the call dock, docs/COMM-HUB.md); the native side rings, takes Answer and Decline, and keeps the app going.
+
+### Which phones ring this way
+
+The page asks the app's `AsrCalls` plugin for its `version` and saves it with the token (`calls` → `device_push_tokens.call_version`,
+migration 1511). `ringsByItself()` in `push-native.ts` then needs `call_version` 1 or more and, on an iPhone, a working `voip_token`. Every other
+phone, version 1.0 included, gets the ordinary call notification above. It's a capability and not `app_version`, so a build can't be
+mistaken for one it isn't; raise `NATIVE_CALLS_VERSION` and both plugins' `version` for a change older apps can't take.
+
+### What's sent
 
 ```json
-{ "v": 1, "callId": "uuid", "callerName": "Dr Rao", "url": "/agency/<id>/chat?call=<uuid>", "expiresAt": "2026-12-24T10:01:00.000Z" }
+{ "v": 1, "callId": "uuid", "callerName": "Dr Rao", "url": "/agency/<id>/chat?call=<uuid>", "expiresAt": "2026-12-24T10:01:00.000Z", "state": "missed" }
 ```
 
-It's sent today as `call` in the APNs body and, as a JSON string, in the FCM data (`NativeCallPayload`).
+`state` (`answered`, `declined`, `missed`, `cancelled`) is there only when the ringing should stop.
 
-**iPhone (PushKit + CallKit)**
+| | iPhone | Android |
+| --- | --- | --- |
+| It rings | One PushKit push to `voip_token`: `apns-push-type: voip`, topic `com.asrmediapro.crm.voip`, `apns-expiration: 0`, body `{ "call": … }`. If Apple refuses it, the ordinary notification | One data-only, high-priority FCM message, `kind: call`, 60 s to live |
+| It stopped | A PushKit push with `state`, to the phones that rang | `kind: call-ended` or `missed-call` |
+| It was missed | An ordinary "Missed call" notification too | The app shows it itself |
 
-1. Add the "Voice over IP" and "Audio" background modes, and a small Capacitor plugin in `ios/App/App`.
-2. At launch, a `PKPushRegistry` for `.voIP` gives a token; the web page sends it as `voipToken` with the ordinary one.
-3. Server: return `voip_token` from `app.push_targets`, and send calls to it with `apns-push-type: voip`, topic
-   `com.asrmediapro.crm.voip`, `apns-expiration: 0`, body `{ "call": … }`, instead of the alert. The same APNs key works. Record a gone VoIP
-   token apart from the ordinary one.
-4. `didReceiveIncomingPush` must call `CXProvider.reportNewIncomingCall` **every time**, even for a call that has ended (report, then end
-   it): iOS stops the app and then its VoIP pushes otherwise.
-5. Answer opens `url` in the web view, where the call dock answers it; End calls `POST /api/comm-calls/<id>/decline`. When the call stops
-   ringing, end it with `reportCall(with:endedAt:reason:)`.
-6. **Try this first**: the call's audio is WebRTC inside the web view, and CallKit wants to own the audio session. Answering from a locked
-   phone may not start the web view's microphone. If so, the call itself has to move to native WebRTC, which is much more work.
+- Phones that ring by themselves are told once, not every 28 seconds.
+- `app.native_voip_sent` records what Apple says about `voip_token` in `voip_failures` and `voip_disabled_at`, apart from the ordinary token: a dead
+  PushKit token means ordinary call notifications, not a silent phone. Sending it again turns it on again.
+- The phone that answered or declined isn't told to stop (`app.device_call_done`, by its device cookie): iOS would show the call for a moment.
+- If the "stopped" push never comes, the phone stops by itself after 60 seconds.
 
-**Android (ConnectionService)**
+### Answer, Decline and the page
 
-1. Send calls as a data-only, high-priority FCM message (no `notification`), so the app's own code runs even when it's closed.
-2. A `FirebaseMessagingService` that handles `kind = call` and passes everything else to Capacitor's. Android allows only one, so it
-   extends Capacitor's `MessagingService` and replaces it in the manifest.
-3. Report the call to Telecom with a self-managed `ConnectionService` (or Jetpack's `core-telecom`), and show a
-   `NotificationCompat.CallStyle` notification with a full-screen intent. Needs `MANAGE_OWN_CALLS`, `USE_FULL_SCREEN_INTENT` (declared in Play
-   Console as a calling app) and a `phoneCall` / `microphone` foreground service while on the call.
-4. Answer and decline as on the iPhone; a later `kind = call-ended` or `missed-call` message stops the ringing.
+`apps/web/src/lib/native-calls.ts` is the page's side; `CallsPlugin.swift` and `CallsPlugin.java` are the same plugin, so keep them in step.
 
-Choose the new way by `app_version`, so phones with the Phase 1 app keep getting the ordinary notification.
+- **Answer** sends `answered` with `url` to the page (kept until the page is there): the call dock answers in place, or the link opens. If no page
+  takes the call within 45 seconds, it ends.
+- **Decline** calls `POST /api/comm-calls/<id>/decline` natively with the web view's cookies, so it works with no page. Cookies the server sets are put
+  back in the web view: the session may have been renewed.
+- The page says `active`, `connected` and `ended`; the phone says `ended` and `muted`. While the phone rings the page shows the call without its own ring.
+  The call screen gets a **Speaker** button, as phone calls start on the earpiece.
+- Only incoming calls use the phone's call screen. Calls started in the app run in the page, as before.
+
+**iPhone** (`CallCenter.swift`): starts first thing in `AppDelegate`. Every VoIP push is reported with `reportNewIncomingCall`, also one that says a call is
+over, which then ends at once; otherwise iOS stops the app and later its VoIP pushes. The page (`AppWeb`, one web view for the whole app) starts loading while it
+rings, even with no window. On Answer the audio session is prepared and CallKit turns it on; the page starts its sound again then.
+
+**Android** (`CallCenter.java`): `CallMessagingService` extends Capacitor's service and replaces it in the manifest; everything but calls goes on to it. Answer on a locked
+phone asks for the phone's lock before the app opens, so nobody sees the CRM by picking up. While on the call a `phoneCall` + `microphone` foreground service keeps it
+going. On Android 14 and later the person may have to allow full-screen calls: Your account → Notifications shows a button when they haven't, and until
+then the call is a banner that rings.
+
+### Releasing version 1.1
+
+1. Apply migration `1511_native_calls` to production **before** the web deploy. It only adds; the deploy before it keeps working.
+2. Deploy the web app. Nothing changes for phones with version 1.0.
+3. **Xcode**: open the project and check Signing & Capabilities → Background Modes shows **Voice over IP** and **Audio, AirPlay, and Picture in Picture**
+   (`Info.plist` has them). Push Notifications stays. The App ID needs nothing new, and the same APNs key sends VoIP pushes: no VoIP certificate.
+4. **App Store Connect**, in the review note: "Voice over IP: the app receives voice calls between a business and its agency, shown with CallKit. Audio: the
+   call goes on while the phone is locked." CallKit isn't allowed in mainland China: leave China out under Pricing and Availability.
+5. **Play Console** → App content:
+   - *Full-screen intent*: yes, the app's core function is **making and receiving calls**. Without this Google takes the permission away on Android 14+.
+   - *Foreground service permissions*: **Phone call** (keeps an in-app voice call going) and **Microphone** (the person's voice while they use another app).
+     Each asks for a short video: ring, answer, go to the home screen, keep talking, hang up from the notification.
+   - Data safety doesn't change: calls aren't recorded.
+6. TestFlight and Play closed testing first, with the checks below on real phones.
+
+`.github/workflows/mobile.yml` builds both apps, unsigned, on pull requests that change `apps/mobile`. It can't try a call.
+
+### Check on real phones
+
+**First, on an iPhone: lock it, call it, answer from the lock screen without unlocking, and talk.** The sound is WebRTC inside the web view, and iOS may not give an unseen
+web view the microphone. The page then asks again once it's on screen, so unlocking and opening the app (its button on the call screen) should connect the call, if the
+caller is still waiting. If that isn't good enough, the call itself has to move to native WebRTC, which is much more work.
+
+Then on both, with the caller on a computer:
+
+- Locked, unlocked, app open, app in the background, app swiped away: it rings with the caller's name, once, and one sound at a time.
+- Answer in each of those; both sides hear each other. Lock the phone during the call: it goes on.
+- Decline: the caller is told at once, and the phone doesn't ring again for a moment.
+- The caller gives up: the ringing stops within about 3 seconds and "Missed call" shows. Tap it: the chat opens.
+- Answer in a browser while the phone rings: the phone stops.
+- Hang up from each side, also from the phone's call screen and the Android notification. Mute from both screens (iPhone). Speaker, a Bluetooth headset.
+- An ordinary phone call comes in during the call, and the other way around.
+- Signed out: it doesn't ring. After more than an hour closed: Decline still works and the person is still signed in.
+- Android 14+: turn full-screen off in the phone's settings: the call shows as a banner, and the button is there in Your account → Notifications.
+- A phone still on version 1.0: the ordinary notification with the 28-second ring.

@@ -39,7 +39,7 @@ import {
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
 import { hasPgCode, UserFacingError } from "./errors";
 import { deliverPushes, pushEnabled, pushIconsVia, type PushMessage, type PushTarget, type PushTransports } from "./push";
-import type { NativeCallPayload } from "./push-native";
+import type { NativeCallEnd, NativeCallPayload } from "./push-native";
 
 export * from "./comm-calls-client";
 
@@ -431,21 +431,22 @@ type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 export const CALL_PUSH_REPEAT_MS = 2000;
 
 /**
- * Phones with the app ring by themselves: their notification plays a ring of about 28 seconds, so theirs goes out
- * again only once that's over, not every 2 seconds (each one would start the ring again).
+ * A phone with the app plays its notification's ring for about 28 seconds, so that goes out again only once it's over,
+ * not every 2 seconds (each one would start the ring again). An app that rings by itself (CallKit, ConnectionService)
+ * is told once, and once more when it should stop.
  */
 export const NATIVE_CALL_REPEAT_MS = 28_000;
 const phones = (subs: PushTarget[] | null) => (subs ?? []).filter((s) => "native" in s);
 const browsers = (subs: PushTarget[] | null) => (subs ?? []).filter((s) => !("native" in s));
 
 /** Sends one message to each device and records which ones worked (and which are gone). Returns how many worked. */
-async function deliver(run: Run, subs: PushTarget[] | null, message: PushMessage, push: { ttl: number; urgency?: "high" | "normal" }, opts: PushTransports): Promise<number> {
+async function deliver(run: Run, subs: PushTarget[] | null, message: PushMessage, push: { ttl: number; urgency?: "high" | "normal" }, opts: PushTransports & { rung?: Set<string> }): Promise<number> {
   return (await deliverPushes(run, [{ subs, message, ...push }], opts)).sent;
 }
 
 /** A call's details for the phone app (NativeCallPayload), from what its push says. */
-export function nativeCallPayload(row: { tag: string; title: string; link: string }, ringLeftMs: number, now = Date.now()): NativeCallPayload {
-  return { v: 1, callId: row.tag.replace(/^call-/, ""), callerName: row.title.replace(CALLING, ""), url: row.link, expiresAt: new Date(now + Math.max(0, ringLeftMs)).toISOString() };
+export function nativeCallPayload(row: { tag: string; title: string; link: string }, ringLeftMs: number, now = Date.now(), state?: NativeCallEnd): NativeCallPayload {
+  return { v: 1, callId: row.tag.replace(/^call-/, ""), callerName: row.title.replace(CALLING, ""), url: row.link, expiresAt: new Date(now + Math.max(0, ringLeftMs)).toISOString(), ...(state ? { state } : {}) };
 }
 const CALLING = / is calling( you back)?$/;
 
@@ -468,6 +469,7 @@ export async function sendCallAlert(
     // The agency's own icon, looked up once for the whole ring (the links stay on the same screens).
     const iconOf = rows.length ? await pushIconsVia(run, rows.map((r) => r.link)) : () => null;
     let sent = 0;
+    const rung = new Set<string>();
     for (const r of rows) {
       // A ring only matters for a minute; it goes out at once.
       sent += await deliver(
@@ -475,10 +477,10 @@ export async function sendCallAlert(
         r.subs,
         { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null, icon: iconOf(r.link), call: kind === "call" ? nativeCallPayload(r, CALL_RING_TIMEOUT_MS) : null },
         kind === "call" ? { ttl: 60, urgency: "high" } : { ttl: 86_400 },
-        opts,
+        { ...opts, rung },
       );
     }
-    if (kind === "call" && rows.length) sent += await ringAgain(run, id, { ...opts, icon: iconOf(rows[0]!.link) });
+    if (kind === "call" && rows.length) sent += await ringAgain(run, id, { ...opts, icon: iconOf(rows[0]!.link), rung });
     return { sent };
   } catch (error) {
     console.error("call push failed", error instanceof Error ? error.message : "error");
@@ -486,7 +488,7 @@ export async function sendCallAlert(
   }
 }
 
-async function ringAgain(run: Run, id: string, opts: PushTransports & { sleep?: (ms: number) => Promise<void>; icon?: string | null }): Promise<number> {
+async function ringAgain(run: Run, id: string, opts: PushTransports & { sleep?: (ms: number) => Promise<void>; icon?: string | null; rung: Set<string> }): Promise<number> {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let sent = 0;
   let nativeRings = 1;
@@ -500,14 +502,15 @@ async function ringAgain(run: Run, id: string, opts: PushTransports & { sleep?: 
         const again = r.age_ms >= nativeRings * NATIVE_CALL_REPEAT_MS;
         if (again) nativeRings++;
         const message: PushMessage = { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: "call", icon: opts.icon, call: nativeCallPayload(r, CALL_RING_TIMEOUT_MS - r.age_ms) };
-        sent += await deliver(run, [...browsers(r.subs), ...(again ? phones(r.subs) : [])], message, { ttl: 30, urgency: "high" }, opts);
+        sent += await deliver(run, [...browsers(r.subs), ...(again ? phones(r.subs).filter((p) => !opts.rung.has(p.id)) : [])], message, { ttl: 30, urgency: "high" }, opts);
       }
       continue;
     }
     const missed = r.status === "missed" || r.status === "cancelled";
+    const call = nativeCallPayload(r, 0, Date.now(), r.status === "missed" || r.status === "cancelled" || r.status === "declined" ? r.status : "answered");
     const message: PushMessage = missed
-      ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call", icon: opts.icon }
-      : { title: r.title.replace(CALLING, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon };
+      ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call", icon: opts.icon, call }
+      : { title: r.title.replace(CALLING, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon, call };
     sent += await deliver(run, r.subs, message, missed ? { ttl: 86_400 } : { ttl: 60, urgency: "high" }, opts);
     return sent;
   }

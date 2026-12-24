@@ -32,6 +32,10 @@ import {
   sendTestPush,
   startCall,
   unregisterNativeDevice,
+  markNativeCallDone,
+  ringsByItself,
+  voipRequest,
+  fcmCallRequest,
   type ApnsTransport,
   type NativeTarget,
 } from "../src";
@@ -104,6 +108,21 @@ describe("what a phone is sent", () => {
     // "Answered" replaces the ring without a sound.
     expect(apnsRequest(ios, { ...ring, kind: "call-ended" }, "x").body.aps).not.toHaveProperty("sound");
     expect(fcmRequest(android, { ...ring, kind: "call-ended" }).message.android.notification.channel_id).toBe("quiet");
+  });
+
+  it("a call to an app that rings by itself: PushKit on iPhones, a data-only message on Android", () => {
+    expect(voipRequest(call, "com.asrmediapro.crm")).toEqual({
+      headers: { "apns-topic": "com.asrmediapro.crm.voip", "apns-push-type": "voip", "apns-priority": "10", "apns-expiration": "0" },
+      body: { call },
+    });
+    const f = fcmCallRequest(android, { title: "Dr Rao is calling", body: "Tap to answer", link: call.url, tag: "call-c1", kind: "call", call }, { ttl: 60 }).message;
+    expect(f).not.toHaveProperty("notification");
+    expect(f.android).toEqual({ priority: "HIGH", ttl: "60s" });
+    expect(f.data).toMatchObject({ kind: "call", url: call.url, tag: "call-c1" });
+    expect(JSON.parse(f.data.call)).toEqual(call);
+    // Version 1.0 of the app, and an iPhone whose PushKit token isn't there or stopped working, get the notification.
+    expect([ios, android, { ...ios, calls: 1 }, { ...ios, calls: 0, voip_token: "ab" }].map(ringsByItself)).toEqual([false, false, false, false]);
+    expect([{ ...ios, calls: 1, voip_token: "ab" }, { ...android, calls: 1 }].map(ringsByItself)).toEqual([true, true]);
   });
 
   it("a tap can only open a page of the app", () => {
@@ -282,20 +301,81 @@ describe("phones in the database", () => {
     expect(google.find((m) => m.token === androidToken("c") && m.notification.body.includes("Office closed"))).toMatchObject({ data: { kind: "announcement" }, android: { notification: { channel_id: "announcements" } } });
   });
 
-  it("an incoming call rings the phone once with its payload, then says it was missed", async () => {
-    await t.admin.execute(sql`insert into projects (agency_id, sub_account_id, name, operator_id) values (${agencyId}, ${subAccountId}, 'Launch', ${priya})`);
-    await as(priya, (tx) => saveCallSettings(tx, { agencyId, userId: priya, enabled: true, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "23:59", timezone: "Asia/Kolkata" }));
-    await iphone(priya, "d");
+  /** A client calls Priya; `step` runs before each look at whether it still rings (every 2 s in real life). */
+  const ringPriya = async (step: (n: number, callId: string) => Promise<void>) => {
+    if (!(await t.admin.execute(sql`select 1 from projects where operator_id = ${priya}`)).length) {
+      await t.admin.execute(sql`insert into projects (agency_id, sub_account_id, name, operator_id) values (${agencyId}, ${subAccountId}, 'Launch', ${priya})`);
+      await as(priya, (tx) => saveCallSettings(tx, { agencyId, userId: priya, enabled: true, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "23:59", timezone: "Asia/Kolkata" }));
+    }
+    // Calls can't follow each other within seconds: the ones before were a while ago.
+    await t.admin.execute(sql`update comm_calls set created_at = created_at - interval '1 hour', ended_at = coalesce(ended_at, now()) - interval '1 hour'`);
     const r = await as(client, (tx) => startCall(tx, subAccountId, "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"));
     if (!r.ok) throw new Error(r.message);
-    let sleeps = 0;
-    const sleep = async () => {
-      if (++sleeps === 3) await t.admin.execute(sql`update comm_calls set status = 'cancelled', ended_at = now() where id = ${r.id}`);
-    };
-    await sendCallAlert(run, "call", r.id, { ...opts, sleep });
-    expect(apple.map((s) => s.body.kind)).toEqual(["call", "missed-call"]);
-    expect(apple[0]!.body).toMatchObject({ aps: { sound: "ring.wav", badge: 0 }, call: { v: 1, callId: r.id, callerName: expect.any(String), url: expect.stringContaining(`call=${r.id}`), expiresAt: expect.any(String) } });
+    let n = 0;
+    await sendCallAlert(run, "call", r.id, { ...opts, sleep: () => step(++n, r.id) });
+    return r.id;
+  };
+  const end = (id: string, status: string) => t.admin.execute(sql`update comm_calls set status = ${status}, ended_at = now() where id = ${id}`);
+  const ringing = (userId: string, c: string, voip: string) =>
+    as(userId, (tx) => registerNativeDevice(tx, { platform: "ios", token: iosToken(c), deviceId: `iphone-${c}`, appVersion: "1.1 (2)", voipToken: iosToken(voip), callVersion: 1 }));
+  const kinds = () => apple.map((s) => `${s.headers["apns-push-type"]} ${s.body.kind ?? s.body.call?.state ?? "ring"}`);
+
+  it("an incoming call rings a version 1.0 phone once with its payload, then says it was missed", async () => {
+    await iphone(priya, "d");
+    const id = await ringPriya(async (n, call) => void (n === 3 && (await end(call, "cancelled"))));
+    expect(kinds()).toEqual(["alert call", "alert missed-call"]);
+    expect(apple[0]!.body).toMatchObject({ aps: { sound: "ring.wav", badge: 0 }, call: { v: 1, callId: id, callerName: expect.any(String), url: expect.stringContaining(`call=${id}`), expiresAt: expect.any(String) } });
     expect(new Set(apple.map((s) => s.headers["apns-collapse-id"])).size).toBe(1);
+  });
+
+  it("apps that ring by themselves are told once, and told when it stops; a missed call is an ordinary notification too", async () => {
+    await ringing(priya, "d", "e");
+    await as(priya, (tx) => registerNativeDevice(tx, { platform: "android", token: androidToken("f"), deviceId: "pixel", appVersion: "1.1 (2)", callVersion: 1 }));
+    const id = await ringPriya(async (n, call) => {
+      // Half a minute in: a 1.0 phone would get the notification again.
+      if (n === 1) await t.admin.execute(sql`update comm_calls set created_at = now() - interval '30 seconds' where id = ${call}`);
+      if (n === 3) await end(call, "missed");
+    });
+    expect(kinds()).toEqual(["voip ring", "voip missed", "alert missed-call"]);
+    expect(apple.map((s) => s.path)).toEqual([iosToken("e"), iosToken("e"), iosToken("d")].map((x) => `/3/device/${x}`));
+    expect(apple[0]!.headers).toMatchObject({ "apns-topic": "com.asrmediapro.crm.voip", "apns-expiration": "0" });
+    expect(apple[0]!.body).toEqual({ call: { v: 1, callId: id, callerName: expect.any(String), url: expect.stringContaining(`call=${id}`), expiresAt: expect.any(String) } });
+    expect(google.map((m) => [m.data.kind, "notification" in m])).toEqual([["call", false], ["missed-call", false]]);
+    expect(JSON.parse(google[1]!.data.call!)).toMatchObject({ callId: id, state: "missed" });
+    expect(await row(iosToken("d"))).toMatchObject({ badgeCount: 1, failures: 0, voipFailures: 0 });
+  });
+
+  it("answered or declined: the person's other phones stop, the one that did it isn't told", async () => {
+    await ringing(priya, "d", "e");
+    await ringing(priya, "1", "2");
+    await ringPriya(async (_, call) => {
+      await as(priya, (tx) => markNativeCallDone(tx, "iphone-d", call));
+      await end(call, "declined");
+    });
+    expect(apple.slice(0, 2).map((s) => s.headers["apns-push-type"])).toEqual(["voip", "voip"]);
+    expect(apple.slice(2).map((s) => [s.path, s.body.call?.state])).toEqual([[`/3/device/${iosToken("2")}`, "declined"]]);
+  });
+
+  it("a PushKit token Apple calls gone is turned off by itself: the call and the phone's other notifications still arrive", async () => {
+    await ringing(priya, "d", "e");
+    appleAnswer = (_, path) => (path.endsWith(iosToken("e")) ? { status: 410, reason: "Unregistered" } : { status: 200, reason: "" });
+    await ringPriya(async (_, call) => void (await end(call, "accepted")));
+    expect(kinds()).toEqual(["voip ring", "alert call", "alert call-ended"]);
+    expect(await row(iosToken("d"))).toMatchObject({ disabledAt: null, failures: 0, voipDisabledAt: expect.any(Date) });
+    // The next call doesn't try it; the phone sending a token again turns it on again.
+    apple.length = 0;
+    await ringPriya(async (_, call) => void (await end(call, "accepted")));
+    expect(kinds()).toEqual(["alert call", "alert call-ended"]);
+    await ringing(priya, "d", "3");
+    expect(await row(iosToken("d"))).toMatchObject({ voipToken: iosToken("3"), voipDisabledAt: null, voipFailures: 0 });
+    // An answer about the old token leaves the new one alone, and a page that doesn't know the token keeps it.
+    const phone = (await row(iosToken("d")))!.id;
+    await run((tx) => tx.execute(sql`select app.native_voip_sent(${phone}::uuid, ${iosToken("e")}, false, true)`));
+    await as(priya, (tx) => registerNativeDevice(tx, { platform: "ios", token: iosToken("d"), deviceId: "iphone-d", callVersion: 1 }));
+    expect(await row(iosToken("d"))).toMatchObject({ voipToken: iosToken("3"), voipDisabledAt: null });
+    // Someone else signs in on the phone, with version 1.0: nothing of the calls stays.
+    await iphone(sam, "d", "iphone-d");
+    expect(await row(iosToken("d"))).toMatchObject({ userId: sam, voipToken: null, callVersion: 0 });
   });
 
   it("without Apple's or Google's keys nothing is sent to that phone, and nothing fails", async () => {

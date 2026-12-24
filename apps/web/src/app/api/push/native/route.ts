@@ -12,9 +12,11 @@ const YEAR = 365 * 86_400;
 const noStore = { "cache-control": "no-store" };
 
 // APNs tokens are hex, FCM's are longer; app.device_push_register checks them again.
+// `calls`: the app rings for calls by itself, and how (NATIVE_CALLS_VERSION); older apps don't send it.
+const both = { appVersion: z.string().max(40).nullish(), calls: z.number().int().min(0).max(99).nullish() };
 const input = z.discriminatedUnion("platform", [
-  z.object({ platform: z.literal("ios"), token: z.string().regex(/^[0-9a-f]{64,400}$/i), voipToken: z.string().regex(/^[0-9a-f]{64,400}$/i).nullish(), appVersion: z.string().max(40).nullish() }),
-  z.object({ platform: z.literal("android"), token: z.string().regex(/^[A-Za-z0-9_:.-]{32,2000}$/), appVersion: z.string().max(40).nullish() }),
+  z.object({ platform: z.literal("ios"), token: z.string().regex(/^[0-9a-f]{64,400}$/i), voipToken: z.string().regex(/^[0-9a-f]{64,400}$/i).nullish(), ...both }),
+  z.object({ platform: z.literal("android"), token: z.string().regex(/^[A-Za-z0-9_:.-]{32,2000}$/), ...both }),
 ]);
 
 /** Requests from the app's own pages only (the session cookie alone isn't enough). */
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
   const known = jar.get(NATIVE_DEVICE_COOKIE)?.value;
   const deviceId = known && UUID.test(known) ? known : randomUUID();
   const d = parsed.data;
-  await asRealUser((tx) => registerNativeDevice(tx, { platform: d.platform, token: d.token, deviceId, appVersion: d.appVersion, voipToken: d.platform === "ios" ? d.voipToken : null }));
+  await asRealUser((tx) => registerNativeDevice(tx, { platform: d.platform, token: d.token, deviceId, appVersion: d.appVersion, voipToken: d.platform === "ios" ? d.voipToken : null, callVersion: d.calls }));
   jar.set(NATIVE_DEVICE_COOKIE, deviceId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: YEAR });
   return Response.json({ ok: true }, { headers: noStore });
 }

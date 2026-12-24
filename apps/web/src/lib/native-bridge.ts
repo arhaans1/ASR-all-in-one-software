@@ -10,7 +10,28 @@ type Listen = (event: string, cb: (data: never) => void) => Handle | Promise<Han
 export type NativePermission = "granted" | "denied" | "prompt" | "prompt-with-rationale";
 export type NativePush = { title?: string; body?: string; data?: Record<string, unknown> };
 
+export type NativeCallInfo = {
+  /** NATIVE_CALLS_VERSION in packages/core/src/push-native.ts. */
+  version: number;
+  voipToken?: string | null;
+  /** The call ringing or on in the phone's own call screen. */
+  callId?: string | null;
+  /** Android 14 and later: whether a call may fill the lock screen. */
+  fullScreen?: boolean;
+};
+/** The app's own calls plugin (native-calls.ts); missing in version 1.0 of the app. */
+export type NativeCallsPlugin = {
+  addListener: Listen;
+  info: () => Promise<NativeCallInfo>;
+  update: (o: { callId: string; state: "active" | "connected" | "ended" }) => Promise<void>;
+  idle: () => Promise<void>;
+  setMuted: (o: { callId: string; muted: boolean }) => Promise<void>;
+  setSpeaker: (o: { on: boolean }) => Promise<void>;
+  openFullScreenSettings?: () => Promise<void>;
+};
+
 type Plugins = {
+  AsrCalls?: NativeCallsPlugin;
   PushNotifications?: {
     addListener: Listen;
     checkPermissions: () => Promise<{ receive: NativePermission }>;
@@ -50,10 +71,13 @@ export const nativePushOff = {
 let saving: Promise<unknown> | null = null;
 let leaving = false;
 
-/** Sends this phone's push token to the server; the session cookie says whose it is. Not once signing out has begun. */
-export async function saveNativeToken(platform: NativePlatform, token: string, appVersion: string | null, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+/**
+ * Sends this phone's push token to the server; the session cookie says whose it is. `calls`: the app rings for calls by
+ * itself (without it the phone gets ordinary call notifications). Not once signing out has begun.
+ */
+export async function saveNativeToken(platform: NativePlatform, token: string, appVersion: string | null, calls: NativeCallInfo | null = null, fetchImpl: typeof fetch = fetch): Promise<boolean> {
   if (leaving) return false;
-  const request = fetchImpl("/api/push/native", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platform, token, appVersion }) });
+  const request = fetchImpl("/api/push/native", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platform, token, appVersion, ...(calls ? { calls: calls.version, ...(platform === "ios" ? { voipToken: calls.voipToken ?? null } : {}) } : {}) }) });
   saving = request;
   try {
     const res = await request;

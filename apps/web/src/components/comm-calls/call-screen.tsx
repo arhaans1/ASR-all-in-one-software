@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, X } from "lucide-react";
+import { ChevronDown, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, Volume2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
@@ -78,6 +78,9 @@ export function CallScreen(props: {
   onDeclineWithMessage: (text: string) => void;
   onHangUp: () => void;
   onToggleMute: () => void;
+  /** Loudspeaker on or off, in the phone app; null where the page can't switch it. */
+  speaker: boolean | null;
+  onToggleSpeaker: () => void;
 }) {
   const { phase, name, subtitle, minimised } = props;
   const [replying, setReplying] = useState(false);
@@ -238,6 +241,11 @@ export function CallScreen(props: {
               <RoundButton label={phase === "outgoing" || phase === "preparing" ? "Cancel" : "Hang up"} tone="end" big onClick={props.onHangUp}>
                 <PhoneOff className="size-7" />
               </RoundButton>
+              {onCall && props.speaker !== null ? (
+                <RoundButton label="Speaker" tone="plain" pressed={props.speaker} onClick={props.onToggleSpeaker}>
+                  <Volume2 className="size-6" />
+                </RoundButton>
+              ) : null}
             </div>
           </div>
         )}

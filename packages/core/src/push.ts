@@ -142,17 +142,19 @@ export type PushJob = { subs: PushTarget[] | null; message: PushMessage; ttl?: n
 /**
  * Sends each job to all its devices, browsers and phones alike, and records what each one answered (app.push_sent,
  * app.native_push_sent), so the ones that are gone aren't tried again. `run` is withService. A side whose keys aren't
- * set up is skipped. Every push the app sends goes through here.
+ * set up is skipped. Every push the app sends goes through here. `rung` gathers the phones now ringing by themselves for
+ * a call; pass the same set with the push that ends it.
  */
 export async function deliverPushes(
   run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
   jobs: PushJob[],
-  opts: PushTransports & { deadline?: number } = {},
+  opts: PushTransports & { deadline?: number; rung?: Set<string> } = {},
 ): Promise<{ sent: number; removed: number }> {
   const web = !!pushPublicKey();
   const native = nativeSender(opts);
   const webOutcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
   const nativeOutcomes: { id: string; ok: boolean; gone: boolean; counts: boolean }[] = [];
+  const voipOutcomes: { id: string; token: string; ok: boolean; gone: boolean }[] = [];
   // What each phone's badge went up by in this batch.
   const badges = new Map<string, number>();
   const gone = new Set<string>();
@@ -166,8 +168,11 @@ export async function deliverPushes(
             // A ring isn't something unread; the missed call after it is.
             const counts = message.kind !== "call" && message.kind !== "call-ended";
             const added = badges.get(s.id) ?? 0;
-            const r = await native.send({ ...s, badge: s.badge + added }, message, { ttl, counts });
+            const r = await native.send({ ...s, badge: s.badge + added }, message, { ttl, counts, rung: opts.rung });
             if (!r) return;
+            if (r.rang) opts.rung?.add(s.id);
+            if (r.voip) voipOutcomes.push({ id: s.id, token: s.voip_token!, ...r.voip });
+            if (r.alerted === false) return;
             if (r.ok && counts) badges.set(s.id, added + 1);
             if (r.gone) gone.add(s.id);
             nativeOutcomes.push({ id: s.id, ok: r.ok, gone: r.gone, counts });
@@ -184,13 +189,16 @@ export async function deliverPushes(
   } finally {
     native.close();
   }
-  if (webOutcomes.length || nativeOutcomes.length) {
+  if (webOutcomes.length || nativeOutcomes.length || voipOutcomes.length) {
     await run(async (tx) => {
       for (const o of webOutcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
       for (const o of nativeOutcomes) await tx.execute(sql`select app.native_push_sent(${o.id}::uuid, ${o.ok}, ${o.gone}, ${o.counts})`);
+      for (const o of voipOutcomes) await tx.execute(sql`select app.native_voip_sent(${o.id}::uuid, ${o.token}, ${o.ok}, ${o.gone})`);
     });
   }
-  const all = [...webOutcomes, ...nativeOutcomes];
+  // A phone that got both (a missed call) counts once.
+  const alerted = new Set(nativeOutcomes.map((o) => o.id));
+  const all = [...webOutcomes, ...nativeOutcomes, ...voipOutcomes.filter((o) => !alerted.has(o.id)).map((o) => ({ ok: o.ok, gone: false }))];
   return { sent: all.filter((o) => o.ok).length, removed: all.filter((o) => o.gone).length };
 }
 
@@ -231,12 +239,17 @@ export async function removePushDevice(tx: UserTx, by: { id: string } | { endpoi
  */
 export async function registerNativeDevice(
   tx: UserTx,
-  input: { platform: NativePlatform; token: string; deviceId?: string | null; appVersion?: string | null; voipToken?: string | null },
+  input: { platform: NativePlatform; token: string; deviceId?: string | null; appVersion?: string | null; voipToken?: string | null; /** NATIVE_CALLS_VERSION the app has; 0 for one that shows ordinary notifications. */ callVersion?: number | null },
 ): Promise<string> {
   const [row] = await tx.execute<{ id: string }>(
-    sql`select app.device_push_register(${input.platform}, ${input.token}, ${input.deviceId ?? null}, ${input.appVersion ?? null}, ${input.voipToken ?? null}) as id`,
+    sql`select app.device_push_register(${input.platform}, ${input.token}, ${input.deviceId ?? null}, ${input.appVersion ?? null}, ${input.voipToken ?? null}, ${input.callVersion ?? 0}::int) as id`,
   );
   return row!.id;
+}
+
+/** This phone answered or declined the call itself: the push that stops the ringing leaves it out. */
+export async function markNativeCallDone(tx: UserTx, deviceId: string, callId: string): Promise<void> {
+  await tx.execute(sql`select app.device_call_done(${deviceId}, ${callId}::uuid)`);
 }
 
 /** Stops push to this install of the app for the signed-in person (signing out, or turning it off). */

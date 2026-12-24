@@ -26,6 +26,7 @@ import {
   startCallAction,
 } from "./actions";
 import { OPEN_EVENT } from "@/lib/native-bridge";
+import { callMicrophone, nativeCall, nativeCallInfo, nativeCalls, onNativeCall } from "@/lib/native-calls";
 import { CallScreen } from "./call-screen";
 
 /**
@@ -38,6 +39,9 @@ import { CallScreen } from "./call-screen";
  * (TURN relays often are) follow as ICE candidates (trickle ICE). A connection that drops (Wi-Fi to mobile data, a
  * tunnel) shows "Reconnecting…" while the caller restarts ICE, for up to 10 s. A tapped notification is handed to this
  * page by the service worker instead of reloading it, so a call that's on stays on.
+ *
+ * In the phone app the phone itself rings (CallKit, ConnectionService; native-calls.ts): this page then stays quiet,
+ * takes the call answered there, and tells the phone's call screen how the call is going.
  */
 
 type Phase = "idle" | "preparing" | "outgoing" | "incoming" | "connecting" | "connected" | "reconnecting";
@@ -258,6 +262,9 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const [since, setSince] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [minimised, setMinimised] = useState(false);
+  const [speaker, setSpeaker] = useState(false);
+  /** The call the phone's own call screen has (the phone app only). */
+  const [onPhone, setOnPhone] = useState<string | null>(null);
   const [, tick] = useState(0);
   const pc = useRef<RTCPeerConnection | null>(null);
   const local = useRef<MediaStream | null>(null);
@@ -315,7 +322,10 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     local.current?.getTracks().forEach((t) => t.stop());
     local.current = null;
     if (remote.current) remote.current.srcObject = null;
-    if (callId.current) ignored.current.add(callId.current);
+    if (callId.current) {
+      ignored.current.add(callId.current);
+      nativeCall.update(callId.current, "ended");
+    }
     callId.current = null;
     role.current = null;
     fallback.current = null;
@@ -331,6 +341,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     setMuted(false);
     setSince(null);
     setMinimised(false);
+    setSpeaker(false);
     go("idle");
     setNotice(message);
   }, []);
@@ -436,7 +447,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     const servers: IceServer[] = ice.ok ? ice.data : [{ urls: "stun:stun.l.google.com:19302" }];
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      stream = await callMicrophone({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
       throw new Error("Allow the microphone to make or take calls.");
     }
@@ -621,6 +632,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       const id = callId.current;
       if (e.persisted || !id || phaseRef.current === "idle" || phaseRef.current === "incoming") return;
       void endCallAction(id, null, "page_closed");
+      nativeCall.update(id, "ended");
     };
     window.addEventListener("pagehide", leave);
     return () => window.removeEventListener("pagehide", leave);
@@ -713,14 +725,18 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   acceptRef.current = accept;
 
   /** Answers the call a tapped notification was for (the "?call=<id>" link). */
-  const openCall = async (id: string) => {
-    if (phaseRef.current === "incoming" && callId.current === id) return acceptRef.current();
-    if (phaseRef.current !== "idle") return;
+  const openCall = async (id: string): Promise<void> => {
+    if (callId.current === id) return phaseRef.current === "incoming" ? acceptRef.current() : undefined;
+    // Not taken here: the phone's call screen, if it was answered there, closes too.
+    if (phaseRef.current !== "idle") return nativeCall.update(id, "ended");
     const r = await getCallAction(id);
-    if (!r.ok || !r.data) return;
-    const c = r.data;
-    if (c.role !== "callee" || c.status !== "ringing" || !c.offer) return setNotice(c.status === "ringing" ? null : "That call has ended.");
-    if (phaseRef.current !== "idle") return;
+    if (callId.current === id) return openCallRef.current(id); // it started ringing in the page meanwhile
+    const c = r.ok ? r.data : null;
+    if (!c || c.role !== "callee" || c.status !== "ringing" || !c.offer || phaseRef.current !== "idle") {
+      nativeCall.update(id, "ended");
+      if (c && c.status !== "ringing") setNotice("That call has ended.");
+      return;
+    }
     callId.current = c.id;
     setCall(c);
     setPeer(c.direction === "to_agency" ? `${c.caller.name} · ${c.clientName}` : c.caller.name);
@@ -734,7 +750,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   useEffect(() => {
     const url = new URL(window.location.href);
     const id = url.searchParams.get("call");
-    if (!id) return;
+    if (!id) return nativeCall.idle();
     url.searchParams.delete("call");
     window.history.replaceState(window.history.state, "", url);
     void openCallRef.current(id);
@@ -812,13 +828,43 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     };
   }, [active, minimised]);
 
-  const toggleMute = () => {
-    const next = !muted;
+  const mute = (next: boolean) => {
     local.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
     setMuted(next);
   };
+  const toggleMute = () => {
+    mute(!muted);
+    if (callId.current) nativeCall.setMuted(callId.current, !muted);
+  };
 
-  useCallSound(phase === "incoming" ? "ring" : phase === "outgoing" ? "ringback" : null);
+  // The phone's own call screen, in the phone app: what the person did there, and how the call is going here.
+  const phone = useRef({ hangUp, mute });
+  phone.current = { hangUp, mute };
+  useEffect(() => {
+    if (!nativeCalls()) return;
+    const stops = [
+      onNativeCall<{ callId: string }>("ringing", (e) => setOnPhone(e.callId)),
+      onNativeCall<{ callId: string }>("ended", (e) => {
+        setOnPhone(null);
+        if (e.callId === callId.current) phone.current.hangUp();
+        else ignored.current.add(e.callId); // declined before it showed here
+      }),
+      onNativeCall<{ callId: string; muted: boolean }>("muted", (e) => e.callId === callId.current && phone.current.mute(e.muted)),
+      // The phone gave the call its sound (after answering on the lock screen): start it again if it was held back.
+      onNativeCall("audio", () => remote.current?.srcObject && void remote.current.play().catch(() => undefined)),
+    ];
+    void nativeCallInfo().then((info) => info?.callId && setOnPhone(info.callId));
+    return () => stops.forEach((stop) => stop());
+  }, []);
+  const mine = call?.role === "callee" ? call.id : null;
+  const taken = phase === "connecting" ? "active" : phase === "connected" || phase === "reconnecting" ? "connected" : null;
+  useEffect(() => {
+    if (mine && taken) nativeCall.update(mine, taken);
+  }, [mine, taken]);
+  const phoneHasIt = !!call && onPhone === call.id;
+  const phoneRings = phase === "incoming" && (phoneHasIt || (!!nativeCalls() && document.visibilityState === "hidden"));
+
+  useCallSound(phase === "incoming" && !phoneRings ? "ring" : phase === "outgoing" ? "ringback" : null);
   useWakeLock(phase === "outgoing" || phase === "connecting" || phase === "connected" || phase === "reconnecting");
   useRingTitle(phase === "incoming" ? `📞 ${peer.split(" · ")[0] || "Someone"} is calling` : null);
   const [peerName, peerSubtitle] = (() => {
@@ -855,6 +901,11 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
           onDeclineWithMessage={(text) => void declineWithMessage(text)}
           onHangUp={hangUp}
           onToggleMute={toggleMute}
+          speaker={phoneHasIt ? speaker : null}
+          onToggleSpeaker={() => {
+            nativeCall.setSpeaker(!speaker);
+            setSpeaker(!speaker);
+          }}
         />
       ) : notice ? (
         <div role="status" className="fixed right-4 bottom-4 z-50 max-w-sm rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink shadow-lg">
