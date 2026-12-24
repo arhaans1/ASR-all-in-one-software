@@ -4,6 +4,7 @@ import { popupHref, popupIdFromHref } from "@asr/core/page-popup-links";
 import { CalendarPlus, Loader2, Plus, ShoppingCart } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { LibraryLinkPicker } from "../library-link-picker";
 import { Button } from "../ui/button";
 import { Input, Label, Select } from "../ui/form";
 import { calendarPopupAction, formPopupAction } from "./actions";
@@ -71,6 +72,7 @@ export function ClickActionField({
       <div>
         {bare ? null : <Label>{label}</Label>}
         <Input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+        <LibraryLinkPicker className="mt-1.5" onLink={onChange} label="Link to a Library file" />
       </div>
     );
   }
@@ -103,7 +105,12 @@ export function ClickActionField({
         {steps.length ? <option value="step">Go to a funnel step</option> : null}
       </Select>
 
-      {mode === "link" ? <Input aria-label="Link" value={href.startsWith("#popup") ? "" : value} placeholder="https://… or /page" onChange={(e) => onChange(e.target.value)} /> : null}
+      {mode === "link" ? (
+        <>
+          <Input aria-label="Link" value={href.startsWith("#popup") ? "" : value} placeholder="https://… or /page" onChange={(e) => onChange(e.target.value)} />
+          <LibraryLinkPicker subAccountId={embeds.subAccountId} onLink={onChange} label="Link to a Library file" />
+        </>
+      ) : null}
 
       {mode === "popup" ? (
         <div className="space-y-2">

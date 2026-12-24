@@ -4,14 +4,18 @@ import {
   archiveMedia,
   createLibraryFolder,
   deleteLibraryFolder,
+  getFilePublicLink,
   getLibraryFile,
   libraryShortCode,
   moveLibraryFiles,
   opensInline,
   syncOnboardingFiles,
   renameLibraryFile,
+  replaceLibraryFile,
+  setFilePublicLink,
   updateLibraryFolder,
   UserFacingError,
+  type FilePublicLink,
   type LibraryFolder,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
@@ -100,7 +104,7 @@ export async function archiveFileAction(sub: string, id: string, archived: boole
 }
 
 /**
- * The short link of a file (docs/ONBOARDING-REVAMP.md §4 "Short links"): its code, made now as the person (row-level
+ * The short link of an image or video (docs/ONBOARDING-REVAMP.md §4 "Short links"): its code, made now as the person (row-level
  * security) if it has none. The link opens on the client's own working domain when it has one, else on the address
  * the person is on (a white-label domain gives links on that domain).
  */
@@ -111,6 +115,37 @@ export async function shortLinkAction(sub: string, id: string): Promise<DataResu
     if (!code) throw new UserFacingError("That file isn't in this Library.");
     return { code, url: `${await audienceOrigin(sub)}/f/${code}` };
   }, "libraryShortLink");
+}
+
+async function publicLinkOut(sub: string, link: FilePublicLink) {
+  return { enabled: link.enabled, url: link.path ? `${await audienceOrigin(sub)}${link.path}` : null };
+}
+
+/** A private document's public link (docs/ONBOARDING-REVAMP.md §4 "Public links"): on or off, and its address (null: never turned on). */
+export async function publicLinkAction(sub: string, id: string): Promise<DataResult<{ enabled: boolean; url: string | null }>> {
+  return runDataAction(async () => {
+    await scope(sub);
+    return publicLinkOut(sub, await asUser((tx) => getFilePublicLink(tx, sub, id)));
+  }, "libraryPublicLink");
+}
+
+export async function setPublicLinkAction(sub: string, id: string, on: boolean): Promise<DataResult<{ enabled: boolean; url: string | null }>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const link = await asUser((tx) => setFilePublicLink(tx, s, id, on === true));
+    refresh(sub);
+    return publicLinkOut(sub, link);
+  }, "setLibraryPublicLink");
+}
+
+/** A newer version of a private document (`newId`, just uploaded): the file keeps its links, the older version goes to Archived. */
+export async function replaceFileAction(sub: string, id: string, newId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scope(sub);
+    await asUser((tx) => replaceLibraryFile(tx, sub, id, newId));
+    refresh(sub);
+    return null;
+  }, "replaceLibraryFile");
 }
 
 /**

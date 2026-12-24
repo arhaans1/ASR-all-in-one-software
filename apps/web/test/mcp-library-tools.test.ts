@@ -44,6 +44,8 @@ const u = {} as Record<"owner" | "staff" | "portal" | "outsider", string>;
 let agencyId: string;
 let sub: string;
 const calls: unknown[][] = [];
+/** The client's own working domain, once it has one. */
+let links: string | null = null;
 
 const docx = zip(["[Content_Types].xml", "word/document.xml"]);
 const macro = zip(["[Content_Types].xml", "word/document.xml", "word/vbaProject.bin"]);
@@ -59,6 +61,7 @@ function setup(userId: string) {
     origin: "https://crm.example.test",
     as,
     service: as,
+    audience: async () => ({ page: links, links }),
     async account(id: string) {
       const access = await as((tx) => getSubAccountAccess(tx, userId, id));
       if (!access) throw new Error("You don't have access to that client account.");
@@ -269,5 +272,39 @@ describe("MCP Library tools: onboarding files (docs/ONBOARDING-REVAMP.md \"Files
     const moved = await owner("move_library_files")({ sub_account_id: other, file_ids: [unfiled.files[0].id], to_path: "02 Client Assets/Coach Images" });
     expect(moved).toMatchObject({ moved: 1, onboardingStepsTicked: ["upload_images"] });
     expect(await done()).toEqual(["upload_images", "upload_logo"]);
+  });
+});
+
+describe("MCP public links to documents", () => {
+  it("turns a PDF's link on and off, on the client's own domain once it has one, and keeps it for a new version", async () => {
+    const owner = setup(u.owner);
+    const added = await owner("upload_library_file")({ sub_account_id: sub, base64: Buffer.from("%PDF-1.7\nfirst").toString("base64"), name: "Offer.pdf" });
+    const file_id = added.files[0].id;
+    const at = { sub_account_id: sub, file_id };
+    expect(await owner("get_library_file_public_link")(at)).toEqual({ id: file_id, name: "Offer.pdf", publicLink: false, url: null });
+    const on = await owner("set_library_file_public_link")({ ...at, enabled: true });
+    expect(on).toMatchObject({ publicLink: true, url: expect.stringMatching(/^https:\/\/crm\.example\.test\/files\/[0-9a-f]{32}$/) });
+    links = "https://www.coach.example";
+    const own = on.url.replace("https://crm.example.test", links);
+    expect((await owner("get_library_file_public_link")(at)).url).toBe(own);
+    expect(await owner("get_library_file")(at)).toMatchObject({ publicLink: true });
+
+    // A new version from base64: the same id, name and link; the older one is archived.
+    const replaced = await owner("replace_library_file")({ ...at, base64: Buffer.from("%PDF-1.7\nsecond").toString("base64") });
+    expect(replaced).toMatchObject({ id: file_id, name: "Offer.pdf", sizeBytes: 15, publicLink: true, url: own, olderVersion: { archived: true } });
+    expect(await owner("get_library_file")({ sub_account_id: sub, file_id: replaced.olderVersion.id })).toMatchObject({ archived: true, publicLink: false });
+    // The same bytes as another file aren't taken without naming it; and one source only.
+    const other = await owner("upload_library_file")({ sub_account_id: sub, base64: Buffer.from("%PDF-1.7\nthird").toString("base64"), name: "Third.pdf" });
+    await expect(owner("replace_library_file")({ ...at, base64: Buffer.from("%PDF-1.7\nthird").toString("base64") })).rejects.toThrow("already in this Library (Third.pdf");
+    await expect(owner("replace_library_file")({ ...at, url: "https://x.example/a.pdf", new_file_id: other.files[0].id })).rejects.toThrow("Pass one of");
+    expect(await owner("replace_library_file")({ ...at, new_file_id: other.files[0].id })).toMatchObject({ id: file_id, url: own });
+
+    expect(await owner("set_library_file_public_link")({ ...at, enabled: false })).toMatchObject({ publicLink: false, url: null });
+    expect(await owner("set_library_file_public_link")({ ...at, enabled: true })).toMatchObject({ url: own });
+    links = null;
+
+    await expect(setup(u.outsider)("set_library_file_public_link")({ ...at, enabled: false })).rejects.toThrow("access");
+    const image = await owner("upload_library_file")({ sub_account_id: sub, base64: png.toString("base64"), name: "pic.png" });
+    await expect(owner("set_library_file_public_link")({ sub_account_id: sub, file_id: image.files[0].id, enabled: true })).rejects.toThrow("already have a public address");
   });
 });

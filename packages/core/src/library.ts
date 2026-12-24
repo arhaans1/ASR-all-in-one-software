@@ -6,6 +6,7 @@ import { z } from "zod";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import { blockedFileReason, isPublicMime } from "./file-types";
 import { storageLimitMessage, UserFacingError } from "./errors";
+import { withPublicLinks } from "./library-public-links";
 import { childFolders, folderTrail, isLibraryDocMime, LIBRARY_DOC_MAX_BYTES, LIBRARY_DOC_MIMES, type LibraryDocMime, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "./library-client";
 
 export * from "./library-client";
@@ -111,7 +112,7 @@ export async function listLibraryFilesPage(
     .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
     .limit(limit + 1);
   const last = rows.length > limit ? rows[limit - 1] : undefined;
-  return { files: rows.slice(0, limit).map((r) => toLibraryFile(r.row)), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
+  return { files: await withPublicLinks(tx, subAccountId, rows.slice(0, limit).map((r) => toLibraryFile(r.row))), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
 }
 
 /** Files in one folder (`null`: Unfiled), newest first, up to 1000; or the archived ones of the whole account. */
@@ -147,10 +148,10 @@ export async function pickLibraryMedia(
 ): Promise<LibraryFilesPage> {
   const limit = Math.min(Math.max(opts.limit ?? 60, 1), 200);
   const where = [eq(mediaAssets.subAccountId, subAccountId), isNull(mediaAssets.deletedAt)];
-  // A lesson's downloads: any file, picked by id, but videos with a public address (checkLessonFiles); every other kind:
-  // public media only.
+  // A lesson's downloads: any file, picked by id, but videos with a public address (checkLessonFiles); a link: any file;
+  // every other kind: public media only.
   if (opts.kind === "download") where.push(sql`not (${mediaAssets.bucket} = 'media' and ${mediaAssets.mime} like 'video/%')`);
-  else where.push(eq(mediaAssets.bucket, "media"));
+  else if (opts.kind !== "link") where.push(eq(mediaAssets.bucket, "media"));
   if (opts.kind === "image") where.push(sql`${mediaAssets.mime} like 'image/%'`);
   else if (opts.kind === "video") where.push(sql`${mediaAssets.mime} like 'video/%'`);
   else if (opts.kind === "media") where.push(sql`(${mediaAssets.mime} like 'image/%' or ${mediaAssets.mime} like 'video/%')`);
@@ -167,7 +168,7 @@ export async function pickLibraryMedia(
     .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
     .limit(limit + 1);
   const last = rows.length > limit ? rows[limit - 1] : undefined;
-  return { files: rows.slice(0, limit).map((r) => toLibraryFile(r.row)), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
+  return { files: await withPublicLinks(tx, subAccountId, rows.slice(0, limit).map((r) => toLibraryFile(r.row))), next: last ? Buffer.from(`${last.at}|${last.row.id}`).toString("base64url") : null };
 }
 
 /**
@@ -196,7 +197,7 @@ export async function searchLibraryFiles(tx: UserTx, subAccountId: string, query
     )
     .orderBy(desc(mediaAssets.createdAt), desc(mediaAssets.id))
     .limit(100);
-  return rows.map(toLibraryFile);
+  return withPublicLinks(tx, subAccountId, rows.map(toLibraryFile));
 }
 
 /**
@@ -213,7 +214,7 @@ export async function countUnfiled(tx: UserTx, subAccountId: string): Promise<nu
 
 export async function getLibraryFile(tx: UserTx, subAccountId: string, id: string): Promise<LibraryFile | null> {
   const [row] = await tx.select().from(mediaAssets).where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId))).limit(1);
-  return row ? toLibraryFile(row) : null;
+  return row ? (await withPublicLinks(tx, subAccountId, [toLibraryFile(row)]))[0]! : null;
 }
 
 export async function createLibraryFolder(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: { parentId: string | null; name: string }): Promise<LibraryFolder> {
@@ -265,6 +266,18 @@ export async function renameLibraryFile(tx: UserTx, subAccountId: string, id: st
   const clean = z.string().trim().min(1, "Give the file a name").max(200).parse(name);
   const rows = await guarded(() => tx.update(mediaAssets).set({ name: clean }).where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId))).returning({ id: mediaAssets.id }));
   if (!rows.length) throw new UserFacingError("You can't change that file.");
+}
+
+/**
+ * A newer version of a private document: `newFileId`, a document just added to the same Library, becomes the contents of
+ * `fileId`, which keeps its id, folder and links (so its public link opens the new version). The older version goes to
+ * Archived (app.library_replace_file checks the person). The name stays unless the new file is of another type.
+ */
+export async function replaceLibraryFile(tx: UserTx, subAccountId: string, fileId: string, newFileId: string): Promise<LibraryFile> {
+  const file = await getLibraryFile(tx, subAccountId, fileId);
+  if (!file || !(await getLibraryFile(tx, subAccountId, newFileId))) throw new UserFacingError("That file isn't in this Library.");
+  await guarded(() => tx.execute(sql`select app.library_replace_file(${fileId}::uuid, ${newFileId}::uuid)`));
+  return (await getLibraryFile(tx, subAccountId, fileId))!;
 }
 
 /** The category a file put in this folder gets (so a logo uploaded into Logos is found by the logo pickers). */

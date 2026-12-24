@@ -13,6 +13,7 @@ import { EmailImageField } from "./email-image-field";
 import { ProductFields } from "./email-product-fields";
 import { EmailTemplateBar } from "./email-template-bar";
 import { InsertFieldMenu, rememberTextField, type MergeFieldGroup } from "./insert-field";
+import { LibraryLinkPicker } from "./library-link-picker";
 
 /** "block 2 (text)": names a block for its buttons, so each row's Move and Remove say which block they act on. */
 const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type === "countdown" ? "countdown timer" : b.type === "social" ? "social links" : b.type === "imagetext" ? "image and text" : b.type})`;
@@ -116,7 +117,10 @@ export function EmailDesigner(props: DesignerProps<EmailDesign>) {
           <Code className="size-4" /> Custom HTML
         </button>
       </div>
-        {props.fields ? <InsertFieldMenu groups={props.fields} target={() => lastText.current} /> : null}
+        <div className="flex flex-wrap gap-2">
+          <LibraryLinkPicker target={() => lastText.current} ariaLabel="Library file link" />
+          {props.fields ? <InsertFieldMenu groups={props.fields} target={() => lastText.current} /> : null}
+        </div>
       </div>
       {html ? <HtmlDesigner {...props} value={d} /> : <BlockDesigner {...props} value={d} />}
     </div>
@@ -315,6 +319,7 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
             <div><Label>Label</Label><Input value={b.label} onChange={(e) => set({ label: e.target.value })} aria-label="Button label" /></div>
             <div><Label>Link</Label><Input value={b.url} onChange={(e) => set({ url: e.target.value })} aria-label="Button link" aria-invalid={linkMissing(b.url) || undefined} placeholder="https://… or {{trigger_link.book}}" /></div>
           </div>
+          <LibraryLinkPicker onLink={(url) => set({ url })} label="Link to a Library file" />
           {linkMissing(b.url) ? <p className="text-xs text-warning">Add the button&apos;s link. Until it has one, the button isn&apos;t in the email.</p> : null}
           {alignField(b.align, (align) => set({ align }))}
         </>
@@ -449,6 +454,7 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
             <div><Label hint="optional">Button label</Label><Input value={b.buttonLabel} maxLength={80} onChange={(e) => set({ buttonLabel: e.target.value })} aria-label="Coupon button label" /></div>
             <div><Label hint="optional">Button link</Label><Input value={b.url} onChange={(e) => set({ url: e.target.value })} aria-label="Coupon button link" placeholder="https://…" /></div>
           </div>
+          <LibraryLinkPicker onLink={(url) => set({ url })} label="Link to a Library file" />
           <div className="w-24"><Label hint="optional">Colour</Label><Input type="color" value={b.color ?? "#4f46e5"} onChange={(e) => set({ color: e.target.value })} aria-label="Coupon colour" className="h-9 w-20 p-1" /></div>
           <p className="text-xs text-muted">Coupons are set up per product under Payments; this shows the code to the reader.</p>
         </>

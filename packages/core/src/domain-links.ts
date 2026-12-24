@@ -4,7 +4,7 @@
 // it at the moment they're followed, so the whole funnel stays on one address. Pure, browser-safe.
 
 /** App paths that every address serves as they are (the proxy passes them through on clients' domains). */
-const SHARED_PATH = /^\/(pay|book|f|w|l|u|learn|invoice|credit-note|billing-details|doc|certificate|rate|reviews)\//;
+const SHARED_PATH = /^\/(pay|book|f|files|w|l|u|learn|invoice|credit-note|billing-details|doc|certificate|rate|reviews)\//;
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})\/?$/;
 
 /**

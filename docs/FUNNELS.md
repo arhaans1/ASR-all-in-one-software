@@ -685,7 +685,7 @@ over `app.client_public_hosts` (migration 1513; a run looks each account up once
   logo and countdown pictures, trigger links, links from the app pasted into a message or an email design
   (`textOnClientDomain`), booking and reschedule / cancel links, webinar registration, join and room links, checkout,
   payment-failed and order links, invoices, credit notes, documents, reminders to sign, billing details forms, review
-  requests, the watch page, Library short links, form, page and booking links the team copies. The member portal has its own
+  requests, the watch page, Library files' public and short links, form, page and booking links the team copies. The member portal has its own
   address (`app.portal_address_of`, docs/COURSES.md "Portal address").
 - **What stays on the app's address:** the team's own links (alerts, invitations, "Open the contact"), previews and studio
   reviews, embed codes and scripts, webhooks, sign-in callbacks, and agency or ASR plan payments.
@@ -1534,14 +1534,15 @@ Each connected domain (Pages & websites → Domains → **Redirects & SEO**,
   websites can see them.
 - **robots.txt:** `https://<domain>/robots.txt` shows the domain's own text (`domains.robots_txt`, up to 10,000
   characters; empty means "allow everything"). A `Sitemap:` line pointing at the domain's sitemap is added when
-  the text has none.
+  the text has none, and `Disallow: /files/` to every group of it: Library files' public links are never for search
+  engines (docs/ONBOARDING-REVAMP.md §4 "Public links").
 - **sitemap.xml:** `https://<domain>/sitemap.xml` lists the account's published pages (up to 5,000): the home
   page at the root and the others at `/<slug>`, each with when it was last published. Drafts and pages hidden
   from search engines (below) are left out; it updates by itself.
 
 Both files are served by `app/site-files/[file]/route.ts` (the proxy rewrites them on client domains) from
-`app.domain_site_files(host)` (granted to visitors), cached for 5 minutes. On the app's own addresses they're
-not found.
+`app.domain_site_files(host)` (granted to visitors), cached for 5 minutes. The app's own addresses and portal domains have
+no sitemap, and a robots.txt that only disallows `/files/`.
 
 MCP: `list_redirects`, `add_redirect`, `remove_redirect`, `set_robots_txt` (docs/MCP-TOOLS.md "Domains").
 

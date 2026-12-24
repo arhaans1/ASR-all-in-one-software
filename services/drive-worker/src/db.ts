@@ -51,6 +51,8 @@ export function workerDb(url: string, opts: { max: number; timeoutMs?: number; l
         return out;
       } catch (error) {
         if (error instanceof DbTimeout) renew(db);
+        // Another call's limit just closed the connections this one was waiting on: the same silence, a moment early.
+        else if (db !== pool && isDbHiccup(error)) throw new DbTimeout(timeoutMs);
         // A refusal is an answer too. (A closed connection is opened again by the pool itself.)
         else if (!isDbHiccup(error)) answeredAt = Date.now();
         throw error;

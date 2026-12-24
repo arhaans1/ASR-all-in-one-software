@@ -9,6 +9,7 @@ import { isBlockType, nodeClass, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { MediaPicker } from "@/components/media-picker";
 import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
@@ -116,6 +117,7 @@ function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: P
   const href = (
     <Field label="Link" htmlFor={id("href")} hint='https://…, #popup for the pop-up form, #section, /page, tel:… or mailto:…'>
       <TextInput id={id("href")} value={str(p.href)} onChange={set("href")} placeholder="https://…" />
+      <LibraryLinkPicker onLink={(url) => set("href")(url)} label="Link to a Library file" />
     </Field>
   );
   switch (node.type) {

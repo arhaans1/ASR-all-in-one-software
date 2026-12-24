@@ -25,7 +25,7 @@ import { Dialog } from "@/components/ui/overlay";
  * - Plain form fields (`name` + `defaultValue`): `<MediaUrlInput kind="image" name="coverImageUrl" … />`, the link box
  *   with the button; picking fills the box as if typed, so "unsaved changes" and onChange still see it.
  */
-/** `url`: the file's public address ("" for a private document, which only kind "download" offers, by its id). */
+/** `url`: the file's public address ("" for a private document, which only kinds "download" and "link" offer, by its id). */
 export type PickedFile = Pick<LibraryFile, "id" | "name" | "mime" | "width" | "height"> & { url: string };
 
 const KIND_TEXT: Record<LibraryPickKind, { what: string; none: string }> = {
@@ -33,6 +33,7 @@ const KIND_TEXT: Record<LibraryPickKind, { what: string; none: string }> = {
   video: { what: "a video", none: "No videos here yet." },
   media: { what: "an image or video", none: "No images or videos here yet." },
   download: { what: "any file (a document, image, video, audio, ZIP and more)", none: "No files here yet." },
+  link: { what: "any file (a PDF, document, image, video and more)", none: "No files here yet." },
 };
 
 /** Folder options, depth-first, indented by level. */
@@ -106,6 +107,7 @@ export function LibraryPicker({
 
   if (!subAccountId) return null;
   const text = KIND_TEXT[kind];
+  const anyFile = kind === "download" || kind === "link";
   const more = () =>
     start(async () => {
       const res = await pickLibraryMediaAction(subAccountId, { kind, folderId: folder, query, before: next });
@@ -124,7 +126,7 @@ export function LibraryPicker({
     const f = res.file;
     const video = f.mime.startsWith("video/");
     const image = f.mime.startsWith("image/");
-    if (kind !== "download" && (!f.url || (kind === "image" ? !image : kind === "video" ? !video : !image && !video))) {
+    if (!anyFile && (!f.url || (kind === "image" ? !image : kind === "video" ? !video : !image && !video))) {
       return setError(`${f.name} is in the Library, but it can't be used here. Pick ${text.what}${video || image ? " in a format browsers can show" : ""}.`);
     }
     onPick({ id: f.id, url: f.url ?? "", name: f.name, mime: f.mime, width: f.width, height: f.height });
@@ -137,10 +139,10 @@ export function LibraryPicker({
       onOpenChange={setOpen}
       wide
       title="Add from Library"
-      description={`Pick ${text.what} from this account's Library.${kind === "download" ? " Members download it from the lesson; renaming or moving it in the Library keeps it working." : kind !== "image" ? " Videos play in your own player on pages and in the member portal." : ""}`}
+      description={`Pick ${text.what} from this account's Library.${kind === "download" ? " Members download it from the lesson; renaming or moving it in the Library keeps it working." : kind === "link" ? " A link that opens it goes in. Anyone with the link can open the file: picking a private one turns its public link on (you can turn it off in the Library)." : kind !== "image" ? " Videos play in your own player on pages and in the member portal." : ""}`}
       trigger={
         <Button type="button" size="sm" variant="secondary" disabled={disabled} className={cn("shrink-0", className)} data-library-picker={kind} aria-label={ariaLabel}>
-          {kind === "video" ? <Film /> : kind === "download" ? <Paperclip /> : <Images />} {label}
+          {kind === "video" ? <Film /> : anyFile ? <Paperclip /> : <Images />} {label}
         </Button>
       }
     >
@@ -187,7 +189,7 @@ export function LibraryPicker({
                 aria-label={`Pick ${f.name}`}
                 className="group block w-full overflow-hidden rounded-lg border border-line text-left hover:border-brand focus-visible:border-brand focus-visible:outline-none"
                 onClick={() => {
-                  if (!f.url && kind !== "download") return;
+                  if (!f.url && !anyFile) return;
                   onPick({ id: f.id, url: f.url ?? "", name: f.name, mime: f.mime, width: f.width, height: f.height });
                   setOpen(false);
                 }}
@@ -209,6 +211,7 @@ export function LibraryPicker({
                   )}
                 </span>
                 <span className="block truncate px-2 py-1 text-xs text-muted group-hover:text-ink">{f.name}</span>
+                {kind === "link" && doc ? <span className="block px-2 pb-1 text-[11px] text-muted">{f.publicLink ? "Public link on" : "Private: turns its link on"}</span> : null}
               </button>
             </li>
           );

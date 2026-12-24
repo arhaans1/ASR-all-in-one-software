@@ -5,6 +5,7 @@ import { buttonEventOf, CODE_SECTION_MAX, VSL_BUTTON_HTML_MAX, VSL_UNLOCK_NOTE, 
 import { Plus, Trash2 } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatWatchDelay, parseWatchDelay, watchDelayInput } from "@asr/core/funnel-settings";
+import { LibraryLinkPicker } from "@/components/library-link-picker";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { ClickActionField, CreateInPlace } from "@/components/page-embeds";
@@ -126,6 +127,7 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
       ) : (
         <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
       )}
+      {name === "href" || (name.endsWith("Href") && !place.sectionId) ? <LibraryLinkPicker className="mt-1.5" onLink={(url) => onChange(url)} label="Link to a Library file" /> : null}
       {name.endsWith("Href") && !place.sectionId ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
     </div>
   );
@@ -589,6 +591,7 @@ function SectionFields({
           <div>
             <Label>Button link</Label>
             <Input value={section.ctaHref} onChange={(e) => set("ctaHref", e.target.value)} placeholder="/p/…/book" />
+            <LibraryLinkPicker className="mt-1.5" onLink={(url) => set("ctaHref", url)} label="Link to a Library file" />
           </div>
         </div>
         <div>

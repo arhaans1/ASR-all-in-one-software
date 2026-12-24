@@ -1,27 +1,32 @@
-import { findShortLinkFile, shortLinkTarget } from "@asr/core";
+import { findPublicFile, PUBLIC_FILE_HEADERS, publicFileResponse } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 
 export const dynamic = "force-dynamic";
-
-/** Nothing is cached, the file's address isn't passed on as a referrer, and search engines leave the link alone. */
-const HEADERS = { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" };
+/** A slow phone gets this long to read a PDF. */
+export const maxDuration = 300;
 
 /**
- * A Library file's short link, /f/<code> (proxy.ts rewrites it here; docs/ONBOARDING-REVAMP.md §4 "Short links"). Signed
- * out: app.library_short_link finds the live file, then the visitor goes on to its public address (images, videos) or to a
- * fresh 10-minute signed link that opens a private document in the browser. No tracking. A file that's archived or
- * deleted (or a code that never was) gets a short "no longer available" page with a 404.
+ * A Library document's public link, /files/<token>, and a short link, /f/<code> (proxy.ts rewrites both here;
+ * docs/ONBOARDING-REVAMP.md §4 "Public links"). Signed out: app.library_public_file finds the live file, only while its
+ * link is on, on every visit (nothing is cached, so turning the link off works at once). Then the PDF or recording
+ * itself; types that only download, and big files, go on to a fresh signed link, and images and videos to their public
+ * address (packages/core/src/library-public-links.ts). Anything else gets a short "no longer available" page with a 404.
  */
-export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  const file = await withAnon(getDatabase(), (tx) => findShortLinkFile(tx, code));
-  if (!file) return page(404, "This file is no longer available", "The link may have been removed by the person who shared it. Please ask them for a new one.");
-  const location = await shortLinkTarget(file).catch((error: unknown) => {
-    console.error("short link: couldn't sign the file's link", error instanceof Error ? error.message : error);
-    return null;
-  });
-  if (!location) return page(503, "This file can't be opened right now", "Please try the link again in a minute.");
-  return new Response(null, { status: 302, headers: { ...HEADERS, location } });
+  const file = await withAnon(getDatabase(), (tx) => findPublicFile(tx, code));
+  if (file) {
+    try {
+      const response = await publicFileResponse(file, request);
+      if (response) return response;
+      console.error("public file: missing in storage");
+    } catch (error) {
+      if (request.signal.aborted) return new Response(null, { status: 499 });
+      console.error("public file: couldn't open it", error instanceof Error ? error.message : error);
+      return page(503, "This file can't be opened right now", "Please try the link again in a minute.");
+    }
+  }
+  return page(404, "This file is no longer available", "The link may have been turned off by the person who shared it. Please ask them for a new one.");
 }
 
 export const HEAD = GET;
@@ -34,5 +39,5 @@ function page(status: number, heading: string, text: string) {
 main{max-width:420px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px 24px;text-align:center}
 h1{font-size:20px;margin:12px 0 8px}p{margin:0;color:var(--muted)}svg{color:var(--muted)}
 </style></head><body><main><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9.5 12.5 5 5m0-5-5 5"/></svg><h1>${heading}</h1><p>${text}</p></main></body></html>`;
-  return new Response(html, { status, headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
+  return new Response(html, { status, headers: { ...PUBLIC_FILE_HEADERS, "content-type": "text/html; charset=utf-8" } });
 }

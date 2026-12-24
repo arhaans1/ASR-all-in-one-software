@@ -10,6 +10,7 @@ import {
   findLibraryFolder,
   getAgencyAccess,
   getAgencyDelivery,
+  getFilePublicLink,
   getLibraryFile,
   libraryPaths,
   listLibraryFilesPage,
@@ -31,12 +32,15 @@ import {
   type FileStorage,
   moveLibraryFiles,
   renameLibraryFile,
+  replaceLibraryFile,
+  setFilePublicLink,
   saveLibraryTemplate,
   startAgencyDelivery,
   templateKey,
   updateLibraryFolder,
   UserFacingError,
   folderCategory,
+  type FilePublicLink,
   type LibraryFile,
   type LibraryFolder,
   type LibraryNative,
@@ -60,6 +64,8 @@ const fileOut = (f: LibraryFile, paths: Map<string, string>) => ({
   url: f.url,
   archived: f.archived,
   createdAt: f.createdAt,
+  // Private documents: whether anyone with the link can open it (set_library_file_public_link).
+  ...(f.bucket === "library" ? { publicLink: !!f.publicLink } : {}),
   // Published pages show images from their stored WebP copies (made within a minute of upload; docs/FUNNELS.md "Speed").
   ...(f.bucket === "media" && /^image\/(?:png|jpeg|webp)$/.test(f.mime) ? { pageCopies: f.copies == null ? "pending" : f.copies.length ? f.copies.map((w) => `${w}px`) : "none" } : {}),
 });
@@ -279,6 +285,69 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       return { ...fileOut(file, paths), link, ...(previewLink ? { previewLink } : {}) };
     },
     { readOnly: true },
+  );
+
+  const linkOut = async (sub: string, link: FilePublicLink) => ({
+    id: link.fileId,
+    name: link.name,
+    publicLink: link.enabled,
+    url: link.enabled && link.path ? `${(await ctx.audience(sub)).links ?? ctx.origin}${link.path}` : null,
+    ...(link.archived ? { archived: true } : {}),
+  });
+
+  tool(
+    "get_library_file_public_link",
+    "Whether a private Library document's public link is on, and the link (url null while it's off). Anyone with the link can open the file without signing in; it never expires, stays the same when the file is replaced, and is on the client's own working domain when it has one. Images and videos have a public url already (get_library_file).",
+    { ...subArg, file_id: z.uuid() },
+    async ({ sub_account_id, file_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return linkOut(sub, await ctx.as((tx) => getFilePublicLink(tx, sub, file_id)));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_library_file_public_link",
+    "Turn a private Library document's public link on (enabled: true) or off, one file at a time, and get the link. On: anyone with the link can open the file (a PDF opens in the browser) without signing in, so ask the user first. Off: the link stops working at once; turning it on again brings back the same link. For PDFs and other documents to put in emails, WhatsApp messages, automations or page buttons; images and videos have a public url already.",
+    { ...subArg, file_id: z.uuid(), enabled: z.boolean() },
+    async ({ sub_account_id, file_id, enabled }) => {
+      const a = await ctx.account(sub_account_id);
+      return linkOut(a.scope.subAccountId, await ctx.as((tx) => setFilePublicLink(tx, a.scope, file_id, enabled)));
+    },
+  );
+
+  tool(
+    "replace_library_file",
+    "Replace a private Library document with a newer version, keeping its id, name, folder and links: its public link opens the new version, so links already sent keep working. The new version: url (a public or Drive / Dropbox share link), base64 (under about 3 MB), or new_file_id (a document already in this Library, e.g. from start_file_upload). The older version goes to Archived. Not for images and videos.",
+    {
+      ...subArg,
+      file_id: z.uuid().describe("The file to replace"),
+      url: z.string().max(2000).optional(),
+      base64: z.string().max(70_000_000).optional(),
+      name: z.string().max(200).optional().describe("With base64: the new version's file name, for its type"),
+      new_file_id: z.uuid().optional(),
+    },
+    async ({ sub_account_id, file_id, url, base64, name, new_file_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if ([url, base64, new_file_id].filter(Boolean).length !== 1) throw new UserFacingError("Pass one of url, base64 or new_file_id.");
+      if (!(await ctx.as((tx) => canAddMedia(tx, sub)))) throw new UserFacingError("You can't change files in this client account's Library.");
+      const old = await ctx.as((tx) => getLibraryFile(tx, sub, file_id));
+      if (!old) throw new UserFacingError("That file isn't in this Library.");
+      if (old.bucket !== "library") throw new UserFacingError("Only documents can be replaced. Images and videos have an address of their own on pages.");
+      if (old.archived) throw new UserFacingError("This file is archived. Restore it first.");
+      let next = new_file_id;
+      if (!next) {
+        const added = await importLibraryFile({ as: ctx.as, store, r2, open }, a.scope, { url, base64, name: name ?? (base64 ? old.name : undefined) }, { category: old.category, folderId: old.folderId });
+        // The same bytes are in the Library already: that file may be in use, so it isn't taken without being named.
+        if (added.existing && added.id !== file_id) throw new UserFacingError(`That exact file is already in this Library (${added.name}, ${added.id}${added.archived ? ", archived" : ""}). To use it as the new version, ${added.archived ? "restore it with delete_library_file (restore: true) and " : ""}pass new_file_id.`);
+        next = added.id;
+      }
+      const file = await ctx.as((tx) => replaceLibraryFile(tx, sub, file_id, next!));
+      const link = await ctx.as((tx) => getFilePublicLink(tx, sub, file_id));
+      return { id: file.id, name: file.name, type: file.mime, sizeBytes: file.sizeBytes, publicLink: link.enabled, url: (await linkOut(sub, link)).url, olderVersion: { id: next, archived: true } };
+    },
   );
 
   tool(

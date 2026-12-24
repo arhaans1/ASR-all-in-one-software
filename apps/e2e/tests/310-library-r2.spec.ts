@@ -25,6 +25,8 @@ test("Library on R2: a whole folder with folders inside, any safe type, previews
 
   await page.goto(`${R2_APP_URL}/s/${subAccountId}/media`);
   await expect(page.getByTestId("storage-used")).toHaveText("0 KB used (Library and contact files)");
+  // The input takes folders once the page has loaded its script.
+  await expect(page.getByLabel("Folder to upload")).toHaveAttribute("webkitdirectory");
   await page.getByLabel("Folder to upload").setInputFiles(shoot);
   const tray = page.getByTestId("upload-tray");
   await expect(tray.getByRole("status")).toHaveText("3 files uploaded");
@@ -37,6 +39,8 @@ test("Library on R2: a whole folder with folders inside, any safe type, previews
     { name: "scene.blend", bucket: "library", storage: "r2", mime: "application/octet-stream", folder: "Raw", parent: "Day 1" },
   ]);
   // The same folder again: nothing is added twice.
+  // The input takes folders once the page has loaded its script.
+  await expect(page.getByLabel("Folder to upload")).toHaveAttribute("webkitdirectory");
   await page.getByLabel("Folder to upload").setInputFiles(shoot);
   await expect.poll(async () => (await db`select count(*)::int as n from media_assets where sub_account_id = ${subAccountId}`)[0]!.n).toBe(3);
 
