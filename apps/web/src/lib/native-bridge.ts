@@ -50,6 +50,17 @@ export function nativeBridge(): NativeBridge | null {
   return platform && cap?.isNativePlatform?.() && cap.Plugins ? { platform, plugins: cap.Plugins } : null;
 }
 
+/**
+ * Whether this page is open in the phone app, even when its plugins can't be used. The user agent is there from the page's
+ * first script on, so this never answers "no" first and "yes" later while Capacitor starts; Capacitor's own answer
+ * covers an app without our user agent.
+ */
+export function inPhoneApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const cap = (window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return nativePlatformOf(navigator.userAgent) !== null || cap?.isNativePlatform?.() === true;
+}
+
 const OFF_KEY = "asr-app-push-off";
 /** The person turned notifications off on this phone (Your account → Notifications); opening the app leaves them off. */
 export const nativePushOff = {
