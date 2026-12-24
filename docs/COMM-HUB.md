@@ -29,8 +29,8 @@ types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/
 | `account_dm` | My team direct message: the two people, both on the client account's own team | On first open (`app.comm_my_team_open_dm`, one per pair and client account) |
 
 Clients never see internal kinds: they fail `app.comm_can_read_conversation`. Team notes (`team_notes`) stay
-agency-only and open from the Client Hub at `?notes=<sub>` (the old `?c=<sub>&tab=notes` still works); the old
-per-client team chat (`team_chat_messages`) stays readable there as "Earlier team chat".
+agency-only and sit beside the client's tasks ("Team notes" below; the old `?notes=<sub>` and `?c=<sub>&tab=notes` go
+there); the old per-client team chat (`team_chat_messages`) stays readable at `?notes=<sub>&old=1`, "Earlier team chat".
 
 Archived groups are read-only (`app.comm_can_post` is false). Removing someone from the agency removes them from every
 chat at once, because every check reads live memberships.
@@ -74,10 +74,30 @@ permission still lets a role use the project actions).
 - **A client's current project** (`getClientHubRail`, read as the person): its listed (not archived) project that is
   furthest from finished (Active, then Launched, Paused, Closed), newest first.
 - **Client header**: the stage pill (opens Projects & Tasks) and **+ New project** (a template from the agency's funnel
-  types, or an empty board; you land back on Projects & Tasks with it). Projects & Tasks shows the project's board
-  (ProjectPeek) and a switch between projects when the client has several (`&project=<id>`). The client's tickets have
-  their own **Tickets** tab (`?c=<sub>&tab=tickets`, see "Tickets").
+  types, or an empty board; you land back on Projects & Tasks with it). The client's tickets have their own **Tickets**
+  tab (`?c=<sub>&tab=tickets`, see "Tickets").
+- **Projects & Tasks**: the status beside the client's name (a menu that saves at once), a switch between projects when
+  there are several (`&project=<id>`), the **Road to launch**, the tasks and, beside them, **Team notes**. The parts are
+  shared with the client account's Project overview (docs/PROJECTS.md "Dashboard tabs").
 - My board's project tasks open the client's Projects & Tasks.
+
+## Team notes
+
+`components/team-notes`: a client's private notes for the agency's team, in Projects & Tasks and on the team's Project
+overview (`TasksAndNotes`), also before there's a project. A 350px card beside the tasks from `xl` up (it scrolls
+inside), under them from `lg` (no room for two columns next to the menu and the rail), and on a phone a screen of its own
+(`&panel=notes`, so Back closes it) from **Team notes (3)** in the header or **Tasks | Team notes**.
+
+- **Who**: the agency's team with the Client Hub (`canSeeTeamNotes`; RLS: `app.is_agency_member`). Someone assigned to
+  some clients only gets just the **Project notes** tab. The client's side never loads or renders any of it.
+- **Tabs**: each `team_notes` row, oldest first, then **Project notes** (`project_notes`: the project's own box from
+  before; its "Important links" are part of the text, saved as one) when it has text.
+- **Typing saves** a second later, on switching tabs and on leaving. A save names the version it was typed on
+  (`saveTeamNote(…, base)`): if a colleague saved since, nothing is written and the person picks **Keep mine** or **Use
+  theirs**. The list is read again on opening and every 20 seconds while it's looked at.
+- **Text**: stored as readable text with a little Markdown (`packages/core/src/note-format.ts`), so older notes, search and
+  the MCP tools keep working and a password like `a**b` is shown as typed. The editor is Tiptap; links open in a new tab,
+  with edit and remove in a small box under them, and only web, email and phone addresses are ever links.
 
 ## My team
 
@@ -187,8 +207,9 @@ Known limitation: a file uploaded but never posted (the tab closed between uploa
 
 `app.comm_hub_rail` returns the rail in one call: the Internal Team, groups, teammates (DMs) and clients, each with
 the latest message and the person's unread count, and `agency_wide` (false for the team assigned to some clients only:
-no Internal Team, groups or teammates). Clients bump to the top when a message arrives (WhatsApp style). Two tabs, each
-with its unread count:
+no Internal Team, groups or teammates). Clients bump to the top when a message arrives (WhatsApp style). The rail is 236px wide on a
+computer: a client's name has a line to itself, the time is beside the message preview, and **Webhooks** is the icon next to
+"Client Hub". Two tabs, each with its unread count:
 
 - **Team**: Internal Team, **Groups** (+ for the owner), a faint divider, then **Team**: everyone on the agency's team
   by name, for DMs. Opening a team chat switches to this tab.
@@ -538,13 +559,13 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
 
 ## URLs
 
-- `?c=<sub>&tab=chat|projects|library|calls|tickets&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
+- `?c=<sub>&tab=chat|projects|library|calls|tickets&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` and `&panel=notes` on Projects & Tasks); the client's Team Chat:
   `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
 - Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
 - My team: `/s/<sub>/team-chat?tab=team&channel=<id>|with=<person>&topic=<id>&thread=<id>&m=<message>`
   (`/s/<sub>/team-chat/my-team` goes there, with the same parameters)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
-- `?notes=<sub>` (and `&old=1` for the earlier team chat)
+- `?notes=<sub>&old=1`: the earlier team chat (`?notes=<sub>` alone goes to Projects & Tasks with Team notes)
 
 ## Call recordings
 

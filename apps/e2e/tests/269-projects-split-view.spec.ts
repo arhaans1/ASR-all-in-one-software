@@ -46,7 +46,8 @@ test("projects in the Client Hub: stage chips filter the clients, the header sho
   await expect(pill).toHaveAttribute("data-client-stage-pill", "active");
   await pill.click();
   await page.waitForURL(/tab=projects/);
-  await page.getByLabel("Project status").selectOption("in_progress");
+  await page.getByRole("button", { name: /^Project status/ }).click();
+  await page.getByRole("menuitem", { name: "In progress" }).click();
   await expect(page.getByText("Status: In progress")).toBeVisible();
   await expect.poll(async () => (await db<{ status: string }[]>`select status from projects where id = ${projectOf(second)}`)[0]!.status).toBe("in_progress");
 
@@ -134,7 +135,10 @@ test("an agency teammate assigned to one client sees just that client in the Cli
   await box.press("Control+Enter");
   await expect(asha.getByTestId("comm-messages").getByText("Hi, I'm Asha from the team.")).toBeVisible();
   await asha.getByRole("link", { name: "Projects & Tasks" }).click();
-  await expect(asha.getByLabel("Project status")).toBeVisible();
+  await expect(asha.getByRole("button", { name: /^Project status/ })).toBeVisible();
+  // Assigned to one client only: the project's own notes, not the agency's Team notes tabs.
+  await expect(asha.locator("[data-team-notes]").getByRole("tab")).toHaveText(["Project notes"]);
+  await expect(asha.locator("[data-team-notes]").getByRole("button", { name: "New note" })).toHaveCount(0);
 
   // Another client's chat and the rest of the agency stay closed.
   await asha.goto(`/agency/${agencyId}/chat?c=${first}`);

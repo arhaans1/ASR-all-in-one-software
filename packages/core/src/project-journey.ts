@@ -10,9 +10,13 @@ export type MilestoneKind = "kickoff" | "call" | "stage" | "approval" | "launch"
 export type MilestoneStatus = "done" | "current" | "upcoming";
 export type DateKind = "done" | "due" | "estimate";
 
+/** The part of the road a milestone is in: "Getting you set up", "We build your funnel", "Go live". */
+export type MilestoneGroup = "start" | "build" | "launch";
+
 export interface Milestone {
   id: string;
   kind: MilestoneKind;
+  group: MilestoneGroup;
   /** "Start", "Kick-off", "Stage 1", "Your approval", "Launch" */
   tag: string;
   title: string;
@@ -62,7 +66,7 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
   const launchPhase = LAUNCH_PATTERN.test(lastPhase.name) ? lastPhase : null;
 
   /** `scheduled`: the date is the Timeline's, so it's shown as it is (projectSchedule already keeps it after today). */
-  type Draft = Omit<Milestone, "status"> & { done: boolean; scheduled?: boolean };
+  type Draft = Omit<Milestone, "status" | "group"> & { done: boolean; scheduled?: boolean };
   const drafts: Draft[] = [];
   let cursor: string | null = null; // the latest date so far, for estimates
   const push = ({ scheduled, ...d }: Draft) => {
@@ -141,7 +145,9 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
       pushApproval();
       continue;
     }
-    if (phase === approvalPhase) pushApproval();
+    // A sign-off that ends its phase (offer and copy, then the approval) comes after that stage; one in the middle, before.
+    const signOffLast = phase === approvalPhase && isApprovalTask(phase.tasks.at(-1)!) && phase !== launchPhase;
+    if (phase === approvalPhase && !signOffLast) pushApproval();
 
     const isLaunch = phase === launchPhase;
     if (!isLaunch) stageNumber += 1;
@@ -158,10 +164,18 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
       overdue: phase.overdue,
       waitingOnClient: phase.tasks.some((t) => !t.done && t.owner === "client"),
     });
+    if (signOffLast) pushApproval();
   }
 
-  const firstOpen = drafts.findIndex((d) => !d.done);
-  const milestones: Milestone[] = drafts.map(({ done, ...m }, i) => ({ ...m, status: done ? "done" : i === firstOpen ? "current" : "upcoming" }));
+  // "You're here" is the first step still open; a sign-off with nothing to sign yet isn't it, our work before it is.
+  const signOffReady = approvalTasks.some((t) => summary.clientPending.includes(t));
+  const openStep = drafts.findIndex((d) => !d.done && (d.kind !== "approval" || signOffReady));
+  const firstOpen = openStep >= 0 ? openStep : drafts.findIndex((d) => !d.done);
+  // The last sign-off before launch is part of going live; one with stages after it is part of the build.
+  const lastStage = drafts.reduce((at, d, i) => (d.kind === "stage" ? i : at), -1);
+  const group = (d: Draft, i: number): MilestoneGroup =>
+    d.kind === "kickoff" || d.kind === "call" ? "start" : d.kind === "launch" || (d.kind === "approval" && i > lastStage) ? "launch" : "build";
+  const milestones: Milestone[] = drafts.map(({ done, ...m }, i) => ({ ...m, group: group(m as Draft, i), status: done ? "done" : i === firstOpen ? "current" : "upcoming" }));
 
   return {
     milestones,
@@ -169,4 +183,52 @@ export function buildJourney<T extends ProjectTaskLike>(summary: ProjectSummary<
     launch: milestones.find((m) => m.kind === "launch") ?? null,
     stageCount: stageNumber,
   };
+}
+
+/** Who the road is shown to: the agency's team reads about the client, the client reads about themselves. */
+export type RoadAudience = "team" | "client";
+
+/** The approval is the client's: "Your approval" to them, "Client approval" to the team. */
+export const milestoneTag = (m: Pick<Milestone, "kind" | "tag">, audience: RoadAudience) => (audience === "team" && m.kind === "approval" ? "Client approval" : m.tag);
+
+export type RoadHeadline = {
+  /** "Stage 2 of 4 · Funnel & Assets" */
+  title: string;
+  /** The day the ads go live (or the last step is done, when the board has no launch phase). */
+  goLive: { date: string; estimate: boolean; launch: boolean } | null;
+  /** What the project waits for right now: the client's next step ("Approve sales page copy"), if there is one. */
+  waitingOn: { name: string; more: number } | null;
+  overdue: boolean;
+};
+
+/** The Road to launch's heading lines. Without a road (a board with one phase) the project's stage is the title. */
+export function roadHeadline(journey: Journey | null, summary: ProjectSummary, audience: RoadAudience): RoadHeadline {
+  const current = journey?.current ?? null;
+  const last = journey?.launch ?? journey?.milestones.at(-1) ?? null;
+  const finished = summary.total > 0 && summary.done === summary.total;
+  const title = finished
+    ? journey?.launch
+      ? audience === "team" ? "Ads are live" : "Your ads are live"
+      : "Everything is done"
+    : !journey || !current
+      ? summary.stage.label
+      : current.kind === "stage"
+        ? `${current.tag} of ${journey.stageCount} · ${current.title}`
+        : `${milestoneTag(current, audience)} · ${current.title}`;
+  const waiting = summary.clientPending[0];
+  return {
+    title,
+    goLive: !finished && last?.date ? { date: last.date, estimate: last.dateKind === "estimate", launch: !!journey?.launch } : null,
+    waitingOn: waiting ? { name: waiting.name, more: summary.clientPending.length - 1 } : null,
+    overdue: summary.overdue,
+  };
+}
+
+/**
+ * A phase's name on the task board, with its stage from the road: "Stage 2 · Funnel & Assets". Onboarding, a client
+ * sign-off and the launch have no number, and a phase already called "Phase 3" or "Stage 3: Build" keeps its name.
+ */
+export function phaseTitle(phase: { id: string; name: string }, journey: Journey | null): string {
+  const stage = journey?.milestones.find((m) => m.id === `phase-${phase.id}` && m.kind === "stage");
+  return stage && !/^(stage|phase|step)\s*\d/i.test(phase.name.trim()) ? `${stage.tag} · ${phase.name}` : phase.name;
 }

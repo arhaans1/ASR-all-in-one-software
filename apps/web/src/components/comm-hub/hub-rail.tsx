@@ -1,7 +1,7 @@
 "use client";
 
 import { COMM_STAGES, COMM_WARNINGS, commHubHref, commRailRead, commStageCounts, commTeamRows, filterCommClients, newerCommRail, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit, type CommStage } from "@asr/core/comm-hub-client";
-import { Hash, Lock, Plus, Search, Users, X } from "lucide-react";
+import { Hash, Lock, Plus, Search, Users, Webhook, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -157,12 +157,18 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   const heading = "px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase";
 
   return (
-    <nav aria-label="Chats" className={cn("flex min-h-0 w-full min-w-0 flex-col border-line lg:w-80 lg:shrink-0 lg:border-r", hidden && "hidden lg:flex")}>
+    <nav aria-label="Chats" className={cn("flex min-h-0 w-full min-w-0 flex-col border-line lg:w-[236px] lg:shrink-0 lg:border-r", hidden && "hidden lg:flex")}>
       <div className="space-y-2 border-b border-line p-3">
+        <div className="flex items-center gap-1">
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-ink">Client Hub</h1>
+          <Link href={`/agency/${agencyId}/chat/webhooks`} aria-label="Webhooks" title="Webhooks" className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-ink">
+            <Webhook className="size-4" />
+          </Link>
+        </div>
         <label className="relative block">
           <span className="sr-only">Search clients, team and messages</span>
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={wide ? "Search clients, team, messages" : "Search clients and messages"} className="pl-9" type="search" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="pl-9" type="search" />
         </label>
         {wide ? (
           <div className="grid grid-cols-2 rounded-lg bg-surface-muted p-1 text-sm font-medium" role="tablist" aria-label="Show">
@@ -262,15 +268,14 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
                   const key = `client:${c.sub_account_id}`;
                   const p = projects[c.sub_account_id];
                   return (
-                    <Link key={c.sub_account_id} href={`/agency/${agencyId}/chat?c=${c.sub_account_id}`} aria-current={active === key ? "page" : undefined} className={cn("flex items-center gap-2.5 px-4 py-2 hover:bg-surface-muted", active === key && "bg-brand-soft")} data-testid="comm-client-row">
+                    <Link key={c.sub_account_id} href={`/agency/${agencyId}/chat?c=${c.sub_account_id}`} aria-current={active === key ? "page" : undefined} className={cn("flex items-start gap-2.5 border-l-[3px] border-transparent py-2 pr-3 pl-2.5 hover:bg-surface-muted", active === key && "border-brand bg-brand-soft")} data-testid="comm-client-row">
                       <Avatar name={c.name} size="md" />
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline justify-between gap-2">
-                          <span className={cn("truncate text-sm", c.unread ? "font-semibold text-ink" : "font-medium text-ink")}>{c.name}</span>
+                        {/* The name has the line to itself, so it can be read in a narrow rail. */}
+                        <span className={cn("line-clamp-2 text-sm leading-snug break-words", c.unread ? "font-semibold text-ink" : "font-medium text-ink")} title={c.name}>{c.name}</span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(c.last)}</span>
                           <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(c.last_message_at)}</span>
-                        </span>
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs text-muted">{preview(c.last)}</span>
                           <Unread n={c.unread} />
                         </span>
                         {p ? (

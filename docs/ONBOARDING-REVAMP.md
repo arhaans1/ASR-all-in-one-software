@@ -133,8 +133,9 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
   `save_project_notes`, `set_funnel_type`, `use_intake_for_cam_inputs`). The client ticks their own steps through
   `app.set_client_task` as before.
 - Views: **List** (phases and tasks, the existing board component: tick, assign, edit), **Board** (columns To do /
-  In progress / Waiting on client / Done), **Timeline** (phases as bars against due dates, with the road to launch).
-  Status menu (Onboarding … Ready to launch … Launched) for the team; "Where it stands", team notes, delete.
+  In progress / Waiting on client / Done), **Timeline** (phases as bars against due dates). The Road to launch is across the
+  top for everyone; the status beside the name is a menu for the team. "Where it stands", team notes, delete
+  (docs/PROJECTS.md "Dashboard tabs").
 - Removed: "Add a template", the client links card. The four link columns stay in the table (nothing is dropped);
   migration 0501 copies any set links into the project's team notes ("Important links") so they're still visible.
 - More than one project: a switcher (newest active first).

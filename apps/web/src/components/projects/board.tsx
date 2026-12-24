@@ -1,13 +1,15 @@
 "use client";
 
-import { formatProjectDate, summarizeProject, waitingFor, type PhaseSummary } from "@asr/core/project-progress";
-import { ArrowDown, ArrowUp, CalendarClock, Check, ChevronDown, Loader2, Lock, Pencil, Plus, Trash2, UserRound, Users } from "lucide-react";
+import { noteLinkParts } from "@asr/core/note-format";
+import { buildJourney, phaseTitle } from "@asr/core/project-journey";
+import { projectSchedule, shortProjectDate, summarizeProject, taskDates, waitingFor, type PhaseSummary, type ScheduledPhase } from "@asr/core/project-progress";
+import { ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Filter as FilterIcon, Loader2, Lock, MoreHorizontal, Pencil, Plus, Trash2, UserRound, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useOptimistic, useState, useTransition } from "react";
+import { Fragment, useOptimistic, useState, useTransition, type ComponentProps } from "react";
 import { toast } from "sonner";
-import { Badge, Button, Card, Input, Label, Select } from "@/components/ui";
+import { Avatar, Badge, Button, buttonClass, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { Sheet } from "@/components/ui/overlay";
+import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 
 export type BoardTask = {
   id: string;
@@ -40,20 +42,21 @@ type Op =
   | { op: "assignTask"; id: string; assigneeId: string | null };
 
 type Filter = "all" | "team" | "client";
-
-/** "Day 3 · 2 days": when the template planned it, in business days after work starts. */
-const taskTiming = (t: BoardTask) =>
-  [t.startDays != null ? `Day ${t.startDays + 1}` : null, t.durationDays != null ? `${t.durationDays} day${t.durationDays === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+type Person = { userId: string; name: string | null; email: string | null };
+const nameOf = (m: Person) => m.name || m.email || "Team member";
 
 /**
- * The project board: one column in project order. The phase in hand is open at the top, later
- * phases wait (locked on template projects) below it, finished phases move to "Completed".
+ * The project's tasks (docs/PROJECTS.md "Dashboard tabs"), one card: whose tasks (All, Team, Client), a filter, "+ New task", then the
+ * phases in project order. The phase in hand is open at the top; later ones wait below it (on a template project their
+ * tasks can't be ticked until the phase above is done), and finished ones move to "Completed" at the bottom. Dates come
+ * from the project's calendar (taskDates), the same as the Road to launch. Clients get it read-only.
  */
 export function ProjectBoard({
   phases: serverPhases,
   canEdit,
   sequential,
   onOp,
+  createdAt,
   teamLabel = "Team",
   team,
 }: {
@@ -61,24 +64,30 @@ export function ProjectBoard({
   canEdit: boolean;
   sequential: boolean;
   onOp: (op: Op) => Promise<{ ok: true; data: string } | { ok?: false; error: string }>;
+  /** When the project was made: where its calendar starts. */
+  createdAt: Date | string;
+  /** The badge on the agency's own tasks, e.g. "ASR Team". */
   teamLabel?: string;
-  /** The agency team: team tasks get an "Assign to" menu (the task then shows on that person's board). */
-  team?: { userId: string; name: string | null; email: string | null }[];
+  /** The agency team: a team task's badge opens "Assign to" (the task then shows on that person's board). */
+  team?: Person[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [filter, setFilter] = useState<Filter>("all");
+  const [who, setWho] = useState<string | null>(null);
+  const [hideDone, setHideDone] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [showDone, setShowDone] = useState(false);
   const [editTask, setEditTask] = useState<BoardTask | null>(null);
   const [editPhase, setEditPhase] = useState<BoardPhase | null>(null);
+  const [adding, setAdding] = useState(false);
 
   // Ticks show at once; the server's answer replaces them (or rolls them back on error).
   const [ticks, setTick] = useOptimistic<Record<string, boolean>, { id: string; done: boolean }>({}, (s, a) => ({ ...s, [a.id]: a.done }));
   const [assigned, setAssigned] = useOptimistic<Record<string, string | null>, { id: string; assigneeId: string | null }>({}, (s, a) => ({ ...s, [a.id]: a.assigneeId }));
   const phases = serverPhases.map((p) => ({
     ...p,
-    tasks: p.tasks.map((t) => ({ ...t, ...(t.id in ticks ? { done: ticks[t.id]! } : {}), ...(t.id in assigned ? { assigneeId: assigned[t.id]! } : {}) })),
+    tasks: p.tasks.map((t) => ({ ...t, ...(t.id in ticks ? { done: ticks[t.id]!, completedAt: ticks[t.id] ? (t.completedAt ?? new Date()) : null } : {}), ...(t.id in assigned ? { assigneeId: assigned[t.id]! } : {}) })),
   }));
 
   const run = (op: Op, after?: () => void) =>
@@ -90,176 +99,231 @@ export function ProjectBoard({
       after?.();
       router.refresh();
     });
+  /** "+ New task": into the phase picked, or a first phase when the project has none yet. */
+  const addTask = (v: { name: string; phaseId: string; owner: "team" | "client"; assigneeId: string | null }) =>
+    start(async () => {
+      let phaseId = v.phaseId;
+      if (!phaseId) {
+        const made = await onOp({ op: "addPhase", name: "Phase 1" });
+        if (!made.ok) return void toast.error(made.error);
+        phaseId = made.data;
+      }
+      const res = await onOp({ op: "addTask", phaseId, name: v.name, owner: v.owner });
+      if (!res.ok) return void toast.error(res.error);
+      if (v.owner === "team" && v.assigneeId) {
+        const a = await onOp({ op: "assignTask", id: res.data, assigneeId: v.assigneeId });
+        if (!a.ok) toast.error(a.error);
+      }
+      setAdding(false);
+      setOpen((o) => ({ ...o, [phaseId]: true }));
+      router.refresh();
+    });
 
   const summary = summarizeProject(phases);
+  const journey = buildJourney(summary, new Date(), createdAt);
+  const dates = taskDates(summary, createdAt);
+  const phaseEnds = new Map(projectSchedule(summary, createdAt).map((p) => [p.id, p]));
   const allTasks = phases.flatMap((p) => p.tasks);
   const byId = new Map(summary.phases.map((p) => [p.id, p]));
-  const matches = (t: BoardTask) => filter === "all" || (filter === "client" ? t.owner === "client" : t.owner !== "client");
-  const isDone = (p: BoardPhase) => {
-    const shown = p.tasks.filter(matches);
-    return shown.length > 0 && shown.every((t) => t.done);
-  };
+  const filtering = filter !== "all" || who !== null || hideDone;
+  const matches = (t: BoardTask) =>
+    (filter === "all" || (filter === "client" ? t.owner === "client" : t.owner !== "client")) &&
+    (who === null || (t.owner !== "client" && (who === "none" ? !t.assigneeId : t.assigneeId === who))) &&
+    (!hideDone || !t.done);
+  const isDone = (p: BoardPhase) => p.tasks.length > 0 && p.tasks.every((t) => t.done);
   const ordered = [...phases].sort((a, b) => a.position - b.position);
-  const numbered = ordered.map((p, i) => ({ phase: p, number: i + 1 }));
-  const shown = numbered.filter(({ phase }) => filter === "all" || phase.tasks.some(matches) || (canEdit && phase.tasks.length === 0));
-  const openRows = shown.filter(({ phase }) => !isDone(phase));
-  const doneRows = shown.filter(({ phase }) => isDone(phase));
-  const focusId = openRows[0]?.phase.id ?? null;
-  const locked = (p: BoardPhase) => sequential && p.id !== focusId && !isDone(p);
-  const isOpen = (p: BoardPhase) => !locked(p) && (open[p.id] ?? p.id === focusId);
-  const clientOpen = phases.flatMap((p) => p.tasks).filter((t) => t.owner === "client" && !t.done).length;
+  const shown = ordered.filter((p) => !filtering || p.tasks.some(matches));
+  const openRows = shown.filter((p) => !isDone(p));
+  const doneRows = shown.filter(isDone);
+  const focusId = ordered.find((p) => !isDone(p) && p.tasks.length > 0)?.id ?? openRows[0]?.id ?? null;
+  const nextId = ordered.slice(ordered.findIndex((p) => p.id === focusId) + 1).find((p) => !isDone(p) && p.tasks.length > 0)?.id ?? null;
+  /** On a template project the phases go one after another: later ones can be looked at and planned, not ticked. */
+  const waits = (p: BoardPhase) => sequential && p.id !== focusId && !isDone(p);
+  const isOpen = (p: BoardPhase) => open[p.id] ?? (p.id === focusId || (filtering && !isDone(p)));
+  const clientOpen = allTasks.filter((t) => t.owner === "client" && !t.done).length;
+  const doneTasks = doneRows.reduce((n, p) => n + p.tasks.length, 0);
 
-  const row = ({ phase, number }: { phase: BoardPhase; number: number }) => {
+  const row = (phase: BoardPhase) => {
     const s = byId.get(phase.id);
-    const isLocked = locked(phase);
     const expanded = isOpen(phase);
     const done = isDone(phase);
+    const wait = waits(phase);
     const tasks = [...phase.tasks].sort((a, b) => a.position - b.position);
+    const ticked = tasks.filter((t) => t.done).length;
+    const percent = tasks.length ? Math.round((ticked / tasks.length) * 100) : 0;
     const idx = ordered.findIndex((p) => p.id === phase.id);
+    const status = done ? null : s?.status === "awaiting" ? (["Waiting for approval", "warning"] as const) : s?.overdue ? (["Overdue", "danger"] as const) : phase.id === focusId || s?.status === "active" ? (["In progress", "success"] as const) : phase.id === nextId ? (["Up next", "neutral"] as const) : tasks.length ? (["Upcoming", "neutral"] as const) : null;
     return (
-      <Card key={phase.id} className={cn(done && "border-success/30 bg-success/5", isLocked && "opacity-75")}>
-        <div className="flex items-center gap-2 px-4 py-3">
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-disabled={isLocked}
-            title={isLocked ? "Locked until the phase above is complete" : undefined}
-            onClick={() => !isLocked && setOpen({ ...open, [phase.id]: !expanded })}
-            className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-left", isLocked && "cursor-not-allowed")}
-          >
-            <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold", done ? "bg-success text-white" : "bg-brand/10 text-brand")}>{done ? <Check className="size-3.5" /> : number}</span>
-            <span className="font-semibold text-ink">{phase.name}</span>
-            <span className="text-xs text-muted">
-              {phase.tasks.filter((t) => t.done).length}/{phase.tasks.length} done
+      <section key={phase.id} aria-label={phase.name} data-phase={phase.name} className="border-t border-line">
+        <div className="flex items-center gap-1 py-2 pr-2 pl-2 @lg:pr-3 @lg:pl-3">
+          <button type="button" aria-expanded={expanded} onClick={() => setOpen({ ...open, [phase.id]: !expanded })} className="flex min-w-0 flex-1 items-start gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-surface-muted/60 @lg:items-center">
+            {expanded ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted @lg:mt-0" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted @lg:mt-0" />}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="min-w-0 text-sm font-semibold break-words text-ink">{phaseTitle(phase, journey)}</span>
+              <span className="text-xs whitespace-nowrap text-muted tabular-nums">
+                {ticked} of {tasks.length} done{ticked && !done ? ` · ${percent}%` : ""}
+              </span>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 @lg:ml-auto">
+                {status ? <Badge tone={status[1]} className="rounded-full px-2">{status[0]}</Badge> : null}
+                <DueLine s={s} end={phaseEnds.get(phase.id)} />
+              </span>
             </span>
-            {s ? <DueLine s={s} /> : null}
-            {s?.status === "awaiting" ? <Badge tone="warning">Waiting for client approval</Badge> : null}
           </button>
-          {isLocked ? <Lock className="size-4 text-muted" aria-label="Locked" /> : <ChevronDown className={cn("size-4 text-muted transition-transform", expanded && "rotate-180")} />}
-          {canEdit && filter === "all" ? (
-            <div className="flex">
-              <Icon label="Edit phase" onClick={() => setEditPhase(phase)}><Pencil /></Icon>
-              <Icon label="Move phase up" disabled={idx === 0 || pending} onClick={() => run({ op: "movePhase", id: phase.id, direction: -1 })}><ArrowUp /></Icon>
-              <Icon label="Move phase down" disabled={idx === ordered.length - 1 || pending} onClick={() => run({ op: "movePhase", id: phase.id, direction: 1 })}><ArrowDown /></Icon>
-            </div>
+          {canEdit ? (
+            <DropdownMenu trigger={<MoreButton label={`Phase options: ${phase.name}`} />}>
+              <DropdownItem onSelect={() => setEditPhase(phase)}><Pencil /> Edit phase</DropdownItem>
+              <DropdownItem disabled={idx === 0 || pending} onSelect={() => run({ op: "movePhase", id: phase.id, direction: -1 })}><ArrowUp /> Move up</DropdownItem>
+              <DropdownItem disabled={idx === ordered.length - 1 || pending} onSelect={() => run({ op: "movePhase", id: phase.id, direction: 1 })}><ArrowDown /> Move down</DropdownItem>
+              <DropdownSeparator />
+              <DropdownItem danger onSelect={() => confirm(`Delete “${phase.name}” and its tasks?`) && run({ op: "deletePhase", id: phase.id })}><Trash2 /> Delete phase</DropdownItem>
+            </DropdownMenu>
           ) : null}
         </div>
         {expanded ? (
-          <ul className="divide-y divide-line border-t border-line">
-            {tasks.filter(matches).map((t, ti, list) => (
-              // Narrow lists (a phone, or beside the side column) put the task on its own line and its controls on a second
-              // one; from @xl (576 px of list) it's one row. The list's own width decides, not the screen's.
-              <li key={t.id} data-task-row className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-2.5 @xl:flex-nowrap @xl:items-center">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 size-4 shrink-0 accent-[var(--brand)] @xl:mt-0"
-                  checked={t.done}
-                  disabled={!canEdit || pending || (!t.done && !!waitingFor(t, allTasks))}
-                  aria-label={`Done: ${t.name}`}
-                  onChange={(e) => run({ op: "setDone", id: t.id, done: e.target.checked })}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className={cn("text-sm break-words", t.done ? "text-muted line-through" : "text-ink")}>{t.name}</p>
-                  <div className="mt-0.5 flex flex-wrap gap-1.5">
-                    {t.isOnboarding ? <Badge>Onboarding</Badge> : null}
-                    {t.isApproval ? <Badge tone="warning">Client approval</Badge> : null}
-                    {waitingFor(t, allTasks) ? (
-                      <Badge>
-                        <Lock className="size-3" /> After “{waitingFor(t, allTasks)!.name}”
-                      </Badge>
-                    ) : null}
-                    {t.startDays != null || t.durationDays != null ? <span className="text-xs text-muted">{taskTiming(t)}</span> : null}
-                    {t.done && t.completedAt ? <span className="text-xs text-muted">{formatProjectDate(t.completedAt)}</span> : null}
-                  </div>
-                </div>
-                <div data-task-controls className="flex w-full min-w-0 flex-wrap items-center gap-2 pl-7 @max-[22rem]:pl-0 @xl:w-auto @xl:shrink-0 @xl:flex-nowrap @xl:pl-0">
-                  {team && t.owner !== "client" ? (
-                    canEdit ? (
-                      <Select
-                        aria-label={`Assign: ${t.name}`}
-                        value={t.assigneeId ?? ""}
-                        disabled={pending}
-                        onChange={(e) => run({ op: "assignTask", id: t.id, assigneeId: e.target.value || null })}
-                        className={cn("h-8 min-w-[7.5rem] max-w-56 flex-1 py-1 text-xs @xl:w-36 @xl:flex-none", !t.assigneeId && "text-muted")}
-                      >
-                        <option value="">Unassigned</option>
-                        {team.map((m) => <option key={m.userId} value={m.userId}>{m.name || m.email || "Team member"}</option>)}
-                      </Select>
-                    ) : t.assigneeId ? (
-                      <span className="shrink-0 text-xs text-muted">{memberName(team, t.assigneeId)}</span>
-                    ) : null
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={!canEdit || pending}
-                    title={canEdit ? "Switch who does this" : undefined}
-                    onClick={() => run({ op: "updateTask", id: t.id, name: t.name, owner: t.owner === "client" ? "team" : "client", isOnboarding: t.isOnboarding, isApproval: t.isApproval })}
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset [&_svg]:size-3",
-                      t.owner === "client" ? "bg-warning/10 text-warning ring-warning/25" : "bg-brand-soft text-brand ring-brand/20",
-                    )}
-                  >
-                    {t.owner === "client" ? <UserRound /> : <Users />}
-                    {t.owner === "client" ? "Client" : teamLabel}
-                  </button>
-                  {canEdit && filter === "all" ? (
-                    <div className="ml-auto flex shrink-0 @xl:ml-0">
-                      <Icon label="Edit task" onClick={() => setEditTask(t)}><Pencil /></Icon>
-                      <Icon label="Move task up" disabled={ti === 0 || pending} onClick={() => run({ op: "moveTask", id: t.id, direction: -1 })}><ArrowUp /></Icon>
-                      <Icon label="Move task down" disabled={ti === list.length - 1 || pending} onClick={() => run({ op: "moveTask", id: t.id, direction: 1 })}><ArrowDown /></Icon>
-                    </div>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-            {canEdit ? <AddTask disabled={pending} onAdd={(name, owner) => run({ op: "addTask", phaseId: phase.id, name, owner })} /> : null}
-          </ul>
+          <>
+            {tasks.length && !done ? (
+              <div className="mx-4 h-1 overflow-hidden rounded-full bg-surface-muted" aria-hidden>
+                <div className="h-full rounded-full bg-success transition-[width] duration-300" style={{ width: `${percent}%` }} />
+              </div>
+            ) : null}
+            {wait && canEdit && tasks.some((t) => !t.done) ? <p className="px-4 pt-2 text-xs text-muted"><Lock className="mr-1 inline size-3 align-[-1px]" />Tasks here can be ticked once the phase above is done.</p> : null}
+            <ul className="divide-y divide-line pt-1">
+              {tasks.filter(matches).map((t) => taskRow(t, tasks, wait))}
+              {canEdit && !filtering ? <AddTask disabled={pending} onAdd={(name, owner) => run({ op: "addTask", phaseId: phase.id, name, owner })} /> : null}
+              {!tasks.length && !canEdit ? <li className="px-4 py-3 text-sm text-muted">No tasks yet.</li> : null}
+            </ul>
+          </>
         ) : null}
-      </Card>
+      </section>
+    );
+  };
+
+  const taskRow = (t: BoardTask, list: BoardTask[], wait: boolean) => {
+    const before = waitingFor(t, allTasks);
+    const date = dates.get(t.id);
+    const at = list.findIndex((x) => x.id === t.id);
+    const when = date ? (
+      <span title={date.kind === "done" ? "Done" : date.kind === "estimate" ? "Estimate" : date.overdue ? "Was due" : "Due"} className={cn("text-xs whitespace-nowrap tabular-nums", date.overdue ? "font-medium text-danger" : "text-muted")}>
+        {date.kind === "estimate" ? "~" : ""}
+        {shortProjectDate(date.date)}
+      </span>
+    ) : null;
+    return (
+      // The list's own width decides (a phone, or beside the notes): narrow, the date goes under the name.
+      <li key={t.id} data-task-row className="group flex items-start gap-x-2.5 py-2 pr-2 pl-4 hover:bg-surface-muted/40 @lg:items-center @lg:gap-x-3 @lg:pr-3">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-[18px] shrink-0 accent-[var(--success)] @lg:mt-0"
+          checked={t.done}
+          disabled={!canEdit || pending || (!t.done && (wait || !!before))}
+          title={!canEdit || t.done ? undefined : wait ? "Finish the phase above first" : before ? `After “${before.name}”` : undefined}
+          aria-label={`Done: ${t.name}`}
+          onChange={(e) => run({ op: "setDone", id: t.id, done: e.target.checked })}
+        />
+        <div className="min-w-0 flex-1">
+          <p className={cn("text-sm break-words", t.done ? "text-muted line-through" : "text-ink")}><TaskName name={t.name} /></p>
+          {before ? (
+            <p className="mt-0.5 text-xs text-muted">
+              <Lock className="mr-1 inline size-3 align-[-1px]" />After “{before.name}”
+            </p>
+          ) : null}
+          {when ? <p className="mt-0.5 leading-none @lg:hidden">{when}</p> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1 @lg:gap-2" data-task-controls>
+          <OwnerBadge
+            task={t}
+            teamLabel={teamLabel}
+            team={team}
+            canEdit={canEdit}
+            pending={pending}
+            onAssign={(assigneeId) => run({ op: "assignTask", id: t.id, assigneeId })}
+            onOwner={(owner) => run({ op: "updateTask", id: t.id, name: t.name, owner, isOnboarding: t.isOnboarding, isApproval: t.isApproval })}
+          />
+          <span className="hidden w-14 text-right @lg:inline-block">{when}</span>
+          {canEdit ? (
+            <DropdownMenu trigger={<MoreButton label={`Task options: ${t.name}`} />}>
+              <DropdownItem onSelect={() => setEditTask(t)}><Pencil /> Edit task</DropdownItem>
+              <DropdownItem disabled={at === 0 || pending} onSelect={() => run({ op: "moveTask", id: t.id, direction: -1 })}><ArrowUp /> Move up</DropdownItem>
+              <DropdownItem disabled={at === list.length - 1 || pending} onSelect={() => run({ op: "moveTask", id: t.id, direction: 1 })}><ArrowDown /> Move down</DropdownItem>
+              <DropdownSeparator />
+              <DropdownItem danger onSelect={() => confirm("Delete this task?") && run({ op: "deleteTask", id: t.id })}><Trash2 /> Delete</DropdownItem>
+            </DropdownMenu>
+          ) : null}
+        </div>
+      </li>
     );
   };
 
   return (
-    <div className="@container min-w-0 space-y-3" data-project-board>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="tablist" aria-label="Whose tasks" className="inline-flex rounded-lg border border-line bg-surface p-0.5 text-sm">
+    <section aria-label="Tasks" className="@container min-w-0 overflow-hidden rounded-2xl border border-line bg-surface shadow-xs" data-project-board>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+        <h3 className="text-base font-semibold text-ink">Tasks</h3>
+        <div role="tablist" aria-label="Whose tasks" className="flex min-w-0 flex-wrap gap-1.5 text-sm @max-lg:order-last @max-lg:basis-full">
           {(
             [
-              ["all", "All", null],
-              ["team", teamLabel, summary.teamPending.length],
+              ["all", "All", summary.total],
+              ["team", "Team", summary.teamPending.length],
               ["client", "Client", clientOpen],
             ] as const
           ).map(([k, label, n]) => (
-            <button key={k} role="tab" aria-selected={filter === k} type="button" onClick={() => setFilter(k)} className={cn("rounded-md px-3 py-1", filter === k ? "bg-action text-on-action" : "text-muted hover:text-ink")}>
-              {label}
-              {n !== null ? <span className={cn("ml-1.5 text-xs", filter === k ? "text-white/80" : "text-subtle")}>{n}</span> : null}
+            <button key={k} role="tab" aria-selected={filter === k} type="button" onClick={() => setFilter(k)} title={k === "all" ? "Every task" : `${n} still open`} className={cn("rounded-full border px-3 py-1 text-xs font-medium", filter === k ? "border-ink bg-ink text-surface" : "border-line text-muted hover:text-ink")}>
+              {label} <span className="ml-1 tabular-nums opacity-75">{n}</span>
             </button>
           ))}
         </div>
-        <p className="text-sm text-muted">
-          {summary.done}/{summary.total} tasks · {summary.percent}%
-        </p>
+        <div className="ml-auto flex items-center gap-2">
+          <DropdownMenu
+            className="min-w-56"
+            trigger={
+              <button type="button" className={buttonClass("secondary", "sm", cn("@max-md:px-2", (who || hideDone) && "border-brand text-brand"))} data-task-filter={who || hideDone ? "on" : "off"}>
+                <FilterIcon /> <span className="@max-md:sr-only">Filter</span>
+              </button>
+            }
+          >
+            <DropdownItem keepOpen onSelect={() => setHideDone(!hideDone)}><Tick on={hideDone} /> Hide done tasks</DropdownItem>
+            {team ? (
+              <>
+                <DropdownSeparator />
+                <DropdownLabel>Assigned to</DropdownLabel>
+                <DropdownItem keepOpen onSelect={() => setWho(null)}><Tick on={who === null} /> Anyone</DropdownItem>
+                <DropdownItem keepOpen onSelect={() => setWho("none")}><Tick on={who === "none"} /> No one yet</DropdownItem>
+                {team.map((m) => <DropdownItem key={m.userId} keepOpen onSelect={() => setWho(m.userId)}><Tick on={who === m.userId} /> {nameOf(m)}</DropdownItem>)}
+              </>
+            ) : null}
+          </DropdownMenu>
+          {canEdit ? (
+            <Button variant="secondary" size="sm" className="@max-md:px-2" onClick={() => setAdding(true)}>
+              <Plus /> <span className="@max-md:sr-only">New task</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {openRows.map(row)}
-      {openRows.length === 0 && phases.length > 0 ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">Everything here is done. 🎉</p> : null}
-      {phases.length === 0 ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">No phases yet. Add one, or start from a template.</p> : null}
-
-      {canEdit && filter === "all" ? (
-        <Button variant="secondary" size="sm" disabled={pending} onClick={() => run({ op: "addPhase", name: `Phase ${phases.length + 1}` })}>
-          <Plus /> Add phase
-        </Button>
-      ) : null}
+      {phases.length === 0 ? <p className="border-t border-line p-6 text-center text-sm text-muted">No phases yet. {canEdit ? "Add one, or start from a template." : ""}</p> : null}
+      {phases.length > 0 && !openRows.length && (filtering ? !doneRows.length : true) ? <p className="border-t border-line p-6 text-center text-sm text-muted">{filtering ? "No tasks match." : "Everything here is done. 🎉"}</p> : null}
 
       {doneRows.length ? (
-        <div className="pt-2">
-          <button type="button" onClick={() => setShowDone(!showDone)} className="flex items-center gap-1 text-sm font-medium text-muted hover:text-ink" aria-expanded={showDone}>
-            <ChevronDown className={cn("size-4 transition-transform", showDone && "rotate-180")} /> Completed ({doneRows.length})
+        <div className="border-t border-line bg-success/[0.03]">
+          <button type="button" onClick={() => setShowDone(!showDone)} className="flex w-full items-center gap-2 px-3.5 py-3 text-left text-sm font-medium text-muted hover:text-ink @lg:px-[1.125rem]" aria-expanded={showDone}>
+            {showDone ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            <CheckCircle2 className="size-4 text-success" /> Completed ({doneRows.length} {doneRows.length === 1 ? "phase" : "phases"} · {doneTasks} {doneTasks === 1 ? "task" : "tasks"})
           </button>
-          {showDone ? <div className="mt-3 space-y-3">{doneRows.map(row)}</div> : null}
+          {showDone ? doneRows.map(row) : null}
         </div>
       ) : null}
 
+      {canEdit && !filtering ? (
+        <div className="border-t border-line px-3 py-2">
+          <Button variant="ghost" size="sm" className="px-2" disabled={pending} onClick={() => run({ op: "addPhase", name: `Phase ${phases.length + 1}` })}>
+            <Plus /> Add phase
+          </Button>
+        </div>
+      ) : null}
+
+      <Dialog open={adding} onOpenChange={setAdding} title="New task">
+        {adding ? <NewTask phases={ordered} title={(p) => phaseTitle(p, journey)} phaseId={focusId ?? ordered[0]?.id ?? ""} team={team} teamLabel={teamLabel} pending={pending} onSave={addTask} onCancel={() => setAdding(false)} /> : null}
+      </Dialog>
       <Sheet open={!!editTask} onOpenChange={(o) => !o && setEditTask(null)} title="Task">
         {editTask ? (
           <TaskForm
@@ -283,33 +347,95 @@ export function ProjectBoard({
           />
         ) : null}
       </Sheet>
-    </div>
+    </section>
   );
 }
 
-function DueLine({ s }: { s: PhaseSummary }) {
-  if (s.status === "done") return s.completedAt ? <span className="text-xs text-success">Finished {formatProjectDate(s.completedAt)}</span> : null;
-  if (s.dueDate)
-    return (
-      <span className={cn("inline-flex items-center gap-1 text-xs", s.overdue ? "font-medium text-danger" : "text-muted")}>
-        <CalendarClock className="size-3.5" />
-        {s.dueKind === "submit" ? "Send for approval by" : s.overdue ? "Was due" : "Due"} {formatProjectDate(s.dueDate)}
-      </span>
-    );
-  if (s.dueHint)
-    return (
-      <span className="inline-flex items-center gap-1 text-xs text-muted">
-        <CalendarClock className="size-3.5" /> {s.dueHint}
-      </span>
-    );
-  return null;
+const Tick = ({ on }: { on: boolean }) => <Check className={cn("text-brand!", !on && "invisible")} aria-label={on ? "On" : undefined} />;
+
+/** A task's name with its links open to click: "[sales page draft](https://…)" or a plain address. */
+function TaskName({ name }: { name: string }) {
+  return (
+    <>
+      {noteLinkParts(name).map((p, i) =>
+        p.href ? (
+          <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-brand underline underline-offset-2 hover:no-underline">
+            {p.text === p.href || /^www\./i.test(p.text) ? shortUrl(p.text) : p.text}
+            <ExternalLink className="ml-0.5 inline size-3 align-[-1px]" aria-hidden />
+          </a>
+        ) : (
+          <Fragment key={i}>{p.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+const shortUrl = (url: string) => {
+  const s = url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+  return s.length > 44 ? `${s.slice(0, 42)}…` : s;
+};
+
+/** Who a task is with: the team (with the person it's assigned to; the badge opens "Assign to") or the client. */
+function OwnerBadge({ task: t, team, teamLabel, canEdit, pending, onAssign, onOwner }: {
+  task: BoardTask;
+  team?: Person[];
+  teamLabel: string;
+  canEdit: boolean;
+  pending: boolean;
+  onAssign: (id: string | null) => void;
+  onOwner: (owner: "team" | "client") => void;
+}) {
+  const client = t.owner === "client";
+  const person = !client && t.assigneeId && team ? team.find((m) => m.userId === t.assigneeId) : undefined;
+  const name = person ? nameOf(person) : !client && t.assigneeId && team ? "Someone who left" : null;
+  const look = cn(
+    "inline-flex h-6 max-w-44 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium whitespace-nowrap",
+    client ? "bg-warning/10 text-warning-strong" : "bg-brand-soft text-brand",
+    name && "pl-0.5",
+  );
+  const inside = (
+    <>
+      {client ? <UserRound className="size-3" aria-hidden /> : name ? <Avatar name={name} size="xs" /> : <Users className="size-3" aria-hidden />}
+      <span className="truncate">{client ? (t.isApproval ? "Client · Approval" : "Client") : teamLabel}</span>
+    </>
+  );
+  if (!canEdit) return <span className={look} title={name ?? undefined}>{inside}</span>;
+  return (
+    <DropdownMenu
+      className="min-w-56"
+      trigger={
+        <button type="button" disabled={pending} className={cn(look, "hover:ring-1 hover:ring-current/30 hover:ring-inset")} aria-label={`Assign: ${t.name}`} title={client ? "With the client" : (name ?? "No one yet")} data-owner={client ? "client" : "team"} data-assignee={name ?? ""}>
+          {inside}
+        </button>
+      }
+    >
+      {!client && team ? (
+        <>
+          <DropdownLabel>Assign to</DropdownLabel>
+          <DropdownItem onSelect={() => onAssign(null)}><Tick on={!t.assigneeId} /> No one yet</DropdownItem>
+          {team.map((m) => <DropdownItem key={m.userId} onSelect={() => onAssign(m.userId)}><Tick on={t.assigneeId === m.userId} /> {nameOf(m)}</DropdownItem>)}
+          <DropdownSeparator />
+        </>
+      ) : null}
+      {client ? <DropdownItem onSelect={() => onOwner("team")}><Users /> Move to our team</DropdownItem> : <DropdownItem onSelect={() => onOwner("client")}><UserRound /> The client does this</DropdownItem>}
+    </DropdownMenu>
+  );
 }
 
+function DueLine({ s, end }: { s: PhaseSummary | undefined; end: ScheduledPhase | undefined }) {
+  if (!s) return null;
+  const line = "text-xs whitespace-nowrap tabular-nums";
+  if (s.status === "done") return s.completedAt ? <span className={cn(line, "text-success-strong")}>Finished {shortProjectDate(s.completedAt)}</span> : null;
+  if (s.dueDate) return <span className={cn(line, s.overdue ? "font-medium text-danger" : "text-muted")}>{s.dueKind === "submit" ? "For approval by" : s.overdue ? "Was due" : "Due"} {shortProjectDate(s.dueDate)}</span>;
+  return end ? <span className={cn(line, "text-muted")} title={s.dueHint ?? "Estimate"}>Due ~{shortProjectDate(end.end)}</span> : null;
+}
+
+/** A quiet line at the end of a phase: type a task, Enter adds it (more can follow). */
 function AddTask({ onAdd, disabled }: { onAdd: (name: string, owner: "team" | "client") => void; disabled: boolean }) {
   const [name, setName] = useState("");
   const [owner, setOwner] = useState<"team" | "client">("team");
   return (
-    <li className="px-4 py-2">
+    <li className="py-1.5 pr-2 pl-4 @lg:pr-3">
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -319,16 +445,66 @@ function AddTask({ onAdd, disabled }: { onAdd: (name: string, owner: "team" | "c
           setName("");
         }}
       >
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a task…" aria-label="New task" className="h-8 min-w-0 flex-1 @max-md:basis-full" />
-        <Select value={owner} onChange={(e) => setOwner(e.target.value as "team" | "client")} aria-label="Who does it" className="h-8 w-28 py-1">
-          <option value="team">Team</option>
-          <option value="client">Client</option>
-        </Select>
-        <Button size="sm" variant="secondary" type="submit" disabled={disabled || !name.trim()}>
-          <Plus /> Add
-        </Button>
+        <Plus className="size-4 shrink-0 text-subtle" aria-hidden />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a task…" aria-label="New task" maxLength={300} className="h-8 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-subtle max-lg:text-base" />
+        {name.trim() ? (
+          <span className="ml-auto flex items-center gap-2">
+            <Select value={owner} onChange={(e) => setOwner(e.target.value as "team" | "client")} aria-label="Who does it" className="h-8 w-28 py-1">
+              <option value="team">Team</option>
+              <option value="client">Client</option>
+            </Select>
+            <Button size="sm" variant="secondary" type="submit" disabled={disabled}>Add</Button>
+          </span>
+        ) : null}
       </form>
     </li>
+  );
+}
+
+function NewTask({ phases, title, phaseId, team, teamLabel, pending, onSave, onCancel }: {
+  phases: BoardPhase[];
+  title: (p: BoardPhase) => string;
+  phaseId: string;
+  team?: Person[];
+  teamLabel: string;
+  pending: boolean;
+  onSave: (v: { name: string; phaseId: string; owner: "team" | "client"; assigneeId: string | null }) => void;
+  onCancel: () => void;
+}) {
+  const [v, setV] = useState({ name: "", phaseId, who: "team" });
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (v.name.trim()) onSave({ name: v.name, phaseId: v.phaseId, owner: v.who === "client" ? "client" : "team", assigneeId: v.who === "client" || v.who === "team" ? null : v.who });
+      }}
+    >
+      <div>
+        <Label htmlFor="nt-name" hint="a link in it can be clicked">Task</Label>
+        <Input id="nt-name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={300} autoFocus required />
+      </div>
+      {phases.length ? (
+        <div>
+          <Label htmlFor="nt-phase">Phase</Label>
+          <Select id="nt-phase" value={v.phaseId} onChange={(e) => setV({ ...v, phaseId: e.target.value })}>
+            {phases.map((p) => <option key={p.id} value={p.id}>{title(p)}</option>)}
+          </Select>
+        </div>
+      ) : null}
+      <div>
+        <Label htmlFor="nt-who">Assign to</Label>
+        <Select id="nt-who" value={v.who} onChange={(e) => setV({ ...v, who: e.target.value })}>
+          <option value="team">{teamLabel} (no one yet)</option>
+          {team?.map((m) => <option key={m.userId} value={m.userId}>{nameOf(m)}</option>)}
+          <option value="client">Client</option>
+        </Select>
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={pending || !v.name.trim()}>{pending ? <Loader2 className="animate-spin" /> : null} Add task</Button>
+      </div>
+    </form>
   );
 }
 
@@ -410,15 +586,11 @@ function PhaseForm({ phase, pending, onSave, onDelete }: { phase: BoardPhase; pe
   );
 }
 
-function Icon({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+/** The ⋯ button of a phase or a task. Takes the menu's own props (DropdownMenu clones them onto it). */
+function MoreButton({ label, ...props }: { label: string } & ComponentProps<"button">) {
   return (
-    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
-      {children}
+    <button {...props} type="button" aria-label={label} title="More" className="shrink-0 rounded-md p-1.5 text-subtle hover:bg-surface-muted hover:text-ink">
+      <MoreHorizontal className="size-4" />
     </button>
   );
-}
-
-function memberName(team: { userId: string; name: string | null; email: string | null }[], id: string) {
-  const m = team.find((x) => x.userId === id);
-  return m ? m.name || m.email || "Team member" : "Someone who left";
 }

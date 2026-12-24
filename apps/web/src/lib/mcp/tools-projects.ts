@@ -260,7 +260,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("save_project_notes", "Replace a project's team notes and links (the team-only notes box on the project).", { ...subArg, project_id: z.uuid(), notes: z.string().max(20_000), links: z.string().max(5000).default("") }, async ({ sub_account_id, project_id, notes, links }) => {
+  tool("save_project_notes", "Replace a project's team notes and links (the team-only notes box on the project).", { ...subArg, project_id: z.uuid(), notes: z.string().max(50_000), links: z.string().max(5000).default("") }, async ({ sub_account_id, project_id, notes, links }) => {
     const a = await ctx.account(sub_account_id);
     assertTeamSide(a);
     await ctx.as((tx) => saveProjectNotes(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, project_id, { notes, links }));

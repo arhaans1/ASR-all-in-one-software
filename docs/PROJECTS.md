@@ -110,8 +110,18 @@ Project overview tabs show for people with Client onboarding (the client) or Pro
   client, updates), then the usual widgets. Only the client's own visits mark updates read.
 - **Project overview** (`/s/<account>/dashboard/project`, another project with `?project=<id>`): the tasks as a
   **List**, a **Board** (to do / doing / with the client / done) or a **Timeline**; the team also gets the status menu,
-  "Where it stands", New project, Edit project, the funnel type, team notes and Delete. With no project the team sees
+  Team notes beside the tasks (docs/COMM-HUB.md "Team notes"), "Where it stands", New project, Edit project, the funnel
+  type and Delete. With no project the team sees
   the funnel type and Launch.
+- **Road to launch** (`RoadCard`; `buildJourney`, `roadHeadline` in `packages/core/src/project-journey.ts`): across the top
+  for the team and the client, in the Client Hub too. The stage ("Stage 2 of 5 · Copy & Creatives"), the expected go-live
+  day, what the client owes, done / with us / with the client, and each milestone with its date (~ is an estimate from the
+  phase's due rule), grouped into getting set up, the build and going live. "You're here" is the first step still open; a
+  sign-off counts once there's something to sign. On a narrow card it's a short list of steps. Wording is per audience.
+- **Tasks** (`ProjectBoard`): one card. The phase in hand is open, finished ones are under **Completed**. Task dates come from
+  `taskDates`, the same calendar as the road and the Timeline. A task's badge is who it's with and the "Assign to" menu.
+- **Status** (`StatusSelect`): the pill next to the name; a pick shows at once, saves, and goes back with the reason if it
+  fails. The client's is read-only (`StatusPill`).
 - **The lock**: until every onboarding task of the project is done (`projectLocked`), the client sees "Your project
   overview unlocks after onboarding" with the seven steps (form, logo, photos, testimonials, Meta, Razorpay, domain)
   and a link to each, and no tasks. The team always sees the project, with a note of what's missing; ticking a step

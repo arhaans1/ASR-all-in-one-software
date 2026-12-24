@@ -6,7 +6,11 @@ import {
   applyBoardOp,
   applyProjectTemplate,
   buildJourney,
+  phaseTitle,
   projectSchedule,
+  roadHeadline,
+  shortProjectDate,
+  taskDates,
   buildUpdates,
   clientProject,
   countUnread,
@@ -128,6 +132,46 @@ describe("project progress", () => {
     for (const m of phased) expect(m.date).toBe(schedule.get(m.id.slice("phase-".length)));
     const kickoff = j.milestones.find((m) => m.kind === "kickoff")!;
     expect(kickoff.date).toBe(schedule.get(kickoff.id.slice("kickoff-".length)));
+  });
+
+  it("the road's headline says the stage, the go-live date and what the client owes, for the team and for the client", () => {
+    const now = new Date("2025-12-10T06:00:00Z");
+    const head = (done: Record<string, string>, who: "team" | "client") => {
+      const summary = summarizeProject(camBoard(done), now);
+      return roadHeadline(buildJourney(summary, now, "2025-12-01T04:00:00Z"), summary, who);
+    };
+    const onboarded = { p0: "2025-12-05T10:30:00Z", p1: "2025-12-09T10:00:00Z" };
+    expect(head(onboarded, "team")).toMatchObject({ title: expect.stringMatching(/^Stage \d of 5 · /), goLive: { estimate: true, launch: true }, waitingOn: null });
+    const review = { ...onboarded, "Create the course outline (modules, value bombs, and bonuses)": "2025-12-09T11:00:00Z" };
+    expect(head(review, "team")).toMatchObject({ title: expect.stringMatching(/^Client approval · /), waitingOn: { name: "Review and approve the course outline", more: 0 } });
+    expect(head(review, "client").title).toMatch(/^Your approval · /);
+    const summary = summarizeProject(camBoard(review), now);
+    const j = buildJourney(summary, now, "2025-12-01T04:00:00Z")!;
+    // The sign-off in the middle is part of the build; the launch is on its own.
+    expect(j.milestones.map((m) => m.group)).toEqual(["start", "start", ...Array(6).fill("build"), "launch"]);
+    const stage3 = j.milestones.find((m) => m.tag === "Stage 3")!;
+    expect(phaseTitle({ id: stage3.id.slice(6), name: "Copy" }, j)).toBe("Stage 3 · Copy");
+    expect(phaseTitle({ id: stage3.id.slice(6), name: "Phase 3" }, j)).toBe("Phase 3");
+    expect(phaseTitle({ id: "other", name: "Launch" }, j)).toBe("Launch");
+    // A board with one phase has no road: the project's own stage is the title.
+    const one = summarizeProject([camBoard({})[0]!], now);
+    expect(roadHeadline(buildJourney(one, now), one, "team")).toMatchObject({ title: "Onboarding", goLive: null });
+  });
+
+  it("every task has the date of its phase, the day it was done, or its planned day", () => {
+    const now = new Date("2025-12-08T06:00:00Z");
+    const board = camBoard({ p0: "2025-12-05T10:30:00Z" });
+    board[3]!.tasks[0]!.startDays = 10;
+    board[3]!.tasks[0]!.durationDays = 2;
+    const summary = summarizeProject(board, now);
+    const dates = taskDates(summary, "2025-12-01T04:00:00Z", now);
+    const schedule = new Map(projectSchedule(summary, "2025-12-01T04:00:00Z", now).map((x) => [x.id, x]));
+    expect(dates.get(board[0]!.tasks[0]!.id)).toEqual({ date: "2025-12-05T10:30:00.000Z", kind: "done", overdue: false });
+    expect(dates.get(board[1]!.tasks[0]!.id)).toEqual({ date: summary.phases[1]!.dueDate, kind: "due", overdue: false });
+    expect(dates.get(board[3]!.tasks[0]!.id)).toEqual({ date: addBusinessDays("2025-12-05T10:30:00Z", 12), kind: "estimate", overdue: false });
+    expect(dates.get(board[3]!.tasks[1]!.id)).toEqual({ date: schedule.get(board[3]!.id)!.end.toISOString(), kind: "estimate", overdue: false });
+    expect(shortProjectDate("2026-01-08T04:00:00Z")).toBe("Jan 8");
+    expect(shortProjectDate("2026-01-08T04:00:00Z", true)).toBe("Thu, Jan 8");
   });
 });
 

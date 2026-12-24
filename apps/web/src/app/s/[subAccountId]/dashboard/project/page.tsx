@@ -1,4 +1,4 @@
-import { buildJourney, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, PROJECT_STATUSES, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
+import { funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
 import { formatProjectDate, waitingFor } from "@asr/core/project-progress";
 import { ArrowLeft, CalendarRange, Columns3, Eye, EyeOff, ListChecks, Sparkles } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -11,16 +11,18 @@ import { ProjectFields } from "@/components/projects/fields";
 import { FunnelLaunchCard } from "@/components/projects/funnel-launch";
 import { ProjectKanban } from "@/components/projects/kanban";
 import { ProjectLocked } from "@/components/projects/locked";
-import { RoadToLaunch } from "@/components/projects/road";
-import { STAGE_TONE } from "@/components/projects/stage";
-import { StatusSelect } from "@/components/projects/status-select";
+import { StatusPill, StatusSelect } from "@/components/projects/status-select";
+import { teamLabel } from "@/components/projects/team-label";
 import { ProjectTimeline } from "@/components/projects/timeline";
-import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, Label, Textarea } from "@/components/ui";
+import { notesCount, ProjectRoad, TasksAndNotes } from "@/components/projects/workspace";
+import { NotesButton } from "@/components/team-notes/panel-state";
+import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { isClientView, loadWorkspace, requireWorkspace } from "@/lib/dashboard-tabs";
 import { asUser } from "@/lib/session";
+import { canSeeTeamNotes, loadTeamNotes, projectNote } from "@/lib/team-notes";
 import { setStepAction } from "../../onboarding/actions";
-import { boardAction, createProjectAction, deleteProjectAction, launchProjectAction, saveNotesAction, setFunnelTypeAction, setProjectStatusAction, updateProjectAction } from "../../projects/actions";
+import { boardAction, createProjectAction, deleteProjectAction, launchProjectAction, setFunnelTypeAction, setProjectStatusAction, updateProjectAction } from "../../projects/actions";
 
 export const metadata = { title: "Project overview" };
 
@@ -52,6 +54,10 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const [operators, funnelTypes] = team
     ? await asUser(async (tx) => [await listAgencyTeam(tx, ctx.agency.id), funnelTypeChoices((await listAgencyFunnelTypes(tx, ctx.agency.id, { includeArchived: true })).types)] as const)
     : [[], []];
+  // The agency's private notes: never read, let alone sent, for the client's side.
+  const notes = team && (await canSeeTeamNotes(ctx)) ? await asUser((tx) => loadTeamNotes(tx, subAccountId)) : null;
+  const own = team ? projectNote(project) : null;
+  const panel = team && (notes || own) ? { agencyId: ctx.agency.id, subAccountId, clientName: ctx.subAccount.name, notes, project: own } : null;
   // Another project (a relaunch, an extra funnel) or a blank board; the funnel's own project is launched above.
   const newProject = team ? (
     <FormDialog trigger="New project" triggerVariant="secondary" title="New project" description="Phases and tasks are listed from the template. You can change everything afterwards." action={createProjectAction.bind(null, subAccountId)} submitLabel="Create project" wide>
@@ -61,7 +67,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
 
   if (!project) {
     return team ? (
-      <div className="max-w-3xl space-y-6">
+      <TasksAndNotes notes={panel} stickyTop="xl:top-4">
         <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject={false} onSave={setFunnelTypeAction.bind(null, subAccountId, null)} onLaunch={launchProjectAction.bind(null, subAccountId)} />
         {!ws.onboardingDone ? (
           <p className="text-sm text-muted">
@@ -69,7 +75,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
           </p>
         ) : null}
         <p className="flex flex-wrap items-center gap-3 text-sm text-muted">Need a different board? {newProject}</p>
-      </div>
+      </TasksAndNotes>
     ) : (
       <EmptyState icon={Sparkles} title="Your project will appear here">
         Our team sets it up as soon as you&apos;ve finished onboarding. <Link href={onboardingHref} className="font-medium text-brand hover:underline">Go to onboarding</Link>.
@@ -99,7 +105,6 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const summary = summarizeProject(project.phases);
   // Required steps first: only they hold the lock.
   const missing = ws.checklist.filter((c) => !c.done).sort((a, b) => Number(b.required) - Number(a.required));
-  const journey = buildJourney(summary, new Date(), project.createdAt);
   const href = (v: View) => `${base}/dashboard/project?${new URLSearchParams({ ...(sp.project ? { project: sp.project } : {}), ...(v === "list" ? {} : { view: v }) })}`;
 
   // The client's own tasks after onboarding (approvals, recordings, handover), each with its short guide.
@@ -128,7 +133,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const board = (
     <>
       {view === "list" ? (
-        <ProjectBoard phases={project.phases} canEdit={team} sequential={Boolean(project.funnelType)} onOp={boardAction.bind(null, subAccountId, project.id)} team={team ? operators : undefined} />
+        <ProjectBoard phases={project.phases} canEdit={team} sequential={Boolean(project.funnelType)} onOp={boardAction.bind(null, subAccountId, project.id)} createdAt={project.createdAt} team={team ? operators : undefined} teamLabel={teamLabel(ctx.agency.name)} />
       ) : view === "board" ? (
         <ProjectKanban phases={project.phases} canEdit={team} onOp={team ? boardAction.bind(null, subAccountId, project.id) : undefined} />
       ) : (
@@ -181,7 +186,8 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1 max-sm:basis-full">
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">
-            {project.name} <Badge tone={STAGE_TONE[summary.stage.key]}>{summary.stage.label}</Badge>
+            {project.name}
+            {team ? <StatusSelect key={project.id} value={project.status} onChange={setProjectStatusAction.bind(null, subAccountId, project.id)} /> : <StatusPill value={project.status} />}
           </h2>
           <p className="text-sm text-muted">
             {summary.percent}% done · {summary.done}/{summary.total} tasks
@@ -197,7 +203,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
             ))}
           </nav>
         ) : null}
-        {team ? <StatusSelect value={project.status} statuses={PROJECT_STATUSES.map((s) => ({ value: s.value, label: s.label }))} onChange={setProjectStatusAction.bind(null, subAccountId, project.id)} /> : null}
+        {panel ? <NotesButton count={notesCount(panel)} /> : null}
         <div className="inline-flex rounded-lg border border-line bg-surface p-0.5" role="tablist" aria-label="View">
           {VIEWS.map((v) => (
             <Link key={v.key} href={href(v.key)} role="tab" aria-selected={view === v.key} className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm", view === v.key ? "bg-brand-soft font-medium text-brand" : "text-muted hover:text-ink")}>
@@ -205,6 +211,10 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
             </Link>
           ))}
         </div>
+      </div>
+
+      <div className="mb-4">
+        <ProjectRoad project={project} audience={client ? "client" : "team"} clientName={ctx.subAccount.name} funnelName={project.funnelType === ws.funnelType ? (ws.funnelTypeName ?? null) : null} />
       </div>
 
       {clientSteps.length || clientDone.length ? (
@@ -216,19 +226,12 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
         </section>
       ) : null}
 
-      <div className={cn("grid gap-6", view !== "board" && "lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]")}>
-        {board}
-        <div className={cn("space-y-6", view === "board" && "grid gap-6 space-y-0 lg:grid-cols-2")}>
-          {journey ? (
-            <Card>
-              <CardHeader title="Road to launch" description={journey.current ? `Now: ${journey.current.title}` : "Everything is done 🎉"} />
-              <CardBody>
-                <RoadToLaunch journey={journey} audience={client ? "client" : "team"} vertical={view !== "board"} />
-              </CardBody>
-            </Card>
-          ) : null}
-          {team ? (
-            <>
+      <TasksAndNotes
+        notes={panel}
+        stickyTop="xl:top-4"
+        footer={
+          team ? (
+            <div className="grid gap-4 md:grid-cols-2">
               <Card>
                 <CardHeader title="Where it stands" />
                 <CardBody className="space-y-2 text-sm">
@@ -253,24 +256,6 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
                 </CardBody>
               </Card>
               <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject onSave={setFunnelTypeAction.bind(null, subAccountId, project.id)} />
-              {project.notes ? (
-                <Card>
-                  <CardHeader title="Team notes" description="Only your team sees these." />
-                  <CardBody>
-                    <ActionForm action={saveNotesAction.bind(null, subAccountId, project.id)} className="space-y-3">
-                      <div>
-                        <Label htmlFor="notes">Notes</Label>
-                        <Textarea id="notes" name="notes" rows={5} defaultValue={project.notes.notes} />
-                      </div>
-                      <div>
-                        <Label htmlFor="links" hint="one per line">Important links</Label>
-                        <Textarea id="links" name="links" rows={3} defaultValue={project.notes.links} />
-                      </div>
-                      <SubmitButton size="sm">Save notes</SubmitButton>
-                    </ActionForm>
-                  </CardBody>
-                </Card>
-              ) : null}
               <Card>
                 <CardHeader title="Delete project" description="Removes its phases, tasks and notes. The client's onboarding answers and files stay." />
                 <CardBody>
@@ -279,10 +264,12 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
                   </ActionForm>
                 </CardBody>
               </Card>
-            </>
-          ) : null}
-        </div>
-      </div>
+            </div>
+          ) : null
+        }
+      >
+        {board}
+      </TasksAndNotes>
     </>
   );
 }

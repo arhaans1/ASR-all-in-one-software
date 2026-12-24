@@ -165,19 +165,27 @@ Need a different board? **New project** lets you name it, choose **Start from** 
 
 ### Work the tasks
 
-- **List** view: phases and tasks. Add a task ("Add a task…"), edit phases and tasks, move them up and down, set a
-  **Due date**, **Assign to** a team member, and switch **Who does it** (Team or Client). Tick tasks as they are done.
+- **Road to launch** (top of the page): the stage the project is at, when the ads are expected to go live, what it's
+  waiting for, how much is done (done, with us, with the client), and every step from onboarding to launch with its date.
+  Dates marked **~** are estimates and move as work is finished. Your client sees the same road, written to them.
+- **List** view: phases and tasks. **All**, **Team** and **Client** show whose tasks; **Filter** hides done tasks or shows
+  one person's. Add a task with **New task** or "Add a task…" at the end of a phase; a web address in its name can be
+  clicked. Click a task's badge (for example **ASR Team** or **Client**) to **Assign to** a team member or hand it to the
+  client. **⋯** on a task or phase edits it, moves it up or down, or deletes it. Tick tasks as they are done.
   Due dates can count in business days after onboarding is complete or after the client approves (Saturdays and
   Sundays are skipped). Later phases can be locked until the phase above is complete.
 - **Client approval** tasks: the client signs off on the work listed before it. The project shows "Waiting for client
   approval" until they do.
 - **Board** view: columns **To do**, **In progress**, **Waiting on client** and **Done**.
 - **Timeline** view: phases as bars against their due dates.
-- **Status** menu: **Onboarding**, **In progress**, **Pending approval**, **Ready to launch**, **Launched**, **On hold**,
-  **Closed** and **Archived**. Closed and archived projects stop showing on the client's Dashboard.
+- **Status**: click the status next to the project's name and pick another; it saves at once. **Onboarding**, **In progress**, **Pending approval**, **Ready to launch**, **Launched**, **On hold**,
+  **Closed** and **Archived**. Closed and archived projects stop showing on the client's Dashboard. The
+  client sees the status but can't change it.
 - **Where it stands**: progress, what's waiting on the client, team to-dos and the manager, plus **New project** and
   **Edit project**.
-- **Team notes**: notes and **Important links** only your team sees. Click **Save notes**.
+- **Team notes** (beside the tasks; **Team notes** at the top on a phone): your agency's private notes on this client, in
+  tabs. Click and type; they save by themselves. The client never sees them. See
+  [Agency board, chat and projects](/help/agency-board-chat-and-projects). **Project notes** is the project's own tab.
 - **Delete project**: removes its phases, tasks and notes (the client's onboarding answers and files stay). It can't be
   undone.
 

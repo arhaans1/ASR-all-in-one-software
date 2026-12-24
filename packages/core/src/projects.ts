@@ -113,7 +113,7 @@ export async function getProject(tx: UserTx, subAccountId: string, projectId: st
   if (!row) return null;
   const phases = (await boardFor(tx, [projectId])).get(projectId) ?? [];
   // Team-only: hidden by row-level security from people without the projects module.
-  const [notes] = await tx.select({ notes: projectNotes.notes, links: projectNotes.links }).from(projectNotes).where(eq(projectNotes.projectId, projectId));
+  const [notes] = await tx.select({ notes: projectNotes.notes, links: projectNotes.links, updatedAt: projectNotes.updatedAt }).from(projectNotes).where(eq(projectNotes.projectId, projectId));
   return { ...row, phases, notes: notes ?? null };
 }
 
@@ -319,13 +319,18 @@ export async function deleteProject(tx: UserTx, subAccountId: string, projectId:
   await tx.delete(projects).where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId))).catch(denied);
 }
 
-export async function saveProjectNotes(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, input: { notes: string; links: string }) {
-  const v = z.object({ notes: z.string().max(20_000), links: z.string().max(5_000) }).parse(input);
-  await tx
+export async function saveProjectNotes(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, input: { notes: string; links: string }, base?: string | Date | null) {
+  const v = z.object({ notes: z.string().max(50_000), links: z.string().max(5_000) }).parse(input);
+  // `base` (the notes editor, which saves by itself): the version it was written on. Someone else's newer one is kept and comes back.
+  const [current] = base ? await tx.select({ notes: projectNotes.notes, links: projectNotes.links, updatedAt: projectNotes.updatedAt }).from(projectNotes).where(eq(projectNotes.projectId, projectId)).for("update") : [];
+  if (current && base && current.updatedAt.getTime() !== new Date(base).getTime()) return { saved: false as const, current };
+  const [row] = await tx
     .insert(projectNotes)
     .values({ projectId, agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...v })
     .onConflictDoUpdate({ target: projectNotes.projectId, set: v })
+    .returning({ updatedAt: projectNotes.updatedAt })
     .catch(denied);
+  return { saved: true as const, updatedAt: row!.updatedAt };
 }
 
 /**

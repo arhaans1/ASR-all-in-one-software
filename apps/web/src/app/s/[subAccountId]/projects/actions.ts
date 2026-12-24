@@ -17,9 +17,11 @@ import {
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { NoteSave } from "@/components/team-notes/panel";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { projectDetails } from "@/lib/project-form";
 import { asUser, requireModule } from "@/lib/session";
+import { projectNote } from "@/lib/team-notes";
 
 /** The Project overview tab (docs/ONBOARDING-REVAMP.md §2); a project other than the newest one is picked with ?project=. */
 const path = (sub: string, id?: string) => `/s/${sub}/dashboard/project${id ? `?project=${id}` : ""}`;
@@ -60,12 +62,14 @@ export async function deleteProjectAction(sub: string, projectId: string, _: Act
   redirect(path(sub));
 }
 
-export async function saveNotesAction(sub: string, projectId: string, _: ActionState, form: FormData): Promise<ActionState> {
-  return runAction(async () => {
+/** The project's own notes, saved as they're typed (the "Project notes" tab; `base` as in saveTeamNoteAction). Their old links box is part of the text now. */
+export async function saveProjectNoteAction(sub: string, projectId: string, content: string, base?: string): Promise<DataResult<NoteSave>> {
+  return runDataAction(async () => {
     const s = await scope(sub);
-    await asUser((tx) => saveProjectNotes(tx, s, projectId, { notes: formText(form, "notes"), links: formText(form, "links") }));
-    refresh(sub);
-    return { message: "Notes saved." };
+    const r = await asUser((tx) => saveProjectNotes(tx, s, projectId, { notes: content, links: "" }, base));
+    if (r.saved) return { saved: true, updatedAt: r.updatedAt.toISOString(), updatedBy: null };
+    const now = projectNote({ id: projectId, notes: r.current })!;
+    return { saved: false, current: { title: "Project notes", content: now.content, updatedAt: now.updatedAt, updatedBy: null } };
   });
 }
 

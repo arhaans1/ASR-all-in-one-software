@@ -114,6 +114,7 @@
     "./webinar-schedule": "./src/webinar-schedule.ts",
     "./project-progress": "./src/project-progress.ts",
     "./project-journey": "./src/project-journey.ts",
+    "./note-format": "./src/note-format.ts",
     "./project-templates": "./src/project-templates.ts",
     "./project-updates": "./src/project-updates.ts",
     "./project-guides": "./src/project-guides.ts",

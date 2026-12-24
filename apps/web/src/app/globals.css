@@ -148,6 +148,9 @@ img[data-logo="dark"] {
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  /* Small green or amber text (badges, dates): nearer the ink, so it reads on white and on the dark surface. */
+  --color-success-strong: color-mix(in srgb, var(--success) 68%, var(--ink));
+  --color-warning-strong: color-mix(in srgb, var(--warning) 72%, var(--ink));
 
   --shadow-xs: 0 1px 2px rgb(var(--shadow-color) / 0.04);
   --shadow-sm: 0 1px 3px rgb(var(--shadow-color) / 0.08), 0 1px 2px rgb(var(--shadow-color) / 0.04);
