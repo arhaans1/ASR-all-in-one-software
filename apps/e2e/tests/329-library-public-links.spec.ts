@@ -208,7 +208,7 @@ test("Library file: picking a private PDF for an email or a reply puts its publi
   await page.waitForURL(/broadcasts\/[0-9a-f-]{36}/);
   const message = page.getByLabel("Message", { exact: true });
   await message.fill("Our prices:");
-  await page.getByRole("button", { name: "Insert a link to a Library file" }).click();
+  await page.getByRole("button", { name: "Library file link" }).click();
   const picker = page.getByRole("dialog", { name: "Add from Library" });
   await expect(picker.getByText(/Anyone with the link can open the file/)).toBeVisible();
   await expect(picker.getByText("Private: turns its link on")).toBeVisible();

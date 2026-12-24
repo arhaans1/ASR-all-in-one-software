@@ -238,7 +238,7 @@ export function MessagePanel({
         ref={box}
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <LibraryLinkPicker subAccountId={subAccountId} target={() => box.current} ariaLabel="Insert a link to a Library file" />
+        <LibraryLinkPicker subAccountId={subAccountId} target={() => box.current} ariaLabel="Library file link" />
         <Button type="submit" disabled={busy || !body.trim()}>
           <Send /> {busy ? "Sending…" : kind === "email" ? "Send email" : "Send WhatsApp"}
         </Button>

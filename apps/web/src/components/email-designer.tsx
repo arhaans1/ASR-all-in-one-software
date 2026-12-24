@@ -118,7 +118,7 @@ export function EmailDesigner(props: DesignerProps<EmailDesign>) {
         </button>
       </div>
         <div className="flex flex-wrap gap-2">
-          <LibraryLinkPicker target={() => lastText.current} ariaLabel="Insert a link to a Library file" />
+          <LibraryLinkPicker target={() => lastText.current} ariaLabel="Library file link" />
           {props.fields ? <InsertFieldMenu groups={props.fields} target={() => lastText.current} /> : null}
         </div>
       </div>

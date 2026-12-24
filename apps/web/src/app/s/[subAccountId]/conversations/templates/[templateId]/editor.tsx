@@ -91,7 +91,7 @@ export function TemplateEditor({ subAccountId, canEdit, template, folderId = nul
                 {editable ? <Button size="sm" variant="ghost" onClick={addVariable}><Plus /> Add variable</Button> : null}
               </div>
               <Textarea id="t-body" rows={6} value={t.body} disabled={!editable} maxLength={1024} onChange={(e) => set({ body: e.target.value })} />
-              {editable ? <LibraryLinkPicker className="mt-1.5" target={() => document.getElementById("t-body")} ariaLabel="Insert a link to a Library file in the message" /> : null}
+              {editable ? <LibraryLinkPicker className="mt-1.5" target={() => document.getElementById("t-body")} ariaLabel="Library file link in the message" /> : null}
             </div>
             {vars.length ? (
               <div className="space-y-2 rounded-lg bg-surface-muted p-3">
