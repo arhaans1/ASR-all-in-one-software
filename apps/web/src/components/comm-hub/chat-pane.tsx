@@ -194,6 +194,20 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   useEffect(() => {
     writeUrl(topicId, threadId);
   }, [topicId, threadId]);
+  // And what's open follows the address: a link to another topic or thread of this chat (a tapped notification, the
+  // phone's Back) brings its page, but this pane stays mounted with what it had. Only when the page is the one for the
+  // address: after a switch in here (written above) the page is still the old topic's.
+  const shown = useRef({ topicId, threadId });
+  shown.current = { topicId, threadId };
+  const show = feed.show;
+  useEffect(() => {
+    const at = new URL(window.location.href).searchParams;
+    if (at.get("topic") !== initial.topicId || at.get("thread") !== initial.threadId) return;
+    if (shown.current.topicId === initial.topicId && shown.current.threadId === initial.threadId) return;
+    setMoving(null);
+    stick.current = true;
+    show(initial);
+  }, [initial, show]);
 
   const run = async (p: Promise<{ ok?: boolean; error?: string }>) => {
     const r = await p;

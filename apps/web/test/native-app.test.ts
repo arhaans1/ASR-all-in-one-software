@@ -33,7 +33,7 @@ vi.mock("@asr/core", async (importOriginal) => ({
 const { nativePlatformOf, appPath } = await import("../src/lib/native-app-ua");
 const { assertPlanPurchasesAllowed, forgetNativeDevice, hidePlanPurchases, nativeApp } = await import("../src/lib/native-app");
 const { POST, DELETE } = await import("../src/app/api/push/native/route");
-const { foregroundNotice, OPEN_EVENT, openInPage, pushPath, SHOWING_EVENT } = await import("../src/lib/native-bridge");
+const { foregroundNotice, OPEN_EVENT, openInPage, pushPath, SHOWING_EVENT, tappedPath } = await import("../src/lib/native-bridge");
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 ASRCRMApp/ios";
 const ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 10; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36 ASRCRMApp/android";
@@ -136,5 +136,43 @@ describe("notifications in the open app", () => {
     target.addEventListener(OPEN_EVENT, take);
     expect(openInPage("/x?call=1")).toBe(true);
     target.removeEventListener(OPEN_EVENT, take);
+  });
+
+  it("opens a tapped notification's own chat, once, from what either phone's plugin reports", () => {
+    const url = "/agency/a1/chat?c=s1&topic=t1&thread=m1";
+    // Android: the FCM data values are the intent's extras, beside Google's own. iPhone: the payload with its `aps`.
+    const android = { actionId: "tap", notification: { id: "0:1%a", data: { url, kind: "message", topic: "t1", "google.sent_time": 1, from: "123" } } };
+    const iphone = { actionId: "tap", notification: { id: "9B2E", title: "Asha", body: "Hi", data: { aps: { badge: 1 }, url, kind: "message" } } };
+    expect(tappedPath(android, 1_000)).toBe(url);
+    expect(tappedPath(iphone, 1_000)).toBe(url);
+    expect(tappedPath(iphone, 1_200)).toBeNull(); // the same tap, told twice
+    expect(tappedPath(android, 1_300)).toBe(url);
+    expect(tappedPath(android, 60_000)).toBe(url);
+    // Without an id nothing can be told apart: every tap opens.
+    const plain = { actionId: "tap", notification: { data: { url: "/agency/a1/chat?team=dm:u1&topic=t2" } } };
+    expect([tappedPath(plain), tappedPath(plain)]).toEqual(Array(2).fill(plain.notification.data.url));
+    for (const nothing of [{ ...plain, actionId: "dismiss" }, { actionId: "tap" }, { actionId: "tap", notification: { data: { url: "//evil.test" } } }, null]) expect(tappedPath(nothing)).toBeNull();
+  });
+});
+
+describe("the service worker", () => {
+  it("is registered in browsers, and taken out in the phone app", async () => {
+    const register = vi.fn(async () => undefined);
+    const unregister = vi.fn(async () => true);
+    const run = (ua: string, registerServiceWorker: (script: string, scope: string) => void) => {
+      vi.stubGlobal("navigator", { userAgent: ua, serviceWorker: { register, getRegistrations: async () => [{ unregister }] } });
+      registerServiceWorker("/sw.js", "/");
+      return Promise.resolve();
+    };
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { isSecureContext: true, matchMedia: () => ({ matches: false }) }));
+    vi.stubGlobal("document", { readyState: "complete" });
+    vi.stubGlobal("navigator", { userAgent: ANDROID, maxTouchPoints: 5 });
+    const { registerServiceWorker } = await import("../src/components/install-prompt");
+    await run(ANDROID, registerServiceWorker);
+    await vi.waitFor(() => expect(unregister).toHaveBeenCalledOnce());
+    expect(register).not.toHaveBeenCalled();
+    await run(SAFARI, registerServiceWorker);
+    expect(register).toHaveBeenCalledWith("/sw.js", { scope: "/" });
+    expect(unregister).toHaveBeenCalledOnce();
   });
 });

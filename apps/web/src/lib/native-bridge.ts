@@ -8,7 +8,8 @@ import { appPath, nativePlatformOf, type NativePlatform } from "./native-app-ua"
 type Handle = { remove: () => unknown };
 type Listen = (event: string, cb: (data: never) => void) => Handle | Promise<Handle>;
 export type NativePermission = "granted" | "denied" | "prompt" | "prompt-with-rationale";
-export type NativePush = { title?: string; body?: string; data?: Record<string, unknown> };
+export type NativePush = { id?: string; title?: string; body?: string; data?: Record<string, unknown> };
+export type NativePushTap = { actionId?: string; notification?: NativePush };
 
 export type NativeCallInfo = {
   /** NATIVE_CALLS_VERSION in packages/core/src/push-native.ts. */
@@ -129,6 +130,21 @@ export const SHOWING_EVENT = "asr-app-showing-topic";
 
 /** The app path in a notification's data, or null when it has none that's safe to open. */
 export const pushPath = (push: NativePush | null | undefined) => appPath(push?.data?.url);
+
+let lastTap: { id: string; at: number } | null = null;
+/**
+ * Where a tapped notification goes, or null for nothing to open: dismissed, no path of ours, or the same tap told twice
+ * (an iPhone can report the tap that started the app both to the scene and to the notification centre).
+ */
+export function tappedPath(tap: NativePushTap | null | undefined, now = Date.now()): string | null {
+  if (tap?.actionId !== "tap") return null;
+  const path = pushPath(tap.notification);
+  const id = tap.notification?.id;
+  if (!path || !id) return path;
+  const again = lastTap?.id === id && now - lastTap.at < 10_000;
+  lastTap = { id, at: now };
+  return again ? null : path;
+}
 
 /** Hands a link to the page; true when something on it opened it. */
 export function openInPage(url: string): boolean {
