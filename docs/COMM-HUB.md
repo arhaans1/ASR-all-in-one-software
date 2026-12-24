@@ -25,6 +25,8 @@ types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/
 | `internal_group` | Its members (who are still active agency members) | By an agency owner (`app.comm_create_group`) |
 | `dm` | The two people (both agency members) | On first open (`app.comm_open_dm`, one per pair: `dm_user_a < dm_user_b`) |
 | `client_dm` | The two people: one on the agency's team, one on the client account, while both still have access | On first open (`app.comm_open_client_dm`, one per pair and client account) |
+| `account_group` | My team channel: its members, while they're on the client account's own team. Nobody from the agency | By the account's owner or an admin (`app.comm_my_team_create_channel`) |
+| `account_dm` | My team direct message: the two people, both on the client account's own team | On first open (`app.comm_my_team_open_dm`, one per pair and client account) |
 
 Clients never see internal kinds: they fail `app.comm_can_read_conversation`. Team notes (`team_notes`) stay
 agency-only and open from the Client Hub at `?notes=<sub>` (the old `?c=<sub>&tab=notes` still works); the old
@@ -76,6 +78,46 @@ permission still lets a role use the project actions).
   (ProjectPeek) and a switch between projects when the client has several (`&project=<id>`). The client's tickets have
   their own **Tickets** tab (`?c=<sub>&tab=tickets`, see "Tickets").
 - My board's project tasks open the client's Projects & Tasks.
+
+## My team
+
+A client account's **Team Chat** has two tabs for its own people (`TeamChatTabs`): **My team** (`?tab=team`), their own
+private chats, and **Agency**, the shared chat, direct messages with the agency and calls (the addresses without `tab`,
+as before). Migration `1516_my_team`.
+
+**Who.** `app.comm_my_team_on(sub)`: an active account-level member of that client account who isn't on the agency's
+team. Everyone else gets nothing: the agency's owner, admins, staff and assigned staff, someone who is on both teams,
+platform staff and owner visits, "Log in as" sessions, other client accounts and other agencies. They see no tabs,
+`?tab=team` and `/api/comm-hub/my-team` are 404, `getMyTeam` is null, every function answers 42501, and RLS returns no
+rows in any `comm_*` table. `app.comm_can_read_conversation` decides it for messages, topics, threads, files, calls and
+huddles alike. Activity log rows of My team carry no agency or account, so no activity page lists them; My team messages
+never reach webhooks, the Client Hub's rail or search, the MCP tools, or call recording.
+
+One limit: who is on the account is decided on its Team page, which the agency can also manage. Someone the agency adds
+there with a separate login that isn't on the agency's team counts as the account's own person (as an admin they could
+manage channels). They're listed under Team and in My team's people like everyone else.
+
+**Channels.** None is made by default. The account's owner and admins (`app.comm_my_team_admin`) make them, picking every
+member, rename them, change members, archive and bring back (`ChannelDialog`, "Manage channels"). An admin sees a list of
+all channels' names and members but reads only the ones they're in. A channel starts with one topic ("Main"); the topic
+bar shows for those who can add topics, and for everyone once there are two.
+
+**Messages** use the same chat pane: threads, files (`<agency>/comm/<conversation>/`, private; read only through
+`/api/comm-hub/files/<id>`), mentions, unread badges, mute and pushes. **Reactions** (`comm_reactions`,
+`app.comm_react`) are on My team messages only; `comm_messages.reacted_at` brings a message again in the live feed.
+
+**Live updates** don't use the public `comm-<conversation>` channel: each person has a private Realtime channel
+`comm-my-<user>` that only they can join (policy `comm_my_receive` on `realtime.messages`), with ids only
+(`my-team-live.ts`). Without it the page polls like the other chats.
+
+**Calls.** `app.comm_my_team_call` rings a teammate from a direct message (`[data-call-teammate]`, `[data-video-call]`);
+channels have huddles of up to 6. They're the call rooms below with side `account`: only these have cameras
+(`app.comm_room_camera`; the video line is there from the start, so turning one on needs no new connection), nobody
+outside the chat can be added, and nothing records them. Being on one can still make a person show as busy when the
+agency calls them.
+
+Tests: `packages/db/test/comm-my-team.test.ts` (isolation, table by table), `packages/core/test/comm-my-team.test.ts`,
+`apps/e2e/tests/331-my-team.spec.ts`.
 
 ## Topics, threads and moves
 
@@ -499,6 +541,7 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
 - `?c=<sub>&tab=chat|projects|library|calls|tickets&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
   `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
 - Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
+- My team: `/s/<sub>/team-chat?tab=team&channel=<id>|with=<person>&topic=<id>&thread=<id>&m=<message>`
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
 - `?notes=<sub>` (and `&old=1` for the earlier team chat)
 

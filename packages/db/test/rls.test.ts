@@ -9024,6 +9024,37 @@ describe("calls with more people (call rooms, 1512)", () => {
   });
 });
 
+describe("Team Chat's My team (1516)", () => {
+  it("only the account's own people read it; the agency, its clients elsewhere and other agencies get nothing", async () => {
+    const run = <T>(user: string, q: ReturnType<typeof sql>) => as(user, async (tx) => [...(await tx.execute<{ v: T }>(q))][0]!.v);
+    // Nobody makes a channel for them: an account starts with none.
+    expect(await run<{ channels: unknown[] }>(ids.clientAdmin, sql`select app.comm_my_team(${ids.subA1}::uuid) as v`)).toMatchObject({ channels: [] });
+    const ch = await run<string>(ids.clientAdmin, sql`select app.comm_my_team_create_channel(${ids.subA1}::uuid, 'sales', ${`{${ids.clientAdmin}}`}::uuid[]) as v`);
+    const [topic] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(sql`select id from comm_topics where conversation_id = ${ch}`));
+    const msg = await run<string>(ids.clientAdmin, sql`select app.comm_post_message(${topic!.id}::uuid, 'just us') as v`);
+    await run(ids.clientAdmin, sql`select app.comm_react(${msg}::uuid, '\u{1F44D}', true) as v`);
+    const session = "22222222-2222-4222-8222-222222222222";
+    const room = await run<string>(ids.clientAdmin, sql`select app.comm_room_huddle_join(${ch}::uuid, ${session}::uuid) as v`);
+    const tables: [string, string][] = [["comm_conversations", `id = '${ch}'`], ["comm_conversation_members", `conversation_id = '${ch}'`], ["comm_topics", `conversation_id = '${ch}'`], ["comm_messages", `conversation_id = '${ch}'`],
+      ["comm_reactions", `message_id = '${msg}'`], ["comm_call_rooms", `id = '${room}'`], ["comm_call_room_members", `room_id = '${room}'`]];
+    const count = (user: string, [table, where]: [string, string]) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table} where ${where}`))).length);
+    for (const at of tables) {
+      expect(await count(ids.clientAdmin, at), at[0]).toBeGreaterThan(0);
+      // The agency's owner, someone on the account who isn't in the channel, and another agency.
+      for (const user of [ids.ownerA, ids.clientUser, ids.ownerB]) expect(await count(user, at), at[0]).toBe(0);
+    }
+    for (const user of [ids.ownerA, ids.ownerB]) {
+      expect(await run(user, sql`select app.comm_my_team(${ids.subA1}::uuid) as v`)).toBeNull();
+      expect(await pgError(run(user, sql`select app.comm_my_team_create_channel(${ids.subA1}::uuid, 'peek', ${`{${user}}`}::uuid[]) as v`))).toBe("42501");
+      expect(await pgError(run(user, sql`select app.comm_my_team_open_dm(${ids.subA1}::uuid, ${ids.clientAdmin}::uuid) as v`))).toBe("42501");
+      expect(await pgError(run(user, sql`select app.comm_react(${msg}::uuid, '\u{1F44D}', true) as v`))).toBe("42501");
+      expect(await pgError(run(user, sql`select app.comm_room_huddle_join(${ch}::uuid, ${session}::uuid) as v`))).toBe("42501");
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`delete from comm_reactions`)))).toBe("42501");
+    await run(ids.clientAdmin, sql`select app.comm_room_leave(${room}::uuid, null) as v`);
+  });
+});
+
 describe("client call recordings and transcripts (1514)", () => {
   it("only the agency's team reads them; nothing is written directly", async () => {
     const [r] = await t.admin.execute<{ id: string }>(sql`insert into comm_call_recordings (agency_id, sub_account_id, session, mime, status, parts, transcript_status)

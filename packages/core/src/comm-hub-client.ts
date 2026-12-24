@@ -4,8 +4,15 @@
  */
 import { LIBRARY_DOC_MIMES, libraryDocMime } from "./library-client";
 
-/** `client_dm`: one person on the agency's team and one of the client's people, private to the two. */
-export type CommKind = "client" | "internal_team" | "internal_group" | "dm" | "client_dm";
+/**
+ * `client_dm`: one person on the agency's team and one of the client's people, private to the two. `account_group` and
+ * `account_dm`: a client account's own channels and direct messages (Team Chat's "My team"), which the agency never sees.
+ */
+export type CommKind = "client" | "internal_team" | "internal_group" | "dm" | "client_dm" | "account_group" | "account_dm";
+/** The account's own private chats (docs/COMM-HUB.md "My team"). */
+export const isMyTeamKind = (kind: CommKind) => kind === "account_group" || kind === "account_dm";
+/** One-to-one chats of people on the same team: no topics on screen. */
+export const isTeamDmKind = (kind: CommKind) => kind === "dm" || kind === "account_dm";
 
 /** Messages are loaded this many at a time (older ones on "Load earlier"). */
 export const COMM_PAGE_SIZE = 50;
@@ -150,7 +157,7 @@ export function commRailRead(rail: CommRail, conversationId: string, left: numbe
 }
 
 export type CommTopic = { id: string; name: string; isDefault: boolean; archived: boolean; position: number; unread: number; lastAt: string | null };
-export type CommPerson = { id: string; name: string; side: "agency" | "client" | "former"; current: boolean; manager: boolean; label: string | null; online: boolean };
+export type CommPerson = { id: string; name: string; /** `account`: the client account's own people in My team. */ side: "agency" | "client" | "account" | "former"; current: boolean; manager: boolean; label: string | null; online: boolean };
 export type CommConversation = {
   id: string;
   kind: CommKind;
@@ -178,6 +185,18 @@ export function pickCommTopic(conv: Pick<CommConversation, "topics">, topicId?: 
 }
 
 export type CommFile = { id: string; name: string; mime: string; size: number; width: number | null; height: number | null; removed: boolean; image: boolean; video: boolean };
+/** One emoji on a message and who added it. */
+export type CommReaction = { emoji: string; users: string[] };
+/** The emojis offered on a message. */
+export const COMM_REACTIONS = ["👍", "❤️", "😂", "🎉", "🙏", "👀", "✅", "🔥"] as const;
+/** The reactions after this person adds (or takes back) an emoji, before the server's copy arrives. */
+export function withReaction(list: CommReaction[], emoji: string, userId: string, on: boolean): CommReaction[] {
+  const found = list.some((r) => r.emoji === emoji);
+  if (on && !found) return [...list, { emoji, users: [userId] }];
+  return list
+    .map((r) => (r.emoji !== emoji ? r : { ...r, users: on ? [...new Set([...r.users, userId])] : r.users.filter((u) => u !== userId) }))
+    .filter((r) => r.users.length > 0);
+}
 export type CommMovedEvent = { type: "moved"; by: string; by_name: string; from_topic: string; from_name: string; to_topic: string; to_name: string; message_id: string };
 /** A finished call's line in # General (docs/COMM-HUB.md "Calls, callbacks and voice notes"). */
 export type CommCallEvent = {
@@ -214,6 +233,8 @@ export type CommMessage = {
   lastReplyAt: string | null;
   replyAuthors: string[];
   files: CommFile[];
+  /** Emojis on it, in the order they were first added (My team only). */
+  reactions: CommReaction[];
   /** Only in the browser: the person's own message while it's being sent (no server copy yet). */
   pending?: boolean;
   /** Only in the browser, with `pending`: how many files are still uploading. */
@@ -246,6 +267,22 @@ export function findCommMentions(body: string, people: { id: string; name: strin
     }
   }
   return [...found];
+}
+
+/** Team Chat's "My team" list (docs/COMM-HUB.md "My team"): the person's channels and everyone else on the account. */
+export type CommMyTeam = {
+  me: string;
+  /** The account's owner and admins: they make and manage channels. */
+  can_manage: boolean;
+  channels: (CommSummary & { conversation_id: string; name: string; members: number; muted: boolean; on_huddle: number })[];
+  teammates: (CommSummary & { user_id: string; name: string; role: string; online: boolean })[];
+};
+/** Where My team opens: its list, a channel, or the direct messages with someone. */
+export function myTeamHref(subAccountId: string, open: { channel?: string; user?: string } = {}) {
+  const p = new URLSearchParams({ tab: "team" });
+  if (open.channel) p.set("channel", open.channel);
+  else if (open.user) p.set("with", open.user);
+  return `/s/${subAccountId}/team-chat?${p.toString()}`;
 }
 
 export type CommGroup = { id: string; name: string; archived: boolean; created_at: string; members: string[]; is_member: boolean };

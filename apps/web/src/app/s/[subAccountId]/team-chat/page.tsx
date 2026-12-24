@@ -1,10 +1,12 @@
-import { ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, openCommClientDm, pickCommTopic, UserFacingError } from "@asr/core";
-import { ArrowLeft, MessagesSquare } from "lucide-react";
+import { commClientUnread, ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, getMyTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, openCommClientDm, openMyTeamDm, pickCommTopic, UserFacingError } from "@asr/core";
+import { myTeamHref } from "@asr/core/comm-hub-client";
+import { ArrowLeft, Lock, MessagesSquare } from "lucide-react";
 import { notFound } from "next/navigation";
 import { CallLog } from "@/components/comm-calls/call-log";
-import { ClientCallExtensions } from "@/components/comm-calls/chat-extensions";
+import { ClientCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { ClientDmList } from "@/components/comm-hub/client-dms";
+import { ChannelSettings, MyTeamRail, TeamChatTabs } from "@/components/comm-hub/my-team";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ChatScreen } from "@/components/shell/chat-screen";
@@ -21,17 +23,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * side. Everyone on the account can open it (even during the onboarding lock); what they may do (post, make topics)
  * comes from the database, and operator-only things (moves, system notes) never reach them. The agency's own team sees
  * the same client view here (no move notes, no topic or move controls); they manage the chat in the Client Hub.
+ *
+ * The account's own people have two tabs on top: My team (`?tab=team`, their own private chats; docs/COMM-HUB.md "My
+ * team") and Agency (everything above, at the addresses it always had). The agency's team sees no tabs, and `?tab=team`
+ * is a 404 for them: the database gives them nothing of My team.
  */
-export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string }> }) {
+export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string; tab?: string; channel?: string; with?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}/team-chat`;
+  if (sp.tab === "team") return <MyTeam subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} sp={sp} />;
+  // The two tabs, for the account's own people only.
+  const own = ctx.agencyTeam ? null : await asUser(async (tx) => ((await getMyTeam(tx, subAccountId)) ? await commClientUnread(tx, subAccountId) : null));
+  const areas = own ? <TeamChatTabs subAccountId={subAccountId} me={ctx.userId} tab="agency" unread={own} /> : null;
   if (sp.view === "calls") {
     // The calls they were on (docs/COMM-HUB.md "Calls, callbacks and voice notes"), with Call back.
     const { entries, availability, dmUnread } = await asUser(async (tx) => ({ entries: await listCallLog(tx, subAccountId), availability: await getCallAvailability(tx, subAccountId), dmUnread: unreadOf(await listCommClientDms(tx, subAccountId)) }));
     return (
-      <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
+      <ChatScreen wide className={SCREEN}>
+        {areas}
         <header className="border-b border-line px-3 py-2 sm:px-4">
           <h2 className="font-semibold text-ink">Team Chat</h2>
           <p className="text-xs text-muted">{`You and the ${ctx.agency.name} team`}</p>
@@ -47,7 +58,8 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     // Private messages with one person on the agency's team (docs/COMM-HUB.md "Direct messages with clients").
     const people = await asUser((tx) => listCommClientDms(tx, subAccountId));
     return (
-      <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
+      <ChatScreen wide className={SCREEN}>
+        {areas}
         <header className="border-b border-line px-3 py-2 sm:px-4">
           <h2 className="font-semibold text-ink">Team Chat</h2>
           <p className="text-xs text-muted">Private messages: only you and the person you message see them.</p>
@@ -82,7 +94,8 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   if (!data) notFound();
   if (dm) {
     return (
-      <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
+      <ChatScreen wide className={SCREEN}>
+        {areas}
         <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
         <CommHubExtras>
         <ChatPane
@@ -104,7 +117,8 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     );
   }
   return (
-    <ChatScreen wide className="bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
+    <ChatScreen wide className={SCREEN}>
+        {areas}
       <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
       <CommHubExtras>
       <ChatPane
@@ -128,6 +142,70 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     </ChatScreen>
   );
 }
+
+/** My team: the list, and the open channel or direct message beside it (below lg, instead of it). */
+async function MyTeam({ subAccountId, agencyId, me, sp }: { subAccountId: string; agencyId: string; me: string; sp: { topic?: string; thread?: string; channel?: string; with?: string } }) {
+  const pick = (v: string | undefined) => (v && UUID.test(v) ? v : null);
+  const [channel, other] = [pick(sp.channel), pick(sp.with)];
+  const data = await asUser(async (tx) => {
+    const first = await getMyTeam(tx, subAccountId);
+    if (!first) return null;
+    const unread = await commClientUnread(tx, subAccountId);
+    if (!channel && !other) return { team: first, unread, chat: null };
+    const id = channel ?? (await openMyTeamDm(tx, subAccountId, other!));
+    const conversation = await getCommConversation(tx, id);
+    if (!conversation || conversation.subAccountId !== subAccountId || conversation.kind !== (channel ? "account_group" : "account_dm")) return null;
+    const topic = pickCommTopic(conversation, sp.topic)!;
+    const viewer = { isOperator: conversation.isOperator };
+    const page = await listCommMessages(tx, topic.id, viewer);
+    const threadId = pick(sp.thread);
+    const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
+    // A direct message opened for the first time now has a chat: the list marks it.
+    const team = channel || first.teammates.some((p) => p.conversation_id === id) ? first : ((await getMyTeam(tx, subAccountId)) ?? first);
+    return { team, unread, chat: { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread } };
+  }).catch((error) => {
+    // Not a channel or person of theirs: no such chat.
+    if (error instanceof UserFacingError) return null;
+    throw error;
+  });
+  if (!data) notFound();
+  const { team, unread, chat } = data;
+  const conv = chat?.conversation;
+  return (
+    <ChatScreen wide className={SCREEN}>
+      <TeamChatTabs subAccountId={subAccountId} me={me} tab="team" unread={unread} className={conv ? "max-lg:hidden" : undefined} />
+      <div className="flex min-h-0 flex-1">
+        <MyTeamRail subAccountId={subAccountId} initial={team} active={conv?.id ?? null} className={cn("lg:w-64 xl:w-80", conv ? "hidden lg:flex" : "flex w-full")} />
+        {chat && conv ? (
+          <InternalCallExtensions key={conv.id} agencyId={agencyId} subAccountId={subAccountId} conversationId={conv.id} kind={conv.kind as "account_group" | "account_dm"} title={conv.name} me={me} otherUserId={conv.otherUserId} archived={conv.archived}>
+            <ChatPane
+              key={conv.id}
+              agencyId={agencyId}
+              me={me}
+              initial={{ ...chat, now: new Date(Date.now() - 5_000).toISOString() }}
+              title={conv.kind === "account_group" ? `#${conv.name}` : conv.name}
+              subtitle={conv.archived ? "Archived" : conv.kind === "account_group" ? "Only this channel's members see it" : "Only the two of you see this"}
+              actions={conv.kind === "account_group" && team.can_manage && !conv.archived ? <ChannelSettings subAccountId={subAccountId} me={me} channel={{ id: conv.id, name: conv.name }} people={conv.people} team={team} /> : null}
+              back={
+                <Link href={myTeamHref(subAccountId)} className="-ml-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink lg:hidden" aria-label="All chats">
+                  <ArrowLeft className="size-4" />
+                </Link>
+              }
+            />
+          </InternalCallExtensions>
+        ) : (
+          <div className="hidden min-w-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center lg:flex">
+            <span className="grid size-12 place-items-center rounded-full bg-surface-muted text-muted"><Lock className="size-5" /></span>
+            <p className="font-medium text-ink">Your team&apos;s own space</p>
+            <p className="max-w-sm text-sm text-muted">Pick a channel or someone to message. Only people on your account can be here; your agency can&apos;t see or join any of it.</p>
+          </div>
+        )}
+      </div>
+    </ChatScreen>
+  );
+}
+
+const SCREEN = "bg-surface lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col";
 
 const unreadOf = (people: { unread: number }[]) => people.reduce((n, p) => n + p.unread, 0);
 

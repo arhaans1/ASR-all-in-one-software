@@ -1,6 +1,6 @@
 "use client";
 
-import { commHubHref, type CommConversation, type CommPerson } from "@asr/core/comm-hub-client";
+import { commHubHref, isTeamDmKind, myTeamHref, type CommConversation, type CommPerson } from "@asr/core/comm-hub-client";
 import { MessageSquare, Phone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -11,15 +11,16 @@ import { useCommExtensions } from "./message-parts";
 /**
  * Where "Message" goes for this viewer (docs/COMM-HUB.md "Direct messages with clients"): the team messages a teammate
  * (a DM) or one of the client's people (a client DM, private to the two); the client's people message someone on the
- * agency's team. Clients don't message each other here. Null: no DM with this person (or you're already in it).
+ * agency's team, and each other in My team. Null: no DM with this person (or you're already in it).
  */
 export function personDmHref(conv: CommConversation, me: string, p: CommPerson): string | null {
   if (p.id === me || !p.current) return null;
-  if ((conv.kind === "dm" || conv.kind === "client_dm") && conv.otherUserId === p.id) return null;
+  if ((isTeamDmKind(conv.kind) || conv.kind === "client_dm") && conv.otherUserId === p.id) return null;
   const mine = conv.people.find((x) => x.id === me)?.side;
   if (mine === "agency" && p.side === "agency") return commHubHref(conv.agencyId, { kind: "dm", id: "", otherUserId: p.id });
   if (mine === "agency" && p.side === "client" && conv.subAccountId) return commHubHref(conv.agencyId, { kind: "client_dm", id: "", subAccountId: conv.subAccountId, otherUserId: p.id });
   if (mine === "client" && p.side === "agency" && conv.subAccountId) return `/s/${conv.subAccountId}/team-chat?dm=${p.id}`;
+  if (mine === "account" && p.side === "account" && conv.subAccountId) return myTeamHref(conv.subAccountId, { user: p.id });
   return null;
 }
 
@@ -47,7 +48,7 @@ export function PersonMenu({ person, conv, me, children, label }: { person: Comm
         </span>
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-ink">{person.name}</span>
-          {person.label ? <span className={cn("block truncate text-xs", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
+          {person.label ? <span className={cn("block truncate text-xs", person.side === "agency" ? "text-brand" : "text-muted")}>{person.label}</span> : null}
           <span className="block text-xs text-subtle">{!person.current ? "No longer here" : person.online ? "Online" : "Offline"}</span>
         </span>
       </div>

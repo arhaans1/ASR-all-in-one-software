@@ -10,6 +10,9 @@ import { agencies, profiles, subAccounts } from "./tenancy";
  * users, split into topic channels with threads; the agency's own Internal Team chat, groups the owner makes, and
  * 1:1 messages between teammates. Reads go through row-level security (app.comm_can_read_conversation); every write
  * goes through the app.comm_* functions (migration 1454).
+ *
+ * Team Chat's "My team" (docs/COMM-HUB.md "My team") uses the same tables with two kinds of its own, account_group
+ * and account_dm: private to the client account's own people. The agency's team never reads them.
  */
 
 /** One chat space: a client account's chat, the agency's Internal Team, an internal group, or a DM between two teammates. */
@@ -21,15 +24,15 @@ export const commConversations = pgTable(
       .notNull()
       .references(() => agencies.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
-    /** The client account (kind = 'client' only). */
+    /** The client account (client, client_dm, account_group and account_dm). */
     subAccountId: uuid("sub_account_id"),
-    /** An internal group's name. */
+    /** An internal group's or a My team channel's name. */
     name: text("name"),
     /** The two people in a DM, stored in order (a < b). */
     dmUserA: uuid("dm_user_a").references(() => profiles.id, { onDelete: "cascade" }),
     dmUserB: uuid("dm_user_b").references(() => profiles.id, { onDelete: "cascade" }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
-    /** Internal groups only. */
+    /** Internal groups and My team channels only. */
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     /** The newest message (kept by a trigger): the rail's order. */
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
@@ -39,16 +42,19 @@ export const commConversations = pgTable(
   (t) => [
     foreignKey({ name: "comm_conversations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     // client_dm: one person on the agency's team and one of the client's people, private to the two (sub_account_id set).
-    check("comm_conversations_kind_check", sql`${t.kind} in ('client', 'internal_team', 'internal_group', 'dm', 'client_dm')`),
-    check("comm_conversations_client_check", sql`(${t.kind} in ('client', 'client_dm')) = (${t.subAccountId} is not null)`),
-    check("comm_conversations_name_check", sql`(${t.kind} = 'internal_group') = (${t.name} is not null) and (${t.name} is null or (length(${t.name}) between 1 and 60 and ${t.name} = btrim(${t.name})))`),
-    check("comm_conversations_dm_check", sql`(${t.kind} in ('dm', 'client_dm')) = (${t.dmUserA} is not null and ${t.dmUserB} is not null) and (${t.dmUserA} is null or ${t.dmUserA} < ${t.dmUserB})`),
-    check("comm_conversations_archived_check", sql`${t.archivedAt} is null or ${t.kind} = 'internal_group'`),
+    // account_group and account_dm: "My team", only the client account's own people (never the agency's team).
+    check("comm_conversations_kind_check", sql`${t.kind} in ('client', 'internal_team', 'internal_group', 'dm', 'client_dm', 'account_group', 'account_dm')`),
+    check("comm_conversations_client_check", sql`(${t.kind} in ('client', 'client_dm', 'account_group', 'account_dm')) = (${t.subAccountId} is not null)`),
+    check("comm_conversations_name_check", sql`(${t.kind} in ('internal_group', 'account_group')) = (${t.name} is not null) and (${t.name} is null or (length(${t.name}) between 1 and 60 and ${t.name} = btrim(${t.name})))`),
+    check("comm_conversations_dm_check", sql`(${t.kind} in ('dm', 'client_dm', 'account_dm')) = (${t.dmUserA} is not null and ${t.dmUserB} is not null) and (${t.dmUserA} is null or ${t.dmUserA} < ${t.dmUserB})`),
+    check("comm_conversations_archived_check", sql`${t.archivedAt} is null or ${t.kind} in ('internal_group', 'account_group')`),
     uniqueIndex("comm_conversations_client_key").on(t.subAccountId).where(sql`${t.kind} = 'client'`),
     uniqueIndex("comm_conversations_team_key").on(t.agencyId).where(sql`${t.kind} = 'internal_team'`),
     uniqueIndex("comm_conversations_dm_key").on(t.agencyId, t.dmUserA, t.dmUserB).where(sql`${t.kind} = 'dm'`),
     uniqueIndex("comm_conversations_client_dm_key").on(t.subAccountId, t.dmUserA, t.dmUserB).where(sql`${t.kind} = 'client_dm'`),
+    uniqueIndex("comm_conversations_account_dm_key").on(t.subAccountId, t.dmUserA, t.dmUserB).where(sql`${t.kind} = 'account_dm'`),
     index("comm_conversations_agency_idx").on(t.agencyId, t.kind),
+    index("comm_conversations_sub_account_idx").on(t.subAccountId, t.kind),
   ],
 );
 
@@ -135,6 +141,8 @@ export const commMessages = pgTable(
     movedAt: timestamp("moved_at", { withTimezone: true }),
     editedAt: timestamp("edited_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** The last time a reaction was added or taken back (My team), so open chats pick it up. */
+    reactedAt: timestamp("reacted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -336,3 +344,31 @@ export const commMeetings = pgTable(
   ],
 );
 
+/** An emoji reaction on a My team message (one row per person and emoji). */
+export const commReactions = pgTable(
+  "comm_reactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id").notNull(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => commConversations.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => commMessages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_reactions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("comm_reactions_key").on(t.messageId, t.userId, t.emoji),
+    index("comm_reactions_conversation_idx").on(t.conversationId),
+    check("comm_reactions_emoji_check", sql`length(${t.emoji}) between 1 and 16`),
+  ],
+);

@@ -100,7 +100,7 @@ export default async function SubAccountLayout({
   );
   const ctx = await requireSubAccount(subAccountId);
   // Team Chat's unread badge (docs/COMM-HUB.md): every user of the account has Team Chat, read through RLS.
-  const teamChatUnread = startLoading(asUser((tx) => commClientUnread(tx, subAccountId)).catch(() => 0));
+  const teamChatUnread = startLoading(asUser((tx) => commClientUnread(tx, subAccountId)).then((n) => n.agency + n.team).catch(() => 0));
   // The Help chat: the agency's people (ASR's assistant), or the account's own people when their agency turned the
   // client chat on (the agency's assistant, on the agency's own AI key). Tickets are on the Help page either way.
   const supportLoad = startLoading(asUser((tx) => supportCanChat(tx, ctx.agency.id, subAccountId)).catch(() => false));
@@ -392,7 +392,7 @@ export default async function SubAccountLayout({
           />
           </div>
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
-          <CallDock me={ctx.userId}>{children}</CallDock>
+          <CallDock me={ctx.userId} myTeam={!ctx.agencyTeam}>{children}</CallDock>
           <UploadTray me={ctx.userId} />
           {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
           {/* Points the onboarding client at Team Chat (docs/ONBOARDING-REVAMP.md "Onboarding lock"); gone once it opens. */}

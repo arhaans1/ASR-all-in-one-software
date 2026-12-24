@@ -164,7 +164,7 @@ export function Composer({
     onPending({
       id: pendingId, topicId, parentId, kind: "user", body, authorId: me, authorName: people.find((p) => p.id === me)?.name ?? "You",
       createdAt: new Date().toISOString(), editedAt: null, deleted: false, alsoInTopic: alsoSent, mentions, systemEvent: null, movedFromName: null,
-      replyCount: 0, lastReplyAt: null, replyAuthors: [], files: [], pending: true, pendingFiles: sent.length,
+      replyCount: 0, lastReplyAt: null, replyAuthors: [], files: [], reactions: [], pending: true, pendingFiles: sent.length,
     });
     const uploading = sent.length ? upload(topicId, sent) : Promise.resolve([]);
     uploading.catch(() => undefined); // handled in the queue below

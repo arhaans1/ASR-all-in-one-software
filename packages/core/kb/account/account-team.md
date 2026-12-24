@@ -80,6 +80,17 @@ Invitations not yet accepted are listed under **Pending invitations** with the r
 - **Copy new link**: makes a fresh link to send yourself. "New link created; the old one no longer works."
 - **Cancel invite**: the link stops working. You can invite them again later.
 
+## Chat with your own team
+
+Open **Team Chat** and click **My team**. It's private to the people on your account: your agency's team can't see, read or join anything there.
+
+- **Direct messages:** click anyone in the list to message them. **Call** and **Video** at the top ring them.
+- **Channels:** there are none until someone makes one. The account's owner and admins click **+** next to Channels, name it and tick who's in it. Only those people see it. **Manage channels** lets them change names and members, archive a channel or bring it back.
+- **Threads and reactions:** point at a message (or tap it on a phone) and click **Reply in thread** or **Add a reaction**.
+- **Huddles:** click **Huddle** in a channel to start a live call its members can join, up to 6 at a time.
+
+Calls and huddles in My team are never recorded. The **Agency** tab is your chat with the agency, as before.
+
 ## Change someone's access
 
 1. Find the person on **Team**. Next to their name you see their role (or **Suspended**), "Assigned records only" if that applies, and how many exceptions they have.

@@ -213,7 +213,7 @@ export const commCallRooms = pgTable(
     agencyId: uuid("agency_id")
       .notNull()
       .references(() => agencies.id, { onDelete: "cascade" }),
-    /** Only a conference has a client account. */
+    /** A conference's client account, or the account whose own people are on the call (Team Chat's "My team"). */
     subAccountId: uuid("sub_account_id"),
     conversationId: uuid("conversation_id")
       .notNull()
@@ -235,7 +235,7 @@ export const commCallRooms = pgTable(
     index("comm_call_rooms_conversation_idx").on(t.conversationId, t.createdAt),
     index("comm_call_rooms_sub_account_idx").on(t.subAccountId, t.createdAt),
     check("comm_call_rooms_kind_check", sql`${t.kind} in ('direct', 'huddle', 'conference')`),
-    check("comm_call_rooms_client_check", sql`(${t.kind} = 'conference') = (${t.subAccountId} is not null) and (${t.kind} = 'conference') = (${t.callId} is not null)`),
+    check("comm_call_rooms_client_check", sql`(${t.kind} <> 'conference' or ${t.subAccountId} is not null) and (${t.kind} = 'conference') = (${t.callId} is not null)`),
   ],
 );
 
@@ -266,6 +266,8 @@ export const commCallRoomMembers = pgTable(
     session: uuid("session"),
     joinSeq: integer("join_seq").notNull().default(0),
     muted: boolean("muted").notNull().default(false),
+    /** Their camera is on (My team's calls). */
+    camera: boolean("camera").notNull().default(false),
     /** The page's last sign of life; people who went quiet are taken off. */
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -275,7 +277,7 @@ export const commCallRoomMembers = pgTable(
     foreignKey({ name: "comm_call_room_members_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     uniqueIndex("comm_call_room_members_key").on(t.roomId, t.userId),
     index("comm_call_room_members_user_idx").on(t.userId, t.state),
-    check("comm_call_room_members_side_check", sql`${t.side} in ('agency', 'client')`),
+    check("comm_call_room_members_side_check", sql`${t.side} in ('agency', 'client', 'account')`),
     check("comm_call_room_members_state_check", sql`${t.state} in ('ringing', 'joined', 'declined', 'missed', 'cancelled', 'left')`),
   ],
 );

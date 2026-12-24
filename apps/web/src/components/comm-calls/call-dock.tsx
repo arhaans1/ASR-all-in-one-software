@@ -31,6 +31,8 @@ import {
   getCallAction,
   joinHuddleAction,
   joinRoomAction,
+  roomCameraAction,
+  startMyTeamCallAction,
   restartCallAction,
   declineWithMessageAction,
   startCallAction,
@@ -39,6 +41,7 @@ import {
 import { OPEN_EVENT } from "@/lib/native-bridge";
 import { callMicrophone, nativeCall, nativeCallInfo, nativeCalls, onNativeCall } from "@/lib/native-calls";
 import { useCallSound, useSpeaking } from "./call-audio";
+import { useMyTeamChannel } from "@/components/comm-hub/my-team-live";
 import { CallScreen, type ScreenPerson } from "./call-screen";
 import { useCallRecorder } from "./call-recorder";
 import { CallMesh, leaveRoomNow, type MeshPeer } from "./mesh";
@@ -73,6 +76,8 @@ type CallsApi = {
   callClient: (subAccountId: string, calleeId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
   /** The agency's team calls a teammate. */
   callTeammate: (agencyId: string, userId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
+  /** Someone calls a person on their own client account (My team), with the camera on from the start or not. */
+  callMember: (subAccountId: string, userId: string, opts: { name: string; video?: boolean; onError?: (message: string) => void }) => Promise<void>;
   /** Starts or joins an internal chat's huddle. */
   joinHuddle: (conversationId: string, opts: { title: string; onError?: (message: string) => void }) => Promise<void>;
   /** The chat whose huddle this page is in. */
@@ -221,7 +226,11 @@ function PeerAudio({ stream, muted }: { stream: MediaStream; muted: boolean }) {
 /** How long a call to a teammate may take to connect, or to come back, before it's given up. */
 const TEAM_CALL_GIVE_UP_MS = 30_000;
 
-export function CallDock({ me, children }: { me: string; children: ReactNode }) {
+/** What a camera sends: small, since on a call with more people it goes to each of them. */
+const CAMERA: MediaStreamConstraints = { video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 30 }, facingMode: "user" } };
+
+/** `myTeam`: the person is one of a client account's own, whose My team calls ping on a channel only they can join. */
+export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?: boolean; children: ReactNode }) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
   const [call, setCall] = useState<CallView | null>(null);
@@ -241,6 +250,12 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const [voices, setVoices] = useState<{ mine: MediaStream | null; theirs: MediaStream | null }>({ mine: null, theirs: null });
   const [soundOff, setSoundOff] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** This page's camera while it's on (My team calls). */
+  const [camera, setCamera] = useState<MediaStream | null>(null);
+  const cameraRef = useRef<MediaStream | null>(null);
+  const [cameraBusy, setCameraBusy] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const roomSession = useRef<string | null>(null);
   const mesh = useRef<CallMesh | null>(null);
   const inviteRef = useRef<CallInvite | null>(null);
   const joiningRoom = useRef(false);
@@ -334,6 +349,12 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     inviteRef.current = null;
     local.current?.getTracks().forEach((t) => t.stop());
     local.current = null;
+    cameraRef.current?.getTracks().forEach((t) => t.stop());
+    cameraRef.current = null;
+    roomSession.current = null;
+    setCamera(null);
+    setCameraBusy(false);
+    setCameraError(null);
     mutedRef.current = false;
     setRoom(null);
     setPeers([]);
@@ -402,8 +423,39 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       onOver: (r) => mesh.current === m && roomHandlers.current.roomOver(r),
     });
     mesh.current = m;
+    roomSession.current = session;
     m.start();
   };
+  /** The camera on or off, on a My team call. The others' pages show it once the server says it's on. */
+  const turnCamera = async (on: boolean) => {
+    const m = mesh.current;
+    const session = roomSession.current;
+    if (!m || !session || on === !!cameraRef.current) return;
+    const n = attempt.current;
+    setCameraBusy(true);
+    setCameraError(null);
+    try {
+      let stream: MediaStream | null = null;
+      if (on) {
+        stream = await navigator.mediaDevices.getUserMedia(CAMERA);
+        if (n !== attempt.current || mesh.current !== m) return stream.getTracks().forEach((t) => t.stop());
+        // The device took the camera away (unplugged, or switched off in its settings).
+        stream.getVideoTracks()[0]!.onended = () => cameraRef.current === stream && void turnCameraRef.current(false);
+      } else cameraRef.current?.getTracks().forEach((t) => t.stop());
+      cameraRef.current = stream;
+      setCamera(stream);
+      m.setCamera(stream?.getVideoTracks()[0] ?? null);
+      const r = await roomCameraAction(m.id, session, on);
+      if (!r.ok && n === attempt.current) setCameraError(r.error);
+      m.poke();
+    } catch {
+      if (n === attempt.current) setCameraError("Allow the camera to show your video.");
+    } finally {
+      if (n === attempt.current) setCameraBusy(false);
+    }
+  };
+  const turnCameraRef = useRef(turnCamera);
+  turnCameraRef.current = turnCamera;
   /** This client call has someone added to it: this page joins the room, on top of the connection it has. */
   const joinConference = async (roomId: string) => {
     if (mesh.current || joiningRoom.current || !local.current) return;
@@ -690,11 +742,13 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
   }, []);
 
-  const connected = useCallChannel(me, (id) => {
+  const onPing = (id: string) => {
     if (phaseRef.current === "idle") void checkIncoming();
     else if (id && id === mesh.current?.id) mesh.current.poke();
     else void refresh();
-  });
+  };
+  const connected = useCallChannel(me, onPing);
+  useMyTeamChannel(myTeam ? me : null, { onCall: onPing });
 
   // The poll behind the ping: every 15 s with Realtime, 5 s without, and at once when the page comes back into view
   // or the network returns (a phone waking up), only while the page is visible.
@@ -864,6 +918,16 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
           },
           (m) => (opts.onError ? opts.onError(m) : setNotice(m)),
         ),
+      callMember: (subAccountId, userId, opts) =>
+        startRoom(
+          opts.name,
+          true,
+          async (session) => {
+            const r = await startMyTeamCallAction(subAccountId, userId, session);
+            return !r.ok ? { ok: false, error: r.error } : r.data.ok ? { ok: true, room: r.data.room } : { ok: false, error: r.data.message };
+          },
+          (m) => (opts.onError ? opts.onError(m) : setNotice(m)),
+        ).then(() => (opts.video ? turnCameraRef.current(true) : undefined)),
       joinHuddle: (conversationId, opts) =>
         startRoom(
           opts.title,
@@ -1110,6 +1174,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
         client: p.side === "client",
         muted: p.muted && p.state === "joined",
         speaking: speaking.has(p.id) && !p.muted,
+        video: p.id === me ? camera : p.camera ? (peers.find((x) => x.id === p.id)?.video ?? null) : null,
         state:
           p.state !== "joined" ? p.state :
           p.id === me || (p.onCall && phase === "connected") ? "connected" :
@@ -1167,6 +1232,8 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
           onDecline={hangUp}
           onDeclineWithMessage={invite ? null : (text) => void declineWithMessage(text)}
           recording={recording}
+          camera={room?.side === "account" ? { on: !!camera, busy: cameraBusy, error: cameraError, onToggle: () => void turnCamera(!camera) } : null}
+          faces={room?.side === "account" && room.kind === "direct" ? { theirs: people?.find((p) => p.id !== me)?.video ?? null, mine: camera } : null}
           kind={room?.kind ?? (invite?.kind === "conference" ? "conference" : null)}
           people={room && room.kind !== "direct" ? people : null}
           add={canAdd ? { load: loadInvitees, add: addPerson } : null}

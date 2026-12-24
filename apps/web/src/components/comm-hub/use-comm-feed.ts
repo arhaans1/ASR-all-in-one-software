@@ -1,8 +1,9 @@
 "use client";
 
 import type { CommCards } from "@asr/core/comm-cards-client";
-import type { CommConversation, CommMessage } from "@asr/core/comm-hub-client";
+import { isMyTeamKind, type CommConversation, type CommMessage } from "@asr/core/comm-hub-client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useMyTeamChannel } from "./my-team-live";
 
 export type CommThread = { root: CommMessage; replies: CommMessage[] };
 export type CommFeed = { now: string; conversation: CommConversation; messages: CommMessage[]; more: boolean | null; thread: CommThread | null; cards?: CommCards };
@@ -84,11 +85,12 @@ export type CommFeedStart = { conversation: CommConversation; topicId: string; m
  * One conversation's live state (docs/COMM-HUB.md "Live updates"), modelled on the webinar room's feed: a ping on
  * `comm-<conversation>` refetches what changed since the last read from our server (RLS applies there); a slow poll
  * covers missed pings. Also who is typing. `clientView` reads as the client does (no move notes, no topic controls),
- * even for the agency's own team on the client's Team Chat page.
+ * even for the agency's own team on the client's Team Chat page. My team chats ping on the person's own private channel
+ * (`me`; my-team-live.ts) instead.
  */
 export function useCommFeed(
   initial: CommFeedStart,
-  opts: { clientView?: boolean } = {},
+  opts: { clientView?: boolean; me?: string } = {},
 ) {
   const clientView = !!opts.clientView;
   const [conversation, setConversation] = useState(initial.conversation);
@@ -149,13 +151,14 @@ export function useCommFeed(
     }
   }, [fetchFeed, showThread]);
 
-  const connected = useCommChannel(`comm-${initial.conversation.id}`, {
-    onChange: () => void refresh(),
-    onTyping: (p) => {
-      if (p.topic_id !== view.current.topicId) return;
-      setTyping((cur) => ({ ...cur, [p.user_id]: Date.now() }));
-    },
-  });
+  const onTyping = (p: { user_id: string; topic_id: string }) => {
+    if (p.topic_id !== view.current.topicId) return;
+    setTyping((cur) => ({ ...cur, [p.user_id]: Date.now() }));
+  };
+  const myTeam = isMyTeamKind(initial.conversation.kind);
+  const shared = useCommChannel(myTeam ? null : `comm-${initial.conversation.id}`, { onChange: () => void refresh(), onTyping });
+  const own = useMyTeamChannel(myTeam ? (opts.me ?? null) : null, { onChange: (id) => id === initial.conversation.id && void refresh(), onTyping });
+  const connected = shared || own;
   usePoll(() => void refresh(), connected);
 
   // Typing marks fade after 4 s.

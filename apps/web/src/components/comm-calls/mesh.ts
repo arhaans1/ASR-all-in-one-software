@@ -22,6 +22,8 @@ type Peer = {
   gen: number;
   pc: RTCPeerConnection | null;
   stream: MediaStream | null;
+  /** Their camera's picture (My team calls); black until they turn it on. */
+  video: MediaStream | null;
   up: boolean;
   wasUp: boolean;
   /** When this try started, and when its connection went down. */
@@ -32,7 +34,7 @@ type Peer = {
   /** Steps on this connection run one after another. */
   chain: Promise<void>;
 };
-export type MeshPeer = { id: string; state: "connecting" | "connected" | "reconnecting"; stream: MediaStream | null };
+export type MeshPeer = { id: string; state: "connecting" | "connected" | "reconnecting"; stream: MediaStream | null; video: MediaStream | null };
 
 export const roomUrl = (roomId: string) => `/api/comm-calls/rooms/${roomId}`;
 /** Takes a page off a call; goes out even while the page closes. */
@@ -49,6 +51,7 @@ export class CallMesh {
   private busy = false;
   private again = false;
   private stopped = false;
+  private camera: MediaStreamTrack | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private watch: ReturnType<typeof setInterval> | null = null;
 
@@ -82,6 +85,38 @@ export class CallMesh {
   setMuted(muted: boolean) {
     this.o.muted = muted;
     this.poke();
+  }
+
+  /**
+   * This page's camera, or null when it's off (My team calls only). Every connection there has a place for a picture from
+   * the start, so turning a camera on or off swaps what's in it and never touches the sound.
+   */
+  setCamera(track: MediaStreamTrack | null) {
+    this.camera = track;
+    for (const p of this.peers.values()) void this.showCamera(p);
+  }
+  private async showCamera(peer: Peer) {
+    const sender = peer.pc?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender;
+    if (!sender || sender.track === this.camera) return;
+    try {
+      await sender.replaceTrack(this.camera);
+      await this.keepSmall(peer);
+    } catch {
+      // The connection went meanwhile; the next one starts with the camera.
+    }
+  }
+  /** Everyone sends to everyone, so each picture stays small (once connected: before that there's nothing to set). */
+  private async keepSmall(peer: Peer) {
+    const sender = peer.pc?.getSenders().find((s) => s.track?.kind === "video");
+    if (!sender || !peer.up) return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings?.length) return;
+      params.encodings[0]!.maxBitrate = this.peers.size > 1 ? 250_000 : 700_000;
+      await sender.setParameters(params);
+    } catch {
+      // Not every browser takes this; the picture is small as captured too.
+    }
   }
 
   leave() {
@@ -143,7 +178,7 @@ export class CallMesh {
     if (this.stopped || !this.room) return;
     this.o.onChange(
       this.room,
-      [...this.peers.values()].map((p) => ({ id: p.id, state: p.up ? "connected" : p.wasUp ? "reconnecting" : "connecting", stream: p.stream })),
+      [...this.peers.values()].map((p) => ({ id: p.id, state: p.up ? "connected" : p.wasUp ? "reconnecting" : "connecting", stream: p.stream, video: p.video })),
     );
   }
 
@@ -159,7 +194,7 @@ export class CallMesh {
     if (!mine) return;
     for (const p of there.values()) {
       if (this.peers.has(p.id)) continue;
-      const peer: Peer = { id: p.id, session: p.session, offers: makesOffer(mine, p), gen: 0, pc: null, stream: null, up: false, wasUp: false, startedAt: Date.now(), downAt: null, early: [], chain: Promise.resolve() };
+      const peer: Peer = { id: p.id, session: p.session, offers: makesOffer(mine, p), gen: 0, pc: null, stream: null, video: null, up: false, wasUp: false, startedAt: Date.now(), downAt: null, early: [], chain: Promise.resolve() };
       this.peers.set(p.id, peer);
       if (peer.offers) this.offer(peer);
     }
@@ -182,7 +217,8 @@ export class CallMesh {
     this.o.stream.getTracks().forEach((t) => pc.addTrack(t, this.o.stream));
     pc.ontrack = (e) => {
       if (peer.pc !== pc) return;
-      peer.stream = e.streams[0] ?? new MediaStream([e.track]);
+      if (e.track.kind === "video") peer.video = new MediaStream([e.track]);
+      else peer.stream = e.streams[0] ?? new MediaStream([e.track]);
       this.changed();
     };
     pc.onicecandidate = (e) => {
@@ -193,8 +229,10 @@ export class CallMesh {
     pc.onconnectionstatechange = () => {
       if (peer.pc !== pc) return;
       const state = pc.connectionState;
-      if (state === "connected") Object.assign(peer, { up: true, wasUp: true, downAt: null });
-      else if (state === "disconnected" || state === "failed") {
+      if (state === "connected") {
+        Object.assign(peer, { up: true, wasUp: true, downAt: null });
+        void this.keepSmall(peer);
+      } else if (state === "disconnected" || state === "failed") {
         peer.up = false;
         peer.downAt ??= state === "failed" ? 0 : Date.now();
         if (state === "failed") peer.downAt = 0;
@@ -221,6 +259,10 @@ export class CallMesh {
     const pc = this.open(peer, gen);
     this.step(peer, async () => {
       if (peer.pc !== pc) return;
+      if (this.room?.side === "account") {
+        pc.addTransceiver("video", { direction: "sendrecv" });
+        await this.showCamera(peer);
+      }
       await pc.setLocalDescription(await pc.createOffer());
       // Ahead of its routes, which are queued from here on.
       this.outbox.unshift({ to: peer.id, session: peer.session, payload: { gen, type: "offer", sdp: pc.localDescription?.sdp ?? "" } });
@@ -244,6 +286,11 @@ export class CallMesh {
         if (peer.offers || p.gen <= peer.gen) return;
         const pc = this.open(peer, p.gen);
         await pc.setRemoteDescription({ type: "offer", sdp: p.sdp });
+        const picture = pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
+        if (picture && this.room?.side === "account") {
+          picture.direction = "sendrecv";
+          await this.showCamera(peer);
+        }
         await pc.setLocalDescription(await pc.createAnswer());
         this.outbox.unshift({ to: peer.id, session: peer.session, payload: { gen: p.gen, type: "answer", sdp: pc.localDescription?.sdp ?? "" } });
         this.poke();

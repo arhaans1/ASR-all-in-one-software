@@ -175,9 +175,9 @@ describe("the hub as people use it", () => {
     const general = pickCommTopic(view)!;
     expect(general.name).toBe("General");
     await as(staff, (tx) => postCommMessage(tx, { topicId: general.id, body: "Welcome aboard!" }));
-    expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toBe(1);
+    expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toEqual({ agency: 1, team: 0 });
     await as(client, (tx) => markCommRead(tx, general.id));
-    expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toBe(0);
+    expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toEqual({ agency: 0, team: 0 });
     const rail = await as(owner, (tx) => getCommHubRail(tx, agencyId));
     expect(rail.clients[0]).toMatchObject({ sub_account_id: subAccountId, last: { body: "Welcome aboard!", author: "priya" } });
   });
