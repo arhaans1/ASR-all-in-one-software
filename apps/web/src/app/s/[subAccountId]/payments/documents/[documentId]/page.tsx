@@ -9,7 +9,7 @@ import { DocumentView } from "@/components/billing-doc/document-view";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { addSignerAction, countersignAction, publishDocumentAction, recordPaymentAction, saveAsTemplateAction, sendDocumentAction, sendToSignerAction, updateDocumentAction } from "../actions";
 import { StatusBadge } from "../status-badge";
@@ -51,7 +51,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const editable = canManage && EDITABLE.includes(status) && !anySigned;
   const multiSign = doc.requiresSignature && (doc.countersign || signers.length > 0);
   const signersEditable = canManage && kind !== "invoice" && doc.requiresSignature && (status === "draft" || status === "declined" || (out && !anySigned));
-  const origin = await requestOrigin();
+  const origin = await audienceOrigin(subAccountId);
   const seller = doc.seller as DocumentSeller;
   const link = status !== "draft" ? documentLink(origin, doc.id) : null;
   const p = { subAccountId, documentId: doc.id };

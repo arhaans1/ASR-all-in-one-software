@@ -50,7 +50,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { formatDate } from "@/components/ui";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { qrUsable, sendableChannels } from "@/lib/sendable-channels";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -236,7 +236,7 @@ export default async function ContactPage({
     .map((n) => ({ id: n.id, body: n.body, author: n.authorName ?? n.authorEmail ?? "Someone", at: n.createdAt }));
   const lastContacted = lastTouch[0] ? zoneTime(lastTouch[0].at, tz, { day: "numeric", month: "short", year: "numeric" }) : null;
   const initialTab = TABS.includes(tabParam as RecordTab) ? (tabParam as RecordTab) : null;
-  const billingLink = billing ? billingDetailsLink(await requestOrigin(), contactId) : "";
+  const billingLink = billing ? billingDetailsLink(await audienceOrigin(subAccountId), contactId) : "";
 
   const company = c.companyName ? (
     c.companyId ? (

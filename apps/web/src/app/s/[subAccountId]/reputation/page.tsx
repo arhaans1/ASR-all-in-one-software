@@ -6,6 +6,7 @@ import { QrButton } from "@/components/qr-code";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { requestOrigin } from "@/lib/actions";
 import { Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Textarea, table } from "@/components/ui";
 import { startReport, type DateSearch } from "@/lib/report-dates";
@@ -39,7 +40,7 @@ export default async function ReputationPage({ params, searchParams }: { params:
   const ctx = await requireModule(subAccountId, "reputation");
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
   const { data: { settings, stats, requests }, dates } = await data();
-  const origin = await requestOrigin();
+  const [origin, audience] = await Promise.all([requestOrigin(), audienceOrigin(subAccountId)]);
   const shownCount = requests.filter((r) => r.shownAt).length;
   const pct = (n: number) => (stats.sent ? `${Math.round((n / stats.sent) * 100)}%` : "–");
   return (
@@ -152,7 +153,7 @@ export default async function ReputationPage({ params, searchParams }: { params:
               <p className="text-muted">
                 After rating, customers can write a few words and allow you to show them with their first name. Choose <strong>Show on website</strong> on a review to add it. {shownCount ? `${shownCount} shown.` : "None shown yet."}
               </p>
-              <CopyLink label="Reviews page link" url={`${origin}${reviewsWidgetPath(subAccountId)}`} />
+              <CopyLink label="Reviews page link" url={`${audience}${reviewsWidgetPath(subAccountId)}`} />
               <CopyLink label="Embed code" note="Paste into any website (or a page's custom code section):" url={reviewsEmbedCode(origin, subAccountId)} />
             </CardBody>
           </Card>

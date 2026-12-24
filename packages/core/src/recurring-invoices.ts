@@ -2,6 +2,7 @@ import { billingDocumentTemplates, billingDocuments, billingRecurringInvoices, c
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
+import { clientOriginsForRun } from "./client-origin";
 import { contactDisplayName } from "./contacts";
 import { deliverMessage } from "./conversations";
 import { accountMergeDetails, buildMergeContext, renderTemplate, type AccountMergeDetails, type CustomValue } from "./custom-values";
@@ -286,8 +287,10 @@ export function recurringInvoiceEmail(d: { first_name: string | null; number: st
  * checked). One that can't be made (e.g. no GSTIN) pauses its recurring invoice with the reason.
  */
 export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
-  const origin = opts.origin ?? appOrigin();
-  if (!origin) return { due: 0, made: 0, sent: 0 };
+  const appAddress = opts.origin ?? appOrigin();
+  if (!appAddress) return { due: 0, made: 0, sent: 0 };
+  // Each account's links open on its own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run, appAddress);
   const due = await run((tx) =>
     tx.execute<DueRecurring>(sql`select id, sub_account_id, contact_id, next_on::text as next_on, auto_send, email, template, contact, custom_values, business, agency, timezone from app.recurring_invoices_due(${opts.limit ?? 25}::int)`),
   );
@@ -297,6 +300,7 @@ export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<
   for (const r of due) {
     try {
       const doc = fillRecurringTemplate(r.template, { ...r, business_phone: accounts.get(r.sub_account_id)?.phone, business_address: accounts.get(r.sub_account_id)?.address });
+      const origin = (await originsFor(r.sub_account_id)).links ?? appAddress;
       const result = await run(async (tx) => {
         const [d] = await tx.execute<Issued>(
           sql`select document_id, number, total, currency, due_date::text as due_date, sent from app.recurring_invoice_issue(${r.id}::uuid, ${r.next_on}::date, ${JSON.stringify(doc)}::jsonb)`,

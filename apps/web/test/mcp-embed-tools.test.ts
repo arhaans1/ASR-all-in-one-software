@@ -52,6 +52,7 @@ function setup(level: string, modules = ["funnels", "calendars", "payments"]) {
   const ctx = {
     userId: "u",
     origin: "https://crm.example.test",
+    audience: async () => ({ links: "https://crm.example.test", pages: null, app: "https://crm.example.test", own: false }),
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({ level, modules, features: {}, subAccount: { timezone: "Asia/Kolkata" }, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),

@@ -6,7 +6,7 @@ import { startedPayment } from "@/lib/started-payment";
 import { PayOrderButton } from "./pay-order-button";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Complete your payment", robots: { index: false } };
+export const metadata = { title: { absolute: "Complete your payment" }, robots: { index: false } };
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
 

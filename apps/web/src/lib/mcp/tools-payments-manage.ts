@@ -130,7 +130,7 @@ export function paymentManageTools(tool: ToolFn, ctx: McpCtx) {
         const [f] = await listPaymentFailures(tx, a.scope.subAccountId, { id: failureId, limit: 1 });
         return f!;
       });
-      return { status: "queued", failureId: sent.id, subscriptionId: sent.subscriptionId, payLink: retryLink(ctx.origin, sent.subscriptionId), message: "The pay link email goes to the buyer within a minute." };
+      return { status: "queued", failureId: sent.id, subscriptionId: sent.subscriptionId, payLink: retryLink((await ctx.audience(a.scope.subAccountId)).links ?? ctx.origin, sent.subscriptionId), message: "The pay link email goes to the buyer within a minute." };
     },
   );
 
@@ -282,7 +282,7 @@ export function paymentManageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, product_id }) => {
       const a = await account(sub_account_id);
       const copy = await ctx.as((tx) => duplicateProduct(tx, a.scope, product_id));
-      return { id: copy.id, name: copy.name, checkoutUrl: `${ctx.origin}/pay/${copy.id}`, next: "Change it with update_product." };
+      return { id: copy.id, name: copy.name, checkoutUrl: `${(await ctx.audience(a.scope.subAccountId)).links}/pay/${copy.id}`, next: "Change it with update_product." };
     },
   );
 

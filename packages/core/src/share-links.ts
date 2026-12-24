@@ -1,6 +1,7 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { bookingLinkFor } from "./booking-prefill";
+import { clientPageUrl, type ClientOrigins } from "./client-origin";
 import { triggerLinkToken } from "./trigger-links";
 
 /** What a public link points to (docs/CONVERSATIONS.md "Insert a link"). */
@@ -15,7 +16,7 @@ export const SHARE_LINKS_PER_KIND = 50;
  * The account's public links a person can drop into a message, like GoHighLevel's "payment link" and "calendar link"
  * buttons in the inbox: active products (checkout), active booking calendars, active forms, published pages and
  * published webinars (registration), plus trigger links (tracked: see `shareLinksForContact`). Read as the person, so row-level security leaves out modules they can't open.
- * Paths are relative to the app's address (`/pay/<id>`, `/book/<id>`, `/f/<id>`, `/p/<account>/<slug>`, `/w/<id>`,
+ * Paths are relative (see `shareLinkUrl` for the full address: `/pay/<id>`, `/book/<id>`, `/f/<id>`, `/p/<account>/<slug>`, `/w/<id>`,
  * `/l/<token>`).
  */
 export async function listShareLinks(tx: UserTx, subAccountId: string): Promise<ShareLink[]> {
@@ -40,6 +41,11 @@ export async function listShareLinks(tx: UserTx, subAccountId: string): Promise<
       where sub_account_id = ${subAccountId} order by name limit ${n})
   `);
   return [...rows].map((r) => ({ kind: r.kind, id: r.id, name: r.name, path: shareLinkPath(r.kind, r.id, subAccountId, r.slug) }));
+}
+
+/** A share link's full address, on the client's own working domain when it has one (client-origin.ts). */
+export function shareLinkUrl(l: Pick<ShareLink, "kind" | "path">, origins: ClientOrigins, subAccountId: string): string {
+  return l.kind === "page" ? clientPageUrl(origins, subAccountId, l.path.slice(l.path.lastIndexOf("/") + 1)) : `${origins.links ?? ""}${l.path}`;
 }
 
 export function shareLinkPath(kind: ShareLinkKind, id: string, subAccountId: string, slug?: string | null): string {

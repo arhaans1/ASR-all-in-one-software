@@ -6,6 +6,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { AppointmentList } from "@/components/appointment-list";
 import { Card, CardBody, CardHeader } from "@/components/ui";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { requestOrigin } from "@/lib/actions";
 import { getDatabase, withService } from "@asr/db";
 import { asUser, requireModule } from "@/lib/session";
@@ -108,7 +109,8 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         subAccountId={subAccountId}
         calendarId={cal.id}
         status={cal.status}
-        bookingUrl={`${await requestOrigin()}/book/${cal.id}`}
+        bookingUrl={`${await audienceOrigin(subAccountId)}/book/${cal.id}`}
+        embedUrl={`${await requestOrigin()}/book/${cal.id}?embed=1`}
         meetNote={meetNote}
         zoomNote={zoomNote}
         products={products}

@@ -15,6 +15,7 @@ import {
   type LibraryFolder,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { signedFileLink } from "@/lib/library-storage";
 import { asUser, requireMediaLibrary } from "@/lib/session";
@@ -100,14 +101,15 @@ export async function archiveFileAction(sub: string, id: string, archived: boole
 
 /**
  * The short link of a file (docs/ONBOARDING-REVAMP.md §4 "Short links"): its code, made now as the person (row-level
- * security) if it has none. The page adds its own address, so a white-label domain gives links on that domain.
+ * security) if it has none. The link opens on the client's own working domain when it has one, else on the address
+ * the person is on (a white-label domain gives links on that domain).
  */
-export async function shortLinkAction(sub: string, id: string): Promise<DataResult<{ code: string }>> {
+export async function shortLinkAction(sub: string, id: string): Promise<DataResult<{ code: string; url: string }>> {
   return runDataAction(async () => {
     const s = await scope(sub);
     const code = await asUser((tx) => libraryShortCode(tx, sub, id, s.userId));
     if (!code) throw new UserFacingError("That file isn't in this Library.");
-    return { code };
+    return { code, url: `${await audienceOrigin(sub)}/f/${code}` };
   }, "libraryShortLink");
 }
 

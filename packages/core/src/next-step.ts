@@ -53,11 +53,12 @@ export async function productLiveHost(tx: UserTx, subAccountId: string, productI
 /**
  * A product's checkout link (docs/FUNNELS.md "Checkout on your domain"): on the funnel's live domain when it has one,
  * so the visitor's id (_asr_vid), Meta's click id (_fbc / _fbp) and the campaign stay on one domain from the first page
- * to the thank-you page; else on the app's address. /pay/<product> works on both. Empty without either.
+ * to the thank-you page; else on `fallback`
+ * (the account's own domain: clientOrigins) or the app's address. /pay/<product> works on all. Empty without any.
  */
-export function checkoutLinkOn(host: string | null, productId: string): string {
+export function checkoutLinkOn(host: string | null, productId: string, fallback?: string | null): string {
   if (host && HOST.test(host)) return `https://${host}/pay/${productId}`;
-  const origin = appOrigin();
+  const origin = fallback ?? appOrigin();
   return origin ? `${origin}/pay/${productId}` : "";
 }
 
@@ -157,12 +158,12 @@ export async function nextStepUrl(
   tx: UserTx,
   url: string,
   step: Pick<PaymentNextStep, "subAccountId" | "contactId" | "tracking">,
-  opts: { thankYou?: string | null; requestDomain?: string | null } = {},
+  opts: { thankYou?: string | null; requestDomain?: string | null; /** false: the request's domain is a member portal's, which has no pages. */ requestDomainPages?: boolean } = {},
 ): Promise<string> {
   let out = url;
   if (opts.requestDomain) {
     const p = parse(url);
-    const moved = p ? linkOnClientDomain(p.u.toString(), { appOrigin: appOrigin(), domainOrigin: `https://${opts.requestDomain}`, subAccountId: step.subAccountId }) : url;
+    const moved = p ? linkOnClientDomain(p.u.toString(), { appOrigin: appOrigin(), domainOrigin: `https://${opts.requestDomain}`, subAccountId: step.subAccountId, pages: opts.requestDomainPages }) : url;
     if (p && moved !== p.u.toString()) out = moved;
   }
   if (out === url) out = await onLiveDomain(tx, url, step.subAccountId);

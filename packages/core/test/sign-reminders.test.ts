@@ -1,4 +1,4 @@
-import { billingDocumentSignReminders, billingDocuments, subAccounts, withService, withUser, type UserTx } from "@asr/db";
+import { billingDocuments, billingDocumentSignReminders, domains, subAccounts, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -164,5 +164,35 @@ describe("reminders to sign", () => {
     expect(e.subject).toBe("Reminder: please sign estimate EST-4 from ASR Media");
     expect(e.body).toContain("It's open until 10 January 2027.");
     expect(e.presentation.button).toEqual({ label: "Review and sign", url: "https://x.test/doc/a" });
+  });
+});
+
+// docs/FUNNELS.md "Links in messages on the client's domain".
+describe("on the client's own domain", () => {
+  const domain = (status: string) => t.admin.update(domains).set({ status }).where(eq(domains.hostname, "www.own-site.test"));
+  beforeAll(async () => {
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.own-site.test", status: "active" });
+  });
+  afterAll(async () => {
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.own-site.test"));
+  });
+
+  it.each([["active", "https://www.own-site.test"], ["pending", ORIGIN]])("the client's and each signer's link with the domain %s", async (status, origin) => {
+    await off();
+    await domain(status);
+    await as((tx) => saveBillingSettings(tx, { agencyId, subAccountId }, { signRemindersEnabled: true, signReminderEvery: 3, signReminderMax: 2 }));
+    const person = async (firstName: string) => (await as((tx) => createContact(tx, scope(), { firstName, email: `${firstName}-${status}@client.test`.toLowerCase() }))).id;
+    const [client, partner] = [await person("Asha"), await person("Dev")];
+    const id = await as((tx) => createDocument(tx, scope(), { kind: "contract", contactId: client, body: "We agree.", gstMode: "non_gst" }));
+    await as((tx) => addDocumentSigner(tx, scope(), id, partner));
+    await as((tx) => publishDocument(tx, subAccountId, id, ORIGIN));
+    await age(id, 3);
+    const before = mails.length;
+    expect(await run()).toEqual({ due: 2, sent: 2 });
+    for (const m of mails.slice(before)) {
+      expect(String(m.text)).toContain(`${origin}/doc/`);
+      if (status === "active") expect(String(m.text)).not.toContain(ORIGIN);
+    }
+    await off();
   });
 });

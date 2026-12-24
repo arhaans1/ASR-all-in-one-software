@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  clientOrigins,
   dateRangeQuery,
   deleteConversationMessage,
   FORM_PURPOSES,
@@ -80,6 +81,7 @@ import {
   UserFacingError,
   workflowProgress,
 } from "@asr/core";
+import type { UserTx } from "@asr/db";
 import { formSteps } from "@asr/core/form-steps";
 import { bookingLengths, bookingPageSlots, withLength, ymdInZone, type Busy } from "@asr/core/availability";
 import { z } from "zod";
@@ -103,7 +105,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   // ── Calendars ──
   tool("list_calendars", "Booking calendars (also usable on pages as a booking section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingQuestions: c.bookingQuestions, seatsPerSlot: c.seatsPerSlot, bookingUrl: `${ctx.origin}/book/${c.id}` }));
+    const { links } = await ctx.audience(a.scope.subAccountId);
+    return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingQuestions: c.bookingQuestions, seatsPerSlot: c.seatsPerSlot, bookingUrl: `${links}/book/${c.id}` }));
   }, { readOnly: true });
 
   tool(
@@ -185,7 +188,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const last = date ?? to ?? addDays(first, 6);
       if (last < first) throw new UserFacingError("to must be on or after from.");
       if (Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`) > 30 * 86_400_000) throw new UserFacingError("Ask for at most 31 days at a time.");
-      const bookingUrl = `${ctx.origin}/book/${calendar_id}`;
+      const bookingUrl = `${(await ctx.audience(a.scope.subAccountId)).links}/book/${calendar_id}`;
       // The same data and slot rules as the public booking page (signed out: only what a visitor sees).
       const data = cal.status === "active" ? await loadBookingCalendar(calendar_id) : null;
       if (!data || data.subAccountId !== a.scope.subAccountId || data.status !== "active")
@@ -245,7 +248,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const context = await bookingContext(calendar_id, starts_at);
       if (context.price) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
       const booked = await placeBooking(calendar_id, { startsAt: starts_at, name, email, phone, notes, answers, durationMinutes: duration_minutes, hostId: team_member_id }, context);
-      const done = await finishFreeBooking(booked.appointmentId, ctx.origin);
+      const done = await finishFreeBooking(booked.appointmentId, (await ctx.audience(a.scope.subAccountId)).links ?? ctx.origin);
       // The confirmation email (with the manage link and Meet link) goes out now, as for a booking on the page.
       await sendBookingMessagesNow(booked.appointmentId);
       return { appointmentId: booked.appointmentId, startsAt: booked.start.toISOString(), durationMinutes: booked.durationMinutes, manageUrl: done.manageUrl, meetingUrl: done.meetingUrl, calendar_sync: done.calendarSync };
@@ -728,7 +731,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   // ── Forms ──
   tool("list_forms", "Lead forms with submission counts (also usable on pages as a form section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listForms(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, status: f.status, submissions: f.submissions, url: `${ctx.origin}/f/${f.id}` }));
+    const { links } = await ctx.audience(a.scope.subAccountId);
+    return (await ctx.as((tx) => listForms(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, status: f.status, submissions: f.submissions, url: `${links}/f/${f.id}` }));
   }, { readOnly: true });
 
   const formFieldArg = z.object({
@@ -906,11 +910,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       inactive_automations: idle.map((x) => ({ id: x.id, name: x.name, status: x.status })),
     };
   };
-  const formReply = (f: FormRecord) => ({
+  const formReply = async (f: FormRecord, sub: string, tx?: UserTx) => ({
     id: f.id,
     name: f.name,
     status: f.status,
-    url: `${ctx.origin}/f/${f.id}`,
+    url: `${(tx ? await clientOrigins(tx, sub, { preferred: ctx.origin }) : await ctx.audience(sub)).links}/f/${f.id}`,
     fields: formInputNames(f.fields).map((x) => {
       const full = f.fields.find((y) => y.id === x.id);
       return {
@@ -989,8 +993,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         const spec = toSpecSettings(settings);
         const withTheme = funnel_id && !spec?.theme ? { ...spec, theme: { matchPage: true } } : spec;
         const form = await createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: withTheme });
-        if (!funnel_id) return formReply(form);
-        return { ...formReply(form), funnel_id, ...(await addToFunnel(tx, a.scope.subAccountId, funnel_id, form.id, wire_automations)) };
+        if (!funnel_id) return formReply(form, a.scope.subAccountId, tx);
+        return { ...(await formReply(form, a.scope.subAccountId, tx)), funnel_id, ...(await addToFunnel(tx, a.scope.subAccountId, funnel_id, form.id, wire_automations)) };
       });
     },
   );
@@ -1002,7 +1006,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, form_id, name, fields, settings }) => {
       const a = await ctx.account(sub_account_id);
       if (name === undefined && fields === undefined && settings === undefined) throw new UserFacingError("Pass at least one of name, fields or settings.");
-      return formReply(await ctx.as((tx) => updateFormFromSpec(tx, a.scope.subAccountId, form_id, { name, fields: fields && toSpecFields(fields), settings: toSpecSettings(settings) })));
+      return formReply(await ctx.as((tx) => updateFormFromSpec(tx, a.scope.subAccountId, form_id, { name, fields: fields && toSpecFields(fields), settings: toSpecSettings(settings) })), a.scope.subAccountId);
     },
   );
 
@@ -1023,7 +1027,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     const f = await ctx.as((tx) => getForm(tx, a.scope.subAccountId, form_id));
     if (!f) throw new UserFacingError("No form with that id.");
-    return formReply(f);
+    return formReply(f, a.scope.subAccountId);
   }, { readOnly: true });
 
   tool("list_form_submissions", "A form's latest submissions with the answers.", { ...subArg, form_id: z.uuid(), limit: z.number().int().min(1).max(500).default(50) }, async ({ sub_account_id, form_id, limit }) => {

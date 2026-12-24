@@ -1,4 +1,5 @@
 import { contacts, webinarLiveMessages, webinarPollVotes, webinarQuestions, webinarRegistrations, webinars, type UserTx } from "@asr/db";
+import { clientOriginsForRun } from "./client-origin";
 import { saveConversionTracking } from "./conversion-tracking";
 import type { TrackingValues } from "./tracking";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
@@ -623,8 +624,11 @@ export async function runWebinarReminders(run: Runner, deps: { transport?: Trans
   await run((tx) => tx.execute(sql`select app.webinar_watch_finalize(200)`));
   const due = await run((tx) => tx.execute<Due>(sql`select * from app.webinar_due_reminders(100)`));
   let sent = 0;
+  // On the address they registered on while it's still the client's, else its working domain, else the app's.
+  const originsFor = clientOriginsForRun(run);
   for (const r of due) {
-    const link = r.origin ? `${r.origin}/w/room/${roomToken(r.registration_id)}` : null;
+    const origin = r.origin ? (await originsFor(r.sub_account_id, r.origin)).links : null;
+    const link = origin ? `${origin}/w/room/${roomToken(r.registration_id)}` : null;
     const email = reminderEmail(r, link);
     await run(async (tx) => {
       await tx.execute(sql`select app.webinar_mark_reminder(${r.registration_id}, ${r.kind})`);

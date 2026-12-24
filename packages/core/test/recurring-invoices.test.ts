@@ -1,4 +1,4 @@
-import { billingDocuments, billingRecurringInvoices, subAccounts, withService, withUser, type UserTx } from "@asr/db";
+import { billingDocuments, billingRecurringInvoices, domains, subAccounts, withService, withUser, type UserTx } from "@asr/db";
 import { asc, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -190,5 +190,27 @@ describe("recurring invoices", () => {
     expect(await denied(sql`select app.recurring_invoice_failed(gen_random_uuid(), current_date, 'x')`)).toBe("42501");
     const id = await as((tx) => createRecurringInvoice(tx, scope(), { templateId, contactId, startOn: todayInIndia() }));
     expect(await denied(sql`update public.billing_recurring_invoices set count = 5 where id = ${id}`)).toBe("42501");
+  });
+});
+
+// docs/FUNNELS.md "Links in messages on the client's domain".
+describe("on the client's own domain", () => {
+  const domain = (status: string) => t.admin.update(domains).set({ status }).where(eq(domains.hostname, "www.own-site.test"));
+  beforeAll(async () => {
+    await t.admin.insert(domains).values({ agencyId, subAccountId, hostname: "www.own-site.test", status: "active" });
+  });
+  afterAll(async () => {
+    await t.admin.delete(domains).where(eq(domains.hostname, "www.own-site.test"));
+  });
+
+  it.each([["active", "https://www.own-site.test"], ["error", ORIGIN]])("the invoice link with the domain %s", async (status, origin) => {
+    await domain(status);
+    await run(); // the ones waiting from the tests above
+    const id = await as((tx) => createRecurringInvoice(tx, scope(), { templateId, contactId, every: 1, unit: "month", startOn: todayInIndia() }));
+    await startToday(id);
+    expect(await run()).toEqual({ due: 1, made: 1, sent: 1 });
+    expect(String(mails.at(-1)!.text)).toContain(`${origin}/doc/`);
+    if (status === "active") expect(String(mails.at(-1)!.text)).not.toContain(ORIGIN);
+    await as((tx) => deleteRecurringInvoice(tx, subAccountId, id));
   });
 });

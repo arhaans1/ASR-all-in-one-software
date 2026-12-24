@@ -9,7 +9,7 @@ import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyLink } from "@/components/copy-link";
 import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, LinkTabs, PageHeader, Textarea, table } from "@/components/ui";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { answerQuestionAction, deleteWebinarAction, saveWebinarAction } from "../actions";
@@ -58,7 +58,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
   if (!loaded) notFound();
   const { webinar: w, analytics: a } = loaded;
   const manager = canManage(ctx.level);
-  const origin = await requestOrigin();
+  const origin = await audienceOrigin(subAccountId);
   const url = `${origin}/w/${w.id}`;
   const base = `/s/${subAccountId}/webinars/${w.id}`;
   const initial: EditorWebinar = {

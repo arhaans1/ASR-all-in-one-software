@@ -1,5 +1,5 @@
 import "server-only";
-import { createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateCoupon, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import { clientOrigins, createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateCoupon, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -123,7 +123,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       orderBump: p.bumpProductId ? { productId: p.bumpProductId, headline: p.bumpHeadline, description: p.bumpDescription } : null,
       upsell: p.upsellProductId ? { productId: p.upsellProductId, headline: p.upsellHeadline, description: p.upsellDescription } : null,
       downsell: p.downsellProductId ? { productId: p.downsellProductId, headline: p.downsellHeadline, description: p.downsellDescription } : null,
-      checkoutUrl: `${ctx.origin}/pay/${p.id}`,
+      checkoutUrl: `${(await clientOrigins(tx, sub, { preferred: ctx.origin })).links}/pay/${p.id}`,
       adminUrl: `${ctx.origin}/s/${sub}/payments`,
     };
   }

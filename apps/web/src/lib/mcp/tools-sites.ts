@@ -1,6 +1,8 @@
 import "server-only";
 import {
   addPagesToWebsite,
+  type ClientOrigins,
+  clientPageUrl,
   copyWebsiteToAccount,
   deletePages,
   unpublishPages,
@@ -118,7 +120,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  const websiteOut = (sub: string, w: NonNullable<Awaited<ReturnType<typeof getWebsite>>>) => ({
+  const websiteOut = (sub: string, w: NonNullable<Awaited<ReturnType<typeof getWebsite>>>, origins: ClientOrigins) => ({
     id: w.id,
     name: w.name,
     status: w.status,
@@ -142,7 +144,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       isHome: p.isHome,
       funnelId: p.funnelId,
       views30d: p.views,
-      liveUrl: p.status === "draft" ? null : w.domain ? `https://${w.domain}/${p.isHome ? "" : p.slug}` : `${ctx.origin}/p/${sub}/${p.slug}`,
+      liveUrl: p.status === "draft" ? null : w.domain && w.domainStatus === "active" ? `https://${w.domain}/${p.isHome ? "" : p.slug}` : clientPageUrl(origins, sub, p.slug),
       editUrl: `${ctx.origin}/s/${sub}/pages/${p.id}`,
     })),
     url: websiteUrl(sub, w.id),
@@ -171,7 +173,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const w = await ctx.as((tx) => getWebsite(tx, sub, website_id));
       if (!w) throw new UserFacingError("No website with that id in this client account.");
-      return websiteOut(sub, w);
+      return websiteOut(sub, w, await ctx.audience(sub));
     },
     { readOnly: true },
   );
@@ -188,7 +190,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
         if (page_ids?.length) await addPagesToWebsite(tx, sub, id, page_ids, { inMenu: true });
         return getWebsite(tx, sub, id);
       });
-      return websiteOut(sub, w!);
+      return websiteOut(sub, w!, await ctx.audience(sub));
     },
   );
 
@@ -227,7 +229,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       });
       // The domain and home page are live at once (the domain's root opens the home page).
       if (domain_id !== undefined || home_page_id !== undefined) purgeAccountPages(sub);
-      return websiteOut(sub, w!);
+      return websiteOut(sub, w!, await ctx.audience(sub));
     },
   );
 
@@ -243,7 +245,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
         return getWebsite(tx, sub, website_id);
       });
       purgeAccountPages(sub);
-      return websiteOut(sub, w!);
+      return websiteOut(sub, w!, await ctx.audience(sub));
     },
   );
 

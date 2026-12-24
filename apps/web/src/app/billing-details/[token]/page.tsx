@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { BillingForm } from "./billing-form";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Your billing details", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Your billing details" }, robots: { index: false, follow: false } };
 
 /**
  * The contact's billing details form (docs/PAYMENTS.md "Client billing details"), from a signed link the team sent.

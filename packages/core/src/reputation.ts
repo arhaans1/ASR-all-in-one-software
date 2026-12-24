@@ -2,6 +2,7 @@ import { contacts, reputationRequests, reputationSettings, subAccounts, type Use
 import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { clientPublicOrigin } from "./client-origin";
 import { openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { reportWindow, type ReportRange } from "./report-window";
@@ -97,7 +98,7 @@ export async function sendReviewRequest(tx: UserTx, scope: Scope, input: { conta
     if (isPermissionDenied(error)) throw new UserFacingError("You need \"Send review requests\" to do that.");
     throw error;
   }
-  const link = `${input.origin.replace(/\/+$/, "")}${reviewLinkPath(token)}`;
+  const link = `${await clientPublicOrigin(tx, scope.subAccountId, input.origin)}${reviewLinkPath(token)}`;
   const body = reviewMessage(settings.message, { firstName: contact.firstName, business: account?.name ?? "us", link });
   try {
     const conversationId = await openConversation(tx, scope, contact.id);

@@ -1,11 +1,11 @@
-import { canManage, canRequestPayment, listPaymentAccounts, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { shareLinkUrl, canManage, canRequestPayment, listPaymentAccounts, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { Ban, Globe, Mail, MessageCircle, MessageSquareText, MessagesSquare, Search, Settings2, Share2, Star, TextQuote, type LucideIcon } from "lucide-react";
 import { Avatar } from "./avatar";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigins } from "@/lib/audience-origin";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { sendableChannels } from "@/lib/sendable-channels";
 import { ChatScreen } from "@/components/shell/chat-screen";
@@ -75,7 +75,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
   const canSend = ctx.level === "platform_admin" || ctx.permissions.includes("conversations.send");
   const [[list, channels, people], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks, signature, payable, payOnline]] = await Promise.all([listLoad(), threadLoad()]);
-  const origin = await requestOrigin();
+  const origins = await audienceOrigins(subAccountId);
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams(Object.entries({ f: filter, ch, q, c, ...extra }).filter(([, v]) => v) as [string, string][]);
@@ -154,7 +154,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-h-0 min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinksForContact(shareLinks, thread.contactId, thread).map((l) => ({ kind: l.kind, name: l.name, url: `${origin}${l.path}` }))} signature={signature} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} canDelete={canSend} qrNumbers={qrNumbers} aiChannels={aiChannels} canRequestPayment={payable} paymentOnline={payOnline} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} links={shareLinksForContact(shareLinks, thread.contactId, thread).map((l) => ({ kind: l.kind, name: l.name, url: shareLinkUrl(l, origins, subAccountId) }))} signature={signature} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} canDelete={canSend} qrNumbers={qrNumbers} aiChannels={aiChannels} canRequestPayment={payable} paymentOnline={payOnline} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>

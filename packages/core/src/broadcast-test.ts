@@ -20,8 +20,9 @@ import {
   listCustomValues,
   renderTemplate,
 } from "./custom-values";
+import { clientOrigins, textOnClientDomain } from "./client-origin";
 import { listCustomFields } from "./custom-fields";
-import { emailDesignSchema, fillDesign, renderEmailText } from "./email-design";
+import { emailDesignSchema, fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
 import { deliverEmail, type EmailDeps } from "./email-service";
 import { UserFacingError } from "./errors";
 
@@ -177,10 +178,21 @@ export async function sendBroadcastTest(
     agencyName: account.agencyName,
     timeZone: account.timezone,
   });
+  // Links as recipients get them: on the client's own working domain (client-origin.ts).
+  const origins = await clientOrigins(tx, scope.subAccountId);
+  const onDomain = (text: string) =>
+    textOnClientDomain(text, origins, scope.subAccountId);
   const fill = (text: string) =>
-    text.includes("{{") ? renderTemplate(text, ctx) : text;
+    onDomain(text.includes("{{") ? renderTemplate(text, ctx) : text);
   const subject = `[Test] ${fill(b.subject)}`.slice(0, 300);
-  const filled = design?.success ? fillDesign(design.data, fill) : undefined;
+  const filled = design?.success
+    ? fillDesign(
+        isHtmlDesign(design.data)
+          ? { ...design.data, html: onDomain(design.data.html) }
+          : design.data,
+        fill,
+      )
+    : undefined;
   const body = filled ? renderEmailText(filled) : fill(b.body ?? "").trimEnd();
 
   const sent: string[] = [];

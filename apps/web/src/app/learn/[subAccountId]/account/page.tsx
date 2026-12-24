@@ -1,4 +1,4 @@
-import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, portalWords, priceLabel, PROFILE_LINKS_MAX, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
+import { creditNoteLink, formatMoney, invoiceLink, levelFor, portalWords, priceLabel, PROFILE_LINKS_MAX, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -11,6 +11,7 @@ import { ChangePlan } from "./change-plan";
 import { saveAvatarAction, saveProfileAction } from "../actions";
 import { LinksField } from "./links-field";
 import { PhotoForm } from "./photo-form";
+import { requestOrigin } from "@/lib/actions";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { InstallAppCard } from "../_ui/install-app";
@@ -47,7 +48,8 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
     orders: await studentOrders(tx, subAccountId, contactId),
     docs: await studentDocuments(tx, subAccountId, contactId),
   }));
-  const origin = appOrigin() ?? "";
+  // On the address the member is on (the portal's own domain, say): every address serves their invoices.
+  const origin = await requestOrigin();
   const lv = levelFor(profile?.points ?? 0);
 
   return (

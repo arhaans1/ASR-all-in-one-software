@@ -27,6 +27,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table } from "@/components/ui";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -92,7 +93,7 @@ export default async function PaymentsPage({
   const history = startLoading(asUser((tx) => listSubscriptions(tx, subAccountId, { limit: 100 })));
   const ctx = await requireModule(subAccountId, "payments");
   const manager = canManage(ctx.level);
-  const origin = await requestOrigin();
+  const [origin, audience] = await Promise.all([requestOrigin(), audienceOrigin(subAccountId)]);
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
   const perms = ctx.permissions; // came with the account (requireSubAccount)
   const [[items, couponList, tax], subs, [accounts, courseList, communityList, clientPlans]] = await Promise.all([
@@ -291,7 +292,7 @@ export default async function PaymentsPage({
                     ) : null}
                   </td>
                   <td className={`${table.td} whitespace-nowrap`} data-label="Sales">{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
-                  <td className={table.td} data-label="Checkout link"><CheckoutLinkCell url={`${origin}/pay/${p.id}`} name={p.name} /></td>
+                  <td className={table.td} data-label="Checkout link"><CheckoutLinkCell url={`${audience}/pay/${p.id}`} name={p.name} /></td>
                   <td className={`${table.td} text-right`}>
                     {manager ? (
                       <div className="flex flex-wrap items-center justify-end gap-1 max-sm:-ml-2 max-sm:justify-start">

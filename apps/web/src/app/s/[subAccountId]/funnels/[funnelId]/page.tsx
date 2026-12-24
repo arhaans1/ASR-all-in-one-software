@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, checkoutLinkOn, dateRangeQuery, pickedDates, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, siteDomains, type DateRange, type FunnelDetail, missingJoinLink } from "@asr/core";
+import { clientPageUrl, canEditCustomCode, canManage, checkoutLinkOn, dateRangeQuery, pickedDates, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, pageLiveUrl, primarySiteDomain, siteDomains, type DateRange, type FunnelDetail, missingJoinLink } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -11,6 +11,7 @@ import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { funnelStepPageType } from "@asr/core/funnel-settings";
 import { Dialog } from "@/components/ui/overlay";
 import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
+import { audienceOrigins } from "@/lib/audience-origin";
 import { requestOrigin } from "@/lib/actions";
 import { reportDates, type DateSearch } from "@/lib/report-dates";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -94,7 +95,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   ]);
   const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
   const noJoinLink = missingJoinLink(f);
-  const origin = await requestOrigin();
+  const origins = await audienceOrigins(subAccountId);
+  const origin = origins.app ?? (await requestOrigin());
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
   const fill = (url: string | null) => (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => f.merge[k] ?? "");
@@ -413,7 +415,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                     </p>
                   </div>
                   <span className="flex items-center gap-3 text-sm">
-                    <a href={liveHost ? checkoutLinkOn(liveHost, offer.id) : `${origin}/pay/${offer.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                    <a href={liveHost ? checkoutLinkOn(liveHost, offer.id) : `${origins.links ?? origin}/pay/${offer.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
                       <ExternalLink className="size-4" /> Checkout page
                     </a>
                     <Link href={`${base}/payments`} className="font-medium text-brand hover:underline">
@@ -475,10 +477,10 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                     <li key={s.id} className="flex items-center justify-between gap-3 px-5 py-3">
                       <span className="min-w-0">
                         <span className="block font-medium text-ink">{s.name}</span>
-                        <span className="block truncate font-mono text-xs text-muted">{`${origin}/p/${subAccountId}/${s.slug}`}</span>
+                        <span className="block truncate font-mono text-xs text-muted">{clientPageUrl(origins, subAccountId, s.slug!)}</span>
                       </span>
                       {s.publishedAt ? (
-                        <a href={`${origin}/p/${subAccountId}/${s.slug}`} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-muted hover:text-ink">
+                        <a href={clientPageUrl(origins, subAccountId, s.slug!)} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-muted hover:text-ink">
                           <ExternalLink className="size-4" /> Open
                         </a>
                       ) : (

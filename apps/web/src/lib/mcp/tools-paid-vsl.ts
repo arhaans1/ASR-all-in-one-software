@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  clientPageUrl,
   AutomationChangesNeedConfirm,
   bookingQuestionsSchema,
   canManage,
@@ -24,7 +25,6 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
  */
 export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
   const funnelUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/funnels/${id}`;
-  const live = (sub: string, slug: string | null | undefined) => (slug ? `${ctx.origin}/p/${sub}/${slug}` : null);
   const ADMIN = "Only admins can change funnels.";
   const admin = async (sub?: string) => {
     const a = await ctx.account(sub);
@@ -38,11 +38,13 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
   };
   const overview = async (sub: string, id: string) => {
     const o = await ctx.as((tx) => paidVslOverview(tx, sub, id));
+    const origins = await ctx.audience(sub);
+    const live = (slug: string | null | undefined) => (slug ? clientPageUrl(origins, sub, slug) : null);
     return {
       ...o,
-      landing: o.landing ? { ...o.landing, liveUrl: live(sub, o.landing.slug) } : null,
-      watch: o.watch ? { ...o.watch, liveUrl: live(sub, o.watch.slug), access: "Only buyers (straight after paying) or people opening their own emailed watch link ({{funnel.watch_link}}) can play it." } : null,
-      booking: { ...o.booking, liveUrl: live(sub, o.booking.slug) },
+      landing: o.landing ? { ...o.landing, liveUrl: live(o.landing.slug) } : null,
+      watch: o.watch ? { ...o.watch, liveUrl: live(o.watch.slug), access: "Only buyers (straight after paying) or people opening their own emailed watch link ({{funnel.watch_link}}) can play it." } : null,
+      booking: { ...o.booking, liveUrl: live(o.booking.slug) },
       url: funnelUrl(sub, id),
     };
   };

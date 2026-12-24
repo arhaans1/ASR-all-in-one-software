@@ -1,9 +1,9 @@
-import { canManage, getAiConnection, listPages, listWebsites, pageFunnels, pageWebsites } from "@asr/core";
+import { clientPageUrl, canManage, getAiConnection, listPages, listWebsites, pageFunnels, pageWebsites } from "@asr/core";
 import { Activity, FileText, Globe, KeyRound } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, EmptyState, Input, Label, PageHeader, Textarea } from "@/components/ui";
-import { requestOrigin } from "@/lib/actions";
+import { audienceOrigins } from "@/lib/audience-origin";
 import { asUser, requireModule } from "@/lib/session";
 import { createHtmlPageAction, createPageAction } from "./actions";
 import { NewPageFields } from "./new-page-fields";
@@ -22,7 +22,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
     // The account's AI connection (Settings → AI): its own key, else its agency's. Admins only.
     ai: canManage(ctx.level) ? await getAiConnection(tx, subAccountId) : null,
   }));
-  const origin = await requestOrigin();
+  const origins = await audienceOrigins(subAccountId);
   // Non-admins can't see the keys; they find out when they try AI.
   const hasAiKey = ai === null ? true : ai.inUse !== null;
   const aiHref = `/s/${subAccountId}/settings/ai`;
@@ -115,7 +115,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
       ) : (
         <AllPages
           subAccountId={subAccountId}
-          origin={origin}
+          pageOrigin={clientPageUrl(origins, subAccountId, "")}
           edit={canManage(ctx.level)}
           sites={sites}
           pages={list.map((p) => ({

@@ -323,3 +323,31 @@ describe("proxy: the portal's address name, /learn/<slug> (docs/COURSES.md \"Por
     expect(onDomain.headers.get("x-middleware-request-x-asr-portal")).toBe(SUB);
   });
 });
+
+describe("proxy: links from messages on a client's own domain (docs/FUNNELS.md)", () => {
+  const T = "6f1d2b8e-5a4c-4d3e-9f2a-1b2c3d4e5f60";
+  // Every kind of link the CRM sends to a client's audience.
+  const PATHS = [
+    `/u/${T}.sig`, `/api/unsubscribe/${T}.sig`, "/api/email/logo?p=branding%2Fa%2Flogo.png&v=1", "/api/email/countdown?to=1", `/l/${T}.sig`,
+    `/book/${T}`, `/book/manage/${T}.sig`, `/book/menu/${T}`, `/api/book/${T}`, `/pay/${T}`, "/pay/return?order=1", `/pay/retry/${T}.sig`, `/pay/order/${T}`, `/pay/offer/${T}`,
+    `/invoice/${T}.sig`, `/credit-note/${T}.sig`, `/doc/${T}.sig`, `/billing-details/${T}.sig`, `/rate/${T}`, `/rate/${T}/go`, `/reviews/${SUB}`, `/certificate/ABCD-1234`,
+    `/f/${T}`, `/f/ab12cd34`, `/w/${T}`, `/w/join/${T}`, `/w/room/${T}.sig`,
+  ];
+  it.each(["client.example.com", "learn.example.com", "crm.example.test"])("are served on %s as they are", async (host) => {
+    for (const path of PATHS)
+      for (const method of ["GET", "POST"]) {
+        const res = await proxy(new NextRequest(`https://${host}${path}`, { method, headers: { host } }));
+        expect(res.status, `${method} ${path}`).toBe(200);
+        // Never sent to another address (the app's, or its sign-in page), and never taken for one of the site's pages.
+        expect(res.headers.get("location"), `${method} ${path}`).toBeNull();
+        expect(res.headers.get("x-middleware-rewrite") ?? "", `${method} ${path}`).not.toMatch(/\/(?:p|site|learn)\//);
+      }
+  });
+
+  it("the app's private screens and API aren't opened up by it", async () => {
+    for (const path of ["/api/email/other", "/api/unsubscribe", "/reviews"]) {
+      const res = await get(`https://client.example.com${path}`);
+      expect(res.headers.get("x-middleware-rewrite") ?? res.headers.get("location"), path).toBeTruthy();
+    }
+  });
+});

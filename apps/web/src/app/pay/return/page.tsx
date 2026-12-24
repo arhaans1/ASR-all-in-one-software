@@ -21,11 +21,11 @@ import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
-import { clientDomainAccount, linkForRequest, requestHost } from "@/lib/hosts";
+import { clientDomain, linkForRequest, requestHost } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
 const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
-export const metadata = { title: "Payment", robots: { index: false } };
+export const metadata = { title: { absolute: "Payment" }, robots: { index: false } };
 
 /** What the provider's return says about a payment that isn't paid: failed or cancelled (vs. still being confirmed). */
 function failedHint(query: Record<string, string | string[] | undefined>): boolean {
@@ -66,10 +66,11 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   const step: PaymentNextStep | null = await withService(getDatabase(), (tx) => paymentNextStep(tx, subscription ? "s" : "o", (subscription ?? order)!)).catch(() => null);
   const h = await headers();
   const host = requestHost(h);
-  const requestDomain = step && (await clientDomainAccount(host).catch(() => null)) === step.subAccountId ? host : null;
+  const domain = step ? await clientDomain(host).catch(() => null) : null;
+  const requestDomain = step && domain?.subAccountId === step.subAccountId ? host : null;
   const next = async (url: string, thankYou: string | null) =>
     step
-      ? await withService(getDatabase(), (tx) => nextStepUrl(tx, url, step, { thankYou, requestDomain })).catch(() => (thankYou ? withThankYouRef(url, thankYou) : url))
+      ? await withService(getDatabase(), (tx) => nextStepUrl(tx, url, step, { thankYou, requestDomain, requestDomainPages: domain?.pages })).catch(() => (thankYou ? withThankYouRef(url, thankYou) : url))
       : thankYou
         ? withThankYouRef(await linkForRequest(url, h), thankYou)
         : await linkForRequest(url, h);

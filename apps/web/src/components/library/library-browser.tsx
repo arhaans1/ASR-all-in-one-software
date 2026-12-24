@@ -1040,9 +1040,9 @@ function FileItem({
   // A short link on this address (/f/<code>), the same one every time, that opens the file without signing in
   // (docs/ONBOARDING-REVAMP.md §4 "Short links"). The clipboard gets it while the code is still coming, so Safari allows it.
   const copyLink = async () => {
-    const res = shortLinkAction(subAccountId, item.id).catch((): Result<{ code: string }> => ({ error: "Couldn't make the link. Try again." }));
+    const res = shortLinkAction(subAccountId, item.id).catch((): Result<{ code: string; url: string }> => ({ error: "Couldn't make the link. Try again." }));
     await copyText(
-      res.then((r) => (failed(r) ? Promise.reject(new Error(r.error)) : `${window.location.origin}/f/${r.data.code}`)),
+      res.then((r) => (failed(r) ? Promise.reject(new Error(r.error)) : r.data.url)),
       "Link copied",
     );
     const r = await res;

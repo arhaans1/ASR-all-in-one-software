@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  clientOrigins,
   getSubAccountAccess,
   isMemberBlocked,
   MEMBER_BLOCKED_MESSAGE,
@@ -272,6 +273,7 @@ export function builderCtx(claims: UserClaims, origin: string, subAccountId: str
     fixedSubAccountId: subAccountId,
     as,
     service: <T>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn),
+    audience: (id) => as((tx) => clientOrigins(tx, id, { preferred: origin })),
     async account(id) {
       if (id && id !== subAccountId) throw new UserFacingError("This build works in its own client account only.");
       const access = await as((tx) => getSubAccountAccess(tx, claims.sub, subAccountId));

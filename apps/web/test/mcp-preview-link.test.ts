@@ -48,6 +48,7 @@ function setup() {
   const ctx = {
     userId: "u",
     origin: "https://crm.example.test",
+    audience: async () => ({ links: "https://crm.example.test", pages: null, app: "https://crm.example.test", own: false }),
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({ level: "user", modules: ["funnels"], scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),

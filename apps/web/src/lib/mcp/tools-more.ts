@@ -151,7 +151,8 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   // ── Payments ──
   tool("list_products", "Products with prices and checkout links.", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listProducts(tx, a.scope.subAccountId))).map((p) => ({ ...p, checkoutUrl: `${ctx.origin}/pay/${p.id}` }));
+    const { links } = await ctx.audience(a.scope.subAccountId);
+    return (await ctx.as((tx) => listProducts(tx, a.scope.subAccountId))).map((p) => ({ ...p, checkoutUrl: `${links}/pay/${p.id}` }));
   }, { readOnly: true });
 
   tool("list_orders", "Recent orders (paid and pending), optionally for one contact. quantity is how many of the product the buyer chose (amount is the total).", { ...subArg, contact_id: z.uuid().optional(), limit: z.number().int().min(1).max(500).default(50) }, async ({ sub_account_id, contact_id, limit }) => {

@@ -1,7 +1,8 @@
 "use server";
 
 import { listProductsForEmail } from "@asr/core";
-import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
+import { runDataAction, type DataResult } from "@/lib/actions";
+import { audienceOrigin } from "@/lib/audience-origin";
 import { asUser, requireSubAccount } from "@/lib/session";
 
 export type EmailProduct = { id: string; name: string; description: string; price: string; url: string };
@@ -13,7 +14,7 @@ export type EmailProduct = { id: string; name: string; description: string; pric
 export async function emailProductsAction(subAccountId: string): Promise<DataResult<EmailProduct[]>> {
   return runDataAction(async () => {
     await requireSubAccount(subAccountId);
-    const origin = await requestOrigin();
+    const origin = await audienceOrigin(subAccountId);
     const rows = await asUser((tx) => listProductsForEmail(tx, subAccountId));
     return rows.map(({ path, ...r }) => ({ ...r, url: `${origin}${path}` }));
   }, "emailProducts");

@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  clientOrigins,
   createCalendarQuick,
   createFormForPage,
   embedCalendar,
@@ -309,7 +310,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       }));
       if (!form) throw new UserFacingError("No form with that id.");
       const fields = form.fields;
-      const url = `${ctx.origin}/f/${form.id}`;
+      const url = `${(await ctx.audience(a.scope.subAccountId)).links}/f/${form.id}`;
       const out: Record<string, unknown> = {
         link: prefillLink(url, fields, defs) ?? url,
         fields: fields
@@ -412,7 +413,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       const r = await ctx.as(async (tx) => {
         const cal = await createCalendarQuick(tx, { ...a.scope, timezone: a.subAccount?.timezone ?? undefined }, { name, durationMinutes: duration_minutes, description, location, confirmationMessage: confirmation_message, meetingLink: meeting_link, weeklyHours: weekly_hours, timezone });
         const placed = page_id ? await embedCalendar(tx, a.scope, { pageId: page_id, calendarId: cal.calendarId }) : null;
-        return { ...cal, bookingUrl: `${ctx.origin}${cal.bookingUrl}`, ...(placed ? { placed } : {}) };
+        return { ...cal, bookingUrl: `${(await clientOrigins(tx, a.scope.subAccountId, { preferred: ctx.origin })).links}${cal.bookingUrl}`, ...(placed ? { placed } : {}) };
       });
       return r;
     },
@@ -499,7 +500,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
           buttons: buttons === undefined || buttons === "all" ? buttons : buttons.map((b) => ({ sectionId: b.section_id, path: b.path })),
         }),
       );
-      return { ...r, checkoutUrl: `${ctx.origin}${r.checkoutUrl}`, editor_url: editor(a.scope.subAccountId, page_id) };
+      return { ...r, checkoutUrl: `${(await ctx.audience(a.scope.subAccountId)).links}${r.checkoutUrl}`, editor_url: editor(a.scope.subAccountId, page_id) };
     },
   );
 }

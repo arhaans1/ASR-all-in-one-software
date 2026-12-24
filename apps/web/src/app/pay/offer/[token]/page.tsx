@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { OfferButtons } from "./offer-buttons";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "One more thing", robots: { index: false } };
+export const metadata = { title: { absolute: "One more thing" }, robots: { index: false } };
 
 /**
  * The upsell / downsell after a paid order (docs/PAYMENTS.md "Upsells and downsells"). The link is

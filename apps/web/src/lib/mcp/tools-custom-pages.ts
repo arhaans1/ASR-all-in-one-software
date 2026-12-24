@@ -2,6 +2,8 @@ import "server-only";
 import { loadBookingCalendar } from "@/lib/page-forms";
 import { purgeAccountPages } from "@/lib/public-cache";
 import {
+  clientOrigins,
+  clientPageUrl,
   addFunnelStep,
   applyHtmlEdits,
   htmlOutline,
@@ -116,7 +118,7 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
           editorUrl: `${ctx.origin}/s/${sub}/pages/${id}`,
           previewUrl: `${ctx.origin}${pagePreviewPath(sub, id, token)}`,
           previewExpiresAt: expiresAt.toISOString(),
-          liveUrl: `${ctx.origin}/p/${sub}/${page.slug}`,
+          liveUrl: clientPageUrl(await clientOrigins(tx, sub, { preferred: ctx.origin }), sub, page.slug),
           ...(funnel_id ? { funnelUrl: `${ctx.origin}/s/${sub}/funnels/${funnel_id}` } : {}),
         };
       });
@@ -230,7 +232,7 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, calendar_id: z.uuid() },
     async ({ sub_account_id, calendar_id }) => {
       const cal = await bookingCalendar(sub_account_id, calendar_id);
-      return { html: bookingFormSnippet(cal, ctx.origin), embedUrl: `${ctx.origin}/book/${cal.id}?embed=1`, bookingPage: `${ctx.origin}/book/${cal.id}` };
+      return { html: bookingFormSnippet(cal, ctx.origin), embedUrl: `${ctx.origin}/book/${cal.id}?embed=1`, bookingPage: `${(await ctx.audience(cal.subAccountId)).links}/book/${cal.id}` };
     },
     { readOnly: true },
   );

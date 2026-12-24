@@ -1,3 +1,4 @@
+import { clientOriginsForRun, textOnClientDomain } from "./client-origin";
 import { assertNoPlaceholders } from "./placeholders";
 import { broadcastRecipients, broadcasts, contacts, contactSmartLists, messagingChannels, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -6,12 +7,12 @@ import { contactWhere, textArray } from "./contacts";
 import { cleanFilter } from "./contact-filter";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { builtinEmailReady, getEmailSettings } from "./email-service";
-import { designText, emailDesignSchema, fillDesign, renderEmailText, type EmailDesign } from "./email-design";
+import { designText, emailDesignSchema, fillDesign, isHtmlDesign, renderEmailText, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { accountMergeDetails, locationMergeFields, type AccountMergeDetails } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
-import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
+import { fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { planOf, queueLimit } from "./plans";
 import { descNullsLast } from "./sql-order";
@@ -398,7 +399,11 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
     if (!linkCache.has(r.sub_account_id)) linkCache.set(r.sub_account_id, await run((tx) => loadTriggerLinks(tx, r.sub_account_id)).catch(() => new Map<string, string>()));
     return linkCache.get(r.sub_account_id)!;
   };
+  // The recipients' links open on the client's own working domain, else the app's address.
+  const originsFor = clientOriginsForRun(run);
   for (const r of batch) {
+    const origins = await originsFor(r.sub_account_id, r.origin);
+    const onDomain = (x: string) => textOnClientDomain(x, origins, r.sub_account_id);
     if ((r.contact.dnd ?? []).includes(r.channel === "whatsapp" ? "whatsapp" : "email")) {
       await finish(r.id, "skipped", "Do not disturb");
       result.skipped += 1;
@@ -409,7 +414,7 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
         const ctx = ctxFor(r, zones.get(r.sub_account_id));
         const t = broadcastTemplate.parse(r.template);
         const links = await linksFor(r, JSON.stringify(t));
-        const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
+        const fill = (x: string) => onDomain(renderTemplate(fillTriggerLinks(x, links, r.contact_id, origins.links), ctx));
         const template = { name: t.name, language: t.language, params: t.params.map(fill), header: t.header ? fill(t.header) : null, urlButtons: t.urlButtons.map((b) => ({ index: b.index, param: fill(b.param) })) };
         const body = `[Template ${t.name}] ${template.params.join(" · ")}`.trim();
         const messageId = await run(async (tx) => {
@@ -435,16 +440,16 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
       const ctx = ctxFor(r, zones.get(r.sub_account_id));
       const design = designs.get(r.broadcast_id);
       const links = await linksFor(r, `${r.subject} ${r.body} ${design ? designText(design) : ""}`);
-      const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
+      const fill = (x: string) => onDomain(renderTemplate(fillTriggerLinks(x, links, r.contact_id, origins.links), ctx));
       const subject = fill(r.subject);
-      const filled = design ? fillDesign(design, fill) : undefined;
+      const filled = design ? fillDesign(isHtmlDesign(design) ? { ...design, html: onDomain(design.html) } : design, fill) : undefined;
       const body = filled ? renderEmailText(filled) : fill(r.body).trimEnd();
       const messageId = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${queueLimit(r.plan, "email")}) as id`);
         return row!.id;
       });
       // The unsubscribe footer, postal address and one-click headers are added when it's sent.
-      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, marketing: { contactId: r.contact_id, origin: r.origin ?? appOrigin() }, design: filled };
+      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, marketing: { contactId: r.contact_id, origin: origins.links, publicOrigin: origins.links }, design: filled };
       const status = await run((tx) => deliverMessage(tx, q, deps));
       await finish(r.id, status === "sent" ? "sent" : "failed", status === "sent" ? null : "Couldn't send (see the conversation)");
       result[status === "sent" ? "sent" : "failed"] += 1;

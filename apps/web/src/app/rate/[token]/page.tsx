@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { rateAction, testimonialAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "How did we do?", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "How did we do?" }, robots: { index: false, follow: false } };
 
 const LABELS = ["", "Very poor", "Poor", "Okay", "Good", "Excellent"];
 
