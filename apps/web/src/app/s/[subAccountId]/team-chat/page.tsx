@@ -24,9 +24,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * comes from the database, and operator-only things (moves, system notes) never reach them. The agency's own team sees
  * the same client view here (no move notes, no topic or move controls); they manage the chat in the Client Hub.
  *
- * The account's own people have two tabs on top: My team (`?tab=team`, their own private chats; docs/COMM-HUB.md "My
- * team") and Agency (everything above, at the addresses it always had). The agency's team sees no tabs, and `?tab=team`
- * is a 404 for them: the database gives them nothing of My team.
+ * The account's own people have two tabs on top: Agency (everything above, at the addresses it always had, so it's what
+ * opens by default) and My team (`?tab=team`, their own private chats; docs/COMM-HUB.md "My team"). The agency's team
+ * sees no tabs, and `?tab=team` is a 404 for them: the database gives them nothing of My team.
  */
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string; tab?: string; channel?: string; with?: string }> }) {
   const { subAccountId } = await params;

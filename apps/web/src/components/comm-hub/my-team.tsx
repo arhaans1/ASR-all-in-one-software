@@ -57,11 +57,11 @@ export function TeamChatTabs({ subAccountId, me, tab, unread: initial, className
     };
   }, []);
   const tabs = [
-    { key: "team", label: "My team", href: myTeamHref(subAccountId), n: unread.team },
     { key: "agency", label: "Agency", href: `/s/${subAccountId}/team-chat`, n: unread.agency },
+    { key: "team", label: "My team", href: myTeamHref(subAccountId), n: unread.team },
   ];
   return (
-    <nav aria-label="My team or Agency" className={cn("shrink-0 border-b border-line bg-surface px-3 py-2 sm:px-4", className)} data-team-chat-tabs>
+    <nav aria-label="Agency or My team" className={cn("shrink-0 border-b border-line bg-surface px-3 py-2 sm:px-4", className)} data-team-chat-tabs>
       <div className="flex gap-1 rounded-xl bg-surface-muted p-1 sm:w-fit">
         {tabs.map((t) => (
           <Link

@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
 
-// Team Chat's two tabs in a client account (docs/COMM-HUB.md "My team"): My team, the account's own private chats
+// Team Chat's two tabs in a client account (docs/COMM-HUB.md "My team"): Agency, the shared chat as it always was, on
+// the left and open by default, and My team, the account's own private chats
 // (channels its admins make with chosen members, direct messages, threads, reactions, files, 1:1 voice and video calls
-// and huddles, all with Chromium's fake microphone and camera), and Agency, the shared chat as it always was. The
+// and huddles, all with Chromium's fake microphone and camera). The
 // agency's owner gets nothing of My team: no tab, no page, no feed, no call. Screenshots go to test-results/my-team/.
 const SHOTS = join(process.cwd(), "test-results", "my-team");
 mkdirSync(SHOTS, { recursive: true });
@@ -63,8 +64,12 @@ test("My team: channels, direct messages, threads and reactions, private to the 
   const mia = await person(page, browser, subAccountId, "Mia Front");
   const raj = await person(page, browser, subAccountId, "Raj Back");
 
-  // ── Two tabs; Agency is the chat as it was, My team starts empty: no channel for everyone is made ──
-  await boss.page.goto(base);
+  // ── Two tabs: Agency, on the left and open by default, is the chat as it was; My team starts empty: no channel for
+  // everyone is made ──
+  await boss.page.goto(`/s/${subAccountId}/dashboard`);
+  await boss.page.getByRole("link", { name: /^Team Chat/ }).first().click();
+  await boss.page.waitForURL((url) => url.pathname === base && !url.search);
+  await expect(boss.page.locator("[data-team-chat-tab]")).toHaveText([/Agency/, /My team/]);
   await expect(tab(boss.page, "agency")).toHaveAttribute("aria-current", "page");
   await expect(boss.page.getByRole("heading", { name: "Team Chat" })).toBeVisible();
   await tab(boss.page, "team").click();
@@ -75,8 +80,9 @@ test("My team: channels, direct messages, threads and reactions, private to the 
   expect(await db`select 1 from comm_conversations where sub_account_id = ${subAccountId} and kind in ('account_group', 'account_dm')`).toHaveLength(0);
   await shot(boss.page, "01-empty");
 
-  // Someone who isn't an owner or admin can't make channels.
-  await mia.page.goto(`${base}?tab=team`);
+  // Someone who isn't an owner or admin can't make channels. (The short address opens My team too.)
+  await mia.page.goto(`${base}/my-team`);
+  await expect(tab(mia.page, "team")).toHaveAttribute("aria-current", "page");
   await expect(rail(mia.page)).toBeVisible();
   await expect(mia.page.getByRole("button", { name: "New channel" })).toHaveCount(0);
 
@@ -158,7 +164,7 @@ test("My team: channels, direct messages, threads and reactions, private to the 
   await page.goto(base);
   await expect(page.getByRole("heading", { name: "Team Chat" })).toBeVisible();
   await expect(page.locator("[data-team-chat-tabs]")).toHaveCount(0);
-  for (const path of [`?tab=team`, `?tab=team&channel=${channel}`, `?tab=team&with=${mia.id}`]) expect((await page.goto(base + path))!.status(), path).toBe(404);
+  for (const path of [`?tab=team`, `/my-team`, `?tab=team&channel=${channel}`, `?tab=team&with=${mia.id}`]) expect((await page.goto(base + path))!.status(), path).toBe(404);
   expect((await page.request.get(`/api/comm-hub/my-team?account=${subAccountId}`)).status()).toBe(404);
   for (const id of [channel, dm]) {
     const [topic] = await db<{ id: string }[]>`select id from comm_topics where conversation_id = ${id}`;
@@ -174,6 +180,7 @@ test("My team: channels, direct messages, threads and reactions, private to the 
     await mia.page.emulateMedia({ colorScheme: scheme });
     await mia.page.goto(`${base}?tab=team`);
     await expect(rail(mia.page)).toBeVisible();
+    await expect(mia.page.locator("[data-team-chat-tab]")).toHaveText([/Agency/, /My team/]);
     expect(await mia.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shot(mia.page, `04-phone-list-${scheme}`);
     await rail(mia.page).locator(`[data-my-channel="${channel}"]`).click();

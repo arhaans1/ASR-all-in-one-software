@@ -81,9 +81,9 @@ permission still lets a role use the project actions).
 
 ## My team
 
-A client account's **Team Chat** has two tabs for its own people (`TeamChatTabs`): **My team** (`?tab=team`), their own
-private chats, and **Agency**, the shared chat, direct messages with the agency and calls (the addresses without `tab`,
-as before). Migration `1516_my_team`.
+A client account's **Team Chat** has two tabs for its own people (`TeamChatTabs`): **Agency** (left, and what opens by
+default), the shared chat, direct messages with the agency and calls (the addresses without `tab`, as before), and
+**My team** (right; `?tab=team`, or `/team-chat/my-team`, which goes there), their own private chats. Migration `1516_my_team`.
 
 **Who.** `app.comm_my_team_on(sub)`: an active account-level member of that client account who isn't on the agency's
 team. Everyone else gets nothing: the agency's owner, admins, staff and assigned staff, someone who is on both teams,
@@ -542,6 +542,7 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
   `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
 - Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
 - My team: `/s/<sub>/team-chat?tab=team&channel=<id>|with=<person>&topic=<id>&thread=<id>&m=<message>`
+  (`/s/<sub>/team-chat/my-team` goes there, with the same parameters)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
 - `?notes=<sub>` (and `&old=1` for the earlier team chat)
 
