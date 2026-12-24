@@ -477,7 +477,7 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
   person, is left. If the first two's own connection drops while both are on the conference, the room links them instead.
 - **Clients** never see, join or signal an internal call: they aren't on the agency-wide team, RLS returns no rows for
   rooms they weren't let into (`app.comm_room_can_read`), and the functions refuse them. Tests:
-  `packages/db/test/comm-call-rooms.test.ts`, `packages/db/test/rls.test.ts`, `apps/e2e/tests/326-call-rooms.spec.ts`.
+  `packages/db/test/comm-call-rooms.test.ts`, `packages/db/test/rls.test.ts`, `apps/e2e/tests/327-call-rooms.spec.ts`.
 - **The mesh** (`components/comm-calls/mesh.ts`): one POST to `/api/comm-calls/rooms/<id>` per round says this page is
   there (with its mute), hands back the messages it handled, sends its own, and returns who is on the call: every
   second while someone is connecting, every 4 s after, and at once on a Realtime ping (`comm-call-<userId>`, the room's
