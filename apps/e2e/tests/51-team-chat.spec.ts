@@ -31,7 +31,10 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
   await box(page).fill("Sent the client their login. Ask before changing the funnel.");
   await box(page).press("Control+Enter");
   await expect(page.getByTestId("comm-messages").getByText("Sent the client their login.")).toBeVisible();
-  await expect(page.getByTestId("comm-messages").getByText("Huddle Owner")).toBeVisible();
+  // Your own message: in your own bubble, without your name (docs/COMM-HUB.md "How messages look"). Others see the name.
+  const own = (p: Page, text: string) => p.getByTestId("comm-messages").locator('[data-comm-bubble="own"]', { hasText: text });
+  await expect(own(page, "Sent the client their login.")).toBeVisible();
+  await expect(page.getByTestId("comm-messages").getByText("Huddle Owner")).toHaveCount(0);
   await expect(box(page)).toHaveValue("");
 
   // Kiran has one unread; opening the chat clears it.
@@ -48,7 +51,8 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
   await box(kiran).fill("Got it, I'll check with you first.");
   await kiran.getByRole("button", { name: "Send" }).click();
   await expect(box(kiran)).toHaveValue("");
-  await expect(kiran.getByTestId("comm-messages").getByText("Kiran Rao")).toBeVisible();
+  await expect(own(kiran, "Got it, I'll check with you first.")).toBeVisible();
+  await expect(kiran.getByTestId("comm-messages").getByText("Kiran Rao")).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId("comm-messages").getByText("Kiran Rao")).toBeVisible();
 

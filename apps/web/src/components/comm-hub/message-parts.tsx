@@ -58,16 +58,46 @@ export type CommPane = {
 export const CommPaneContext = createContext<CommPane | null>(null);
 export const useCommPane = () => useContext(CommPaneContext);
 
+/**
+ * One message's own bubble (docs/COMM-HUB.md "How messages look"): its text and files, as wide as they need. Yours are
+ * tinted with the brand colour, everyone else's neutral; the first of a group has a tighter corner on its sender's side.
+ * `faint`: a deleted message (outline only).
+ */
+export function MessageBubble({ mine, first, faint, children }: { mine: boolean; first: boolean; faint: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "w-fit max-w-full min-w-0 rounded-2xl border px-3 py-1.5",
+        first && (mine ? "rounded-tr-md" : "rounded-tl-md"),
+        faint ? "border-dashed border-line-strong" : mine ? "border-bubble-own-line bg-bubble-own" : "border-line bg-surface-muted",
+      )}
+      data-comm-bubble={mine ? "own" : "other"}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** The end of a bubble: "(edited)" and the time, or "Sending…". Floats so it shares the text's last line when it fits. */
+export function MessageMeta({ at, edited, pending }: { at: string; edited: boolean; pending: boolean }) {
+  return (
+    <span className="float-right mt-1.5 ml-3 text-[11px] leading-4 whitespace-nowrap text-ink/65 tabular-nums select-none" data-comm-meta>
+      {edited ? "(edited) " : null}
+      {pending ? "Sending…" : <time dateTime={at} suppressHydrationWarning>{timeOf(at)}</time>}
+    </span>
+  );
+}
+
 const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 
-/** A message's text: line breaks kept, links clickable, @mentions of people in the chat highlighted. */
-export function MessageText({ body, people, me }: { body: string; people: CommPerson[]; me: string }) {
+/** A message's text: line breaks kept, links clickable, @mentions of people in the chat highlighted. `end` floats at the end of its last line. */
+export function MessageText({ body, people, me, end }: { body: string; people: CommPerson[]; me: string; end?: ReactNode }) {
   const tokens = people.map((p) => ({ id: p.id, token: commMentionToken(p.name) })).sort((a, b) => b.token.length - a.token.length);
   const parts: ReactNode[] = [];
   body.split(URL_RE).forEach((chunk, i) => {
     if (i % 2 === 1) {
       parts.push(
-        <a key={`u${i}`} href={chunk} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-brand underline underline-offset-2">
+        <a key={`u${i}`} href={chunk} target="_blank" rel="noopener noreferrer nofollow" className="text-bubble-link underline underline-offset-2">
           {chunk}
         </a>,
       );
@@ -88,7 +118,7 @@ export function MessageText({ body, people, me }: { body: string; people: CommPe
       }
       if (hit.at) parts.push(<Fragment key={`t${i}-${k}`}>{rest.slice(0, hit.at)}</Fragment>);
       parts.push(
-        <span key={`m${i}-${k}`} className={cn("rounded px-0.5 font-medium", hit.id === me ? "bg-warning/20 text-ink" : "bg-brand-soft text-brand")}>
+        <span key={`m${i}-${k}`} className={cn("rounded px-0.5 font-medium", hit.id === me ? "bg-warning/20 text-ink" : "bg-brand-soft text-bubble-link")}>
           {rest.slice(hit.at, hit.at + hit.len)}
         </span>,
       );
@@ -96,12 +126,12 @@ export function MessageText({ body, people, me }: { body: string; people: CommPe
       k++;
     }
   });
-  return <div className="min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap text-ink">{parts}</div>;
+  return <div className="flow-root min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap text-ink">{parts}{end}</div>;
 }
 
 const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** A message's files: images as thumbnails, everything else as a chip. Opened through /api/comm-hub/files (RLS first). */
+/** A message's files (fixed widths, not percentages: the bubble around them is as wide as they are): images as thumbnails, everything else as a chip. Opened through /api/comm-hub/files (RLS first). */
 export function MessageFiles({ files }: { files: CommFile[] }) {
   if (!files.length) return null;
   return (
@@ -113,11 +143,11 @@ export function MessageFiles({ files }: { files: CommFile[] }) {
           </span>
         ) : f.mime.startsWith("audio/") ? (
           // A voice note plays here (docs/COMM-HUB.md "Voice notes"); the link is the person's own RLS read.
-          <audio key={f.id} src={`/api/comm-hub/files/${f.id}`} controls preload="metadata" className="h-10 w-full max-w-xs" aria-label={f.name} data-comm-voice-note />
+          <audio key={f.id} src={`/api/comm-hub/files/${f.id}`} controls preload="metadata" className="h-10 w-80 max-w-full" aria-label={f.name} data-comm-voice-note />
         ) : f.image ? (
-          <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-line bg-surface-muted">
+          <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block max-w-80 min-w-0 overflow-hidden rounded-lg border border-line bg-surface-muted">
             {/* eslint-disable-next-line @next/next/no-img-element -- a private redirecting link, not a static image */}
-            <img src={`/api/comm-hub/files/${f.id}`} alt={f.name} loading="lazy" className="max-h-56 max-w-[min(100%,20rem)] object-contain" width={f.width ?? undefined} height={f.height ?? undefined} />
+            <img src={`/api/comm-hub/files/${f.id}`} alt={f.name} loading="lazy" className="max-h-56 max-w-full object-contain" width={f.width ?? undefined} height={f.height ?? undefined} />
           </a>
         ) : (
           <a key={f.id} href={`/api/comm-hub/files/${f.id}?download=1`} className="inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm hover:bg-surface-muted">
