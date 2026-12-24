@@ -78,6 +78,8 @@ export function usePoll(fn: () => void, connected: boolean, enabled = true) {
   }, [connected, enabled]);
 }
 
+export type CommFeedStart = { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string; cards?: CommCards };
+
 /**
  * One conversation's live state (docs/COMM-HUB.md "Live updates"), modelled on the webinar room's feed: a ping on
  * `comm-<conversation>` refetches what changed since the last read from our server (RLS applies there); a slow poll
@@ -85,7 +87,7 @@ export function usePoll(fn: () => void, connected: boolean, enabled = true) {
  * even for the agency's own team on the client's Team Chat page.
  */
 export function useCommFeed(
-  initial: { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string; cards?: CommCards },
+  initial: CommFeedStart,
   opts: { clientView?: boolean } = {},
 ) {
   const clientView = !!opts.clientView;
@@ -97,6 +99,7 @@ export function useCommFeed(
   const [thread, setThread] = useState<CommThread | null>(initial.thread);
   const [cards, setCards] = useState<CommCards>(initial.cards ?? NO_CARDS);
   const [typing, setTyping] = useState<Record<string, number>>({});
+  const [shows, setShows] = useState(0);
   const since = useRef(initial.now);
   const busy = useRef(false);
   const again = useRef(false);
@@ -180,6 +183,31 @@ export function useCommFeed(
     }
   }, [fetchFeed]);
 
+  /** Shows what the server sent for another topic or thread of this conversation, then reads what's new since. */
+  const show = useCallback((next: CommFeedStart) => {
+    setConversation(next.conversation);
+    setTopicId(next.topicId);
+    setMessages(next.messages);
+    setMore(next.more);
+    setThreadId(next.threadId);
+    setThread(next.thread);
+    if (next.cards) setCards(next.cards);
+    setTyping({});
+    since.current = next.now;
+    setShows((n) => n + 1);
+  }, []);
+
+  // What's new is read at once when the page shown is an older one (the router keeps pages for 30 s) and when the chat
+  // comes back on screen (an app in the background gets no pings), so a tapped notification's message is there.
+  useEffect(() => {
+    if (Date.now() - Date.parse(since.current) > 10_000) void refresh();
+  }, [refresh, shows]);
+  useEffect(() => {
+    const read = () => document.visibilityState === "visible" && void refresh();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [refresh]);
+
   const loadEarlier = useCallback(async () => {
     const first = messages[0];
     if (!first) return;
@@ -235,5 +263,5 @@ export function useCommFeed(
     setCards((c) => ({ tickets: upsert(c.tickets, update.tickets), meetings: upsert(c.meetings, update.meetings) }));
   }, []);
 
-  return { conversation, topicId, messages, more, thread, threadId, cards, putCards, putMessages, patchMessage, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
+  return { conversation, topicId, messages, more, thread, threadId, cards, putCards, putMessages, patchMessage, typing: Object.keys(typing), connected, refresh, show, openTopic, loadEarlier, openThread };
 }

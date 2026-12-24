@@ -74,9 +74,17 @@ export async function promptInstall(s: InstallState): Promise<boolean> {
   return true;
 }
 
-/** Registers a service worker once the page has loaded (only on https or localhost; failures are ignored). */
+/**
+ * Registers a service worker once the page has loaded (only on https or localhost; failures are ignored). Not in the ASR
+ * CRM phone app, where one registered before is taken out: page loads that go through it can reach the server without the
+ * app's user agent, and the app has its own push and offline screen.
+ */
 export function registerServiceWorker(script: string, scope: string) {
   if (typeof window === "undefined" || !("serviceWorker" in navigator) || !window.isSecureContext) return;
+  if (nativePlatformOf(navigator.userAgent)) {
+    navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => void r.unregister().catch(() => {}))).catch(() => {});
+    return;
+  }
   const register = () => navigator.serviceWorker.register(script, { scope }).catch(() => {});
   if (document.readyState === "complete") register();
   else window.addEventListener("load", register, { once: true });
