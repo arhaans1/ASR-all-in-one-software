@@ -13,6 +13,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+
+        // The notification whose tap opened the app, handed to @capacitor/push-notifications, which keeps it for the page
+        // that's still loading. The plugin listens to the notification centre only from here on, which can be too late
+        // for this one; told twice, the page opens it once (tappedPath in native-bridge.ts).
+        if let response = connectionOptions.notificationResponse {
+            AppWeb.shared.bridge?.notificationRouter.pushNotificationHandler?.didReceive(response: response)
+        }
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {

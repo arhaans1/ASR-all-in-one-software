@@ -99,6 +99,8 @@ committed. That logo is a 512 px picture, so the 1024 px App Store icon is sligh
 
 - Sign in with an email code, allow notifications, then Your account → Notifications → send a test.
 - With the app closed: a Team Chat message, a DM and a call each arrive, make a sound and open the right screen when tapped.
+- Tap a message's notification with the app swiped away, in the background on another page, and on another client's chat or another topic of
+  the same client: its own topic opens each time. Then close the app and open it from its icon and from the recent apps: not that chat.
 - With the app open: a message shows a notice inside the app, not for the chat on screen; a call rings in the app.
 - The icon's count goes up while the app is closed and clears when it opens.
 - Sign out: nothing more arrives on that phone. Sign in as someone else: only their notifications arrive.
@@ -221,6 +223,18 @@ account is best done on a computer. White-label agencies' people can use this ap
 The bridge takes `url` only if it's a path in the app (`appPath`), then hands it to the open page first: the call dock answers a
 `?call=` link in place and never leaves a call under way. Otherwise it opens the link. Pushes that arrive while the app is open show a
 notice in the page, except for calls (the call dock rings) and the chat already on screen.
+
+- **The app was closed.** Capacitor's push plugin reads the tap (Android: the extras of `MainActivity`'s intent; iPhone: the notification
+  centre, and `SceneDelegate` hands over the one that opened the app) and keeps it until a page listens for it. `/` first goes to the
+  person's home, or to sign-in; the bridge there then opens the chat.
+- **The bridge is on every signed-in page, for browsers too**, where it does nothing. The page decides by its own user agent and
+  `window.Capacitor`, not the server by the request's: a page load that goes through the service worker can reach the server without
+  the app's user agent, and a page without the bridge leaves the person on their home screen. For the same reason the app has no
+  service worker: `registerServiceWorker` takes out one that's there.
+- **A chat is already open.** The bridge also refreshes the page, as the router keeps pages for 30 seconds, and the chat pane follows the
+  address to the other topic or thread (`show` in `use-comm-feed.ts`). Coming back on screen, a chat reads what's new at once.
+- **Opened again from the recent apps.** Android starts a closed app with its first intent; `MainActivity` drops a tap it already had, so
+  the old chat doesn't open again.
 
 ### Plans in the iPhone app
 

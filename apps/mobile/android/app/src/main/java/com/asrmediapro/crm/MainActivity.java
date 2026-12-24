@@ -3,6 +3,8 @@ package com.asrmediapro.crm;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.ContentResolver;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
@@ -12,11 +14,29 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    /** The extra by which Capacitor's push plugin knows a tapped notification. */
+    private static final String TAP_ID = "google.message_id";
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         makeChannels();
         registerPlugin(CallsPlugin.class);
+        dropOldTap(getIntent());
+        // The tapped notification that opened the app is in the intent: super hands it to Capacitor's push plugin, which
+        // keeps it until the page listens (native-app-bridge.tsx). Taps while the app is open come through onNewIntent.
         super.onCreate(savedInstanceState);
+    }
+
+    /**
+     * Android starts a closed app again from the recent apps with the intent that first opened it. If that was a tapped
+     * notification, it was opened then: without this the old chat would open every time.
+     */
+    private void dropOldTap(Intent intent) {
+        String id = intent == null ? null : intent.getStringExtra(TAP_ID);
+        if (id == null) return;
+        SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        if (id.equals(saved.getString(TAP_ID, null))) intent.removeExtra(TAP_ID);
+        else saved.edit().putString(TAP_ID, id).apply();
     }
 
     @Override

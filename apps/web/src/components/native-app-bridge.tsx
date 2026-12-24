@@ -4,14 +4,14 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { nativeCallInfo, onNativeCall } from "@/lib/native-calls";
-import { foregroundNotice, holdSignOut, nativeBridge, nativePushOff, openInPage, pushPath, saveNativeToken, type NativePush } from "@/lib/native-bridge";
+import { foregroundNotice, holdSignOut, nativeBridge, nativePushOff, openInPage, saveNativeToken, tappedPath, type NativePush, type NativePushTap } from "@/lib/native-bridge";
 import { appPath } from "@/lib/native-app-ua";
 
 /**
  * Joins the signed-in app to the phone app around it (docs/MOBILE-APP.md "The web bridge"): asks once for
  * notifications, saves this phone's push token for the person, opens the screen of a tapped notification, shows a
  * notice for one that arrives while the app is open, opens a call answered on the phone's call screen, and handles
- * Android's Back button. Rendered only in the app.
+ * Android's Back button. In a browser it does nothing.
  */
 export function NativeAppBridge() {
   const router = useRouter();
@@ -25,10 +25,16 @@ export function NativeAppBridge() {
     };
 
     const open = (url: string | null) => {
-      if (!url || openInPage(url)) return;
-      // A call's link is read when its page loads, so it's a fresh load, not a client-side move.
-      if (new URL(url, window.location.origin).searchParams.has("call")) window.location.assign(url);
-      else router.push(url);
+      if (!url) return;
+      const call = new URL(url, window.location.origin).searchParams.has("call");
+      if (!openInPage(url)) {
+        // A call's link is read when its page loads, so it's a fresh load, not a client-side move.
+        if (call) return window.location.assign(url);
+        router.push(url);
+      }
+      // Read from the server, not the copy the router keeps for 30 s: the notification is about something new. Without it
+      // nothing changes on a chat whose topic was switched by hand since the page came (chat-pane.tsx writes the address).
+      if (!call) router.refresh();
     };
 
     let token: string | null = null;
@@ -47,9 +53,8 @@ export function NativeAppBridge() {
       void save().catch(() => undefined); // offline: the next time the app opens saves it
     });
     on(push, "registrationError", (e: unknown) => console.warn("push registration failed", e));
-    on(push, "pushNotificationActionPerformed", ({ actionId, notification }: { actionId: string; notification: NativePush }) => {
-      if (actionId === "tap") open(pushPath(notification));
-    });
+    // Capacitor keeps a tap that opened the app (or came while a page was loading) until this listens for it.
+    on(push, "pushNotificationActionPerformed", (tap: NativePushTap) => open(tappedPath(tap)));
     on(push, "pushNotificationReceived", (n: NativePush) => {
       // Seen in the open app, so it shouldn't count on the icon: saving the token again puts the count back to 0.
       clearTimeout(seen);
