@@ -4,6 +4,7 @@ import { CHAT_ACCEPT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, fi
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 
 /**
@@ -28,7 +29,8 @@ async function upload(topicId: string, files: File[]): Promise<Uploaded[]> {
 }
 
 /**
- * The message box (docs/COMM-HUB.md "Composer"): Enter sends, Shift+Enter adds a line, Ctrl/Cmd+Enter sends too; "@"
+ * The message box (docs/COMM-HUB.md "Composer"): Enter sends, Shift+Enter adds a line, Ctrl/Cmd+Enter sends too (on
+ * phones and tablets Enter adds a line and the button sends: lib/chat-enter.ts); "@"
  * opens the people picker; files by the clip, drag and drop or paste. In a thread, "Also send to #Topic".
  */
 export function Composer({
@@ -193,7 +195,8 @@ export function Composer({
 
   return (
     <div
-      className={cn("relative border-t border-line bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4", dragging && "ring-2 ring-brand ring-inset")}
+      data-chat-composer=""
+      className={cn("relative shrink-0 border-t border-line bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4", dragging && "ring-2 ring-brand ring-inset")}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -249,6 +252,7 @@ export function Composer({
           placeholder={placeholder}
           aria-label={placeholder}
           maxLength={5000}
+          enterKeyHint="enter"
           onChange={(e) => track(e.target.value, e.target.selectionStart)}
           onPaste={(e) => {
             if (e.clipboardData.files.length) {
@@ -274,9 +278,7 @@ export function Composer({
                 return;
               }
             }
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-            // Enter and Ctrl/Cmd+Enter send; Shift+Enter is a new line.
-            if (e.shiftKey && !(e.ctrlKey || e.metaKey)) return;
+            if (!chatEnterSends(e)) return;
             e.preventDefault();
             send();
           }}
@@ -293,7 +295,7 @@ export function Composer({
             Also send to #{topicName}
           </label>
         ) : (
-          <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line · @ to mention</span>
+          <span className="hidden sm:pointer-fine:inline">Enter to send · Shift+Enter for a new line · @ to mention</span>
         )}
         {error ? <span role="alert" className="text-danger">{error}</span> : null}
       </div>

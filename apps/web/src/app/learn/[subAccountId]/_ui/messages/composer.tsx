@@ -4,6 +4,7 @@ import type { ThreadMessage } from "@asr/core/member-messages-view";
 import { FileText, ImageIcon, Loader2, Mic, Paperclip, Pencil, Reply, SendHorizontal, Smile, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { startUploadsAction } from "../../messages/actions";
 import { duration, fileSize, iconBtn } from "./bits";
 
@@ -157,9 +158,8 @@ export function Composer({
       else if (reply) onCancelReply?.();
       return;
     }
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     // Phones: Enter is a new line; the send button sends.
-    if (window.matchMedia("(pointer: coarse)").matches) return;
+    if (!chatEnterSends(e)) return;
     e.preventDefault();
     void submit();
   }
@@ -291,6 +291,7 @@ export function Composer({
                 setText(e.target.value);
                 if (e.target.value) onTyping?.();
               }}
+              enterKeyHint="enter"
               onKeyDown={onKey}
               className="block max-h-40 min-h-11 w-full resize-none rounded-[1.375rem] border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-base leading-normal text-[var(--text)] outline-none placeholder:truncate placeholder:text-[var(--muted)] focus:border-[var(--primary)] lg:text-[15px]"
             />

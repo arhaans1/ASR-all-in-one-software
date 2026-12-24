@@ -6,6 +6,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { supportChatHandoffAction, supportChatLoadAction, supportChatSendAction } from "@/app/support/chat-actions";
 import { Button, cn, Textarea } from "@/components/ui";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { HELP_CHAT_EVENT } from "./help-chat-event";
 
 /** The sidebar's "Ask for help" button: opens (or closes) the help chat panel. */
@@ -215,8 +216,9 @@ export function SupportChat({ agencyId, subAccountId, helpBase, who }: { agencyI
             <Textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              enterKeyHint="enter"
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (chatEnterSends(e)) {
                   e.preventDefault();
                   send();
                 }

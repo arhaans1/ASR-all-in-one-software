@@ -8,6 +8,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { sendableChannels } from "@/lib/sendable-channels";
+import { ChatScreen } from "@/components/shell/chat-screen";
 import { listTime } from "@/lib/zone-time";
 import { ConversationBulkBar } from "./bulk-bar";
 import { BULK_FORM_ID } from "./bulk-form";
@@ -93,7 +94,8 @@ export default async function ConversationsPage({ params, searchParams }: { para
         />
       </div>
       {/* A fixed-height inbox on large screens: the list and the thread scroll on their own and the reply box stays in view. */}
-      <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface shadow-xs lg:h-[calc(100dvh-12rem)] lg:min-h-[540px] lg:grid-cols-[360px_minmax(0,1fr)]">
+      <ChatScreen locked={!!thread}>
+      <div className={cn("grid overflow-hidden border-line bg-surface lg:h-[calc(100dvh-12rem)] lg:min-h-[540px] lg:grid-cols-[360px_minmax(0,1fr)] lg:rounded-xl lg:border lg:shadow-xs", thread ? "max-lg:min-h-0 max-lg:flex-1 max-lg:grid-rows-[minmax(0,1fr)]" : "max-lg:min-h-[70vh] max-lg:rounded-xl max-lg:border max-lg:shadow-xs")}>
         <aside className={cn("flex min-h-0 flex-col border-line lg:border-r", thread && "hidden lg:flex")}>
           <div className="space-y-2.5 border-b border-line p-3">
             <form action={base} className="relative">
@@ -162,6 +164,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
           )}
         </section>
       </div>
+      </ChatScreen>
     </>
   );
 }

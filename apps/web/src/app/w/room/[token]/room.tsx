@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { useLiveFeed } from "@/components/webinar/use-live-feed";
 import { useWatchTracker } from "@/components/webinar/use-watch-tracker";
+import { chatEnterSends } from "@/lib/chat-enter";
 
 type Panel = "participants" | "chat" | "qa" | "handouts" | null;
 type MyMsg = { id: string; text: string; at: number };
@@ -503,8 +504,9 @@ function ChatPanel({ lines, onSend, enabled, note, notice, pinned = [] }: { line
               placeholder="Type message here…"
               aria-label="Message"
               className="min-h-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-white/40"
+              enterKeyHint="enter"
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (chatEnterSends(e)) {
                   e.preventDefault();
                   e.currentTarget.form?.requestSubmit();
                 }

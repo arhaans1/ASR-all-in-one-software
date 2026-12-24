@@ -2,6 +2,7 @@
 
 import { Loader2, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chatEnterSends } from "@/lib/chat-enter";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Widget = { title: string; greeting: string; color: string; askPhone: boolean; business: string; hoursText: string | null; away: boolean; awayMessage: string | null };
@@ -171,8 +172,9 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              enterKeyHint="enter"
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (chatEnterSends(e)) {
                   e.preventDefault();
                   void send();
                 }

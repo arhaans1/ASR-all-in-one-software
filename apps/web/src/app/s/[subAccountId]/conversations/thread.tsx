@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Avatar } from "./avatar";
+import { useKeepAtBottom } from "@/lib/chat-viewport";
 import { mergeThread, pageCaughtUp } from "./thread-merge";
 import { BlockedBanner, MessageMenu, ThreadMenu } from "./thread-menu";
 import { fillSnippetAction } from "./snippets/actions";
@@ -262,6 +263,8 @@ export function Thread({
       router.refresh();
     });
   const end = useRef<HTMLDivElement>(null);
+  const messageList = useRef<HTMLDivElement>(null);
+  useKeepAtBottom(messageList);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -391,7 +394,7 @@ export function Thread({
       </header>
       {c.messagesBlockedAt ? <BlockedBanner subAccountId={subAccountId} contactId={c.contactId} name={c.name} /> : null}
       {c.messages.some((m) => m.direction === "inbound" && aiChannels.includes(m.channel)) ? <AiBanner subAccountId={subAccountId} c={c} /> : null}
-      <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/40 p-4">
+      <div ref={messageList} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-surface-muted/40 p-4">
         {all.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}
         {visible.map((m) => {
           const mine = m.direction !== "inbound";
@@ -497,7 +500,8 @@ export function Thread({
         <div ref={end} />
       </div>
       <form
-        className="space-y-2 border-t border-line p-3"
+        data-chat-composer=""
+        className="space-y-2 border-t border-line p-3 max-lg:max-h-[60%] max-lg:shrink-0 max-lg:overflow-y-auto max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         onSubmit={(e) => {
           e.preventDefault();
           if (canSend) send();
@@ -767,6 +771,7 @@ export function Thread({
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSend) send();
             }}
             rows={2}
+            enterKeyHint="enter"
             placeholder={channel === "note" ? "Only your team sees notes…" : "Write a message… (Ctrl+Enter to send)"}
             aria-label="Message"
             className="min-h-[44px] flex-1 resize-y"
@@ -831,7 +836,7 @@ function SummaryButton({ subAccountId, conversationId }: { subAccountId: string;
         {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Reading…" : "Summarise"}
       </Button>
       {result ? (
-        <section role="region" aria-label="Conversation summary" className="basis-full rounded-lg border border-line bg-surface-muted p-3 text-sm">
+        <section role="region" aria-label="Conversation summary" className="basis-full rounded-lg border border-line bg-surface-muted p-3 text-sm max-lg:max-h-40 max-lg:overflow-y-auto">
           <div className="flex items-start justify-between gap-2">
             <h3 className="font-medium text-ink">Summary</h3>
             <button type="button" aria-label="Close summary" className="rounded p-0.5 text-muted hover:text-ink" onClick={() => setResult(null)}>

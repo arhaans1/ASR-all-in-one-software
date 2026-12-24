@@ -68,7 +68,7 @@ export async function AppShell({
   const inPhoneApp = !!(await nativeApp()) && !(await getImpersonation());
 
   return (
-    <div data-brand={tones ? "" : undefined} className="min-h-screen">
+    <div data-brand={tones ? "" : undefined} data-app-shell="" className="min-h-screen">
       {brandCss ? <style>{brandCss}</style> : null}
       <NavFeedback>
       {inPhoneApp ? <NativeAppBridge /> : null}
@@ -99,7 +99,7 @@ export async function AppShell({
       />
       {support ? <SupportChat agencyId={support.agencyId} subAccountId={support.subAccountId} helpBase={support.helpBase} who={support.who} /> : null}
       {workspaceHref ? <RememberWorkspace href={workspaceHref} accountId={openAccount && recent[0] !== openAccount ? openAccount : null} /> : null}
-      <div className="lg:pl-64 print:pl-0!">
+      <div data-app-content="" className="lg:pl-64 print:pl-0!">
         <main data-safe-area="main" className="mx-auto w-full max-w-7xl px-4 py-6 has-[[data-wide]]:max-w-none sm:px-6 lg:px-8 lg:py-8 print:max-w-none print:p-0! print:[print-color-adjust:exact]">{children}</main>
       </div>
       </NavFeedback>
