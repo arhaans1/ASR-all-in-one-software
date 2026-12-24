@@ -110,7 +110,7 @@ test("scrollbars are thin and in the theme's colour, in the app and in the membe
       ] as const) {
         const b = await bars(box);
         expect.soft(b, `${preset} ${name}`).toMatchObject({ ...want, radius: "999px", track: "rgba(0, 0, 0, 0)" });
-        expect.soft(hexAlpha(b.thumb), `${preset} ${name}`).toBe(`${theme.colors.text} 0.18`);
+        expect.soft(hexAlpha(b.thumb), `${preset} ${name}`).toBe(`${theme.colors.primary} 0.32`);
       }
       await shot(member, `portal-${preset}`);
       await row.scrollIntoViewIfNeeded();
