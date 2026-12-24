@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Button, cn, Input } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { SHOWING_EVENT } from "@/lib/native-bridge";
 import {
   archiveCommTopicAction,
   commHeartbeatAction,
@@ -161,6 +162,14 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   }, [agencyId, topicId]);
   // A chat or DM push arrived on this device: the service worker asks which topic this window shows, and skips the
   // notification only when it's this one and the window is visible and focused (public/sw.js).
+  // The ASR CRM phone app asks the same (native-bridge.ts).
+  useEffect(() => {
+    const onApp = (e: Event) => {
+      if ((e as CustomEvent<{ topic?: unknown }>).detail?.topic === topicId && document.visibilityState === "visible") e.preventDefault();
+    };
+    window.addEventListener(SHOWING_EVENT, onApp);
+    return () => window.removeEventListener(SHOWING_EVENT, onApp);
+  }, [topicId]);
   useEffect(() => {
     const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
     if (!sw) return;

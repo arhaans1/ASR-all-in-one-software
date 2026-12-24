@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>ASR CRM</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f7f7f8; --ink: #16181d; --muted: #5d636f; --btn: #111111; --on: #ffffff; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #111111; --ink: #f4f4f5; --muted: #a5a9b3; --btn: #ffffff; --on: #111111; } }
+      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 16px/1.5 -apple-system, system-ui, Roboto, sans-serif; }
+      main { max-width: 20rem; padding: 2rem; text-align: center; }
+      h1 { margin: 0 0 0.5rem; font-size: 1.25rem; }
+      p { margin: 0 0 1.5rem; color: var(--muted); }
+      a { display: inline-block; padding: 0.75rem 1.5rem; border-radius: 0.75rem; background: var(--btn); color: var(--on); font-weight: 600; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <!-- Shown when a page can't be loaded (capacitor.config.ts server.errorPath). It opens the app again once the phone is online. -->
+    <main>
+      <h1>This page didn't open</h1>
+      <p>Check your internet connection, then try again.</p>
+      <a id="retry" href="https://crm.asrmediapro.com/">Try again</a>
+    </main>
+    <script>
+      addEventListener("online", () => document.getElementById("retry").click());
+    </script>
+  </body>
+</html>

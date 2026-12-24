@@ -15,6 +15,7 @@ import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
 import { NotificationsGate } from "@/components/notifications-gate";
 import { notificationsGateKey } from "@/lib/notifications-gate";
+import { hidePlanPurchases } from "@/lib/native-app";
 
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
 export async function generateMetadata({ params }: { params: Promise<{ agencyId: string }> }) {
@@ -118,7 +119,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
           You're viewing this agency on a support visit (logged). It ends on its own; end it early from Super admin.
         </div>
       ) : null}
-      {pause ? <AgencyPauseBanner agencyId={agencyId} pausedAt={pause.pausedAt} payUrl={pause.payUrl} canPay={ctx.permissions.includes("billing.manage")} /> : null}
+      {pause ? <AgencyPauseBanner agencyId={agencyId} pausedAt={pause.pausedAt} payUrl={pause.payUrl} canPay={ctx.permissions.includes("billing.manage")} noPay={await hidePlanPurchases()} /> : null}
       {visit === "none" ? (
         <div className="rounded-xl border border-line bg-surface p-6 text-sm">
           <p className="font-semibold text-ink">You can't see this agency's data right now</p>

@@ -1,28 +1,31 @@
-import { listPushDevices, pushPublicKey } from "@asr/core";
+import { listPushDevices, nativePushReady, pushPublicKey } from "@asr/core";
 import { BellRing, Smartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, formatDate } from "@/components/ui";
+import { nativeApp } from "@/lib/native-app";
 import { asUser, requireUser } from "@/lib/session";
 import { SectionHeader } from "../section-header";
 import { removePushDeviceAction, sendTestPushAction } from "./actions";
+import { NativePushSettings } from "./native-push-settings";
 import { PushSettings } from "./push-settings";
 
 export const metadata = { title: "Notifications" };
 
-/** Phone and desktop notifications (Web Push) for new messages assigned to you and team alerts. */
+/** Phone and desktop notifications (Web Push, and the ASR CRM phone app) for new messages assigned to you and team alerts. */
 export default async function NotificationsPage() {
   await requireUser();
   const devices = await asUser((tx) => listPushDevices(tx));
   const publicKey = pushPublicKey();
+  const phoneApp = await nativeApp();
   return (
     <>
       <SectionHeader title="Notifications" description="Get a notification on your phone or computer when a contact messages a conversation assigned to you, and for team alerts." />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-6">
           <Card data-testid="push-card">
-            <CardHeader title="This device" description="Turn notifications on in each browser or installed app where you want them." />
+            <CardHeader title={phoneApp ? "This phone" : "This device"} description={phoneApp ? "Notifications from the ASR CRM app on this phone." : "Turn notifications on in each browser or installed app where you want them."} />
             <CardBody>
-              <PushSettings publicKey={publicKey} />
+              {phoneApp ? <NativePushSettings ready={nativePushReady(phoneApp)} /> : <PushSettings publicKey={publicKey} />}
             </CardBody>
           </Card>
           <Card data-testid="push-devices">
@@ -66,7 +69,7 @@ export default async function NotificationsPage() {
           <CardBody className="space-y-3 text-sm text-muted">
             <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> New messages from contacts in conversations assigned to you (one notification per conversation, grouped if several arrive together).</p>
             <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> Team alerts, such as a WhatsApp number that stopped working.</p>
-            <p>On iPhone and iPad, add the app to your Home Screen first (Share, then Add to Home Screen), open it from there and turn notifications on inside it.</p>
+            {phoneApp ? null : <p>On iPhone and iPad, add the app to your Home Screen first (Share, then Add to Home Screen), open it from there and turn notifications on inside it.</p>}
             <p>Tapping a notification opens the conversation.</p>
           </CardBody>
         </Card>

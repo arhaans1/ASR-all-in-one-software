@@ -7,6 +7,7 @@ import { z } from "zod";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { checkCode, issueCode, loginIdentifier, sendCode } from "@/lib/login-codes";
 import { asRealUser, asUser, requireRealUser, requireUser } from "@/lib/session";
+import { forgetNativeDevice } from "@/lib/native-app";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/app-url";
 
@@ -112,6 +113,7 @@ const confirmLink = async (back: string) => `${await appUrl()}/auth/confirm?next
  * but Supabase Auth refuses it ("session_not_found"). Clear it here and go to sign-in, which says why.
  */
 async function signInAgain(back: string): Promise<never> {
+  await forgetNativeDevice();
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
   redirect(`/login?error=session_ended&next=${encodeURIComponent(back)}`);

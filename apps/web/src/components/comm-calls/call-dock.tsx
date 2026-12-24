@@ -25,6 +25,7 @@ import {
   declineWithMessageAction,
   startCallAction,
 } from "./actions";
+import { OPEN_EVENT } from "@/lib/native-bridge";
 import { CallScreen } from "./call-screen";
 
 /**
@@ -742,33 +743,43 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   // A notification tapped while this page is open: the service worker hands its link here instead of reloading the
   // page (which would cut a call off). Calls are answered in place; other links open without a reload, unless a call
   // is on and the link is in the other layout (moving there would end it).
+  // The ASR CRM phone app hands over its tapped notifications the same way (native-app-bridge.tsx).
   useEffect(() => {
-    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
-    if (!sw) return;
-    const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: string; url?: unknown } | null;
-      if (!d || d.type !== "asr-open" || typeof d.url !== "string") return;
-      const reply = (handled: boolean) => e.ports[0]?.postMessage({ handled });
+    const open = (link: string): boolean => {
       let url: URL;
       try {
-        url = new URL(d.url, window.location.origin);
+        url = new URL(link, window.location.origin);
       } catch {
-        return reply(false);
+        return false;
       }
-      if (url.origin !== window.location.origin) return reply(false);
+      if (url.origin !== window.location.origin) return false;
       const id = url.searchParams.get("call");
       if (id) {
         void openCallRef.current(id);
-        return reply(true);
+        return true;
       }
       const onCall = phaseRef.current !== "idle";
-      if (onCall && layoutRoot(url.pathname) !== layoutRoot(window.location.pathname)) return reply(true);
+      if (onCall && layoutRoot(url.pathname) !== layoutRoot(window.location.pathname)) return true;
       router.push(url.pathname + url.search + url.hash);
-      reply(true);
+      return true;
     };
-    sw.addEventListener("message", onMessage);
-    sw.startMessages?.();
-    return () => sw.removeEventListener("message", onMessage);
+    const onApp = (e: Event) => {
+      const link = (e as CustomEvent<{ url?: unknown }>).detail?.url;
+      if (typeof link === "string" && open(link)) e.preventDefault();
+    };
+    window.addEventListener(OPEN_EVENT, onApp);
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string; url?: unknown } | null;
+      if (!d || d.type !== "asr-open" || typeof d.url !== "string") return;
+      e.ports[0]?.postMessage({ handled: open(d.url) });
+    };
+    sw?.addEventListener("message", onMessage);
+    sw?.startMessages?.();
+    return () => {
+      window.removeEventListener(OPEN_EVENT, onApp);
+      sw?.removeEventListener("message", onMessage);
+    };
   }, [router]);
 
   /** Cancel, Decline or Hang up: works in every state, including while the call is still being set up. */

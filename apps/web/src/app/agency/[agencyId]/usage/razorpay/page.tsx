@@ -2,6 +2,7 @@ import { billingConfig, getAgencySubscription, isRazorpayLink, PLANS } from "@as
 import { notFound, redirect } from "next/navigation";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
+import { hidePlanPurchases } from "@/lib/native-app";
 import { asUser, requireAgencySection } from "@/lib/session";
 import { RazorpayAgencyCheckout } from "./checkout";
 
@@ -19,6 +20,7 @@ export default async function AgencyRazorpayPage({
   const { link } = await searchParams;
   const access = await requireAgencySection(agencyId, "usage");
   if (access.role !== "owner" && access.role !== "platform_admin") notFound();
+  if (await hidePlanPurchases()) redirect(`/agency/${agencyId}/usage`);
   const cfg = billingConfig();
   if (!cfg || cfg.provider !== "razorpay") notFound();
   const sub = await asUser((tx) => getAgencySubscription(tx, agencyId));

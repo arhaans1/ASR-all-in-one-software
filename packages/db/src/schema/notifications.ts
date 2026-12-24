@@ -98,6 +98,46 @@ export const pushSubscriptions = pgTable(
   ],
 );
 
+/**
+ * The ASR CRM phone app's push addresses (docs/MOBILE-APP.md): one row per phone, an APNs device token (iOS) or an FCM
+ * registration token (Android). Personal, like push_subscriptions: each person sees and removes only their own. Saved
+ * through app.device_push_register (a phone that changes hands takes its token with it); a token Apple or Google says is
+ * gone is turned off (`disabled_at`) and comes back on when the app registers it again.
+ */
+export const devicePushTokens = pgTable(
+  "device_push_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(),
+    /** Who delivers it: "apns" for iOS, "fcm" for Android. */
+    pushProvider: text("push_provider").notNull(),
+    token: text("token").notNull().unique(),
+    /** Phase 2: the iPhone's PushKit token, for calls that ring on the lock screen (CallKit). Not used yet. */
+    voipToken: text("voip_token"),
+    /** This install of the app (a random id kept in its cookie), so a new token replaces the phone's old one. */
+    deviceId: text("device_id"),
+    appVersion: text("app_version"),
+    /** What the app's icon badge shows; back to 0 when the app is opened. */
+    badgeCount: integer("badge_count").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("device_push_tokens_user_idx").on(t.userId).where(sql`${t.disabledAt} is null`),
+    index("device_push_tokens_device_idx").on(t.deviceId),
+    check("device_push_tokens_provider_check", sql`(${t.platform} = 'ios' and ${t.pushProvider} = 'apns') or (${t.platform} = 'android' and ${t.pushProvider} = 'fcm')`),
+    check("device_push_tokens_token_check", sql`length(${t.token}) between 32 and 2000`),
+    check("device_push_tokens_voip_check", sql`${t.voipToken} is null or (${t.platform} = 'ios' and length(${t.voipToken}) between 32 and 400)`),
+    check("device_push_tokens_device_check", sql`(${t.deviceId} is null or length(${t.deviceId}) <= 100) and (${t.appVersion} is null or length(${t.appVersion}) <= 40)`),
+  ],
+);
+
 /** Where the push tick has read new messages up to (one row). */
 export const pushState = pgTable("push_state", {
   id: integer("id").primaryKey().default(1),

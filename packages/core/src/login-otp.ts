@@ -195,6 +195,32 @@ export function isInvitedEmail(invite: Pick<LoginInvitation, "email">, email: st
 
 export const INVITED_EMAIL_ONLY = "This invitation is for a different email address. Use the email it was sent to.";
 
+// ── App review sign-in ────────────────────────────────────────────────────────────
+
+/**
+ * The demo sign-in for Apple's and Google's app reviewers, who can't open its inbox (docs/MOBILE-APP.md "Reviewer
+ * sign-in"): one email whose code is always the same. On only while both APP_REVIEW_DEMO_EMAIL and a 6-digit
+ * APP_REVIEW_DEMO_OTP are set; null otherwise.
+ */
+export function appReviewDemo(env: Env = process.env): { email: string; code: string } | null {
+  const email = normalizeEmail(env.APP_REVIEW_DEMO_EMAIL);
+  const code = (env.APP_REVIEW_DEMO_OTP ?? "").trim();
+  return email && /^\d{6}$/.test(code) ? { email, code } : null;
+}
+
+/**
+ * The fixed code when this is that email signing in, and its account is an ordinary client-account login: never ASR's
+ * staff or an agency's team (app.app_review_account_ok), so a wrong setting can't open one of those.
+ */
+async function appReviewCode(tx: UserTx, input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string }, env?: Env): Promise<string | null> {
+  const demo = appReviewDemo(env);
+  if (!demo || input.channel !== "email" || input.purpose !== "login" || normalizeEmail(input.identifier) !== demo.email) return null;
+  const [r] = await tx.execute<{ ok: boolean }>(sql`select app.app_review_account_ok(${demo.email}) as ok`);
+  if (r?.ok) return demo.code;
+  console.warn("APP_REVIEW_DEMO_EMAIL isn't a client account's login (or is on an agency's team): its fixed code is off");
+  return null;
+}
+
 // ── Issuing and checking ───────────────────────────────────────────────────────────
 
 export type IssueStatus = "sent" | "cooldown" | "rate_limited" | "taken";
@@ -204,7 +230,10 @@ export type IssueStatus = "sent" | "cooldown" | "rate_limited" | "taken";
  */
 export type IssueResult = { status: IssueStatus; waitSeconds: number; deliver: { userId: string | null; to: string; code: string } | null };
 
-/** Makes and records a new code (app.login_otp_issue, withService). The code is returned only for sending. */
+/**
+ * Makes and records a new code (app.login_otp_issue, withService). The code is returned only for sending. The app
+ * reviewers' demo email gets its fixed code instead, under the same limits and expiry, and nothing is sent for it.
+ */
 export async function issueLoginCode(
   tx: UserTx,
   input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; ip?: string | null; userId?: string | null; invite?: LoginInviteRef | null },
@@ -212,13 +241,14 @@ export async function issueLoginCode(
 ): Promise<IssueResult> {
   if (input.channel === "whatsapp" && !whatsAppSignInEnabled(deps.env)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
   const secret = otpSecret(deps.env);
-  const code = (deps.generate ?? generateOtp)();
+  const fixed = await appReviewCode(tx, input, deps.env);
+  const code = fixed ?? (deps.generate ?? generateOtp)();
   const salt = newOtpSalt();
   const [r] = await tx.execute<{ status: IssueStatus; otp_id: string | null; user_id: string | null; wait_seconds: number }>(
     sql`select * from app.login_otp_issue(${input.channel}, ${input.purpose}, ${input.identifier}, ${hashIp(input.ip, secret)}, ${hashOtp(code, salt, secret)}, ${salt}, ${input.userId ?? null}::uuid, ${input.invite?.kind ?? null}, ${input.invite?.token ?? null})`,
   );
   if (!r) throw new Error("login_otp_issue returned nothing");
-  const send = r.status === "sent" && (r.user_id || input.purpose === "invite");
+  const send = !fixed && r.status === "sent" && (r.user_id || input.purpose === "invite");
   return {
     status: r.status,
     waitSeconds: Number(r.wait_seconds) || 0,

@@ -5,14 +5,14 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 vi.mock("server-only", () => ({}));
 const DEVICE = "11111111-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
-let devices = [{ id: DEVICE, label: "Chrome on Android", createdAt: "2026-12-01T10:00:00.000Z", lastSentAt: null as string | null }];
+let devices = [{ id: DEVICE, label: "Chrome on Android", createdAt: "2026-12-01T10:00:00.000Z", lastSentAt: null as string | null, app: false }];
 let configured = true;
 
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    pushPublicKey: () => (configured ? "BPublicKey" : null),
+    pushEnabled: () => configured,
     listPushDevices: async () => devices,
     removePushDevice: async (_tx: unknown, by: { id: string }) => {
       calls.push(["remove", by]);
@@ -38,14 +38,14 @@ describe("MCP push notification tools", () => {
   beforeEach(() => {
     calls.length = 0;
     configured = true;
-    devices = [{ id: DEVICE, label: "Chrome on Android", createdAt: "2026-12-01T10:00:00.000Z", lastSentAt: null }];
+    devices = [{ id: DEVICE, label: "Chrome on Android", createdAt: "2026-12-01T10:00:00.000Z", lastSentAt: null, app: false }];
   });
 
   it("lists the person's devices and where to turn them on", async () => {
     expect(await setup().run("list_my_push_devices")).toEqual({
       enabled_on_server: true,
       settings_url: "https://crm.example.test/account/notifications",
-      devices: [{ id: DEVICE, label: "Chrome on Android", added_at: "2026-12-01T10:00:00.000Z", last_notified_at: null }],
+      devices: [{ id: DEVICE, type: "browser", label: "Chrome on Android", added_at: "2026-12-01T10:00:00.000Z", last_notified_at: null }],
     });
   });
 

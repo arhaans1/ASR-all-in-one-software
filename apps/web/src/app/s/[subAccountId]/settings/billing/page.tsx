@@ -2,6 +2,7 @@ import { PAUSE_REASONS, saasPlanOptions } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PlanPaymentLinkPicker } from "@/components/plan-payment-link";
 import { Card, CardBody, CardHeader, formatDate, PageHeader } from "@/components/ui";
+import { hidePlanPurchases } from "@/lib/native-app";
 import { asUser, requireSubAccount } from "@/lib/session";
 import { AccountSettingsTabs } from "../../account-settings-tabs";
 import { accountPlanLinkAction } from "./actions";
@@ -18,6 +19,7 @@ export default async function AccountBillingPage({ params }: { params: Promise<{
   const ctx = await requireSubAccount(subAccountId);
   if (ctx.subAccount.kind !== "client" || !ctx.permissions.includes("settings.billing")) notFound();
   const options = await asUser((tx) => saasPlanOptions(tx, subAccountId));
+  const noPlans = await hidePlanPurchases();
   const pausedFor = options.pauseReason ? PAUSE_REASONS[options.pauseReason] : null;
   return (
     <>
@@ -34,7 +36,7 @@ export default async function AccountBillingPage({ params }: { params: Promise<{
             <dt className="text-muted">Paid by</dt>
             <dd className="text-ink">
               {options.subscription
-                ? `${options.subscription.productName} (${options.subscription.price})${options.subscription.status === "past_due" ? ": the latest payment failed" : ""}`
+                ? `${options.subscription.productName}${noPlans ? "" : ` (${options.subscription.price})`}${options.subscription.status === "past_due" ? ": the latest payment failed" : ""}`
                 : "No subscription"}
             </dd>
             {options.subscription?.currentPeriodEnd ? (
@@ -54,12 +56,12 @@ export default async function AccountBillingPage({ params }: { params: Promise<{
           </dl>
         </CardBody>
       </Card>
-      <Card className="mt-6 max-w-2xl">
+      {noPlans ? null : <Card className="mt-6 max-w-2xl">
         <CardHeader title={options.planName ? "Change plan" : "Pay for plan"} description="Pay for one of these plans and this account moves to it. Your data and team stay as they are." />
         <CardBody>
           <PlanPaymentLinkPicker accountName={ctx.subAccount.name} initial={options} makeLink={accountPlanLinkAction.bind(null, subAccountId)} open />
         </CardBody>
-      </Card>
+      </Card>}
     </>
   );
 }

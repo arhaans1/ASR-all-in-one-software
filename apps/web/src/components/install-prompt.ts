@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { nativePlatformOf } from "@/lib/native-app-ua";
 
 /**
  * The browser's install state, shared by the team app's "Install app" (components/shell/install-app.tsx) and the member
@@ -23,7 +24,8 @@ const set = (next: Partial<InstallState>) => {
 };
 
 function isStandalone() {
-  return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  // The ASR CRM phone app is an installed app already.
+  return nativePlatformOf(navigator.userAgent) !== null || window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 function isIos() {
   const ua = navigator.userAgent;
