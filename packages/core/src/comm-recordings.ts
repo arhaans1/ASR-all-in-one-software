@@ -103,6 +103,8 @@ const COLUMNS = sql`r.id, r.sub_account_id, r.call_id, r.started_at, r.duration_
 export type CallRecordingFilter = {
   agencyId?: string | null;
   subAccountId?: string | null;
+  /** Only these calls'. */
+  callIds?: string[] | null;
   /** Started at or after / before these times. */
   from?: Date | null;
   before?: Date | null;
@@ -116,6 +118,7 @@ export async function listCallRecordings(tx: UserTx, f: CallRecordingFilter): Pr
   const where = [sql`true`];
   if (f.agencyId) where.push(sql`r.agency_id = ${f.agencyId}::uuid`);
   if (f.subAccountId) where.push(sql`r.sub_account_id = ${f.subAccountId}::uuid`);
+  if (f.callIds) where.push(sql`r.call_id = any(${`{${f.callIds.join(",")}}`}::uuid[])`);
   if (f.from) where.push(sql`r.started_at >= ${f.from.toISOString()}::timestamptz`);
   if (f.before) where.push(sql`r.started_at < ${f.before.toISOString()}::timestamptz`);
   const words = f.search?.trim().slice(0, 200);
@@ -125,7 +128,7 @@ export async function listCallRecordings(tx: UserTx, f: CallRecordingFilter): Pr
   }
   const rows = await tx.execute<Row>(sql`
     select ${COLUMNS} from public.comm_call_recordings r left join public.comm_call_transcripts t on t.recording_id = r.id
-    where ${sql.join(where, sql` and `)} order by r.started_at desc, r.id limit ${Math.min(Math.max(f.limit ?? 50, 1), 200)}::int`);
+    where ${sql.join(where, sql` and `)} order by r.started_at desc, r.id limit ${Math.min(Math.max(f.limit ?? 50, 1), 500)}::int`);
   return [...rows].map(toEntry);
 }
 

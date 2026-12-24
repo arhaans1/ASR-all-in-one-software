@@ -107,7 +107,7 @@ describe("MCP Client Hub tools", () => {
     const t = setup();
     const r = (await t.run("list_call_recordings", { agency_id: AGENCY, sub_account_id: recorded.subAccountId, from: "2026-12-01T00:00:00Z", to: "2026-12-31T00:00:00Z", limit: 5 })) as { recordings: unknown[] };
     expect(calls).toEqual([["recordings", { agencyId: AGENCY, subAccountId: recorded.subAccountId, from: new Date("2026-12-01T00:00:00Z"), before: new Date("2026-12-31T00:00:00Z"), search: null, limit: 5 }]]);
-    expect(r.recordings).toEqual([expect.objectContaining({ id: recorded.id, sub_account_id: recorded.subAccountId, duration_seconds: 61, transcript_status: "ready", snippet: "Hello Priya", participants: [{ name: "Priya Shah", side: "client", user_id: PRIYA }] })]);
+    expect(r.recordings).toEqual([expect.objectContaining({ id: recorded.id, sub_account_id: recorded.subAccountId, duration_seconds: 61, transcript_status: "ready", url: expect.stringContaining("&tab=calls"), snippet: "Hello Priya", participants: [{ name: "Priya Shah", side: "client", user_id: PRIYA }] })]);
     expect(await t.run("get_call_recording_transcript", { agency_id: AGENCY, recording_id: recorded.id })).toMatchObject({ transcript: "Hello Priya", segments: [{ start: 0, speaker: "Speaker 1" }] });
     // One the person can't see, or of another agency than the one asked for.
     await expect(t.run("get_call_recording_transcript", { agency_id: AGENCY, recording_id: CONV })).rejects.toThrow(/Recording not found/);

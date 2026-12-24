@@ -315,7 +315,7 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
     transcript_status: r.transcriptStatus,
     transcript_error: r.transcriptError ?? undefined,
     snippet: r.snippet,
-    url: `${ctx.origin}/agency/${agencyId}/chat?c=${r.subAccountId}&tab=recordings`,
+    url: `${ctx.origin}/agency/${agencyId}/chat?c=${r.subAccountId}&tab=calls`,
   });
 
   tool(

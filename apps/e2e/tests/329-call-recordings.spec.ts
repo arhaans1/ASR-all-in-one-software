@@ -6,8 +6,8 @@ import { createInviteLink, db, eventually, newWorkspace, sentTo, signUp, unique 
 
 // Client call recordings (docs/COMM-HUB.md "Call recordings"), with real browser-to-browser audio (Chromium's fake
 // microphone): a client call records on its own on the agency's side, with both sides seeing it; the parts are joined
-// and transcribed with the agency's own key; the Call Recordings tab next to Tickets plays it and shows the
-// transcript; the client and another agency get nothing; and the MCP tools read the same. A team call isn't recorded.
+// and transcribed with the agency's own key; the call's line in the agency's Calls tab plays it and shows
+// the transcript; the client and another agency get nothing; and the MCP tools read the same. A team call isn't recorded.
 // Screenshots go to test-results/call-recordings/.
 const SHOTS = join(process.cwd(), "test-results", "call-recordings");
 mkdirSync(SHOTS, { recursive: true });
@@ -114,17 +114,20 @@ test("client calls are recorded, transcribed and shown to the agency only", asyn
   await cleo.page.getByRole("button", { name: "Hang up" }).click();
   await expect(dock(page)).toHaveCount(0, { timeout: 20_000 });
 
-  // The tab, right after Tickets. Without an AI key: playable, and it says what to do.
-  const tabs = page.getByRole("link").filter({ hasText: /^(Tickets|Call Recordings)$/ });
-  await expect(tabs).toHaveText(["Tickets", "Call Recordings"]);
-  await tabs.last().click();
-  const entries = page.locator("[data-call-recording-entry]");
+  // In the Calls tab, under the call's own line; a missed call has none. Without an AI key: playable, and it says what to do.
+  await db`insert into comm_calls (agency_id, sub_account_id, conversation_id, caller_user_id, callee_user_id, direction, status, end_reason, ended_at, created_at)
+    select agency_id, sub_account_id, conversation_id, caller_user_id, callee_user_id, direction, 'missed', 'no_answer', now(), now() - interval '1 day' from comm_calls where id = ${rec.call_id}`;
+  await expect(page.getByRole("link", { name: "Call Recordings" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Calls", exact: true }).click();
+  await expect(page.locator("[data-call-entry]")).toHaveCount(2);
+  await expect(page.locator('[data-call-entry="missed"] [data-call-recording-entry]')).toHaveCount(0);
+  const entries = page.locator('[data-call-entry="ended"] [data-call-recording-entry]');
   await expect(entries).toHaveCount(2);
   const first = page.locator(`[data-call-recording-entry="${rec.id}"]`);
   await expect(first).toHaveAttribute("data-transcript", "failed", { timeout: 60_000 });
   await expect(first).toContainText("AI settings");
-  await expect(first).toContainText("Cleo Client (client)");
-  await shot(page, "04-tab-no-key");
+  await expect(page.locator('[data-call-entry="ended"]')).toContainText("Cleo called you");
+  await shot(page, "04-calls-tab-no-key");
 
   // With the agency's own Grok key, Retry works.
   await db`insert into agency_ai_keys (agency_id, provider, encrypted_key, key_hint) values (${agencyId}, 'xai', ${sealed("xai-e2e")}, '…-e2e')`;
@@ -150,14 +153,13 @@ test("client calls are recorded, transcribed and shown to the agency only", asyn
   expect(Math.abs(seconds - kept!.duration_ms / 1000)).toBeLessThan(2);
   expect(seconds).toBeGreaterThan(15);
 
-  // Search across the tab.
-  await page.getByLabel("Search recordings").fill("patients");
-  await page.getByLabel("Search recordings").press("Enter");
-  await expect(entries).toHaveCount(1);
-
-  // The client: no tab, nothing by address. Another agency: nothing either.
-  await cleo.page.goto(`/s/${subAccountId}/team-chat`);
-  await expect(cleo.page.getByText("Call Recordings")).toHaveCount(0);
+  // The client: the same calls, with nothing of the recordings on the page or by address. Another agency: nothing either.
+  await cleo.page.goto(`/s/${subAccountId}/team-chat?view=calls`);
+  await expect(cleo.page.locator("[data-call-entry]")).toHaveCount(2);
+  await expect(cleo.page.locator("[data-call-recording-entry], audio[controls]")).toHaveCount(0);
+  expect(await cleo.page.content()).not.toContain(rec.id);
+  expect(await cleo.page.content()).not.toContain("twelve new patients");
+  await shot(cleo.page, "07-client-calls-tab");
   expect((await cleo.page.request.get(`/api/comm-calls/recordings/${rec.id}/audio`)).status()).toBe(404);
   const other = await browser.newContext();
   const stranger = await other.newPage();
@@ -220,9 +222,9 @@ test("with a teammate added the recording goes on, and when the person recording
   await mira.page.locator("[data-call-dock]").getByRole("button", { name: "Leave" }).click();
   await eventually(async () => (await recordings()).every((r) => r.status === "ready"), "both are put together", 60_000);
 
-  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=recordings`);
-  await expect(page.locator("[data-call-recording-entry]")).toHaveCount(2);
-  for (const name of ["Mira Buyer", "Cleo Client (client)"]) await expect(page.locator("[data-call-recording-entry]").last()).toContainText(name);
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=calls`);
+  await expect(page.locator('[data-call-entry="ended"] [data-call-recording-entry]')).toHaveCount(2);
+  for (const name of ["Mira Buyer", "Cleo Client"]) await expect(page.locator("[data-call-recording-entry]").first()).toContainText(name);
 });
 
 test("a call between teammates is never recorded, and automatic recording can be turned off", async ({ page, browser }) => {
@@ -231,11 +233,11 @@ test("a call between teammates is never recorded, and automatic recording can be
   const asha = await person(browser, "Asha Closer");
   await db`insert into agency_members (agency_id, user_id, role) values (${agencyId}, ${asha.id}, 'staff')`;
 
-  // The switch in the tab (owners and team managers): off for the whole agency.
-  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=recordings`);
+  // The switch in the Calls tab (owners and team managers): off for the whole agency.
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=calls`);
   const auto = page.getByRole("switch", { name: /Record client calls automatically/ });
   await expect(auto).toBeChecked();
-  await expect(page.getByText("No recordings yet")).toBeVisible();
+  await expect(page.getByText("No calls yet")).toBeVisible();
   await auto.click();
   await expect.poll(async () => (await db<{ auto_record: boolean }[]>`select auto_record from comm_call_recording_settings where agency_id = ${agencyId}`)[0]?.auto_record).toBe(false);
   await page.reload();

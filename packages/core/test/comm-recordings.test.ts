@@ -114,7 +114,10 @@ describe("from a call to its transcript", () => {
     expect(await list(owner, { subAccountId: sub, search: "100x" })).toEqual([]);
     expect(await list(owner, { agencyId: agency, from: new Date(Date.now() + 60_000) })).toEqual([]);
     expect(await list(owner, { agencyId: agency, before: new Date(Date.now() + 60_000) })).toEqual([id]);
+    expect(await list(owner, { subAccountId: sub, callIds: [c!.v] })).toEqual([id]);
+    expect(await list(owner, { subAccountId: sub, callIds: [] })).toEqual([]);
     // The client's own admin: nothing at all.
+    expect(await list(client, { subAccountId: sub, callIds: [c!.v] })).toEqual([]);
     expect(await list(client, { subAccountId: sub })).toEqual([]);
     expect(await as(client, (tx) => getCallRecording(tx, id))).toBeNull();
     expect(await as(client, (tx) => getCallRecordingFile(tx, id))).toBeNull();

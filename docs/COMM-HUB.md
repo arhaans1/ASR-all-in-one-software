@@ -496,7 +496,7 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
 
 ## URLs
 
-- `?c=<sub>&tab=chat|projects|library|calls|tickets|recordings&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
+- `?c=<sub>&tab=chat|projects|library|calls|tickets&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
   `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
 - Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
@@ -509,7 +509,7 @@ Only the agency's team on that client can open a recording or its transcript.
 
 - **What is recorded**: a live client call, by the page of one of the agency's people on it. Calls between teammates and
   huddles never are: `app.comm_recording_start` takes a client call only. It starts by itself unless the agency turned
-  that off ("Record client calls automatically" in the tab; owners and team managers; on by default,
+  that off ("Record client calls automatically" in the Calls tab; owners and team managers; on by default,
   `comm_call_recording_settings`); with it off, the call screen's **Record** starts one. **Stop recording**
   (`[data-call-record]`) works for anyone on the agency's side, and after it the call isn't recorded again on its own.
 - **Everyone sees it**: a red dot, "This call is being recorded" for the client, on the call screen and the minimised bar
@@ -528,10 +528,13 @@ Only the agency's team on that client can open a recording or its transcript.
   `/v1/stt`, with speakers) first, else OpenAI (`whisper-1`, up to 25 MB, no speakers). `XAI_API_KEY` / `OPENAI_API_KEY`
   on the server are used only for the agency in `AI_ENV_FALLBACK_AGENCY_ID`. Never the client's own key. The provider bills
   the agency directly; it isn't counted in the app's AI spend.
-- **The tab**: `?c=<client>&tab=recordings`, right of Tickets in a client's chat: newest first, with the time, length, who
-  was on it, a player (`/api/comm-calls/recordings/<id>/audio`: after the person's own read, a link for an hour made
-  with their session), the transcript's status, and the transcript with times (press one to hear it) and speakers. Speakers are "Speaker 1", "Speaker 2" as heard, not
-  matched to names. The search looks in transcripts and names.
+- **Where it shows**: in the agency's Calls tab (`?c=<client>&tab=calls`), under the call's own line (`[data-call-recording-entry]`):
+  a player (`/api/comm-calls/recordings/<id>/audio`: after the person's own read, a link for an hour made with their
+  session), the transcript's status (Processing, Ready, Failed with Retry), and the transcript, searchable, with times
+  (press one to hear it) and speakers. Speakers are "Speaker 1", "Speaker 2" as heard, not matched to names. A call
+  stopped and started again, or taken over by a teammate, has several. The tab shows the last 50 calls, or 200 with "Show older calls"; the
+  MCP tools reach all of them. The client's own Calls tab shows the same calls without any of this: its page never reads
+  recordings, and RLS gives clients none.
 - **Tables**: `comm_call_recordings`, `comm_call_transcripts` (text and `segments`: start, end, speaker, text). Read by
   `app.comm_team_on(sub_account_id)`; nobody writes them directly. The files of deleted client accounts go with
   `app.orphan_storage_files`, as do parts left over for a day. Recordings are otherwise kept: there is no automatic

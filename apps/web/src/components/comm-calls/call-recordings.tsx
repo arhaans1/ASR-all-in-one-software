@@ -1,32 +1,21 @@
 "use client";
 
 import { formatCallDuration, formatCue, type CallRecordingEntry, type CallTranscript } from "@asr/core/comm-calls-client";
-import { ChevronDown, Mic, RotateCw, Search } from "lucide-react";
+import { ChevronDown, Mic, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { IntentLink as Link } from "@/components/intent-link";
-import { Badge, Button, Card, cn, EmptyState } from "@/components/ui";
+import { Badge, Button, Card, cn } from "@/components/ui";
 import { callTranscriptAction, retryCallTranscriptAction, setCallRecordingAutoAction } from "./actions";
 
 /**
- * The Call Recordings tab of a client's chat (docs/COMM-HUB.md "Call recordings"): recorded calls newest first, each
- * with a player and its transcript. Only the agency's team gets here, and only its rows come out of the database (RLS).
+ * Call recordings in the agency's Calls tab (docs/COMM-HUB.md "Call recordings"): each recorded call's player and
+ * transcript, under its line. Only the agency's team gets any rows (RLS), and the client's Calls tab never asks for them.
  */
 
-// The same clock as the chat's times (India), so the server and the browser agree.
-const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const LOOK_AGAIN_MS = 8000;
 
-export function CallRecordings({ agencyId, client, entries, settings, search, action, newestHref, olderHref }: {
-  agencyId: string;
-  client: string;
-  entries: CallRecordingEntry[];
-  settings: { auto: boolean; canChange: boolean } | null;
-  search: string | null;
-  action: string;
-  newestHref: string | null;
-  olderHref: string | null;
-}) {
+/** Reads the page again while a recording is being made or transcribed. */
+export function useRecordingUpdates(entries: CallRecordingEntry[]) {
   const router = useRouter();
   const waiting = entries.some((e) => e.transcriptStatus !== "ready" && e.transcriptStatus !== "failed");
   useEffect(() => {
@@ -34,35 +23,10 @@ export function CallRecordings({ agencyId, client, entries, settings, search, ac
     const t = setInterval(() => document.visibilityState === "visible" && router.refresh(), LOOK_AGAIN_MS);
     return () => clearInterval(t);
   }, [waiting, router]);
-  return (
-    <div className="mx-auto max-w-3xl space-y-3" data-comm-slot="recordings">
-      {settings ? <AutoRecord agencyId={agencyId} auto={settings.auto} canChange={settings.canChange} /> : null}
-      {entries.length || search ? (
-        <form action={action} role="search" className="relative">
-          <input type="hidden" name="c" value={client} />
-          <input type="hidden" name="tab" value="recordings" />
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-          <input type="search" name="rq" defaultValue={search ?? ""} maxLength={200} placeholder="Search what was said, or a name" aria-label="Search recordings" className="h-10 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-subtle focus:border-brand focus:outline-none" />
-        </form>
-      ) : null}
-      {newestHref ? <Link href={newestHref} className="text-sm font-medium text-brand hover:underline">Back to the newest</Link> : null}
-      {entries.length ? (
-        <ul className="space-y-3">
-          {entries.map((e) => (
-            <Recording key={e.id} entry={e} search={search} />
-          ))}
-        </ul>
-      ) : (
-        <EmptyState icon={Mic} title={search ? "Nothing found" : "No recordings yet"}>
-          {search ? "No recorded call matches that." : "Recorded calls with this client show here, with what was said. Only your team sees them."}
-        </EmptyState>
-      )}
-      {olderHref ? <Link href={olderHref} className="block text-center text-sm font-medium text-brand hover:underline">Older recordings</Link> : null}
-    </div>
-  );
 }
 
-function AutoRecord({ agencyId, auto, canChange }: { agencyId: string; auto: boolean; canChange: boolean }) {
+/** "Record client calls automatically", for the whole agency. */
+export function AutoRecord({ agencyId, auto, canChange }: { agencyId: string; auto: boolean; canChange: boolean }) {
   const [on, setOn] = useState(auto);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -109,14 +73,15 @@ const STATUS = {
   failed: { label: "Failed", tone: "danger" },
 } as const;
 
-function Recording({ entry: e, search }: { entry: CallRecordingEntry; search: string | null }) {
+/** One recording of a call. `part`: its number, when the call has several. */
+export function CallRecordingPart({ entry: e, part }: { entry: CallRecordingEntry; part: number | null }) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const names = e.participants.map((p) => (p.side === "client" ? `${p.name} (client)` : p.name)).join(", ");
   const status = STATUS[e.transcriptStatus];
+  const label = part ? `Recording ${part}` : "Recording";
   const retry = () =>
     start(async () => {
       setError(null);
@@ -125,49 +90,46 @@ function Recording({ entry: e, search }: { entry: CallRecordingEntry; search: st
       router.refresh();
     });
   return (
-    <li>
-      <Card className="space-y-3 p-3 sm:p-4" data-call-recording-entry={e.id} data-transcript={e.transcriptStatus}>
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-ink">
-              {WHEN.format(new Date(e.startedAt))}
-              {e.status !== "recording" ? <span className="font-normal text-muted"> · {formatCallDuration(e.durationMs)}</span> : null}
-            </p>
-            <p className="text-sm break-words text-muted">{names || "Client call"}</p>
-          </div>
-          <Badge tone={status.tone}>{status.label}</Badge>
+    <div className="mt-2 space-y-2 rounded-lg bg-surface-muted p-2.5 sm:ml-12" data-call-recording-entry={e.id} data-transcript={e.transcriptStatus}>
+      <div className="flex items-center gap-2 text-xs text-muted">
+        <Mic className="size-3.5 shrink-0" aria-hidden />
+        <p className="min-w-0 flex-1 break-words">
+          <span className="font-medium text-ink">{label}</span>
+          {e.status !== "recording" ? ` · ${formatCallDuration(e.durationMs)}` : ""}
+          {/* With teammates added, the line above only names two. */}
+          {e.participants.length > 2 ? ` · ${e.participants.map((p) => p.name).join(", ")}` : ""}
+        </p>
+        <Badge tone={status.tone}>{status.label}</Badge>
+      </div>
+      {e.status === "ready" ? <Player audio={audio} src={`/api/comm-calls/recordings/${e.id}/audio`} label={label} /> : null}
+      {e.transcriptStatus === "failed" ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p className="min-w-0 flex-1 text-danger">{e.transcriptError ?? "The transcript didn't work."}</p>
+          <Button type="button" size="sm" variant="secondary" onClick={retry} disabled={pending}>
+            <RotateCw className={cn("size-3.5", pending && "animate-spin")} /> Retry
+          </Button>
         </div>
-        {e.status === "ready" ? <Player audio={audio} src={`/api/comm-calls/recordings/${e.id}/audio`} label={`Recording of ${WHEN.format(new Date(e.startedAt))}`} /> : null}
-        {e.transcriptStatus === "failed" ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <p className="min-w-0 flex-1 text-danger">{e.transcriptError ?? "The transcript didn't work."}</p>
-            <Button type="button" size="sm" variant="secondary" onClick={retry} disabled={pending}>
-              <RotateCw className={cn("size-3.5", pending && "animate-spin")} /> Retry
-            </Button>
-          </div>
-        ) : null}
-        {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-        {e.transcriptStatus === "ready" ? (
-          <div>
-            {!open && e.snippet ? <p className="line-clamp-2 text-sm text-muted">{e.snippet}</p> : null}
-            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
-              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {open ? "Hide transcript" : "Show transcript"}
-            </button>
-            {open ? (
-              <Transcript
-                id={e.id}
-                search={search}
-                onCue={(at) => {
-                  if (!audio.current) return;
-                  audio.current.currentTime = at;
-                  void audio.current.play().catch(() => undefined);
-                }}
-              />
-            ) : null}
-          </div>
-        ) : null}
-      </Card>
-    </li>
+      ) : null}
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+      {e.transcriptStatus === "ready" ? (
+        <div>
+          {!open && e.snippet ? <p className="line-clamp-2 text-sm text-muted">{e.snippet}</p> : null}
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
+            <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {open ? "Hide transcript" : "Show transcript"}
+          </button>
+          {open ? (
+            <Transcript
+              id={e.id}
+              onCue={(at) => {
+                if (!audio.current) return;
+                audio.current.currentTime = at;
+                void audio.current.play().catch(() => undefined);
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -213,10 +175,10 @@ function marked(text: string, find: string): ReactNode {
   return out;
 }
 
-function Transcript({ id, search, onCue }: { id: string; search: string | null; onCue: (seconds: number) => void }) {
+function Transcript({ id, onCue }: { id: string; onCue: (seconds: number) => void }) {
   const [data, setData] = useState<CallTranscript | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [find, setFind] = useState(search ?? "");
+  const [find, setFind] = useState("");
   useEffect(() => {
     let on = true;
     void callTranscriptAction(id).then((r) => {

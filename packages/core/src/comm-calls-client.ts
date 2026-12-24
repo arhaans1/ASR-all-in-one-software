@@ -92,7 +92,7 @@ export const CALL_RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "au
 export type CallTranscriptStatus = "waiting" | "pending" | "processing" | "ready" | "failed";
 export type CallTranscriptSegment = { start: number; end: number; speaker: string | null; text: string };
 export type CallRecordingPerson = { id: string; name: string; side: "agency" | "client" };
-/** One line of the Call Recordings tab. */
+/** A recording, as the agency's Calls tab and the MCP tools show it. */
 export type CallRecordingEntry = {
   id: string;
   subAccountId: string;
