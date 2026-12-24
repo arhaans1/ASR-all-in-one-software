@@ -1,13 +1,15 @@
 import { brandTones, homeLevel, homeLink, resolveBranding, soleAgency, switcherPrefs } from "@asr/core";
 import { parseTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
-import { getShellData } from "@/lib/session";
+import { getImpersonation, getShellData } from "@/lib/session";
+import { nativeApp } from "@/lib/native-app";
 import type { NavSection } from "./icons";
 import { AccountSwitcher } from "./account-switcher";
 import { UserMenu } from "./menus";
 import { ThemeSync } from "./theme-menu";
 import { Sidebar } from "./sidebar";
 import { homeSections } from "./home-sections";
+import { NativeAppBridge } from "../native-app-bridge";
 import { NavFeedback } from "../nav-feedback";
 import { SupportChat, SupportChatButton } from "../support/support-chat";
 import { RememberWorkspace } from "../remember-workspace";
@@ -62,10 +64,14 @@ export async function AppShell({
   const openAccount = currentHref?.match(/^\/s\/([0-9a-f-]{36})$/i)?.[1] ?? null;
   const helpHref = support?.helpBase ?? (currentHref && /^\/(s|agency)\/[^/]+$/.test(currentHref) ? `${currentHref}/help` : homeHelp(workspaces));
 
+  // In the ASR CRM phone app: push and taps (docs/MOBILE-APP.md). Not while viewing as someone else.
+  const inPhoneApp = !!(await nativeApp()) && !(await getImpersonation());
+
   return (
     <div data-brand={tones ? "" : undefined} className="min-h-screen">
       {brandCss ? <style>{brandCss}</style> : null}
       <NavFeedback>
+      {inPhoneApp ? <NativeAppBridge /> : null}
       <ThemeSync saved={parseTheme(prefs.theme)} />
       <Sidebar
         sections={sections === "home" ? homeSections(level, navHome, { owner: platformOwner, back, agency: sole }) : sections}

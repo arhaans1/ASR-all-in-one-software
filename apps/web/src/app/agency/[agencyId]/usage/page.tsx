@@ -29,6 +29,7 @@ import { UsageMeter } from "@/components/usage-meter";
 import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { hidePlanPurchases } from "@/lib/native-app";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, setStorageLimitAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
@@ -67,6 +68,8 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
       : { subscription: null, billingProfile: null, invoices: [], pause: null },
   ]);
   const billing = billingConfig() !== null;
+  // In the iPhone app: what the plan includes and how much is used, but no prices, plans to buy or ways to pay.
+  const noPlans = await hidePlanPurchases();
   const prices = planPriceLabels();
   // Free trials (PLATFORM_PLAN_TRIALS): one per agency.
   const trials = canBill && trialEligible(subscription) ? planTrialDays() : {};
@@ -100,10 +103,10 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             <span className="font-semibold">
               Payment failed on {new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" }).format(pause.pausedAt)}.
             </span>{" "}
-            Your client accounts are paused until it&apos;s paid; they open again as soon as the payment goes through.
-            {pause.payUrl ? null : " Pay from your provider's email, or update your payment method there."}
+            Your client accounts are paused{noPlans ? "." : " until it's paid; they open again as soon as the payment goes through."}
+            {pause.payUrl || noPlans ? null : " Pay from your provider's email, or update your payment method there."}
           </p>
-          {pause.payUrl ? (
+          {pause.payUrl && !noPlans ? (
             <a href={pause.payUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary")}>
               Pay now
             </a>
@@ -163,7 +166,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                       subscription.pendingPlan ? `. Switches to ${PLANS[subscription.pendingPlan as "starter"].label} at the renewal` : ""
                     }`
                 : subscription.status === "past_due"
-                  ? "Your last payment didn't go through, so your client accounts are paused. Pay it (or update your payment method with the provider) to open them again."
+                  ? noPlans ? "Your last payment didn't go through, so your client accounts are paused." : "Your last payment didn't go through, so your client accounts are paused. Pay it (or update your payment method with the provider) to open them again."
                   : `Cancelled${until ? ` · ended ${until}` : ""}. You're on the Free plan.`
             }
             actions={
@@ -174,7 +177,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
           />
           {subscribed && billing ? (
             <CardBody className="flex flex-wrap gap-2">
-              {subscription.status === "active" && !inTrial
+              {subscription.status === "active" && !inTrial && !noPlans
                 ? (subscription.pendingPlan ? [subscription.plan as "starter"] : PAID_PLANS.filter((k) => k !== subscription.plan)).map((k) => {
                     const up = k === "pro" && subscription.plan === "starter";
                     const undo = k === subscription.plan;
@@ -253,6 +256,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
         </div>
       ) : null}
 
+      {noPlans ? null : <>
       <h2 className="mt-10 mb-4 text-base font-semibold text-ink">Plans</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {PLAN_KEYS.map((key) => {
@@ -314,6 +318,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             : "Only agency owners can change the plan."
           : "To change plans, contact ASR."}
       </p>
+      </>}
 
       <Card className="mt-8">
         <CardHeader

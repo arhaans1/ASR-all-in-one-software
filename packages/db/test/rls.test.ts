@@ -725,6 +725,37 @@ describe("calendars", () => {
     expect(await as(ids.clientAdmin, (tx) => tx.delete(pushSubscriptions).returning({ id: pushSubscriptions.id }))).toHaveLength(1);
   });
 
+  it("a person's phones with the app are theirs alone; saving goes through app.device_push_register, sending only through the server", async () => {
+    const { devicePushTokens } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const token = "ab".repeat(32);
+    const register = (platform: string, tok: string, device = "phone-1") => sql`select app.device_push_register(${platform}, ${tok}, ${device}, '1.0', null) as id`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(devicePushTokens).values({ userId: ids.clientAdmin, platform: "ios", pushProvider: "apns", token })))).toBe("42501");
+    const [mine] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(register("ios", token)));
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ id: devicePushTokens.id, provider: devicePushTokens.pushProvider }).from(devicePushTokens))).toEqual([{ id: mine!.id, provider: "apns" }]);
+    expect(await as(ids.ownerA, (tx) => tx.select().from(devicePushTokens))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.delete(devicePushTokens).returning())).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(devicePushTokens).set({ userId: ids.ownerA })))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(devicePushTokens)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(register("ios", token))))).toBe("42501");
+    for (const [platform, tok] of [["ios", "not-hex"], ["ios", ""], ["android", "a b".repeat(20)], ["web", token]] as const) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(register(platform, tok))))).toBe("22023");
+    }
+    // Someone else naming the same device id can't remove this one.
+    await as(ids.ownerA, (tx) => tx.execute(register("ios", "cd".repeat(32))));
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ id: devicePushTokens.id }).from(devicePushTokens))).toHaveLength(1);
+    for (const q of [
+      sql`select app.native_push_sent(${mine!.id}::uuid, true, false, true)`,
+      sql`select app.push_targets(${ids.clientAdmin}::uuid)`,
+      sql`select app.has_push_target(${ids.clientAdmin}::uuid)`,
+      sql`select app.app_review_account_ok('x@example.com')`,
+    ]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(devicePushTokens).returning({ id: devicePushTokens.id }))).toHaveLength(1);
+  });
+
   it("a person's Zoom connection is theirs alone; meeting details are written only by the server", async () => {
     const { userMeetingConnections } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

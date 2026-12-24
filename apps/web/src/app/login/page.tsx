@@ -10,6 +10,7 @@ import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
 import { appDomainBrand } from "@/lib/app-domain";
 import { requestHost } from "@/lib/hosts";
+import { nativeApp } from "@/lib/native-app";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
@@ -73,8 +74,12 @@ export default async function LoginPage({
   // /login"): its own email is the only one this page then takes (Google, a code, a password or a new password).
   const invite = await invitationFor(next).catch(() => null);
   const inviteLink = next.startsWith("/invite/") || next.startsWith("/admin/join/");
+  // In the ASR CRM phone app: no Google sign-in (Google refuses it inside apps) and no sign-in links by email (they
+  // open in the phone's browser, not here). Codes and passwords both work. No open signup either: accounts are made
+  // on the web (docs/MOBILE-APP.md "Signing in").
+  const phoneApp = (await nativeApp()) !== null;
   // Open signup only with ALLOW_AGENCY_SIGNUP=true; otherwise accounts start from an invitation.
-  const openSignup = agencySignupAllowed() && !invite;
+  const openSignup = agencySignupAllowed() && !invite && !phoneApp;
   const signup = mode === "signup" && (openSignup || !!invite);
   const forgot = mode === "forgot";
   const emailLink = mode === "link";
@@ -193,7 +198,7 @@ export default async function LoginPage({
                   </>
                 ) : (
                   <>
-                    Sign in with Google or get a one-time code sent to <b className="font-medium text-ink">{invite.email}</b> to join
+                    {phoneApp ? "Get" : "Sign in with Google or get"} a one-time code sent to <b className="font-medium text-ink">{invite.email}</b> to join
                     {invite.place ? <> {invite.place}</> : null}.
                   </>
                 )}
@@ -226,13 +231,17 @@ export default async function LoginPage({
             </p>
           ) : null}
 
-          <form action={signInWithGoogle} className="mt-6">
-            <input type="hidden" name="next" value={next} />
-            <GoogleButton />
-          </form>
-          <div className="mt-6 flex items-center gap-3 text-xs text-muted">
-            <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
-          </div>
+          {phoneApp ? null : (
+            <>
+              <form action={signInWithGoogle} className="mt-6">
+                <input type="hidden" name="next" value={next} />
+                <GoogleButton />
+              </form>
+              <div className="mt-6 flex items-center gap-3 text-xs text-muted">
+                <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+              </div>
+            </>
+          )}
 
           {signup ? (
             <>
@@ -271,7 +280,7 @@ export default async function LoginPage({
                     ]
                   : [
                       ["Sign in with an email code instead", loginHref()],
-                      ["Send a sign-in link", loginHref({ mode: "link" })],
+                      ...(phoneApp ? [] : [["Send a sign-in link", loginHref({ mode: "link" })] as [string, string]]),
                     ],
               )}
             </>
@@ -308,7 +317,7 @@ export default async function LoginPage({
                       ["Create a password instead", loginHref({ mode: "signup" })],
                     ]
                   : [
-                      ["Send a sign-in link", loginHref({ mode: "link" })],
+                      ...(phoneApp ? [] : [["Send a sign-in link", loginHref({ mode: "link" })] as [string, string]]),
                       ["Use your password instead", loginHref({ method: "password" })],
                     ],
               )}

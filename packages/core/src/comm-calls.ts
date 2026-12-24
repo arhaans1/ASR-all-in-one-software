@@ -38,7 +38,8 @@ import {
 } from "./comm-calls-client";
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
 import { hasPgCode, UserFacingError } from "./errors";
-import { pushIconsVia, pushPublicKey, sendPush, type PushMessage, type PushSubscriptionKeys } from "./push";
+import { deliverPushes, pushEnabled, pushIconsVia, type PushMessage, type PushTarget, type PushTransports } from "./push";
+import type { NativeCallPayload } from "./push-native";
 
 export * from "./comm-calls-client";
 
@@ -422,27 +423,31 @@ export function recordVoiceNote(tx: UserTx, messageId: string, durationMs: numbe
 
 // ── Push right away (withService) ────────────────────────────────────────────────────────────────────────────────
 
-type AlertRow = { user_id: string; title: string; body: string; link: string; tag: string; subs: PushSubscriptionKeys[] | null };
+type AlertRow = { user_id: string; title: string; body: string; link: string; tag: string; subs: PushTarget[] | null };
 type RingRow = AlertRow & { status: string; end_reason: string | null; age_ms: number; missed_title: string; missed_body: string; missed_link: string };
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 /** While a call rings, its push goes out again this often (each one alerts the phone again, like a ring). */
 export const CALL_PUSH_REPEAT_MS = 2000;
 
+/**
+ * Phones with the app ring by themselves: their notification plays a ring of about 28 seconds, so theirs goes out
+ * again only once that's over, not every 2 seconds (each one would start the ring again).
+ */
+export const NATIVE_CALL_REPEAT_MS = 28_000;
+const phones = (subs: PushTarget[] | null) => (subs ?? []).filter((s) => "native" in s);
+const browsers = (subs: PushTarget[] | null) => (subs ?? []).filter((s) => !("native" in s));
+
 /** Sends one message to each device and records which ones worked (and which are gone). Returns how many worked. */
-async function deliver(run: Run, subs: PushSubscriptionKeys[] | null, message: PushMessage, push: { ttl: number; urgency?: "high" | "normal" }, fetchImpl?: typeof fetch): Promise<number> {
-  const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
-  for (const s of subs ?? []) {
-    const res = await sendPush(s, message, { fetch: fetchImpl, ...push }).catch(() => ({ ok: false, gone: false, status: 0 }));
-    outcomes.push({ endpoint: s.endpoint, ok: res.ok, gone: res.gone });
-  }
-  if (outcomes.length) {
-    await run(async (tx) => {
-      for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
-    });
-  }
-  return outcomes.filter((o) => o.ok).length;
+async function deliver(run: Run, subs: PushTarget[] | null, message: PushMessage, push: { ttl: number; urgency?: "high" | "normal" }, opts: PushTransports): Promise<number> {
+  return (await deliverPushes(run, [{ subs, message, ...push }], opts)).sent;
 }
+
+/** A call's details for the phone app (NativeCallPayload), from what its push says. */
+export function nativeCallPayload(row: { tag: string; title: string; link: string }, ringLeftMs: number, now = Date.now()): NativeCallPayload {
+  return { v: 1, callId: row.tag.replace(/^call-/, ""), callerName: row.title.replace(CALLING, ""), url: row.link, expiresAt: new Date(now + Math.max(0, ringLeftMs)).toISOString() };
+}
+const CALLING = / is calling( you back)?$/;
 
 /**
  * Pushes an incoming call ("<Client> is calling"), a callback request or a voice note to its one person's devices.
@@ -455,9 +460,9 @@ export async function sendCallAlert(
   run: Run,
   kind: "call" | "callback" | "voice_note",
   id: string,
-  opts: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {},
+  opts: PushTransports & { sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<{ sent: number }> {
-  if (!pushPublicKey()) return { sent: 0 };
+  if (!pushEnabled()) return { sent: 0 };
   try {
     const rows = [...(await run((tx) => tx.execute<AlertRow>(sql`select * from app.comm_call_alert_claim(${kind}, ${id}::uuid)`)))];
     // The agency's own icon, looked up once for the whole ring (the links stay on the same screens).
@@ -468,9 +473,9 @@ export async function sendCallAlert(
       sent += await deliver(
         run,
         r.subs,
-        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null, icon: iconOf(r.link) },
+        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null, icon: iconOf(r.link), call: kind === "call" ? nativeCallPayload(r, CALL_RING_TIMEOUT_MS) : null },
         kind === "call" ? { ttl: 60, urgency: "high" } : { ttl: 86_400 },
-        opts.fetch,
+        opts,
       );
     }
     if (kind === "call" && rows.length) sent += await ringAgain(run, id, { ...opts, icon: iconOf(rows[0]!.link) });
@@ -481,9 +486,10 @@ export async function sendCallAlert(
   }
 }
 
-async function ringAgain(run: Run, id: string, opts: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; icon?: string | null }): Promise<number> {
+async function ringAgain(run: Run, id: string, opts: PushTransports & { sleep?: (ms: number) => Promise<void>; icon?: string | null }): Promise<number> {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let sent = 0;
+  let nativeRings = 1;
   // At most 80 seconds: a ring the caller never ended expires after 60.
   for (let i = 0; i < 40; i++) {
     await sleep(CALL_PUSH_REPEAT_MS);
@@ -491,15 +497,18 @@ async function ringAgain(run: Run, id: string, opts: { fetch?: typeof fetch; sle
     if (!r) return sent;
     if (r.status === "ringing") {
       if (r.age_ms <= CALL_RING_TIMEOUT_MS) {
-        sent += await deliver(run, r.subs, { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: "call", icon: opts.icon }, { ttl: 30, urgency: "high" }, opts.fetch);
+        const again = r.age_ms >= nativeRings * NATIVE_CALL_REPEAT_MS;
+        if (again) nativeRings++;
+        const message: PushMessage = { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: "call", icon: opts.icon, call: nativeCallPayload(r, CALL_RING_TIMEOUT_MS - r.age_ms) };
+        sent += await deliver(run, [...browsers(r.subs), ...(again ? phones(r.subs) : [])], message, { ttl: 30, urgency: "high" }, opts);
       }
       continue;
     }
     const missed = r.status === "missed" || r.status === "cancelled";
     const message: PushMessage = missed
       ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call", icon: opts.icon }
-      : { title: r.title.replace(/ is calling( you back)?$/, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon };
-    sent += await deliver(run, r.subs, message, missed ? { ttl: 86_400 } : { ttl: 60, urgency: "high" }, opts.fetch);
+      : { title: r.title.replace(CALLING, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended", icon: opts.icon };
+    sent += await deliver(run, r.subs, message, missed ? { ttl: 86_400 } : { ttl: 60, urgency: "high" }, opts);
     return sent;
   }
   return sent;

@@ -5,6 +5,7 @@ import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { assertPlanPurchasesAllowed } from "@/lib/native-app";
 import { asUser, assertAgencySection } from "@/lib/session";
 
 const billingFromForm = (form: FormData) => ({
@@ -19,6 +20,7 @@ export async function subscribeAction(agencyId: string, plan: PaidPlan, _: Actio
   let url = "";
   const state = await runAction(async () => {
     await assertAgencySection(agencyId, "usage");
+    await assertPlanPurchasesAllowed();
     const origin = await requestOrigin();
     url = await asUser(async (tx) => {
       await saveAgencyBillingProfile(tx, agencyId, billingFromForm(form));
@@ -51,6 +53,7 @@ export async function cancelSubscriptionAction(agencyId: string, _: ActionState)
 export async function changePlanAction(agencyId: string, plan: PaidPlan, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await assertAgencySection(agencyId, "usage");
+    await assertPlanPurchasesAllowed();
     const when = await asUser((tx) => changeAgencyPlan(tx, <T>(fn: (s: UserTx) => Promise<T>) => withService(getDatabase(), fn), agencyId, plan));
     revalidatePath(`/agency/${agencyId}/usage`);
     return { message: when === "now" ? "Plan changed. The difference for this period is charged now." : "Done. The change applies from your next renewal." };

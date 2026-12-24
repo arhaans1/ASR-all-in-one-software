@@ -32,6 +32,7 @@ import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
 import { NotificationsGate } from "@/components/notifications-gate";
 import { notificationsGateKey } from "@/lib/notifications-gate";
+import { hidePlanPurchases } from "@/lib/native-app";
 import { OnboardingVideoOverlay } from "@/components/projects/onboarding-video";
 import { TeamChatCoachmark } from "@/components/shell/team-chat-coachmark";
 import { dismissOnboardingVideoAction } from "./onboarding/lock-actions";
@@ -203,7 +204,9 @@ export default async function SubAccountLayout({
   const locked = MODULES.filter(
     (m) => m.available && ctx.features[m.key] === "locked",
   );
-  if (locked.length) {
+  // In the iPhone app nothing offers or links to a plan (hidePlanPurchases): locked modules just aren't listed.
+  const noPlans = await hidePlanPurchases();
+  if (locked.length && !noPlans) {
     sections.push({
       label: "Upgrade",
       items: locked.map((m) => ({
@@ -315,13 +318,13 @@ export default async function SubAccountLayout({
   const agencyWho = ctx.level === "agency_owner" ? "owner" : ctx.agencyMember ? "staff" : "client";
   // The paused pages' billing code is loaded only here (./paused-billing), so payments and gateway code stay out of
   // every normal page's bundle.
-  const agencyPayUrl = agencyLockedOut && agencyWho === "owner" ? await (await import("./paused-billing")).agencyPausePayUrl(ctx.agency.id) : null;
+  const agencyPayUrl = agencyLockedOut && agencyWho === "owner" && !noPlans ? await (await import("./paused-billing")).agencyPausePayUrl(ctx.agency.id) : null;
 
   const alerts = lockedOut || agencyLockedOut ? [] : await alertsLoad();
   // Paused for a failed payment or an ended subscription: someone with Billing rights here can pay for a plan to bring it
   // back (docs/HIERARCHY.md "Paying for an existing account"); the database decides who may see the plans.
   const PausedPlanPicker =
-    lockedOut && !agencyLockedOut && (ctx.billing.reason === "payment_failed" || ctx.billing.reason === "cancelled") && ctx.subAccount.kind === "client"
+    !noPlans && lockedOut && !agencyLockedOut && (ctx.billing.reason === "payment_failed" || ctx.billing.reason === "cancelled") && ctx.subAccount.kind === "client"
       ? (await import("./paused-billing")).PausedPlanPicker
       : null;
 
@@ -355,7 +358,7 @@ export default async function SubAccountLayout({
     >
       {ctx.level !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
       {agencyLockedOut ? (
-        <AgencyPausedPage agencyId={ctx.agency.id} agencyName={ctx.agency.name} pausedAt={ctx.agencyBilling.pausedAt} payUrl={agencyPayUrl} who={agencyWho} />
+        <AgencyPausedPage agencyId={ctx.agency.id} agencyName={ctx.agency.name} pausedAt={ctx.agencyBilling.pausedAt} payUrl={agencyPayUrl} who={agencyWho} noPay={noPlans} />
       ) : lockedOut ? (
         <div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-surface p-6 text-center shadow-xs">
           <h1 className="text-lg font-semibold text-ink">
@@ -374,7 +377,7 @@ export default async function SubAccountLayout({
         </div>
       ) : (
         <>
-          {agencyPaused && ctx.agencyBilling.pausedAt ? <AgencyPauseBanner agencyId={ctx.agency.id} pausedAt={ctx.agencyBilling.pausedAt} payUrl={null} canPay={false} /> : null}
+          {agencyPaused && ctx.agencyBilling.pausedAt ? <AgencyPauseBanner agencyId={ctx.agency.id} pausedAt={ctx.agencyBilling.pausedAt} payUrl={null} canPay={false} noPay={noPlans} /> : null}
           {banner}
           <TeamAlerts
             subAccountId={subAccountId}

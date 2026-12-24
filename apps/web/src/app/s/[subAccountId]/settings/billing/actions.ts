@@ -1,6 +1,7 @@
 "use server";
 
 import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
+import { assertPlanPurchasesAllowed } from "@/lib/native-app";
 import { asUser } from "@/lib/session";
 
 /**
@@ -14,6 +15,7 @@ import { asUser } from "@/lib/session";
  */
 export async function accountPlanLinkAction(subAccountId: string, productId: string): Promise<DataResult<string>> {
   return runDataAction(async () => {
+    await assertPlanPurchasesAllowed();
     const [{ saasPlanPaymentLink }, origin] = await Promise.all([import("@asr/core/saas-plan-link"), requestOrigin()]);
     return asUser((tx) => saasPlanPaymentLink(tx, subAccountId, productId, origin));
   });

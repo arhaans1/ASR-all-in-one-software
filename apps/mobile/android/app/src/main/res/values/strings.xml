@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ASR CRM</string>
+    <string name="title_activity_main">ASR CRM</string>
+    <string name="package_name">com.asrmediapro.crm</string>
+    <string name="custom_url_scheme">com.asrmediapro.crm</string>
+    <string name="channel_messages">Messages</string>
+    <string name="channel_announcements">Announcements</string>
+    <string name="channel_calls">Calls</string>
+    <string name="channel_quiet">Answered and ended calls</string>
+</resources>

@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import type { UserTx } from "@asr/db";
 import { agencyAppBrand, appIconPath, platformAppBrand } from "./app-brand";
 import { UserFacingError } from "./errors";
+import { nativePushReady, nativeSender, type ApnsTransport, type NativeCallPayload, type NativePlatform, type NativeTarget } from "./push-native";
 
 export type PushSubscriptionKeys = { endpoint: string; p256dh: string; auth: string };
 /**
@@ -27,8 +28,12 @@ export type PushKind = "call" | "missed-call" | "call-ended";
  * `icon` (an app path, e.g. `/api/app-icon?…`) is the agency's own icon for pushes about its screens (pushIcons), so a
  * white-label agency's people see its logo; without one the service worker shows ASR Media Pro's.
  */
-export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null; topic?: string | null; icon?: string | null };
-export type PushDevice = { id: string; label: string; createdAt: string; lastSentAt: string | null };
+export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null; topic?: string | null; icon?: string | null;
+  /** For phones with the app (push-native.ts): which Android channel it's in, and a call's details. Browsers ignore both. */
+  category?: "message" | "announcement" | null; call?: NativeCallPayload | null };
+/** One place a person's push goes: a browser or installed web app, or a phone with the ASR CRM app (app.push_targets). */
+export type PushTarget = PushSubscriptionKeys | NativeTarget;
+export type PushDevice = { id: string; label: string; /** A phone with the ASR CRM app, not a browser. */ app: boolean; createdAt: string; lastSentAt: string | null };
 
 const b64u = (b: Buffer) => b.toString("base64url");
 const fromB64u = (s: string) => Buffer.from(s, "base64url");
@@ -50,6 +55,11 @@ export function pushEndpointOk(endpoint: string): boolean {
 export function pushPublicKey(): string | null {
   const pub = process.env.VAPID_PUBLIC_KEY?.trim();
   return pub && process.env.VAPID_PRIVATE_KEY?.trim() ? pub : null;
+}
+
+/** Whether any push can be sent: to browsers (VAPID keys), or to phones with the app (APNs or FCM keys). */
+export function pushEnabled(): boolean {
+  return !!pushPublicKey() || nativePushReady();
 }
 
 /** A new VAPID key pair (base64url), for setting VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY once. */
@@ -124,6 +134,66 @@ export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, 
   return { ok: res.ok, gone: res.status === 404 || res.status === 410, status: res.status };
 }
 
+// ── Every device at once (withService) ───────────────────────────────────────────────────────────────────────────
+
+export type PushTransports = { fetch?: typeof fetch; apns?: ApnsTransport };
+export type PushJob = { subs: PushTarget[] | null; message: PushMessage; ttl?: number; urgency?: "normal" | "high" };
+
+/**
+ * Sends each job to all its devices, browsers and phones alike, and records what each one answered (app.push_sent,
+ * app.native_push_sent), so the ones that are gone aren't tried again. `run` is withService. A side whose keys aren't
+ * set up is skipped. Every push the app sends goes through here.
+ */
+export async function deliverPushes(
+  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  jobs: PushJob[],
+  opts: PushTransports & { deadline?: number } = {},
+): Promise<{ sent: number; removed: number }> {
+  const web = !!pushPublicKey();
+  const native = nativeSender(opts);
+  const webOutcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+  const nativeOutcomes: { id: string; ok: boolean; gone: boolean; counts: boolean }[] = [];
+  // What each phone's badge went up by in this batch.
+  const badges = new Map<string, number>();
+  const gone = new Set<string>();
+  try {
+    for (const { subs, message, ttl, urgency } of jobs) {
+      if (opts.deadline && Date.now() > opts.deadline) break;
+      await Promise.all(
+        (subs ?? []).map(async (s) => {
+          if ("native" in s) {
+            if (gone.has(s.id)) return;
+            // A ring isn't something unread; the missed call after it is.
+            const counts = message.kind !== "call" && message.kind !== "call-ended";
+            const added = badges.get(s.id) ?? 0;
+            const r = await native.send({ ...s, badge: s.badge + added }, message, { ttl, counts });
+            if (!r) return;
+            if (r.ok && counts) badges.set(s.id, added + 1);
+            if (r.gone) gone.add(s.id);
+            nativeOutcomes.push({ id: s.id, ok: r.ok, gone: r.gone, counts });
+          } else if (web) {
+            const r = await sendPush(s, message, { fetch: opts.fetch, ttl, urgency }).catch((error) => {
+              console.error("push failed", error instanceof Error ? error.message : "error");
+              return { ok: false, gone: false, status: 0 };
+            });
+            webOutcomes.push({ endpoint: s.endpoint, ok: r.ok, gone: r.gone });
+          }
+        }),
+      );
+    }
+  } finally {
+    native.close();
+  }
+  if (webOutcomes.length || nativeOutcomes.length) {
+    await run(async (tx) => {
+      for (const o of webOutcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
+      for (const o of nativeOutcomes) await tx.execute(sql`select app.native_push_sent(${o.id}::uuid, ${o.ok}, ${o.gone}, ${o.counts})`);
+    });
+  }
+  const all = [...webOutcomes, ...nativeOutcomes];
+  return { sent: all.filter((o) => o.ok).length, removed: all.filter((o) => o.gone).length };
+}
+
 // ── The signed-in person's devices (asUser) ──────────────────────────────────────────────────────────────────────
 
 const LABEL = /^(.{1,80})$/s;
@@ -139,31 +209,68 @@ export async function savePushDevice(tx: UserTx, input: { endpoint: string; p256
 }
 
 export async function listPushDevices(tx: UserTx): Promise<PushDevice[]> {
-  const rows = await tx.execute<{ id: string; label: string; created_at: string; last_sent_at: string | null }>(
-    sql`select id, label, created_at, last_sent_at from public.push_subscriptions order by created_at desc`,
-  );
-  return rows.map((r) => ({ id: r.id, label: r.label, createdAt: new Date(r.created_at).toISOString(), lastSentAt: r.last_sent_at ? new Date(r.last_sent_at).toISOString() : null }));
+  const rows = await tx.execute<{ id: string; label: string; app: boolean; created_at: string; last_sent_at: string | null }>(sql`
+    select id, label, false as app, created_at, last_sent_at from public.push_subscriptions
+    union all
+    select id, case platform when 'ios' then 'ASR CRM app on iPhone' else 'ASR CRM app on Android' end, true, created_at, last_sent_at
+    from public.device_push_tokens where disabled_at is null
+    order by created_at desc`);
+  return rows.map((r) => ({ id: r.id, label: r.label, app: r.app, createdAt: new Date(r.created_at).toISOString(), lastSentAt: r.last_sent_at ? new Date(r.last_sent_at).toISOString() : null }));
 }
 
 /** Removes one of the person's devices (by id), or the one with this push address (turning push off in this browser). */
 export async function removePushDevice(tx: UserTx, by: { id: string } | { endpoint: string }): Promise<boolean> {
-  const rows = "id" in by
-    ? await tx.execute(sql`delete from public.push_subscriptions where id = ${by.id} returning id`)
-    : await tx.execute(sql`delete from public.push_subscriptions where endpoint = ${by.endpoint} returning id`);
-  return rows.length > 0;
+  if ("endpoint" in by) return (await tx.execute(sql`delete from public.push_subscriptions where endpoint = ${by.endpoint} returning id`)).length > 0;
+  if ((await tx.execute(sql`delete from public.push_subscriptions where id = ${by.id} returning id`)).length > 0) return true;
+  return (await tx.execute(sql`delete from public.device_push_tokens where id = ${by.id} returning id`)).length > 0;
+}
+
+/**
+ * Saves the phone the ASR CRM app runs on (app.device_push_register), each time the app opens: it also puts the badge
+ * back to 0. `deviceId` names this install, so a new token replaces its old one.
+ */
+export async function registerNativeDevice(
+  tx: UserTx,
+  input: { platform: NativePlatform; token: string; deviceId?: string | null; appVersion?: string | null; voipToken?: string | null },
+): Promise<string> {
+  const [row] = await tx.execute<{ id: string }>(
+    sql`select app.device_push_register(${input.platform}, ${input.token}, ${input.deviceId ?? null}, ${input.appVersion ?? null}, ${input.voipToken ?? null}) as id`,
+  );
+  return row!.id;
+}
+
+/** Stops push to this install of the app for the signed-in person (signing out, or turning it off). */
+export async function unregisterNativeDevice(tx: UserTx, deviceId: string): Promise<boolean> {
+  return (await tx.execute(sql`delete from public.device_push_tokens where device_id = ${deviceId} returning id`)).length > 0;
 }
 
 /** "Send a test notification": to every device of the signed-in person; returns how many it reached. */
-export async function sendTestPush(tx: UserTx, opts: { fetch?: typeof fetch } = {}): Promise<{ sent: number; devices: number }> {
-  if (!pushPublicKey()) throw new UserFacingError("Notifications aren't set up on this server yet.");
+export async function sendTestPush(tx: UserTx, opts: PushTransports = {}): Promise<{ sent: number; devices: number }> {
+  if (!pushEnabled()) throw new UserFacingError("Notifications aren't set up on this server yet.");
   const subs = await tx.execute<PushSubscriptionKeys & { id: string }>(sql`select id, endpoint, p256dh, auth from public.push_subscriptions`);
+  const phones = await tx.execute<Omit<NativeTarget, "native">>(
+    sql`select id, platform, push_provider as provider, token, badge_count as badge from public.device_push_tokens where disabled_at is null`,
+  );
+  const message: PushMessage = { title: "Notifications are on", body: "You'll get new messages assigned to you and team alerts here.", link: "/account/notifications", tag: "test" };
   let sent = 0;
-  for (const s of subs) {
-    const r = await sendPush(s, { title: "Notifications are on", body: "You'll get new messages assigned to you and team alerts here.", link: "/account/notifications", tag: "test" }, opts).catch(() => null);
-    if (r?.ok) sent++;
-    if (r?.gone) await tx.execute(sql`delete from public.push_subscriptions where id = ${s.id}`);
+  if (pushPublicKey()) {
+    for (const s of subs) {
+      const r = await sendPush(s, message, opts).catch(() => null);
+      if (r?.ok) sent++;
+      if (r?.gone) await tx.execute(sql`delete from public.push_subscriptions where id = ${s.id}`);
+    }
   }
-  return { sent, devices: subs.length };
+  const native = nativeSender(opts);
+  try {
+    for (const p of phones) {
+      const r = await native.send({ ...p, native: true }, message, { counts: false });
+      if (r?.ok) sent++;
+      if (r?.gone) await tx.execute(sql`delete from public.device_push_tokens where id = ${p.id}`);
+    }
+  } finally {
+    native.close();
+  }
+  return { sent, devices: subs.length + phones.length };
 }
 
 // ── The agency's own icon (withService) ──────────────────────────────────────────────────────────────────────────
@@ -216,35 +323,20 @@ export async function pushIconsVia(run: <T>(fn: (tx: UserTx) => Promise<T>) => P
 
 // ── The every-minute tick (withService) ──────────────────────────────────────────────────────────────────────────
 
-type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushSubscriptionKeys[] | null };
+type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushTarget[] | null };
 
 /** Sends what app.push_due hands out. Does nothing when push isn't set up (the alerts then just stay in the app and email). */
 export async function runPushNotifications(
   run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
-  opts: { fetch?: typeof fetch; limit?: number; deadline?: number } = {},
+  opts: PushTransports & { limit?: number; deadline?: number } = {},
 ): Promise<{ notifications: number; sent: number; removed: number }> {
-  if (!pushPublicKey()) return { notifications: 0, sent: 0, removed: 0 };
+  if (!pushEnabled()) return { notifications: 0, sent: 0, removed: 0 };
   const due = await run((tx) => tx.execute<DuePush>(sql`select * from app.push_due(${opts.limit ?? 100}::int)`));
-  let sent = 0;
-  let removed = 0;
-  const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
   const iconOf = due.length ? await pushIconsVia(run, due.map((d) => d.link)) : () => null;
-  for (const d of due) {
-    if (opts.deadline && Date.now() > opts.deadline) break;
-    for (const s of d.subs ?? []) {
-      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag, icon: iconOf(d.link) }, { fetch: opts.fetch }).catch((error) => {
-        console.error("push failed", error instanceof Error ? error.message : "error");
-        return { ok: false, gone: false, status: 0 };
-      });
-      if (r.ok) sent++;
-      if (r.gone) removed++;
-      outcomes.push({ endpoint: s.endpoint, ok: r.ok, gone: r.gone });
-    }
-  }
-  if (outcomes.length) {
-    await run(async (tx) => {
-      for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
-    });
-  }
-  return { notifications: due.length, sent, removed };
+  const jobs = [...due].map((d) => ({
+    subs: d.subs,
+    // Alerts from the system and the agency share the phone's Announcements channel; contacts' messages are Messages.
+    message: { title: d.title, body: d.body, link: d.link, tag: d.tag, icon: iconOf(d.link), category: d.kind === "alert" ? ("announcement" as const) : ("message" as const) },
+  }));
+  return { notifications: due.length, ...(await deliverPushes(run, jobs, opts)) };
 }

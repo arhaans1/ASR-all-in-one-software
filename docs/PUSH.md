@@ -1,7 +1,9 @@
 # Push notifications
 
 Phone and desktop notifications for the team, through the browser's own Web Push (no app store app, no paid
-service). Each person turns them on per device at **Your account → Notifications** (`/account/notifications`).
+service). The ASR CRM phone app gets the same notifications through Apple's and Google's push services
+(docs/MOBILE-APP.md): every sender goes through `deliverPushes` in `packages/core/src/push.ts`, which sends to a
+person's browsers and phones alike, each only when its keys are set. Each person turns them on per device at **Your account → Notifications** (`/account/notifications`).
 
 ## What is sent
 
@@ -60,3 +62,5 @@ people turn notifications on again and the page replaces the old subscription.
 
 `list_my_push_devices`, `remove_my_push_device`, `send_test_push_notification` (docs/MCP-TOOLS.md "Your notifications").
 Turning notifications on needs the browser itself, so it stays in the app.
+
+`list_my_push_devices` also lists phones with the app (`type` `phone_app`), and the other two work for them too.

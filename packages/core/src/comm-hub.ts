@@ -36,7 +36,7 @@ import { projectStatusLabel } from "./project-templates";
 import { libraryStorage, type FileStorage } from "./file-storage";
 import { checkLibraryDocument, sniffLibraryDocument } from "./library";
 import { sniffMedia } from "./media-import";
-import { pushIconsVia, pushPublicKey, sendPush, type PushSubscriptionKeys } from "./push";
+import { deliverPushes, pushEnabled, pushIconsVia, type PushTarget, type PushTransports } from "./push";
 import { r2Client, r2Config, r2PublicUrl, r2UploadHeaders, type R2Kind } from "./r2";
 
 /** The database's own checks (42501 not allowed, 22023 bad input, 23505 a name that's taken) as messages people see. */
@@ -518,7 +518,7 @@ export async function getCommAttachment(tx: UserTx, attachmentId: string) {
 
 // ── Push (withService: right after a post, and the every-minute tick as the fallback) ────────────────────────────────
 
-type DueCommPush = { user_id: string; title: string; body: string; link: string | null; tag: string | null; topic_id: string | null; subs: PushSubscriptionKeys[] | null };
+type DueCommPush = { kind: string; user_id: string; title: string; body: string; link: string | null; tag: string | null; topic_id: string | null; subs: PushTarget[] | null };
 type ServiceRun = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 /**
@@ -528,27 +528,14 @@ type ServiceRun = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
  */
 export const COMM_PUSH_OPTIONS = { ttl: 86_400, urgency: "high" } as const;
 
-async function deliverCommPush(run: ServiceRun, due: DueCommPush[], opts: { fetch?: typeof fetch; deadline?: number }): Promise<number> {
-  let sent = 0;
-  const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+async function deliverCommPush(run: ServiceRun, due: DueCommPush[], opts: PushTransports & { deadline?: number }): Promise<number> {
   const iconOf = due.length ? await pushIconsVia(run, due.map((d) => d.link)) : () => null;
-  for (const d of due) {
-    if (opts.deadline && Date.now() > opts.deadline) break;
-    for (const s of d.subs ?? []) {
-      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag, topic: d.topic_id, icon: iconOf(d.link) }, { fetch: opts.fetch, ...COMM_PUSH_OPTIONS }).catch((error) => {
-        console.error("chat push failed", error instanceof Error ? error.message : "error");
-        return { ok: false, gone: false, status: 0 };
-      });
-      if (r.ok) sent++;
-      outcomes.push({ endpoint: s.endpoint, ok: r.ok, gone: r.gone });
-    }
-  }
-  if (outcomes.length) {
-    await run(async (tx) => {
-      for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
-    });
-  }
-  return sent;
+  const jobs = due.map((d) => ({
+    subs: d.subs,
+    message: { title: d.title, body: d.body, link: d.link, tag: d.tag, topic: d.topic_id, icon: iconOf(d.link), category: d.kind === "announcement" ? ("announcement" as const) : ("message" as const) },
+    ...COMM_PUSH_OPTIONS,
+  }));
+  return (await deliverPushes(run, jobs, opts)).sent;
 }
 
 /**
@@ -556,8 +543,8 @@ async function deliverCommPush(run: ServiceRun, due: DueCommPush[], opts: { fetc
  * only after the person's own post went through, e.g. in after() once the response is on its way. Never throws (push
  * is a bonus): anything it doesn't send, the tick's runCommPush still does, and a message is only ever sent once.
  */
-export async function sendCommMessagePush(run: ServiceRun, messageId: string, opts: { fetch?: typeof fetch } = {}): Promise<{ notifications: number; sent: number }> {
-  if (!pushPublicKey()) return { notifications: 0, sent: 0 };
+export async function sendCommMessagePush(run: ServiceRun, messageId: string, opts: PushTransports = {}): Promise<{ notifications: number; sent: number }> {
+  if (!pushEnabled()) return { notifications: 0, sent: 0 };
   try {
     const due = [...(await run((tx) => tx.execute<DueCommPush>(sql`select * from app.comm_push_claim(${messageId}::uuid)`)))];
     return { notifications: due.length, sent: await deliverCommPush(run, due, opts) };
@@ -568,8 +555,8 @@ export async function sendCommMessagePush(run: ServiceRun, messageId: string, op
 }
 
 /** The every-minute tick's fallback: new messages nothing has sent yet (app.comm_push_due). Does nothing when push isn't set up. */
-export async function runCommPush(run: ServiceRun, opts: { fetch?: typeof fetch; limit?: number; deadline?: number } = {}): Promise<{ notifications: number; sent: number }> {
-  if (!pushPublicKey()) return { notifications: 0, sent: 0 };
+export async function runCommPush(run: ServiceRun, opts: PushTransports & { limit?: number; deadline?: number } = {}): Promise<{ notifications: number; sent: number }> {
+  if (!pushEnabled()) return { notifications: 0, sent: 0 };
   const due = [...(await run((tx) => tx.execute<DueCommPush>(sql`select * from app.comm_push_due(${opts.limit ?? 100}::int)`)))];
   return { notifications: due.length, sent: await deliverCommPush(run, due, opts) };
 }

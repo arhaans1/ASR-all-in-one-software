@@ -248,6 +248,11 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   account (admin `generate_link` type `magiclink` with `SUPABASE_SECRET_KEY`; nothing is sent) and verifies it at once
   with the person's own server client (`verifyOtp`), which sets the session cookies. People with two-step sign-in then
   go to `/auth/mfa`, as after a password. Without `SUPABASE_SECRET_KEY` the code tabs say to sign in with a password.
+- App reviewers (Apple, Google Play) can't read our inbox: with both `APP_REVIEW_DEMO_EMAIL` and a 6-digit
+  `APP_REVIEW_DEMO_OTP` set, that one email's sign-in code is always that code and no email is sent, under the same limits,
+  expiry and single use. `app.app_review_account_ok` refuses it for platform staff and anyone on an agency's team, so it
+  only ever opens a client account's login. Off when either is unset (docs/MOBILE-APP.md "The reviewers' demo account").
+- In the ASR CRM phone app `/login` has no Google button, sign-in links or open signup (docs/MOBILE-APP.md "Signing in").
 - The member portal has its own sign-in codes for members, apart from these (docs/COURSES.md "Signing in").
 - Code: `packages/core/src/login-otp.ts`, `apps/web/src/lib/login-codes.ts`, `apps/web/src/app/login/code-actions.ts`
   and `code-sign-in.tsx`, `apps/web/src/app/account/security/login-phone.tsx`.
@@ -603,6 +608,7 @@ Rough figures — check current pricing before signing up.
 | Folder | What it is | Status |
 | --- | --- | --- |
 | `apps/web` | Dashboard for agencies, staff and clients (Next.js) | Phase 1 started |
+| `apps/mobile` | The ASR CRM phone app for iPhone and Android: a Capacitor shell around the web app with native push (docs/MOBILE-APP.md) | Phase 1 |
 | `apps/sites` | Published funnels/sites/booking pages, routed by custom domain | Phase 2 |
 | `apps/wa-worker` | Always-on WhatsApp (QR) sessions (Go, whatsmeow), Docker; see `apps/wa-worker/README.md` | Built |
 | `apps/worker` | The social planner's publisher, next to the WhatsApp worker; see `apps/worker/README.md` | Built |
