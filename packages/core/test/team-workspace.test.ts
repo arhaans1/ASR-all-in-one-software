@@ -152,5 +152,13 @@ describe("team chat and quick notes", () => {
     await as(priya, (tx) => saveTeamNote(tx, priya, subAccountId, noteId, { title: "Logins", content: "Meta BM: ask Dr Mehta for partner access" }));
     expect((await as(ravi, (tx) => listTeamNotes(tx, subAccountId)))[0]).toMatchObject({ title: "Logins", updatedBy: "priya" });
     expect(await as(client, (tx) => listTeamNotes(tx, subAccountId))).toEqual([]);
+
+    // The editor saves by itself: a version a colleague saved in between is kept and comes back instead.
+    const opened = (await as(ravi, (tx) => listTeamNotes(tx, subAccountId)))[0]!.updatedAt;
+    const mine = await as(ravi, (tx) => saveTeamNote(tx, ravi, subAccountId, noteId, { title: "Logins", content: "v2" }, opened.toISOString()));
+    expect(mine).toMatchObject({ saved: true });
+    expect(await as(priya, (tx) => saveTeamNote(tx, priya, subAccountId, noteId, { title: "Logins", content: "v3" }, opened))).toMatchObject({ saved: false, current: { content: "v2", updatedBy: "ravi" } });
+    expect((await as(priya, (tx) => listTeamNotes(tx, subAccountId)))[0]).toMatchObject({ content: "v2" });
+    await expect(as(client, (tx) => saveTeamNote(tx, client, subAccountId, noteId, { title: "x", content: "x" }, opened))).rejects.toThrow("isn't here");
   });
 });

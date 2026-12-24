@@ -107,7 +107,8 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await ctx.close();
 
   // The team changes the status from the overview.
-  await page.getByLabel("Project status").selectOption("ready_to_launch");
+  await page.getByRole("button", { name: /^Project status/ }).click();
+  await page.getByRole("menuitem", { name: "Ready to launch" }).click();
   await expect(page.getByText("Status: Ready to launch")).toBeVisible();
   await expect.poll(async () => (await db<{ status: string }[]>`select status from projects where id = ${project!.id}`)[0]!.status).toBe("ready_to_launch");
 });

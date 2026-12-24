@@ -24,6 +24,13 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await add("Send us your logo", "client");
   await add("Share your testimonials", "client");
 
+  // A private note beside the tasks (the client must never get it).
+  const notes = page.locator("[data-team-notes]");
+  await notes.getByRole("button", { name: "New note" }).click();
+  await notes.getByLabel("Note", { exact: true }).click();
+  await page.keyboard.type("Secret for the team");
+  await expect(notes.locator('[data-note-status="saved"]')).toBeVisible();
+
   // The team's Dashboard shows what's with the client.
   await page.goto(`/s/${subAccountId}/dashboard`);
   await expect(page.getByTestId("project-pulse").getByText("2 waiting on the client")).toBeVisible();
@@ -54,6 +61,12 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await expect(client.getByRole("heading", { name: /^Funnel build/ })).toBeVisible();
   await expect(client.getByText("2 waiting on you")).toBeVisible();
   const steps = client.locator("#steps");
+  // The Road to launch, written to the client; the status is to read, and nothing of the team's notes is on the page.
+  await expect(client.getByRole("region", { name: "Road to launch" }).locator("[data-road-waiting]")).toHaveText("Waiting on you: Send us your logo +1 more");
+  await expect(client.locator("[data-project-status]")).toHaveText("Onboarding");
+  await expect(client.getByRole("button", { name: /^Project status/ })).toHaveCount(0);
+  await expect(client.locator("[data-team-notes]")).toHaveCount(0);
+  expect(await client.content()).not.toMatch(/Team notes|Secret for the team/);
   await expect(steps.getByText("Write the sales page")).toHaveCount(0); // the team's tasks aren't the client's steps
   await expect(client.getByLabel("Done: Write the sales page")).toBeDisabled(); // the board is read-only for the client
 

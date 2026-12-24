@@ -114,24 +114,37 @@ Open a client. Next to its name:
   client sees (**Drive folder**, **Assets folder**, **Start Here video**, **Onboarding worksheet**), then click
   **Create project**. You land on its **Projects & Tasks**.
 
-**Projects & Tasks** shows the project: its stage, the **Project status** menu, progress, manager, next due date, the
-next team steps, what's waiting on the client, and the task board, where you can tick tasks, add and rename phases and
-tasks, and assign people. When the client has several projects, pick one at the top. **Open full project** opens it
-inside the client account.
+**Projects & Tasks** shows the project:
+
+- **Status**, next to the client's name: click it and pick another. It saves at once.
+- **Road to launch**: the stage the project is at, when the ads are expected to go live, what it's waiting for, how much
+  is done, and every step with its date. Dates marked **~** are estimates.
+- **Tasks**: tick them, add tasks and phases, assign people, and filter by **Team** or **Client**. A web address in a
+  task's name can be clicked.
+- **Team notes** beside the tasks (see below).
+
+When the client has several projects, pick one at the top. **Open full project** opens it inside the client account.
 
 **Tickets** (the tab after **Calls**) lists the client's tickets made from chat messages: number, title, assignee,
 board, priority and status. Change the status there, or click **View chat message** to jump to the message.
 
-### Quick notes about a client
+### Team notes about a client
 
-Open a client's chat, then **⋯** > **Team notes**. Notes are for things the team should remember about a client:
-logins, preferences, links. Only your agency's team sees them.
+Open a client, then **Projects & Tasks**: **Team notes** is beside the tasks. On a phone, tap **Team notes** at the top.
+Notes are for things the team should remember about a client: logins, preferences, links. Only your agency's team sees
+them, never the client.
 
-1. Click **New note**.
-2. Type a title and the note (up to 50,000 characters).
+1. Click **+ New** for another note. Each note is a tab.
+2. Click the title or the text and type (up to 50,000 characters). There's no Edit or Save button: it saves a second after
+   you stop typing ("Saving…", then "Saved").
 
-Notes save on their own a second after you stop typing ("Saving…", then "Saved"). To delete one, click the bin icon and
-confirm: your team can't get it back. **Earlier team chat** shows the team's old per-client chat.
+- **Links**: type or paste a web address and it becomes a link that opens in a new tab. Point at a link to edit or remove
+  it. To put a link on words, select them and click the link icon (or press **Ctrl+K**).
+- **Bold, headings and lists**: select text for the small toolbar, or start a line with `- `, `1. ` or `# `.
+- **Two people in one note**: if a colleague saved while you were typing, you choose **Keep mine** or **Use theirs**.
+- **Rename or delete**: **⋯** at the top of the notes. A deleted note can't be brought back.
+
+**Earlier team chat** at the bottom shows the team's old per-client chat.
 
 ## How it connects
 

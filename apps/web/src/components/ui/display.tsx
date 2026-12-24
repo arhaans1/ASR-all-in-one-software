@@ -78,14 +78,15 @@ export function Badge({ children, tone = "neutral", className }: { children: Rea
 const AVATAR_COLORS = ["#4f46e5", "#0891b2", "#059669", "#d97706", "#db2777", "#7c3aed", "#2563eb", "#dc2626"];
 
 export function initials(name: string) {
-  const parts = name.trim().split(/[\s@._-]+/).filter(Boolean);
+  // Words only: "Ayaana — CAM Launch" is AC, not "A—".
+  const parts = name.trim().split(/[\s@._\-–—·|&/()]+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? (parts[1]?.[0] ?? "") : "")).toUpperCase();
 }
 
 /** Initials avatar with a stable colour per name. */
-export function Avatar({ name, size = "md", src }: { name: string; size?: "sm" | "md" | "lg" | "xl"; src?: string | null }) {
+export function Avatar({ name, size = "md", src }: { name: string; size?: "xs" | "sm" | "md" | "lg" | "xl"; src?: string | null }) {
   const color = AVATAR_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  const dims = { sm: "size-6 text-[10px]", md: "size-8 text-xs", lg: "size-10 text-sm", xl: "size-16 text-xl" }[size];
+  const dims = { xs: "size-5 text-[9px]", sm: "size-6 text-[10px]", md: "size-8 text-xs", lg: "size-10 text-sm", xl: "size-16 text-xl" }[size];
   if (src) return <img src={src} alt="" className={cn("shrink-0 rounded-full object-cover", dims)} />;
   return (
     <span className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", dims)} style={{ background: color }}>

@@ -803,8 +803,8 @@ function CallClientButton({ subAccountId }: { subAccountId: string }) {
 
 const STATUS_DOT: Record<CallStatus, string> = { online: "bg-success", busy: "bg-warning", offline: "bg-subtle" };
 
-/** Your own Online / Busy / Offline for client calls. */
-export function CallStatusPicker({ agencyId, initial }: { agencyId: string; initial: CallStatus }) {
+/** Your own Online / Busy / Offline for client calls. `hours` ("10 AM–7 PM") spells it out: "Calls on · 10 AM–7 PM". */
+export function CallStatusPicker({ agencyId, initial, hours }: { agencyId: string; initial: CallStatus; hours?: string }) {
   const [status, setStatus] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const pick = async (s: CallStatus) => {
@@ -822,7 +822,7 @@ export function CallStatusPicker({ agencyId, initial }: { agencyId: string; init
         <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Calls: ${CALL_STATE_LABELS[status]}`} title={error ?? "Your status for client calls"} data-call-status={status}>
           <span className={cn("size-2 rounded-full", STATUS_DOT[status])} aria-hidden />
           <Phone className="size-3.5" />
-          <span className="hidden sm:inline">{CALL_STATE_LABELS[status]}</span>
+          <span className="hidden sm:inline">{hours ? (status === "online" ? `Calls on · ${hours}` : `Calls: ${CALL_STATE_LABELS[status]}`) : CALL_STATE_LABELS[status]}</span>
         </button>
       }
     >

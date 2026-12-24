@@ -24,6 +24,10 @@ test("projects: an empty board, a phase with a team task and a client task; tick
   await add("Send us your logo", "client");
 
   const stands = page.locator("main"); // "Where it stands": Progress, Waiting on client, Team to-dos
+  // The Road to launch says the same, with what the client owes (a board with one phase has no milestones).
+  const road = page.getByRole("region", { name: "Road to launch" });
+  await expect(road.locator("[data-road-waiting]")).toHaveText("Waiting on client: Send us your logo");
+  await expect(road.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
   await expect(stands.getByText("0% · 0/2")).toBeVisible();
   await expect(stands.locator("p").filter({ hasText: /^Waiting on client\s*1$/ })).toBeVisible();
   await expect(stands.getByRole("listitem").filter({ hasText: /^Send us your logo$/ })).toBeVisible(); // the client can do it now
@@ -39,8 +43,17 @@ test("projects: an empty board, a phase with a team task and a client task; tick
     { name: "Write the home page copy", owner: "team", done: true },
   ]);
 
+  // "+ New task" with a link in its name: the link opens in a new tab, the rest is text.
+  await page.locator("[data-project-board]").getByRole("button", { name: "New task" }).click();
+  const make = page.getByRole("dialog", { name: "New task" });
+  await make.getByLabel("Task").fill("Review the [sales page draft](https://docs.example.com/d/1)");
+  await make.getByRole("button", { name: "Add task" }).click();
+  const link = page.locator("[data-task-row]").getByRole("link", { name: "sales page draft" });
+  await expect(link).toHaveAttribute("href", "https://docs.example.com/d/1");
+  await expect(link).toHaveAttribute("target", "_blank");
+
   // The client filter shows only theirs.
-  await page.getByRole("tab", { name: /client/i }).click();
+  await page.getByRole("tab", { name: /^Client/ }).click();
   await expect(page.getByLabel("Done: Send us your logo")).toBeVisible();
   await expect(page.getByLabel("Done: Write the home page copy")).toHaveCount(0);
 });

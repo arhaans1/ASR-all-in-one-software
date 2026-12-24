@@ -270,9 +270,13 @@ export type ScheduledPhase = { id: string; start: Date; end: Date; estimated: bo
  * until then, where the onboarding phases end). An estimate that has already passed moves on from today.
  */
 export function projectSchedule(summary: ProjectSummary, createdAt: Date | string, now: Date = new Date()): ScheduledPhase[] {
+  return calendar(summary, createdAt, now).phases;
+}
+
+function calendar(summary: ProjectSummary, createdAt: Date | string, now: Date): { phases: ScheduledPhase[]; workStart: Date | null } {
   let cursor = new Date(createdAt);
   let workStart: Date | null = summary.onboardingCompletedAt ? new Date(summary.onboardingCompletedAt) : null;
-  return summary.phases.map((p) => {
+  const phases = summary.phases.map((p) => {
     const onboarding = p.tasks.some((t) => t.isOnboarding);
     const plan = plannedDays(p.tasks);
     if (!onboarding) workStart ??= cursor;
@@ -285,4 +289,38 @@ export function projectSchedule(summary: ProjectSummary, createdAt: Date | strin
     cursor = planned ? (end > cursor ? end : cursor) : end;
     return { id: p.id, start, end, estimated: !known };
   });
+  return { phases, workStart };
+}
+
+/** A task's date on the board: when it was done, else when it's due (`estimate`: shown with a ~). */
+export type TaskDate = { date: string; kind: "done" | "due" | "estimate"; overdue: boolean };
+
+/**
+ * Every task's date (docs/PROJECTS.md "Dashboard tabs"): the day it was ticked; its planned days (the template's start and
+ * length, counted from when work starts), an estimate; else its phase's date on the project's calendar, so the board,
+ * the Timeline and the Road to launch agree. A planned day that has passed moves on to the phase's own.
+ */
+export function taskDates(summary: ProjectSummary, createdAt: Date | string, now: Date = new Date()): Map<string, TaskDate> {
+  const { phases, workStart } = calendar(summary, createdAt, now);
+  const byPhase = new Map(phases.map((p) => [p.id, p]));
+  const out = new Map<string, TaskDate>();
+  for (const p of summary.phases) {
+    const at = byPhase.get(p.id)!;
+    for (const t of p.tasks) {
+      if (t.done) {
+        const done = iso(t.completedAt);
+        if (done) out.set(t.id, { date: done, kind: "done", overdue: false });
+        continue;
+      }
+      const planned = !t.isOnboarding && workStart && (t.startDays != null || t.durationDays != null) ? addBusinessDays(workStart, (t.startDays ?? 0) + (t.durationDays ?? 1)) : null;
+      if (planned && indiaDay(planned) >= indiaDay(now)) out.set(t.id, { date: planned, kind: "estimate", overdue: false });
+      else out.set(t.id, { date: at.end.toISOString(), kind: at.estimated ? "estimate" : "due", overdue: p.overdue });
+    }
+  }
+  return out;
+}
+
+/** "Dec 29": the short dates on the road and the board (India calendar). `weekday`: "Fri, Jan 8". */
+export function shortProjectDate(d: string | Date, weekday = false): string {
+  return new Date(d).toLocaleDateString("en-US", { ...(weekday ? { weekday: "short" } : {}), month: "short", day: "numeric", timeZone: "Asia/Kolkata" });
 }

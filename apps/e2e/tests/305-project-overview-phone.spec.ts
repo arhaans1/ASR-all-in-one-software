@@ -4,8 +4,8 @@ import { newWorkspace } from "./helpers";
 /**
  * Project overview on a phone (reported 21 Dec 2026 at ~390 px): in List view each task row put the checkbox, title,
  * "Unassigned" menu, Team / Client pill, edit button and the up / down arrows on one line, so the menu covered the task
- * names and the down arrow ran past the card. Now a narrow list gives the task its own line and the controls a second
- * one; a computer keeps one row. SHOTS=<dir> saves a screenshot at each width.
+ * names and the down arrow ran past the card. Now a row has the name (it wraps), one badge that is the "Assign to" menu
+ * and a ⋯ for the rest, on a phone and a computer alike. SHOTS=<dir> saves a screenshot at each width.
  */
 async function phoneAs(browser: Browser, email: string, width: number) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true });
@@ -25,7 +25,7 @@ async function fitsScreen(page: Page, what: string) {
 
 const TEAM_TASKS = ["Welcome call with the client", "Market research", "Audience and customer research", "Competitor research"];
 
-test("project overview: task rows stack on a phone (no menu over the names, nothing past the card) and stay one row on a computer", async ({ page, browser }) => {
+test("project overview: task rows fit a phone (no menu over the names, nothing past the card) and a computer", async ({ page, browser }) => {
   test.setTimeout(180_000);
   const { email, subAccountId } = await newWorkspace(page, "PhoneProject");
   await page.goto(`/s/${subAccountId}/dashboard/project`);
@@ -70,24 +70,43 @@ test("project overview: task rows stack on a phone (no menu over the names, noth
       const r = (await row.boundingBox())!;
       const title = (await row.getByText(name, { exact: true }).boundingBox())!;
       const menu = (await phone.getByLabel(`Assign: ${name}`).boundingBox())!;
-      const down = (await row.getByRole("button", { name: "Move task down" }).boundingBox())!;
-      // The title keeps the row's width, and the menu sits under it instead of on top of it.
+      const more = (await row.getByRole("button", { name: `Task options: ${name}` }).boundingBox())!;
+      // The name has room, and the badge sits beside it instead of on top of it.
       expect(title.width, `${name}: the title has room at ${width}px`).toBeGreaterThan(width * 0.25);
-      expect(menu.y, `${name}: the menu is below the title at ${width}px`).toBeGreaterThanOrEqual(title.y + title.height - 1);
-      expect(menu.width, `${name}: the menu is wide enough to read at ${width}px`).toBeGreaterThanOrEqual(110);
-      // Every control stays inside the row (and so inside the card), the down arrow included.
-      expect(down.x + down.width, `${name}: the down arrow is inside the row at ${width}px`).toBeLessThanOrEqual(r.x + r.width + 0.5);
-      expect(down.x, `${name}: the down arrow is on screen at ${width}px`).toBeGreaterThanOrEqual(0);
-      // …and on the same line as the menu (a second line for the controls, not a third).
-      expect(Math.abs(down.y + down.height / 2 - (menu.y + menu.height / 2)), `${name}: the controls share one line at ${width}px`).toBeLessThan(menu.height / 2);
+      expect(menu.x, `${name}: the badge is beside the title at ${width}px`).toBeGreaterThanOrEqual(title.x + title.width - 1);
+      // Every control stays inside the row (and so inside the card).
+      expect(more.x + more.width, `${name}: the ⋯ is inside the row at ${width}px`).toBeLessThanOrEqual(r.x + r.width + 0.5);
+      expect(more.x, `${name}: the ⋯ doesn't cover the badge at ${width}px`).toBeGreaterThanOrEqual(menu.x + menu.width - 0.5);
     }
-    // The phase header's buttons and the "Add a task…" row fit too.
+    // The phase header's button and the "Add a task…" row fit too.
     const card = (await phone.locator("[data-project-board]").boundingBox())!;
-    const phaseDown = (await phone.getByRole("button", { name: "Move phase down" }).first().boundingBox())!;
-    expect(phaseDown.x + phaseDown.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+    const phaseMore = (await phone.getByRole("button", { name: /^Phase options/ }).first().boundingBox())!;
+    expect(phaseMore.x + phaseMore.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+    await phone.getByLabel("New task").first().fill("One more");
     const addButton = (await phone.getByRole("button", { name: "Add", exact: true }).first().boundingBox())!;
     expect(addButton.x + addButton.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+    await phone.getByLabel("New task").first().fill("");
     expect((await phone.getByLabel("New task").first().boundingBox())!.width).toBeGreaterThan(width * 0.5);
+
+    // Team notes: a screen of their own, with every part of the header on its own (the old one collided).
+    await phone.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Team notes/ }).click();
+    const notes = phone.locator("[data-team-notes]");
+    await expect(notes).toBeVisible();
+    if (!(await notes.getByRole("tab").count())) await notes.getByRole("button", { name: "New note" }).click();
+    await expect(notes.getByLabel("Note title")).toBeVisible();
+    const n = (await notes.boundingBox())!;
+    expect(Math.round(n.x)).toBe(0);
+    expect(Math.round(n.width)).toBe(width);
+    expect(n.height).toBeGreaterThan(780);
+    const parts = [];
+    for (const el of [notes.getByRole("heading", { name: "Team notes" }), notes.getByRole("tablist"), notes.getByLabel("Note title"), notes.locator("[data-note-status]"), notes.locator("[data-note-scroll]"), notes.locator("footer")]) parts.push((await el.boundingBox())!);
+    for (const [i, b] of parts.slice(1).entries()) expect(b.y, `part ${i + 1} is under the one before it at ${width}px`).toBeGreaterThanOrEqual(parts[i]!.y + parts[i]!.height - 0.5);
+    await fitsScreen(phone, `Team notes at ${width}px`);
+    if (process.env.SHOTS) await phone.screenshot({ path: `${process.env.SHOTS}/${width}-project-notes.png` });
+    // The phone's Back button closes them.
+    await phone.goBack();
+    await expect(notes).toBeHidden();
+    await expect(phone.locator("[data-project-board]")).toBeVisible();
 
     // Board and Timeline fit the screen too (the timeline scrolls inside its own card).
     await phone.goto(`${projectUrl}&view=board`);

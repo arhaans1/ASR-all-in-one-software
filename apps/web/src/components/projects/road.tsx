@@ -1,77 +1,107 @@
-import type { Journey, Milestone } from "@asr/core/project-journey";
-import { Check, Flag, Rocket } from "lucide-react";
+import { roadHeadline, type Journey, type RoadAudience } from "@asr/core/project-journey";
+import { shortProjectDate, type ProjectSummary } from "@asr/core/project-progress";
+import { Rocket } from "lucide-react";
 import { cn } from "@/components/ui/cn";
+import { RoadSteps } from "./road-steps";
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "");
-
-function dateLine(m: Milestone) {
-  if (!m.date) return "";
-  if (m.dateKind === "done") return fmt(m.date);
-  if (m.dateKind === "due") return `${m.overdue ? "Was due" : "Due"} ${fmt(m.date)}`;
-  return `~${fmt(m.date)}`;
-}
-
-function Dot({ m }: { m: Milestone }) {
+/**
+ * The Road to launch (docs/PROJECTS.md "Dashboard tabs"), across the top of Projects & Tasks, the full project page and
+ * the client's Project overview: where the project is, when the ads go live, what it waits for, how much is done, and
+ * every milestone with its date. The team's copy is about the client; the client's is to them. No team-only data here.
+ */
+export function RoadCard({ journey, summary, audience, eyebrow, now = new Date(), className }: { journey: Journey | null; summary: ProjectSummary; audience: RoadAudience; eyebrow: string; now?: Date; className?: string }) {
+  if (!summary.total) return null;
+  const head = roadHeadline(journey, summary, audience);
+  const team = audience === "team";
+  const date = head.goLive ? `${head.goLive.estimate ? "~" : ""}${shortProjectDate(head.goLive.date)}` : null;
+  const estimates = journey?.milestones.some((m) => m.date && m.dateKind === "estimate");
   return (
-    <span
-      className={cn(
-        "relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border-2 bg-surface [&_svg]:size-3.5",
-        m.status === "done" && "border-brand bg-brand text-on-brand",
-        m.status === "current" && "border-brand text-brand ring-4 ring-brand/15",
-        m.status === "upcoming" && "border-line text-muted",
-      )}
-    >
-      {m.status === "done" ? <Check /> : m.kind === "launch" ? <Rocket /> : m.kind === "approval" ? <Flag /> : <span className="size-1.5 rounded-full bg-current" />}
-    </span>
+    <section aria-label="Road to launch" data-road className={cn("relative @container overflow-hidden rounded-2xl border border-line bg-surface shadow-xs", className)}>
+      <div aria-hidden className="pointer-events-none absolute top-0 right-0 h-32 w-64 opacity-70 [background-image:radial-gradient(circle,var(--line-strong)_1px,transparent_1.2px)] [background-size:16px_16px] [mask-image:linear-gradient(to_bottom_left,black,transparent_65%)]" />
+      <div aria-hidden className="pointer-events-none absolute right-6 -bottom-20 h-56 w-64 rounded-full bg-success/10 blur-3xl" />
+
+      <div className="relative flex flex-col gap-3 px-4 pt-4 @2xl:flex-row @2xl:items-start @2xl:justify-between @2xl:px-6">
+        <div className="min-w-0">
+          <p className="truncate text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
+            <span className="@2xl:hidden">Road to launch</span>
+            <span className="hidden @2xl:inline">{eyebrow}</span>
+          </p>
+          <h3 className="mt-1 text-base leading-snug font-bold tracking-[0.05em] break-words text-success-strong uppercase @2xl:text-lg" data-road-title>
+            {head.title}
+          </h3>
+          {date || head.waitingOn ? (
+            <p className="mt-1 text-sm text-muted">
+              {date ? <span className="text-ink/80">{head.goLive!.launch ? "Expected go-live" : "Expected finish"} {date}</span> : null}
+              {date && head.waitingOn ? <span aria-hidden className="mx-1.5 text-warning">·</span> : null}
+              {head.waitingOn ? (
+                <span className="font-medium text-warning-strong" data-road-waiting>
+                  {team ? "Waiting on client" : "Waiting on you"}: {head.waitingOn.name}
+                  {head.waitingOn.more ? ` +${head.waitingOn.more} more` : ""}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-stretch gap-2">
+          {head.goLive?.launch ? (
+            <div className="hidden items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-success-strong @2xl:flex">
+              <Rocket className="size-4" aria-hidden />
+              <p className="leading-tight">
+                <span className="block text-[10px] font-semibold tracking-wider uppercase">Ads go live</span>
+                <span className="block text-sm font-bold">{head.goLive.estimate ? "~" : ""}{shortProjectDate(head.goLive.date, true)}</span>
+              </p>
+            </div>
+          ) : null}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line bg-surface-muted/60 px-3 py-1.5">
+            <ProgressRing percent={summary.percent} />
+            <dl className="flex gap-4 text-center">
+              <Stat label="Done" value={summary.done} className="text-success-strong" />
+              <Stat label="With us" value={summary.teamPending.length} className="text-ink" />
+              <Stat label={team ? "With client" : "Needs you"} value={summary.clientPending.length} className={summary.clientPending.length ? "text-warning-strong" : "text-ink"} />
+            </dl>
+            {head.goLive?.launch ? (
+              <p className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-success-strong @2xl:hidden">
+                <Rocket className="size-3.5" aria-hidden /> Ads go live {date}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {journey ? <RoadSteps milestones={journey.milestones} audience={audience} today={shortProjectDate(now)} /> : <div className="h-4" />}
+
+      {estimates ? (
+        <p className="relative border-t border-line bg-surface-muted/40 px-4 py-2 text-xs leading-relaxed text-muted @2xl:px-6">
+          {team
+            ? "Dates marked ~ are estimates from each phase’s due rule. They move as the client finishes onboarding and gives approvals."
+            : "Dates marked ~ are estimates. They move with you: finishing onboarding and giving approvals sooner brings your launch closer."}
+        </p>
+      ) : null}
+    </section>
   );
 }
 
-/**
- * The road to launch: a line of milestones that fills in as they are done. "You're here" marks
- * the current one. Horizontal on wide screens, a vertical list on phones (always vertical in a narrow column).
- */
-export function RoadToLaunch({ journey, audience, vertical = false }: { journey: Journey; audience: "team" | "client"; vertical?: boolean }) {
-  const done = journey.milestones.filter((m) => m.status === "done").length;
-  const fill = journey.milestones.length > 1 ? (Math.max(0, done - (journey.current ? 0 : 1)) / (journey.milestones.length - 1)) * 100 : 0;
-  const waitLabel = audience === "client" ? "Waiting on you" : "Waiting on client";
-  const tag = (m: Milestone) => (audience === "team" && m.kind === "approval" ? "Client approval" : m.tag);
-
+function Stat({ label, value, className }: { label: string; value: number; className: string }) {
   return (
-    <div>
-      {/* Wide screens */}
-      <ol className={cn("relative hidden grid-flow-col", !vertical && "md:grid")} style={{ gridTemplateColumns: `repeat(${journey.milestones.length}, minmax(0, 1fr))` }}>
-        <span aria-hidden className="absolute top-3.5 right-[calc(50%/var(--n))] left-[calc(50%/var(--n))] h-0.5 bg-line" style={{ ["--n" as string]: journey.milestones.length }} />
-        <span aria-hidden className="absolute top-3.5 left-[calc(50%/var(--n))] h-0.5 bg-brand transition-all" style={{ ["--n" as string]: journey.milestones.length, width: `calc((100% - 100%/var(--n)) * ${fill / 100})` }} />
-        {journey.milestones.map((m) => (
-          <li key={m.id} className="flex min-w-0 flex-col items-center px-1 text-center">
-            <Dot m={m} />
-            <span className="mt-2 text-[11px] font-semibold tracking-wide text-muted uppercase">{tag(m)}</span>
-            <span className={cn("mt-0.5 line-clamp-2 text-sm font-medium", m.status === "upcoming" ? "text-muted" : "text-ink")}>{m.title}</span>
-            <span className={cn("mt-0.5 text-xs", m.overdue ? "font-medium text-danger" : "text-muted")}>{dateLine(m)}</span>
-            {m.status === "current" ? (
-              <span className="mt-1.5 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">{m.waitingOnClient ? waitLabel : "You're here"}</span>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-
-      {/* Phones */}
-      <ol className={cn("space-y-0", !vertical && "md:hidden")}>
-        {journey.milestones.map((m, i) => (
-          <li key={m.id} className="relative flex gap-3 pb-4 last:pb-0">
-            {i < journey.milestones.length - 1 ? <span aria-hidden className={cn("absolute top-7 bottom-0 left-3.5 w-0.5 -translate-x-1/2", m.status === "done" ? "bg-brand" : "bg-line")} /> : null}
-            <Dot m={m} />
-            <div className="min-w-0 pt-0.5">
-              <p className="text-[11px] font-semibold tracking-wide text-muted uppercase">{tag(m)}</p>
-              <p className={cn("text-sm font-medium", m.status === "upcoming" ? "text-muted" : "text-ink")}>{m.title}</p>
-              <p className={cn("text-xs", m.overdue ? "font-medium text-danger" : "text-muted")}>
-                {dateLine(m)}
-                {m.status === "current" ? <span className="ml-2 rounded-full bg-brand-soft px-2 py-0.5 font-medium text-brand">{m.waitingOnClient ? waitLabel : "You're here"}</span> : null}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ol>
+    <div className="flex flex-col-reverse">
+      <dt className="mt-0.5 text-[10px] font-medium tracking-wider whitespace-nowrap text-muted uppercase">{label}</dt>
+      <dd className={cn("text-base leading-none font-bold tabular-nums", className)}>{value}</dd>
     </div>
+  );
+}
+
+/** How much of the project is done, as a ring with the number in it. */
+export function ProgressRing({ percent, size = 42, stroke = 4 }: { percent: number; size?: number; stroke?: number }) {
+  const r = (size - stroke) / 2;
+  const around = 2 * Math.PI * r;
+  const p = Math.min(100, Math.max(0, percent));
+  return (
+    <span role="progressbar" aria-label="Project progress" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90" aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--success)" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={around} strokeDashoffset={around * (1 - p / 100)} className={cn("transition-[stroke-dashoffset] duration-500", !p && "opacity-0")} />
+      </svg>
+      <span className="absolute text-[11px] font-bold text-ink tabular-nums">{p}%</span>
+    </span>
   );
 }

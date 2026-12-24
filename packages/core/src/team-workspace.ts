@@ -283,14 +283,17 @@ export async function teamChatUnread(tx: UserTx, agencyId: string, userId: strin
 
 // ── Quick notes per client account ──────────────────────────────────────────────────────
 
+const noteAuthor = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = team_notes.updated_by)`;
+
 export async function listTeamNotes(tx: UserTx, subAccountId: string) {
   return tx
     .select({
       id: teamNotes.id,
       title: teamNotes.title,
       content: teamNotes.content,
+      createdAt: teamNotes.createdAt,
       updatedAt: teamNotes.updatedAt,
-      updatedBy: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = team_notes.updated_by)`,
+      updatedBy: noteAuthor,
     })
     .from(teamNotes)
     .where(eq(teamNotes.subAccountId, subAccountId))
@@ -308,14 +311,25 @@ export async function createTeamNote(tx: UserTx, scope: AgencyScope & { subAccou
 
 export const teamNoteInput = z.object({ title: z.string().trim().max(200).default(""), content: z.string().max(50_000).default("") });
 
-export async function saveTeamNote(tx: UserTx, userId: string, subAccountId: string, id: string, input: z.input<typeof teamNoteInput>) {
+/** What a save came back with: the note's new time, or the note as a colleague saved it since you opened it. */
+export type NoteSaved = { saved: true; updatedAt: Date; updatedBy: string | null } | { saved: false; current: { title: string; content: string; updatedAt: Date; updatedBy: string | null } };
+
+/**
+ * Saves a note. `base`: the time of the version it was written on (the notes editor saves by itself): when a colleague
+ * saved in between, nothing is written and their version comes back, so neither text is lost. Without it, it's saved.
+ */
+export async function saveTeamNote(tx: UserTx, userId: string, subAccountId: string, id: string, input: z.input<typeof teamNoteInput>, base?: string | Date | null): Promise<NoteSaved> {
   const d = teamNoteInput.parse(input);
+  const one = and(eq(teamNotes.subAccountId, subAccountId), eq(teamNotes.id, id));
   const rows = await tx
     .update(teamNotes)
     .set({ title: d.title || "Untitled note", content: d.content, updatedBy: userId })
-    .where(and(eq(teamNotes.subAccountId, subAccountId), eq(teamNotes.id, id)))
-    .returning({ id: teamNotes.id });
-  if (!rows.length) throw new UserFacingError("That note isn't here any more.");
+    .where(and(one, base ? sql`date_trunc('milliseconds', ${teamNotes.updatedAt}) = ${new Date(base).toISOString()}::timestamptz` : undefined))
+    .returning({ updatedAt: teamNotes.updatedAt, updatedBy: noteAuthor });
+  if (rows[0]) return { saved: true, ...rows[0] };
+  const current = base ? (await listTeamNotes(tx, subAccountId)).find((n) => n.id === id) : null;
+  if (!current) throw new UserFacingError("That note isn't here any more.");
+  return { saved: false, current };
 }
 
 export async function deleteTeamNote(tx: UserTx, subAccountId: string, id: string) {
