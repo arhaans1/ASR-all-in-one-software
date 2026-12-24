@@ -40,6 +40,7 @@ import { OPEN_EVENT } from "@/lib/native-bridge";
 import { callMicrophone, nativeCall, nativeCallInfo, nativeCalls, onNativeCall } from "@/lib/native-calls";
 import { useCallSound, useSpeaking } from "./call-audio";
 import { CallScreen, type ScreenPerson } from "./call-screen";
+import { useCallRecorder } from "./call-recorder";
 import { CallMesh, leaveRoomNow, type MeshPeer } from "./mesh";
 
 /**
@@ -1116,6 +1117,15 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
           (peers.find((x) => x.id === p.id)?.state ?? "connecting"),
       }))
     : null;
+  // The call's recording (docs/COMM-HUB.md "Call recordings"): client calls only, made on the agency's side.
+  const live = phase === "connected" || phase === "reconnecting";
+  const recording = useCallRecorder({
+    callId: call?.id ?? (room?.kind === "conference" ? room.callId : null),
+    state: call?.recording ?? room?.recording ?? null,
+    live,
+    streams: [voices.mine, voices.theirs, ...peers.map((p) => p.stream)],
+    onChange: () => (callId.current ? void refresh() : mesh.current?.poke()),
+  });
   const others = room?.people.filter((p) => p.id !== me && p.state === "joined").map((p) => p.name) ?? [];
   const [peerName, peerSubtitle] = (() => {
     if (room && room.kind !== "direct") {
@@ -1156,6 +1166,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
           }}
           onDecline={hangUp}
           onDeclineWithMessage={invite ? null : (text) => void declineWithMessage(text)}
+          recording={recording}
           kind={room?.kind ?? (invite?.kind === "conference" ? "conference" : null)}
           people={room && room.kind !== "direct" ? people : null}
           add={canAdd ? { load: loadInvitees, add: addPerson } : null}

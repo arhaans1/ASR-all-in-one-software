@@ -8978,6 +8978,25 @@ describe("calls with more people (call rooms, 1512)", () => {
   });
 });
 
+describe("client call recordings and transcripts (1513)", () => {
+  it("only the agency's team reads them; nothing is written directly", async () => {
+    const [r] = await t.admin.execute<{ id: string }>(sql`insert into comm_call_recordings (agency_id, sub_account_id, session, mime, status, parts, transcript_status)
+      values (${ids.agencyA}, ${ids.subA1}, gen_random_uuid(), 'audio/webm', 'ready', 1, 'ready') returning id`);
+    await t.admin.execute(sql`insert into comm_call_transcripts (recording_id, agency_id, sub_account_id, text, provider, model) values (${r!.id}, ${ids.agencyA}, ${ids.subA1}, 'Private words', 'xai', 'm')`);
+    await t.admin.execute(sql`insert into comm_call_recording_settings (agency_id, auto_record) values (${ids.agencyA}, false)`);
+    const count = (user: string, table: string) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table}`))).length);
+    for (const table of ["comm_call_recordings", "comm_call_transcripts", "comm_call_recording_settings"]) {
+      expect(await count(ids.ownerA, table)).toBe(1);
+      for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await count(user, table)).toBe(0);
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(`delete from public.${table}`))))).toBe("42501");
+    }
+    // A transcript can't be hung on another account's recording.
+    await t.admin.execute(sql`delete from comm_call_transcripts`);
+    expect(await pgError(t.admin.execute(sql`insert into comm_call_transcripts (recording_id, agency_id, sub_account_id, text, provider, model) values (${r!.id}, ${ids.agencyA}, ${ids.subA2}, 'x', 'xai', 'm')`))).toBe("23503");
+    await t.admin.execute(sql`delete from comm_call_recordings; delete from comm_call_recording_settings`);
+  });
+});
+
 describe("google ads", () => {
   beforeAll(async () => {
     await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);

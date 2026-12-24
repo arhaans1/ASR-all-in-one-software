@@ -6,6 +6,7 @@ import {
   funnelTypeName,
   getCommConversation,
   getClientHubRail,
+  getCallRecordingSettings,
   getCommThread,
   getProject,
   getSubAccountAccess,
@@ -16,6 +17,7 @@ import {
   listCommCards,
   listCallbacks,
   listCallLog,
+  listCallRecordings,
   listCallSettings,
   listCommGroups,
   listCommMessages,
@@ -31,6 +33,7 @@ import {
 import { ArrowLeft, ExternalLink, FolderKanban, MessagesSquare, NotebookPen, Webhook } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
+import { CallRecordings } from "@/components/comm-calls/call-recordings";
 import { HubCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
@@ -51,12 +54,12 @@ import { TeamChatThread, TeamNotes } from "./panels";
 export const metadata = { title: "Client Hub" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string; project?: string } & LibrarySearch;
+type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string; project?: string; rq?: string; before?: string } & LibrarySearch;
 
 /**
  * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
  * Library), its project (stage, "+ New project", Projects & Tasks), the agency's Internal Team, groups and DMs, on one
- * page. `?c=<client>&tab=chat|projects|library|calls|tickets&topic=&thread=` (`&project=<id>` picks one of several projects),
+ * page. `?c=<client>&tab=chat|projects|library|calls|tickets|recordings&topic=&thread=` (`&project=<id>` picks one of several projects),
  * `?team=internal|group:<id>|dm:<user>`, and the team's private notes on a client at `?notes=<client>` (the old
  * `?c=<client>&tab=notes` still opens them). The agency's team assigned to some clients only opens just those
  * (docs/COMM-HUB.md "Who sees which clients"). Everything is read as the signed-in person (RLS).
@@ -71,7 +74,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const team = !notesFor && !client ? (sp.team ?? null) : null;
   // A DM with one of this client's people (docs/COMM-HUB.md "Direct messages with clients"): `?c=<client>&dm=<person>`.
   const clientDm = client && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
-  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets") ? sp.tab : "chat";
+  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets" || sp.tab === "recordings") ? sp.tab : "chat";
 
   const rail = await asUser((tx) => getClientHubRail(tx, agencyId));
   // Which conversation is open (made on first open if it isn't there yet).
@@ -134,6 +137,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} pick={sp.project} me={ctx.userId} />
             : tab === "calls" ? <CallsTab client={client} me={ctx.userId} />
             : tab === "tickets" ? <TicketsTab agencyId={agencyId} client={client} />
+            : tab === "recordings" ? <RecordingsTab agencyId={agencyId} client={client} base={`${base}?c=${client}&tab=recordings`} search={sp.rq} before={sp.before} />
             : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
       </section>
@@ -237,6 +241,7 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
     { key: "library", label: "Library", href: `${base}?c=${client}&tab=library` },
     { key: "calls", label: "Calls", href: `${base}?c=${client}&tab=calls` },
     { key: "tickets", label: "Tickets", href: `${base}?c=${client}&tab=tickets` },
+    { key: "recordings", label: "Call Recordings", href: `${base}?c=${client}&tab=recordings` },
   ];
   return (
     <nav aria-label="Client" className="no-scrollbar flex gap-3 overflow-x-auto border-b border-line px-3 text-sm font-medium sm:gap-4 sm:px-4">
@@ -268,6 +273,35 @@ async function TicketsTab({ agencyId, client }: { agencyId: string; client: stri
     <div className="mx-auto max-w-5xl" data-comm-slot="tickets">
       <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets} people={people} chatHref={`/agency/${agencyId}/chat?c=${client}`} />
     </div>
+  );
+}
+
+/**
+ * The client's recorded calls with their transcripts (docs/COMM-HUB.md "Call recordings"), newest first; `rq` searches
+ * what was said, `before` shows older ones. The agency's team on this client only (RLS).
+ */
+async function RecordingsTab({ agencyId, client, base, search, before }: { agencyId: string; client: string; base: string; search?: string; before?: string }) {
+  const PAGE = 25;
+  const older = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : null;
+  const q = search?.trim().slice(0, 200) || null;
+  const { entries, settings } = await asUser(async (tx) => ({
+    entries: await listCallRecordings(tx, { agencyId, subAccountId: client, search: q, before: older, limit: PAGE + 1 }),
+    settings: await getCallRecordingSettings(tx, agencyId),
+  }));
+  const page = entries.slice(0, PAGE);
+  const query = q ? `&rq=${encodeURIComponent(q)}` : "";
+  return (
+    <CallRecordings
+      key={`${q ?? ""}|${before ?? ""}`}
+      agencyId={agencyId}
+      client={client}
+      entries={page}
+      settings={settings}
+      search={q}
+      action={base.split("?")[0]!}
+      newestHref={older ? `${base}${query}` : null}
+      olderHref={entries.length > PAGE ? `${base}${query}&before=${encodeURIComponent(page.at(-1)!.startedAt)}` : null}
+    />
   );
 }
 

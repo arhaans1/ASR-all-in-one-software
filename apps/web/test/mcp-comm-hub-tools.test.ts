@@ -16,6 +16,10 @@ const hook = {
   id: HOOK_ID, scope: "personal", name: "Grok Bot", url: "https://hooks.example.com/in", secretLast4: "abab", enabled: true, clientFilterMode: "all", includedSubAccountIds: [], excludedSubAccountIds: [PRIYA],
   chatTypes: ["client"], skipOwnMessages: true, lastDeliveredAt: null, lastStatusCode: 500, lastError: "HTTP 500", createdAt: "2026-12-23T00:00:00.000Z",
 };
+const recorded = {
+  id: "88888888-0000-4000-8000-000000000001", subAccountId: "55555555-0000-4000-8000-000000000001", callId: null, startedAt: "2026-12-24T05:00:00.000Z", durationMs: 61_400, status: "ready",
+  participants: [{ id: PRIYA, name: "Priya Shah", side: "client" }], transcriptStatus: "ready", transcriptError: null, snippet: "Hello Priya",
+};
 const calls: unknown[][] = [];
 const webhooksSoon = vi.fn();
 vi.mock("@/lib/comm-webhooks", () => ({ sendCommWebhooksSoon: webhooksSoon }));
@@ -55,6 +59,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     rotateCommWebhookSecret: async (_tx: unknown, a: string, id: string) => (calls.push(["rotate", a, id]), { webhook: hook, signingSecret: SECRET }),
     deleteCommWebhook: async (_tx: unknown, a: string, id: string) => void calls.push(["delete", a, id]),
     sendCommWebhookTest: async (run: unknown, a: string, w: { id: string }) => (calls.push(["test", typeof run, a, w.id]), { ok: false, status: 401, error: "HTTP 401", deliveryId: "d1" }),
+    listCallRecordings: async (_tx: unknown, f: unknown) => (calls.push(["recordings", f]), [recorded]),
+    getCallRecording: async (_tx: unknown, id: string) =>
+      id === recorded.id ? { ...recorded, agencyId: convAgency, transcript: { text: "Hello Priya", language: "en", segments: [{ start: 0, end: 1, speaker: "Speaker 1", text: "Hello Priya" }] } } : null,
     createCommGroup: async (_tx: unknown, a: string, name: string, members: string[]) => (calls.push(["group", a, name, members]), "g1"),
   };
 });
@@ -80,7 +87,7 @@ describe("MCP Client Hub tools", () => {
     expect(setup().names.sort()).toEqual([
       "comm_hub_create_group", "comm_hub_create_topic", "comm_hub_list_conversations", "comm_hub_list_groups",
       "comm_hub_list_topics", "comm_hub_move_message", "comm_hub_post_message", "comm_hub_read_messages",
-      "create_team_chat_webhook", "delete_team_chat_webhook", "list_team_chat_webhooks", "rotate_team_chat_webhook_secret", "test_team_chat_webhook", "update_team_chat_webhook",
+      "create_team_chat_webhook", "delete_team_chat_webhook", "get_call_recording_transcript", "list_call_recordings", "list_team_chat_webhooks", "rotate_team_chat_webhook_secret", "test_team_chat_webhook", "update_team_chat_webhook",
     ]);
   });
 
@@ -94,6 +101,18 @@ describe("MCP Client Hub tools", () => {
     expect(webhooksSoon).toHaveBeenCalledTimes(1);
     expect(r).toMatchObject({ id: "m1", topic: "General" });
     expect((r as { url: string }).url).toContain(`/agency/${AGENCY}/chat?c=55555555-0000-4000-8000-000000000001`);
+  });
+
+  it("lists recorded calls by client and dates, and gives a whole transcript", async () => {
+    const t = setup();
+    const r = (await t.run("list_call_recordings", { agency_id: AGENCY, sub_account_id: recorded.subAccountId, from: "2026-12-01T00:00:00Z", to: "2026-12-31T00:00:00Z", limit: 5 })) as { recordings: unknown[] };
+    expect(calls).toEqual([["recordings", { agencyId: AGENCY, subAccountId: recorded.subAccountId, from: new Date("2026-12-01T00:00:00Z"), before: new Date("2026-12-31T00:00:00Z"), search: null, limit: 5 }]]);
+    expect(r.recordings).toEqual([expect.objectContaining({ id: recorded.id, sub_account_id: recorded.subAccountId, duration_seconds: 61, transcript_status: "ready", snippet: "Hello Priya", participants: [{ name: "Priya Shah", side: "client", user_id: PRIYA }] })]);
+    expect(await t.run("get_call_recording_transcript", { agency_id: AGENCY, recording_id: recorded.id })).toMatchObject({ transcript: "Hello Priya", segments: [{ start: 0, speaker: "Speaker 1" }] });
+    // One the person can't see, or of another agency than the one asked for.
+    await expect(t.run("get_call_recording_transcript", { agency_id: AGENCY, recording_id: CONV })).rejects.toThrow(/Recording not found/);
+    convAgency = OTHER_AGENCY;
+    await expect(t.run("get_call_recording_transcript", { agency_id: AGENCY, recording_id: recorded.id })).rejects.toThrow(/Recording not found/);
   });
 
   it("refuses another agency's conversation and unknown topics", async () => {

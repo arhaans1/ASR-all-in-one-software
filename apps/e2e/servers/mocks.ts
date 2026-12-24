@@ -713,6 +713,12 @@ export function startMocks(port: number) {
         if (service === "hooks") return json(res, path.endsWith("/down") ? 500 : 200, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
         if (service === "clarity") return clarity(req, res, path);
+        // Grok's speech to text (call recordings, tests/328-call-recordings.spec.ts): the same words for any sound.
+        if (service === "xai" && path === "/v1/stt") {
+          const say = (text: string, start: number, speaker: number) => text.split(" ").map((w, i) => ({ text: w, start: start + i * 0.4, end: start + i * 0.4 + 0.3, speaker }));
+          const words = [...say("Hello, how is the clinic doing?", 0, 0), ...say("We had twelve new patients this week.", 4, 1)];
+          return json(res, 200, { text: words.map((w) => w.text).join(" "), language: "en", duration: 7, words });
+        }
         // Grok (xAI) speaks OpenAI's chat API.
         if (service === "openai" || service === "xai") return openAiChat(req, res, path, raw);
         if (service === "anthropic") return anthropicChat(req, res, path, raw);

@@ -1,7 +1,7 @@
 "use client";
 
 import { CALL_MAX_PEOPLE, type CallInvitee, type CallRoomKind } from "@asr/core/comm-calls-client";
-import { ChevronDown, Headphones, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, UserPlus, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown, Circle, Headphones, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, Square, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
@@ -27,6 +27,9 @@ export type ScreenPerson = {
 };
 /** "+ Add teammate": who can be added, and ringing one (null when it worked, else why not). */
 export type AddPeople = { load: () => Promise<CallInvitee[] | string>; add: (userId: string) => Promise<string | null> };
+
+/** The call's recording: the client only sees that it's on; the agency's side can start and stop it. */
+export type ScreenRecording = { on: boolean; can: boolean; busy: boolean; error: string | null; onToggle: () => void };
 
 /** Quick replies for "Decline with a message" (posted in the client's chat). */
 export const CALL_QUICK_REPLIES = [
@@ -73,6 +76,16 @@ function RoundButton({ label, onClick, tone, pressed, disabled, children, big }:
       </span>
       <span>{label}</span>
     </button>
+  );
+}
+
+/** The red dot everyone on a recorded call sees. */
+function RecordingMark({ short }: { short: boolean }) {
+  return (
+    <span role="status" data-call-recording className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-black/30 px-2.5 py-1 text-xs font-medium text-white">
+      <span className="size-2 animate-pulse rounded-full bg-red-500" aria-hidden />
+      {short ? "Recording" : "This call is being recorded"}
+    </span>
   );
 }
 
@@ -206,6 +219,8 @@ export function CallScreen(props: {
   /** The loudspeaker in the phone app, or the others' sound in a browser (calls with more people); null: no switch. */
   speaker: boolean | null;
   onToggleSpeaker: () => void;
+  /** A client call's recording, once it's on (null: a team call or huddle, never recorded). */
+  recording: ScreenRecording | null;
 }) {
   const { phase, name, subtitle, minimised, people } = props;
   const [adding, setAdding] = useState(false);
@@ -256,6 +271,7 @@ export function CallScreen(props: {
             {status}
             {people ? ` · ${here} on the call` : null}
           </span>
+          {props.recording?.on ? <RecordingMark short /> : null}
           <span className="ml-auto hidden shrink-0 text-white/70 sm:inline">Tap to return to the call</span>
         </button>
         {incoming ? (
@@ -306,6 +322,12 @@ export function CallScreen(props: {
           <span className="text-xs font-medium tracking-wide text-white/60 uppercase">{incoming ? "Incoming call" : props.kind === "huddle" ? "Huddle" : people ? "Group call" : "Voice call"}</span>
           <span className="size-10" />
         </div>
+        {props.recording?.on ? (
+          <div className="flex justify-center px-4 pt-2">
+            <RecordingMark short={props.recording.can} />
+          </div>
+        ) : null}
+        {props.recording?.error ? <p role="alert" className="px-6 pt-2 text-center text-sm text-amber-300">{props.recording.error}</p> : null}
 
         {adding && props.add ? (
           <AddPeoplePanel add={props.add} onClose={() => setAdding(false)} />
@@ -388,11 +410,19 @@ export function CallScreen(props: {
           </div>
         ) : (
           <div className="px-8 pt-3 pb-10">
-            {props.add && !adding ? (
-              <div className="mb-6 flex justify-center">
-                <button type="button" onClick={() => setAdding(true)} data-call-add className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20">
-                  <UserPlus className="size-4" /> Add teammate
-                </button>
+            {(props.add || props.recording?.can) && !adding ? (
+              <div className="mb-6 flex flex-wrap justify-center gap-2">
+                {props.add ? (
+                  <button type="button" onClick={() => setAdding(true)} data-call-add className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20">
+                    <UserPlus className="size-4" /> Add teammate
+                  </button>
+                ) : null}
+                {props.recording?.can ? (
+                  <button type="button" onClick={props.recording.onToggle} disabled={props.recording.busy} data-call-record={props.recording.on ? "on" : "off"} className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20 disabled:opacity-50">
+                    {props.recording.on ? <Square className="size-3.5 fill-red-500 text-red-500" /> : <Circle className="size-3.5 fill-red-500 text-red-500" />}
+                    {props.recording.on ? "Stop recording" : "Record"}
+                  </button>
+                ) : null}
               </div>
             ) : null}
             <div className="flex items-start justify-center gap-10">
