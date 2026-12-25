@@ -1,7 +1,7 @@
 import { pageSlugRedirect, publishedPageKind, publishedPageLight, resolveDomain } from "@asr/core/domains";
 import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parsePageRoute, parsePortalRoute, parseSiteRoute, PORTAL_SLUG, type PageRoute, type PortalRoute, type SiteRoute } from "@asr/core/public-cache";
 import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
-import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
+import { domainRedirect, domainSettings, isPortalPath, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
@@ -226,6 +226,13 @@ const domainRedirectFor = (host: string, path: string) =>
 const settingsCache = new Map<string, { value: Awaited<ReturnType<typeof domainSettings>>; expires: number }>();
 const domainSettingsFor = (host: string) => remembered(settingsCache, host, 30_000, 1000, null, () => withAnon(getDatabase(), (tx) => domainSettings(tx, host)));
 
+/** The answer for an address the domain redirects (301 / 302, the visitor's query string kept), or null. */
+async function savedRedirect(request: NextRequest, host: string, path: string) {
+  if (path === "/" || path.length > 600) return null;
+  const redirect = await domainRedirectFor(host, path);
+  return redirect ? NextResponse.redirect(redirectLocation(redirect.target, request.nextUrl.origin, request.nextUrl.search), redirect.permanent ? 301 : 302) : null;
+}
+
 /** A 308 to `pathname`, keeping the query string (UTMs, fbclid). */
 function moved(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
@@ -244,12 +251,15 @@ const NOT_A_PAGE = /(^|\/)\.[^/]|\.(?:js|mjs|css|map|php\d?|aspx?|jsp|cgi|env|in
  * "/login" its home (the sign-in page when signed out), "/<path>" the portal's /learn/<account>/<path>. The pages are
  * told which of the account's portals it is (PORTAL_ID_HEADER, docs/MULTI-PORTAL.md) and that they're on its domain
  * (PORTAL_HEADER), so their links stay on clean paths. The app's own API and build files are left to the app (null).
+ * An address that isn't one of the portal's own (an old community's link) follows the domain's saved redirect, if any.
  */
-function portalRewrite(request: NextRequest, subAccountId: string, portalId: string) {
+async function portalAnswer(request: NextRequest, host: string, subAccountId: string, portalId: string) {
   const p = request.nextUrl.pathname;
   if (p.startsWith("/api/") || p.startsWith("/_next/") || p === "/robots.txt") return null;
   const url = request.nextUrl.clone();
   const rest = p.replace(/\/+$/, "");
+  const redirect = isPortalPath(p) ? null : await savedRedirect(request, host, rest);
+  if (redirect) return redirect;
   url.pathname = rest === "" || rest === "/login" ? `/learn/${subAccountId}` : `/learn/${subAccountId}${rest}`;
   const headers = portalHeaders(request);
   headers.set(PORTAL_HEADER, portalId);
@@ -301,7 +311,7 @@ async function answer(request: NextRequest) {
       // Not a client's domain (an agency's own app address, say): the app answers, as below.
       if (route && !route.subAccountId) notClientDomain = true;
       if (route?.portal && route.subAccountId) {
-        const portal = portalRewrite(request, route.subAccountId, route.portalId ?? route.subAccountId);
+        const portal = await portalAnswer(request, host, route.subAccountId, route.portalId ?? route.subAccountId);
         if (portal) return portal;
       }
       if (route?.subAccountId && route.kind && route.slug) {
@@ -329,7 +339,7 @@ async function answer(request: NextRequest) {
       // short "try again" instead of the app's sign-in page on a client's website.
       if (!/^\/(?:login|auth|api|_next)(?:\/|$)/.test(path)) return busyPage();
     }
-    const portal = site?.purpose === "portal" ? portalRewrite(request, site.subAccountId, site.portalId ?? site.subAccountId) : null;
+    const portal = site?.purpose === "portal" ? await portalAnswer(request, host, site.subAccountId, site.portalId ?? site.subAccountId) : null;
     if (portal) return portal;
     if (site && site.purpose !== "portal") {
       // One of the account's pages at its app address (/p/<account>/<slug>, e.g. a button saved with that link): the
@@ -354,10 +364,8 @@ async function answer(request: NextRequest) {
         const to = await movedTo(site.subAccountId, slug!);
         if (to) return moved(request, `/${to}`);
       }
-      if (kind === null && path !== "/" && path.length <= 600) {
-        const redirect = await domainRedirectFor(host, path);
-        if (redirect) return NextResponse.redirect(redirectLocation(redirect.target, request.nextUrl.origin, request.nextUrl.search), redirect.permanent ? 301 : 302);
-      }
+      const redirect = kind === null ? await savedRedirect(request, host, path) : null;
+      if (redirect) return redirect;
       const visit = pageVisit(request, host);
       markClientDomain(visit.headers, site.subAccountId);
       // Nothing here: the domain's own 404 page, if it has one (the page still answers 404).
