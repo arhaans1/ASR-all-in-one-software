@@ -5,9 +5,9 @@
  * agency's paid line type check (Twilio Lookup), if any.
  */
 import { resolveMx as dnsResolveMx } from "node:dns/promises";
-import { agencyMailboxCheckers, agencyPhoneCheckers, type UserTx } from "@asr/db";
+import { agencyMailboxCheckers, agencyPhoneCheckers, subAccountLeadChecks, subAccounts, type UserTx } from "@asr/db";
 import { isDisposableEmailDomain } from "disposable-email-domains-js";
-import { eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { guarded } from "./permissions";
@@ -144,7 +144,7 @@ export async function getMailboxChecker(tx: UserTx, agencyId: string) {
   return row ?? null;
 }
 
-/** For the form submit endpoint (withService): the checker of the form's agency, when it's switched on. */
+/** For the form submit endpoint (withService): the checker of the form's agency, when it's switched on and the form's subaccount uses it. */
 export async function formMailboxChecker(serviceTx: UserTx, formId: string): Promise<MailboxChecker | null> {
   if (!/^[0-9a-f-]{36}$/i.test(formId)) return null;
   const [row] = await serviceTx.execute<{ provider: string; encrypted_key: string }>(sql`select * from app.form_mailbox_checker(${formId}::uuid)`);
@@ -265,7 +265,7 @@ const openPhoneChecker = (row: PhoneCheckerRow) => ({
   rules: { blockNonFixedVoip: row.block_non_fixed_voip, blockFixedVoip: row.block_fixed_voip, blockLandline: row.block_landline } satisfies PhoneRules,
 });
 
-/** For the form submit endpoints (withService): the phone checker of the form's agency, when it's switched on. */
+/** For the form submit endpoints (withService): the phone checker of the form's agency, when it's switched on and the form's subaccount uses it. */
 export async function formPhoneChecker(serviceTx: UserTx, formId: string): Promise<PhoneChecker | null> {
   if (!/^[0-9a-f-]{36}$/i.test(formId)) return null;
   const [row] = await serviceTx.execute<PhoneCheckerRow>(sql`select * from app.form_phone_checker(${formId}::uuid)`);
@@ -315,6 +315,63 @@ export async function testPhoneChecker(
   }
   const v = phoneVerdict(r, c.rules);
   return { ...r, e164: local.e164, accepted: v.ok, reason: v.ok ? null : v.error };
+}
+
+// ── Which subaccounts use the paid checks (docs/FORMS.md "Which subaccounts use the paid checks") ─────────
+export const LEAD_CHECK_SCOPES = ["selected", "all"] as const;
+export type LeadCheckScope = (typeof LEAD_CHECK_SCOPES)[number];
+export type LeadCheckAccount = { id: string; name: string; kind: string; email: boolean; phone: boolean };
+export type LeadCheckAccounts = {
+  /** null: no key (or Twilio account) saved yet. */
+  email: { enabled: boolean; scope: LeadCheckScope } | null;
+  phone: { enabled: boolean; scope: LeadCheckScope } | null;
+  /** Each live subaccount's own choice, which counts while the scope is "selected". */
+  accounts: LeadCheckAccount[];
+};
+
+/** Who uses the paid checks, for Agency settings. RLS: the checkers and the choices need team.manage. */
+export async function getLeadCheckAccounts(tx: UserTx, agencyId: string): Promise<LeadCheckAccounts> {
+  const [m, p, l] = [agencyMailboxCheckers, agencyPhoneCheckers, subAccountLeadChecks];
+  const [email] = await tx.select({ enabled: m.enabled, scope: m.scope }).from(m).where(eq(m.agencyId, agencyId));
+  const [phone] = await tx.select({ enabled: p.enabled, scope: p.scope }).from(p).where(eq(p.agencyId, agencyId));
+  // No choice yet: on for the agency's own workspace, off for clients, as app.lead_check_state decides on submit.
+  const accounts = await tx
+    .select({
+      id: subAccounts.id,
+      name: subAccounts.name,
+      kind: subAccounts.kind,
+      email: sql<boolean>`coalesce(${l.email}, ${subAccounts.kind} = 'internal')`,
+      phone: sql<boolean>`coalesce(${l.phone}, ${subAccounts.kind} = 'internal')`,
+    })
+    .from(subAccounts)
+    .leftJoin(l, eq(l.subAccountId, subAccounts.id))
+    .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt)))
+    .orderBy(asc(sql`${subAccounts.kind} <> 'internal'`), asc(subAccounts.name));
+  return { email: (email as LeadCheckAccounts["email"]) ?? null, phone: (phone as LeadCheckAccounts["phone"]) ?? null, accounts };
+}
+
+export const leadCheckAccountsInput = z.object({
+  /** Left out: stays as it is. */
+  emailScope: z.enum(LEAD_CHECK_SCOPES).optional(),
+  phoneScope: z.enum(LEAD_CHECK_SCOPES).optional(),
+  /** Only the subaccounts to change; a check left out stays as it is. */
+  accounts: z.array(z.object({ id: z.uuid(), email: z.boolean().optional(), phone: z.boolean().optional() })).max(2000).default([]),
+});
+
+/** Agency owners and admins (team.manage): choose which subaccounts use each paid check. */
+export async function saveLeadCheckAccounts(tx: UserTx, agencyId: string, input: z.input<typeof leadCheckAccountsInput>) {
+  const d = leadCheckAccountsInput.parse(input);
+  await guarded(() => tx.execute(sql`select app.save_lead_check_accounts(${agencyId}::uuid, ${d.emailScope ?? null}, ${d.phoneScope ?? null}, ${JSON.stringify(d.accounts)}::jsonb)`));
+}
+
+/** "account_off": on for the agency, not for this subaccount. "agency_off": not set up, or off for the whole agency. */
+export type LeadCheckState = "on" | "account_off" | "agency_off";
+export type LeadCheckStatus = { email: LeadCheckState; phone: LeadCheckState; canManage: boolean };
+
+/** Whether a subaccount's forms use the paid checks, for people who can edit them (null for anyone else). */
+export async function leadCheckStatus(tx: UserTx, subAccountId: string): Promise<LeadCheckStatus | null> {
+  const [row] = await tx.execute<{ email: LeadCheckState; phone: LeadCheckState; can_manage: boolean }>(sql`select * from app.lead_check_status(${subAccountId}::uuid)`);
+  return row ? { email: row.email, phone: row.phone, canManage: row.can_manage } : null;
 }
 
 // ── Phone OTP hook (off by default) ───────────────────────────────────────────────────────

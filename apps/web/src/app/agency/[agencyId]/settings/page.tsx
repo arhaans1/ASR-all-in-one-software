@@ -1,4 +1,4 @@
-import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getMailboxChecker, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getLeadCheckAccounts, getMailboxChecker, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
@@ -23,6 +23,7 @@ import {
   uploadLogoAction,
 } from "./actions";
 import { AlertEmailsCard } from "./alert-emails";
+import { LeadCheckAccountsCard } from "./lead-check-accounts";
 import { MenuLinkFields } from "./menu-link-fields";
 import { PhoneTest } from "./phone-test";
 
@@ -34,8 +35,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");
-  const [checker, menuLinks, accounts, alertEmails, phoneChecker] = await asUser((tx) =>
-    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null]),
+  const [checker, menuLinks, accounts, alertEmails, phoneChecker, leadChecks] = await asUser((tx) =>
+    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null, canManageTeam ? getLeadCheckAccounts(tx, agencyId) : null]),
   );
   const clientAccounts = accounts.filter((a) => a.kind === "client").map((a) => ({ id: a.id, name: a.name }));
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
@@ -49,7 +50,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
-    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }] : []),
+    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }, { id: "lead-check-accounts", label: "Paid checks by subaccount" }] : []),
   ];
 
   return (
@@ -304,6 +305,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                 <label className="flex items-center gap-2 text-sm text-ink">
                   <input type="checkbox" name="enabled" defaultChecked={checker?.enabled ?? false} /> Check mailboxes when forms are submitted
                 </label>
+                <p className="text-xs text-muted">Only for the subaccounts you choose under <a href="#lead-check-accounts" className="text-brand hover:underline">Paid checks by subaccount</a>.</p>
                 <p className="text-xs text-muted">If the service is down or out of credits, submissions still go through with the free checks.</p>
                 <SubmitButton>Save</SubmitButton>
               </ActionForm>
@@ -344,6 +346,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                 <label className="flex items-center gap-2 text-sm text-ink">
                   <input type="checkbox" name="enabled" defaultChecked={phoneChecker?.enabled ?? false} /> Check phone numbers when forms are submitted
                 </label>
+                <p className="text-xs text-muted">Only for the subaccounts you choose under <a href="#lead-check-accounts" className="text-brand hover:underline">Paid checks by subaccount</a>.</p>
                 <fieldset className="space-y-2">
                   <legend className="mb-2 text-sm font-medium text-ink">Which numbers to block</legend>
                   <label className="flex items-center gap-2 text-sm text-ink">
@@ -365,6 +368,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
             </CardBody>
           </Card>
         ) : null}
+
+        {leadChecks ? <LeadCheckAccountsCard agencyId={agencyId} data={leadChecks} /> : null}
       </SettingsLayout>
     </div>
   );

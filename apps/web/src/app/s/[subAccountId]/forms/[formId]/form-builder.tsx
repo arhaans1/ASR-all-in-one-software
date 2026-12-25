@@ -20,6 +20,7 @@ import {
   type FormSettings,
   type ScoringOutcome,
 } from "@asr/core/form-schema";
+import type { LeadCheckStatus } from "@asr/core";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { PaidChecksNote } from "./paid-checks-note";
 import { FormTabs } from "./form-tabs";
 import { createScoreFieldAction, deleteFormAction, duplicateFormAction, saveFormAction, setFormStatusAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
@@ -61,6 +63,8 @@ export function FormBuilder({
   embedOrigin: origin,
   brandColor,
   team,
+  paidChecks,
+  agencyId,
 }: {
   subAccountId: string;
   form: { id: string; name: string; status: string; fields: FormField[]; settings: FormSettings };
@@ -70,6 +74,9 @@ export function FormBuilder({
   embedOrigin: string;
   brandColor: string;
   team: { userId: string; name: string; email: string }[];
+  /** Whether this account's forms use the agency's paid email and phone checks (Agency settings). */
+  paidChecks: LeadCheckStatus | null;
+  agencyId: string;
 }) {
   const [name, setName] = useState(form.name);
   // Grows when the scoring card adds a Number field inline.
@@ -346,6 +353,7 @@ export function FormBuilder({
                   </span>
                 </span>
               </label>
+              {settings.validateLeads && paidChecks ? <PaidChecksNote status={paidChecks} agencyId={agencyId} /> : null}
               <label className="mt-3 flex items-start gap-2 text-sm text-ink">
                 <input type="checkbox" className="mt-0.5" checked={settings.saveFirstStep} onChange={(e) => setS({ ...settings, saveFirstStep: e.target.checked })} />
                 <span>

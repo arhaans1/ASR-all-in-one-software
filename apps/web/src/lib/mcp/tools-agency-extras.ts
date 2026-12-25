@@ -21,6 +21,7 @@ import {
   getAgencyBillingProfile,
   getAgencySubscription,
   getAgencySupportSettings,
+  getLeadCheckAccounts,
   getMailboxChecker,
   getPhoneChecker,
   getRouting,
@@ -44,6 +45,7 @@ import {
   listRoles,
   listSkills,
   listSubAccounts,
+  LEAD_CHECK_SCOPES,
   MAILBOX_PROVIDERS,
   openSupportTicket,
   PAID_PLANS,
@@ -61,6 +63,7 @@ import {
   saasOverview,
   saveAgencyBillingProfile,
   saveAgencySupportSettings,
+  saveLeadCheckAccounts,
   saveMailboxChecker,
   savePhoneChecker,
   saveSystemRole,
@@ -544,7 +547,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_mailbox_checker",
-    "Choose the mailbox checker provider and switch it on or off (forms that use lead validation then check each address with it). The API key itself is saved in the app (Agency → Settings). Agency owners and admins.",
+    "Choose the mailbox checker provider and switch it on or off (forms that use lead validation then check each address with it, in the subaccounts chosen with set_lead_check_accounts). The API key itself is saved in the app (Agency → Settings). Agency owners and admins.",
     { agency_id: z.uuid(), provider: z.enum(MAILBOX_PROVIDERS), enabled: z.boolean() },
     async ({ agency_id, provider: p, enabled }) => {
       await member(agency_id);
@@ -574,7 +577,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_phone_checker",
-    "Switch the Twilio Lookup phone checker on or off, and choose which numbers forms with lead validation refuse: virtual / burner VoIP (block_non_fixed_voip), fixed VoIP and landlines. Rules left out stay as they are. The Twilio account itself is saved in the app (Agency → Settings) first. Agency owners and admins.",
+    "Switch the Twilio Lookup phone checker on or off, and choose which numbers forms with lead validation refuse: virtual / burner VoIP (block_non_fixed_voip), fixed VoIP and landlines. Rules left out stay as they are. It runs only in the subaccounts chosen with set_lead_check_accounts. The Twilio account itself is saved in the app (Agency → Settings) first. Agency owners and admins.",
     { agency_id: z.uuid(), enabled: z.boolean(), block_non_fixed_voip: z.boolean().optional(), block_fixed_voip: z.boolean().optional(), block_landline: z.boolean().optional() },
     async ({ agency_id, enabled, ...rules }) => {
       await member(agency_id);
@@ -598,6 +601,53 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ agency_id, phone }) => {
       await member(agency_id);
       return testPhoneChecker((fn) => ctx.as(fn), (fn) => ctx.service(fn), agency_id, phone);
+    },
+  );
+
+  const leadCheckAccounts = async (agencyId: string) => {
+    const d = await ctx.as((tx) => getLeadCheckAccounts(tx, agencyId));
+    const runs = (check: "email" | "phone", picked: boolean) => !!d[check]?.enabled && (d[check].scope === "all" || picked);
+    return {
+      email: d.email,
+      phone: d.phone,
+      accounts: d.accounts.map((a) => ({ sub_account_id: a.id, name: a.name, kind: a.kind, selected: { email: a.email, phone: a.phone }, runs: { email: runs("email", a.email), phone: runs("phone", a.phone) } })),
+    };
+  };
+  // The rows are RLS-hidden without team.manage: say so instead of answering as if nothing were set up.
+  const teamManager = async (agencyId: string) => {
+    if (!(await member(agencyId)).permissions.includes("team.manage")) throw new UserFacingError("Only agency owners and admins can see or change which subaccounts use the paid checks.");
+  };
+
+  tool(
+    "get_lead_check_accounts",
+    "Which subaccounts use the agency's paid lead checks (email: the mailbox checker, phone: Twilio Lookup). For each check: on or off for the agency and its scope (selected subaccounts or all; null when not set up). For each subaccount: selected (its own switch, used while the scope is selected) and runs (whether its forms with lead validation use the check now). The free checks always run. Agency owners and admins.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await teamManager(agency_id);
+      return { ...(await leadCheckAccounts(agency_id)), url: `${page(agency_id, "settings")}#lead-check-accounts` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_lead_check_accounts",
+    "Choose which subaccounts use the agency's paid email and phone checks. accounts switches single subaccounts on or off (they count while the scope is selected); email_scope / phone_scope: selected, or all (every subaccount, new ones too). Anything left out stays as it is. Every check is billed to the agency's own NeverBounce / ZeroBounce or Twilio account, so ask the user before switching more on. Agency owners and admins.",
+    {
+      agency_id: z.uuid(),
+      email_scope: z.enum(LEAD_CHECK_SCOPES).optional(),
+      phone_scope: z.enum(LEAD_CHECK_SCOPES).optional(),
+      accounts: z.array(z.object({ sub_account_id: z.uuid(), email: z.boolean().optional(), phone: z.boolean().optional() })).max(500).optional(),
+    },
+    async ({ agency_id, email_scope, phone_scope, accounts }) => {
+      await teamManager(agency_id);
+      await ctx.as((tx) =>
+        saveLeadCheckAccounts(tx, agency_id, {
+          emailScope: email_scope,
+          phoneScope: phone_scope,
+          accounts: (accounts ?? []).map(({ sub_account_id, ...on }) => ({ id: sub_account_id, ...on })),
+        }),
+      );
+      return leadCheckAccounts(agency_id);
     },
   );
 

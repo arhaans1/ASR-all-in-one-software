@@ -508,11 +508,16 @@ export const agencyMailboxCheckers = pgTable(
     encryptedKey: text("encrypted_key").notNull(),
     keyHint: text("key_hint").notNull(),
     enabled: boolean("enabled").notNull().default(false),
+    /** Which subaccounts use it: "selected" (subAccountLeadChecks) or "all", new ones included. */
+    scope: text("scope").notNull().default("selected"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("agency_mailbox_checkers_provider_check", sql`${t.provider} in ('zerobounce', 'neverbounce')`)],
+  (t) => [
+    check("agency_mailbox_checkers_provider_check", sql`${t.provider} in ('zerobounce', 'neverbounce')`),
+    check("agency_mailbox_checkers_scope_check", sql`${t.scope} in ('selected', 'all')`),
+  ],
 );
 
 /**
@@ -534,6 +539,8 @@ export const agencyPhoneCheckers = pgTable(
     encryptedToken: text("encrypted_token").notNull(),
     tokenHint: text("token_hint").notNull(),
     enabled: boolean("enabled").notNull().default(false),
+    /** Which subaccounts use it: "selected" (subAccountLeadChecks) or "all", new ones included. */
+    scope: text("scope").notNull().default("selected"),
     blockNonFixedVoip: boolean("block_non_fixed_voip").notNull().default(true),
     blockFixedVoip: boolean("block_fixed_voip").notNull().default(false),
     blockLandline: boolean("block_landline").notNull().default(false),
@@ -541,7 +548,31 @@ export const agencyPhoneCheckers = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("agency_phone_checkers_provider_check", sql`${t.provider} in ('twilio')`)],
+  (t) => [
+    check("agency_phone_checkers_provider_check", sql`${t.provider} in ('twilio')`),
+    check("agency_phone_checkers_scope_check", sql`${t.scope} in ('selected', 'all')`),
+  ],
+);
+
+/**
+ * Lead validation (docs/FORMS.md "Which subaccounts use the paid checks"): the agency's choice per subaccount while a
+ * checker's scope is "selected". No row, or null, is the default: on for the agency's own workspace (kind "internal"),
+ * off for clients. Written only by app.save_lead_check_accounts.
+ */
+export const subAccountLeadChecks = pgTable(
+  "sub_account_lead_checks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    email: boolean("email"),
+    phone: boolean("phone"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "sub_account_lead_checks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("sub_account_lead_checks_sub_account_key").on(t.subAccountId),
+    index("sub_account_lead_checks_agency_idx").on(t.agencyId),
+  ],
 );
 
 /**
