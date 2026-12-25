@@ -11,13 +11,13 @@ import { usePortalRoot } from "./portal-root";
  */
 export function AddToCalendar({ google, outlook, file, color }: { google: string; outlook: string; /** The event's calendar file (served inline). */ file: string; color: string }) {
   const [root, rootRef] = usePortalRoot();
-  const item = "flex min-h-11 w-full items-center rounded-lg px-3 text-[15px] text-black/80 outline-none select-none data-[highlighted]:bg-black/5 data-[highlighted]:text-black";
+  const item = "flex min-h-11 w-full items-center rounded-lg px-3 text-[15px] text-[var(--text-soft)] outline-none select-none data-[highlighted]:bg-black/5 data-[highlighted]:text-black";
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger asChild>
         <button ref={rootRef} type="button" data-add-to-calendar className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-3.5 font-medium ring-1 ring-black/10 hover:bg-black/[0.03] data-[state=open]:bg-black/[0.05]">
-          <CalendarPlus className="size-4" style={{ color }} aria-hidden="true" /> Add to calendar
-          <ChevronDown className="size-3.5 text-black/40" aria-hidden="true" />
+          <CalendarPlus className="size-4" style={{ color: "var(--primary-ink)" }} aria-hidden="true" /> Add to calendar
+          <ChevronDown className="size-3.5 text-[var(--muted)]" aria-hidden="true" />
         </button>
       </Menu.Trigger>
       <Menu.Portal container={root}>
@@ -38,7 +38,7 @@ export function AddToCalendar({ google, outlook, file, color }: { google: string
           </Menu.Item>
           <Menu.Separator className="my-1 h-px bg-black/5" />
           <Menu.Item asChild>
-            <a href={`${file}?download=1`} className={`${item} text-black/60`}>Outlook app or another calendar</a>
+            <a href={`${file}?download=1`} className={`${item} text-[var(--muted)]`}>Outlook app or another calendar</a>
           </Menu.Item>
         </Menu.Content>
       </Menu.Portal>

@@ -352,7 +352,8 @@ Agency settings → **Email checking on forms**:
   - Saved through `app.save_mailbox_checker`.
   - The column can't be selected by any API role.
 - **How it's read:** the submit endpoint calls `app.form_mailbox_checker(form_id)` through
-  `withService`. That function returns the key only when the checker is on.
+  `withService`. That function returns the key only when the checker is on for the agency and the form's
+  subaccount uses it (see "Which subaccounts use the paid checks").
 - **What gets rejected:**
   - ZeroBounce: `invalid`, `spamtrap`, `abuse`, `do_not_mail`.
   - NeverBounce: `invalid`, `disposable`.
@@ -372,7 +373,8 @@ line a number is (Line Type Intelligence; Line Status isn't used):
   (`encrypted_sid`, `encrypted_token`), saved through `app.save_phone_checker`. No API role can select those columns;
   the page gets only the last 4 characters of each. A field left empty keeps what's saved.
 - **How it's read:** the submit endpoints (`/submit` and `/headless`) call `app.form_phone_checker(form_id)` through
-  `withService`, which returns the account only when the checker is on.
+  `withService`, which returns the account only when the checker is on for the agency and the form's subaccount uses it
+  (see "Which subaccounts use the paid checks").
 - **Order, so nothing wastes a credit:** the free number and junk checks run first, then the email checks (and the
   one-time code, if any). Twilio is asked last, once, on submit only (never on blur), and only if everything else
   passed and the form has lead validation on.
@@ -391,6 +393,22 @@ line a number is (Line Type Intelligence; Line Status isn't used):
   number the free check refuses is never sent to Twilio.
 - Not covered, like the mailbox checker: website (HTML) page forms, bookings, webinars and checkout.
 - It follows Twilio's public docs and hasn't been tried against a live account.
+
+### Which subaccounts use the paid checks
+A paid check runs on a submit only when all three levels say so:
+1. **Agency:** the key (or Twilio account) is saved and the check is switched on (Agency settings).
+2. **Subaccount:** Agency settings → **Paid checks by subaccount**, by owners and admins (`team.manage`). Each check has
+   its own scope, `selected` (the default) or `all` (every subaccount, new ones too), in the checkers' `scope` column.
+   While it's `selected`, each subaccount has its own switch per check (`sub_account_lead_checks.email` / `.phone`).
+   Without a choice, the agency's own workspace (`kind` `internal`) is on and clients are off.
+3. **Form:** Form settings → Lead quality → **Validate emails and phone numbers** (`settings.validateLeads`).
+
+The free checks depend only on the form's switch. `app.lead_check_state(sub_account_id, 'email' | 'phone')` is the one place
+that decides levels 1 and 2 (`on`, `account_off`, `agency_off`); the two `app.form_*_checker` functions use it. Changes go
+through `app.save_lead_check_accounts` (all or nothing). The form builder's note under Lead quality reads
+`app.lead_check_status`, for anyone who can edit the account's forms. MCP: `get_lead_check_accounts`,
+`set_lead_check_accounts`. Migration 1520 put every existing checker on `selected`, so clients stopped using the paid
+checks until they're switched on.
 
 ## Find and delete submissions
 

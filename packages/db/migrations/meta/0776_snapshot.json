@@ -1,5 +1,5 @@
 {
-  "id": "4f0db4a8-6fe7-4850-add1-761218bc5ad9",
+  "id": "548961cc-ccff-40c9-b435-d11c8ffbcfc0",
   "prevId": "03ccf862-9992-4192-9d48-041b32855ce4",
   "version": "7",
   "dialect": "postgresql",
@@ -5450,6 +5450,13 @@
           "notNull": true,
           "default": false
         },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'selected'"
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -5515,6 +5522,10 @@
         "agency_mailbox_checkers_provider_check": {
           "name": "agency_mailbox_checkers_provider_check",
           "value": "\"agency_mailbox_checkers\".\"provider\" in ('zerobounce', 'neverbounce')"
+        },
+        "agency_mailbox_checkers_scope_check": {
+          "name": "agency_mailbox_checkers_scope_check",
+          "value": "\"agency_mailbox_checkers\".\"scope\" in ('selected', 'all')"
         }
       },
       "isRLSEnabled": false
@@ -5573,6 +5584,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'selected'"
         },
         "block_non_fixed_voip": {
           "name": "block_non_fixed_voip",
@@ -5660,6 +5678,10 @@
         "agency_phone_checkers_provider_check": {
           "name": "agency_phone_checkers_provider_check",
           "value": "\"agency_phone_checkers\".\"provider\" in ('twilio')"
+        },
+        "agency_phone_checkers_scope_check": {
+          "name": "agency_phone_checkers_scope_check",
+          "value": "\"agency_phone_checkers\".\"scope\" in ('selected', 'all')"
         }
       },
       "isRLSEnabled": false
@@ -8136,6 +8158,104 @@
           "value": "length(\"site_redirects\".\"target\") <= 2000 and (\"site_redirects\".\"target\" ~ '^https?://[^[:space:]/?#][^[:space:]]*$' or \"site_redirects\".\"target\" ~ '^/[^[:space:]]*$') and \"site_redirects\".\"target\" !~ '^//'"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.sub_account_lead_checks": {
+      "name": "sub_account_lead_checks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone": {
+          "name": "phone",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sub_account_lead_checks_agency_idx": {
+          "name": "sub_account_lead_checks_agency_idx",
+          "columns": [
+            {
+              "expression": "agency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sub_account_lead_checks_sub_account_fk": {
+          "name": "sub_account_lead_checks_sub_account_fk",
+          "tableFrom": "sub_account_lead_checks",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sub_account_lead_checks_sub_account_key": {
+          "name": "sub_account_lead_checks_sub_account_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sub_account_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.websites": {
@@ -58525,11 +58645,11 @@
       "checkConstraints": {
         "comm_call_rooms_kind_check": {
           "name": "comm_call_rooms_kind_check",
-          "value": "\"comm_call_rooms\".\"kind\" in ('direct', 'huddle', 'conference', 'group')"
+          "value": "\"comm_call_rooms\".\"kind\" in ('direct', 'huddle', 'conference')"
         },
         "comm_call_rooms_client_check": {
           "name": "comm_call_rooms_client_check",
-          "value": "(\"comm_call_rooms\".\"kind\" not in ('conference', 'group') or \"comm_call_rooms\".\"sub_account_id\" is not null) and (\"comm_call_rooms\".\"kind\" = 'conference') = (\"comm_call_rooms\".\"call_id\" is not null)"
+          "value": "(\"comm_call_rooms\".\"kind\" <> 'conference' or \"comm_call_rooms\".\"sub_account_id\" is not null) and (\"comm_call_rooms\".\"kind\" = 'conference') = (\"comm_call_rooms\".\"call_id\" is not null)"
         }
       },
       "isRLSEnabled": false

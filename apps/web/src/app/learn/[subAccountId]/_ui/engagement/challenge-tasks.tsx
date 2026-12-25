@@ -78,7 +78,7 @@ export function ChallengeTasks({ sub, challengeId, tasks: first, joined, allowNo
       ) : null}
       {days.map((d) => (
         <section key={d} className={`${eCard} p-4`} aria-label={`Day ${d}`}>
-          <h3 className="text-sm font-semibold">Day {d}</h3>
+          <h3 className="text-base font-bold">Day {d}</h3>
           <ul className="mt-2 space-y-1">
             {tasks
               .filter((t) => t.day === d)
@@ -106,7 +106,7 @@ export function ChallengeTasks({ sub, challengeId, tasks: first, joined, allowNo
                       <div className="min-w-0 flex-1 py-2.5">
                         <p className={`text-[15px] leading-snug ${t.done ? `line-through ${eMuted}` : ""}`}>{t.title}</p>
                         {t.description ? <p className={`mt-0.5 text-sm leading-relaxed whitespace-pre-wrap ${eMuted}`}>{t.description}</p> : null}
-                        {!t.open ? <p className={`mt-0.5 text-xs ${eMuted}`}>Opens on day {t.day}</p> : null}
+                        {!t.open ? <p className={`mt-0.5 text-[13px] ${eMuted}`}>Opens on day {t.day}</p> : null}
                         {t.done && t.note ? <p className={`mt-1 text-sm ${eMuted}`}>“{t.note}”</p> : null}
                         {allowNotes && can && !t.done ? (
                           <input

@@ -147,6 +147,19 @@ of line a number is, so virtual and burner numbers can be turned away. Each look
 
 If Twilio is down, out of credit or can't tell the line type, submissions still go through with the free checks.
 
+## Paid checks by subaccount
+
+Under **Paid checks by subaccount**, choose which subaccounts use your paid email and phone checks.
+
+1. For **Email checking runs on** and **Phone verification runs on**, pick **Selected subaccounts** or **All subaccounts,
+   new ones too**.
+2. With **Selected subaccounts**, switch each check on or off per subaccount. **All** and **None** switch every listed one.
+3. Click **Save**.
+
+At first only your own workspace is on; client subaccounts, new ones too, are off until you switch them on. The free checks
+run on every form with lead validation on, whatever you pick here. The check itself must also be on in its card above, and
+the form's own switch under **Lead quality** too.
+
 ## How it connects
 
 - [Email sending](/help/agency-email-sending): send clients' emails from your own domain.
@@ -169,6 +182,8 @@ If Twilio is down, out of credit or can't tell the line type, submissions still 
   added in the app only.
 - `get_phone_checker`, `set_phone_checker`, `test_phone_checker`: Twilio phone verification for form leads (on or off,
   which numbers to block, and testing one number, which costs a lookup). The Twilio account is added in the app only.
+- `get_lead_check_accounts`, `set_lead_check_accounts`: which subaccounts use the paid email and phone checks. Agency owners
+  and admins.
 
 ## Troubleshooting
 

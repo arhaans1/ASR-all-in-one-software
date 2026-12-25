@@ -21,7 +21,7 @@ export function AppCards({ base, apps, from }: { base: string; apps: StudentAppC
             data-app-card={a.slug}
             className={`${eCard} flex h-full min-h-[88px] items-start gap-3 p-4 transition duration-200 hover:border-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none`}
           >
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-xl text-[var(--primary)]">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-xl text-[var(--primary-ink)]">
               <NamedIcon name={a.icon} fallback={<AppWindow className="size-5" aria-hidden="true" />} className="size-5" />
             </span>
             <span className="min-w-0 flex-1">
@@ -29,7 +29,7 @@ export function AppCards({ base, apps, from }: { base: string; apps: StudentAppC
                 {a.name}
                 {a.locked ? <Lock className="size-3.5 shrink-0 text-[var(--muted)]" aria-label="Locked" /> : null}
               </span>
-              {a.locked ? <span className={`mt-0.5 block text-xs font-medium ${eMuted}`}>{tierLine(a.tiers)}</span> : null}
+              {a.locked ? <span className={`mt-0.5 block text-[13px] font-medium ${eMuted}`}>{tierLine(a.tiers)}</span> : null}
               {a.description ? <span className={`mt-1 line-clamp-2 block text-sm ${eMuted}`}>{a.description}</span> : null}
             </span>
           </Link>

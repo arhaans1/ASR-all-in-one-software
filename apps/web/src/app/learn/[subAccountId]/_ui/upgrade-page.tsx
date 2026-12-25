@@ -34,7 +34,7 @@ export function UpgradePage({ page, base, from, bookingOrigin, business, courses
         >
           <CtaIcon className="size-[18px]" aria-hidden="true" /> {content.cta.label} <ArrowRight className="size-4" aria-hidden="true" />
         </a>
-        {price || content.note ? <p className="text-xs text-black/55">{[price, content.note].filter(Boolean).join(" · ")}</p> : null}
+        {price || content.note ? <p className="text-[13px] text-[var(--muted)]">{[price, content.note].filter(Boolean).join(" · ")}</p> : null}
       </div>
     ) : null;
   const video = content ? upgradeVideo(content) : null;
@@ -46,12 +46,12 @@ export function UpgradePage({ page, base, from, bookingOrigin, business, courses
           <img src={content?.hero.image_url ?? g.cover_image_url!} alt="" className="aspect-[16/6] w-full object-cover" />
         ) : null}
         <div className="p-6 text-center sm:p-8">
-          <p className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary-soft)] px-3 py-1 text-xs font-semibold text-[var(--primary)]">
+          <p className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary-soft)] px-3 py-1 text-[13px] font-semibold text-[var(--primary-ink)]">
             <Lock className="size-3.5" aria-hidden="true" /> {content?.hero.eyebrow ?? "Members only"}
           </p>
           <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-[28px]">{content?.hero.title ?? g.name}</h1>
-          {content?.hero.subtitle ? <p className="mx-auto mt-2 max-w-lg text-[15px] text-black/65">{content.hero.subtitle}</p> : null}
-          {button ? <div className="mt-5">{button}</div> : <p className="mt-4 text-sm text-black/55">It isn&apos;t open to join here right now. Contact {business} to join.</p>}
+          {content?.hero.subtitle ? <p className="mx-auto mt-2 max-w-lg text-[15px] text-[var(--text-soft)]">{content.hero.subtitle}</p> : null}
+          {button ? <div className="mt-5">{button}</div> : <p className="mt-4 text-sm text-[var(--muted)]">It isn&apos;t open to join here right now. Contact {business} to join.</p>}
         </div>
       </header>
       {page.page?.html ? <CustomHtml html={page.page.html} css={page.page.css} base={base} /> : null}
@@ -61,12 +61,12 @@ export function UpgradePage({ page, base, from, bookingOrigin, business, courses
           <ul className="grid gap-3 sm:grid-cols-2">
             {content.inside.map((c, i) => (
               <li key={i} className={`${card} flex gap-3 p-4`}>
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary)]">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary-ink)]">
                   <NamedIcon name={c.icon} fallback={<Lock className="size-4" aria-hidden="true" />} className="size-5" />
                 </span>
                 <span>
                   <span className="block font-semibold">{c.title}</span>
-                  {c.text ? <span className="mt-0.5 block text-sm text-black/60">{c.text}</span> : null}
+                  {c.text ? <span className="mt-0.5 block text-sm text-[var(--muted)]">{c.text}</span> : null}
                 </span>
               </li>
             ))}
@@ -87,15 +87,15 @@ export function UpgradePage({ page, base, from, bookingOrigin, business, courses
           <ul className="grid gap-3 sm:grid-cols-2">
             {content.stories.map((st, i) => (
               <li key={i} className={`${card} p-4`}>
-                <Quote className="size-5 text-[var(--primary)]" aria-hidden="true" />
-                <p className="mt-2 text-[15px] text-black/75">{st.quote}</p>
+                <Quote className="size-5 text-[var(--primary-ink)]" aria-hidden="true" />
+                <p className="mt-2 text-[15px] text-[var(--text-soft)]">{st.quote}</p>
                 <p className="mt-3 flex items-center gap-2 text-sm">
                   {st.photo_url ? (
                     // eslint-disable-next-line @next/next/no-img-element -- the team's own photo
                     <img src={st.photo_url} alt="" loading="lazy" className="size-8 rounded-full object-cover" />
                   ) : null}
                   <span className="font-semibold">{st.name}</span>
-                  {st.result ? <span className="text-black/55">· {st.result}</span> : null}
+                  {st.result ? <span className="text-[var(--muted)]">· {st.result}</span> : null}
                 </p>
               </li>
             ))}

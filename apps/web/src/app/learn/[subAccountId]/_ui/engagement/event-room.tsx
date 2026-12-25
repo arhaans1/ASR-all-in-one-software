@@ -87,7 +87,7 @@ export function EventRoom({ sub, eventId, at, embedUrl, initial, live: liveAtSta
         )}
         <p className="flex items-center gap-2 px-4 py-3 text-sm">
           {live ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--danger)] px-2.5 py-0.5 text-xs font-semibold text-white">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--danger)] px-2.5 py-0.5 text-[13px] font-semibold text-white">
               <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" /> Live now
             </span>
           ) : (
@@ -108,9 +108,9 @@ export function EventRoom({ sub, eventId, at, embedUrl, initial, live: liveAtSta
           {shown.length ? (
             shown.map((m) => (
               <li key={m.id} className={`rounded-[var(--radius-control,12px)] px-3 py-2 text-sm ${m.mine ? "bg-[var(--primary-soft)]" : "bg-[var(--surface-alt)]"}`}>
-                <p className="text-xs font-semibold">
+                <p className="text-[13px] font-semibold">
                   {m.name}
-                  {m.team ? <span className="ml-1 rounded-full bg-[var(--primary)] px-1.5 text-[10px] text-[var(--primary-fg)]">Team</span> : null}
+                  {m.team ? <span className="ml-1 rounded-full bg-[var(--primary)] px-1.5 text-[13px] text-[var(--primary-fg)]">Team</span> : null}
                   {m.kind === "question" && m.answered ? (
                     <span className="ml-1 inline-flex items-center gap-0.5 text-[var(--success)]">
                       <CheckCircle2 className="size-3" aria-hidden="true" /> Answered

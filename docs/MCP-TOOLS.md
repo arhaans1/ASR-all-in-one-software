@@ -1197,6 +1197,7 @@ is done there too.
 | `get_mailbox_checker` / `set_mailbox_checker` | The paid mailbox checker for form leads: provider, whether a key is saved, on or off. |
 | `get_phone_checker` / `set_phone_checker` | The Twilio Lookup phone checker for form leads: whether an account is saved, on or off, and which line types it blocks. |
 | `test_phone_checker` | One live lookup with the saved Twilio account (billed to it): valid, line type, carrier, accepted or blocked. |
+| `get_lead_check_accounts` / `set_lead_check_accounts` | Which subaccounts use the paid email and phone checks: each check's scope (`selected` or `all`) and each subaccount's own switches. |
 | `list_agency_roles` | System and custom roles at agency and client-account level, with keys, holders and `pushDefault`; a system role the agency changed has `edited`, `defaultPermissions` and `newDefaults`. |
 | `create_agency_role` | A custom role cloned from another. |
 | `update_agency_role` | Renames a custom role and / or sets its full permission list. On a system role it saves the agency's own version (`dismiss_new` marks new built-in keys as seen). |

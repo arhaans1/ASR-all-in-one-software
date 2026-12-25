@@ -30,3 +30,15 @@ export function nudgeForContrast(hex: string, on: string, min = 4.5): string {
 }
 /** The colour as rgba(…) at an opacity. */
 export const rgba = (hex: string, a: number) => `rgba(${rgb(hex).join(",")},${a})`;
+
+/**
+ * A button colour whose label is just short of 4.5:1, moved the last bit (a barely visible change of shade). A colour
+ * further off is the team's own choice, confirmed when they saved it, and stays.
+ */
+export function readableFill(fill: string, label = "#ffffff"): string {
+  if (!isHex(fill) || !isHex(label) || contrastRatio(fill, label) < 4) return fill;
+  const away = isDarkColor(label) ? "#ffffff" : "#000000";
+  let x = fill;
+  for (let i = 1; i <= 10 && contrastRatio(x, label) < 4.55; i++) x = mix(fill, away, i * 0.01);
+  return x;
+}

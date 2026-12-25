@@ -48,7 +48,7 @@ export function ReplyThread({ save, children, sub }: { save: Save; children: Rea
           )}
           <div className="flex items-center gap-2">
             <SubmitButton className="h-11">Reply</SubmitButton>
-            <button type="button" onClick={() => setTo(null)} className="rounded-full px-2.5 py-1.5 text-xs text-black/55 hover:bg-black/[0.04] hover:text-black">Cancel</button>
+            <button type="button" onClick={() => setTo(null)} className="rounded-full px-2.5 py-1.5 text-[13px] text-[var(--muted)] hover:bg-black/[0.04] hover:text-black">Cancel</button>
           </div>
         </ActionForm>
       ) : null}

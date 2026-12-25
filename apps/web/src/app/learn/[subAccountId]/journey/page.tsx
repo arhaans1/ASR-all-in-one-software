@@ -5,7 +5,7 @@ import { journeyTickAction } from "../actions";
 import { eCard, eChip, eMuted } from "../_ui/engagement/styles";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
-import { PageTitle } from "../_ui/ui";
+import { PageTitle, PortalCanvas, sectionTitle } from "../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My journey", robots: { index: false } };
@@ -26,20 +26,20 @@ export default async function Journey({ params }: { params: Promise<{ subAccount
   const next = steps.find((s) => !s.completed_at);
   return (
     <PortalShell sub={sub} tab="journey" home={home}>
-      <div className="mx-auto max-w-3xl space-y-5 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-3xl" className="space-y-5">
         <PageTitle title="My journey" sub="Step by step, at your own pace." />
         {steps.length === 0 ? (
           <div data-empty-state="journey" className={`${eCard} px-6 py-10 text-center`}>
             <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-[var(--primary-soft)]">
-              <Route className="size-6 text-[var(--primary)]" aria-hidden="true" />
+              <Route className="size-6 text-[var(--primary-ink)]" aria-hidden="true" />
             </span>
-            <p className="mt-4 font-semibold">No steps yet</p>
-            <p className={`mx-auto mt-1 max-w-xs text-sm ${eMuted}`}>When the team sets out your journey, the steps show here.</p>
+            <p className="mt-4 text-lg font-semibold">No steps yet</p>
+            <p className={`mx-auto mt-1 max-w-sm text-[15px] ${eMuted}`}>When the team sets out your journey, the steps show here.</p>
           </div>
         ) : (
           <>
             <div className={`${eCard} p-4`} data-journey-progress={pct}>
-              <div className="flex items-center justify-between gap-3 text-sm">
+              <div className="flex items-center justify-between gap-3 text-[15px]">
                 <p className="font-semibold">
                   {done} of {steps.length} steps done
                 </p>
@@ -53,14 +53,14 @@ export default async function Journey({ params }: { params: Promise<{ subAccount
                   Next: <span className="font-medium text-[var(--text)]">{next.title}</span>
                 </p>
               ) : (
-                <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-[var(--primary)]">
+                <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-[var(--primary-ink)]">
                   <Sparkles className="size-4" aria-hidden="true" /> You've done every step. Well done!
                 </p>
               )}
             </div>
             {journeyPhases(steps).map((p) => (
               <section key={p.phase} aria-label={p.phase} className="space-y-2.5">
-                <h2 className={`text-sm font-semibold ${eMuted}`}>{p.phase}</h2>
+                <h2 className={sectionTitle}>{p.phase}</h2>
                 <ol className="space-y-2">
                   {p.steps.map((s) => {
                     const isDone = !!s.completed_at;
@@ -74,11 +74,11 @@ export default async function Journey({ params }: { params: Promise<{ subAccount
                               aria-label={isDone ? `Untick ${s.title}` : `Mark ${s.title} done`}
                               className="flex size-11 -m-2.5 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
                             >
-                              {isDone ? <CheckCircle2 className="size-6 text-[var(--primary)]" aria-hidden="true" /> : <Circle className={`size-6 ${eMuted}`} aria-hidden="true" />}
+                              {isDone ? <CheckCircle2 className="size-6 text-[var(--primary-ink)]" aria-hidden="true" /> : <Circle className={`size-6 ${eMuted}`} aria-hidden="true" />}
                             </button>
                           </form>
                         ) : isDone ? (
-                          <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-[var(--primary)]" aria-hidden="true" />
+                          <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" />
                         ) : (
                           <Circle className={`mt-0.5 size-6 shrink-0 ${eMuted}`} aria-hidden="true" />
                         )}
@@ -105,7 +105,7 @@ export default async function Journey({ params }: { params: Promise<{ subAccount
             ))}
           </>
         )}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

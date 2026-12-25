@@ -62,12 +62,12 @@ export function PreviewMenu({ sub, path, className, children }: { sub: string; p
       {shown ? (
         <div id="preview-as-menu" role="group" aria-label="Preview as member" className="absolute top-[calc(env(safe-area-inset-top)+3.75rem)] right-2 z-50 w-72 max-w-[calc(100vw-16px)] sm:top-12 sm:right-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--text)] shadow-xl">
           <p className="px-3 pt-2 text-sm font-semibold">Preview as member</p>
-          <p className="px-3 pb-2 text-xs text-[var(--muted)]">See this page as a member does. Nothing you do there is saved.</p>
+          <p className="px-3 pb-2 text-[13px] text-[var(--muted)]">See this page as a member does. Nothing you do there is saved.</p>
           <button type="button" disabled={pending} onClick={() => open("member")} className={row}>
-            <UserRound className="size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> A normal member
+            <UserRound className="size-4 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" /> A normal member
           </button>
           <button type="button" disabled={pending} onClick={() => open("new")} className={row}>
-            <Sparkles className="size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> Someone brand new
+            <Sparkles className="size-4 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" /> Someone brand new
           </button>
           <div className="relative p-1.5">
             <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
@@ -89,7 +89,7 @@ export function PreviewMenu({ sub, path, className, children }: { sub: string; p
                     <button type="button" disabled={pending} onClick={() => open(m.contactId)} className={row}>
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{m.name}</span>
-                        {m.email ? <span className="block truncate text-xs text-[var(--muted)]">{m.email}</span> : null}
+                        {m.email ? <span className="block truncate text-[13px] text-[var(--muted)]">{m.email}</span> : null}
                       </span>
                     </button>
                   </li>

@@ -13,7 +13,7 @@ import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { ScrollRow } from "../../_ui/scroll-row";
-import { EmptyState } from "../../_ui/ui";
+import { EmptyState, PortalCanvas } from "../../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Groups", robots: { index: false } };
@@ -56,8 +56,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
 
   return (
     <PortalShell sub={sub} tab="groups" home={home} active={{ community: selected?.id ?? null, channel: ch }} rail={selected?.access ? true : false}>
-      <div className="mx-auto max-w-[760px] px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
-        <section className="min-w-0 space-y-4">
+      <PortalCanvas width="max-w-[760px]">
+        <section className="min-w-0 space-y-5">
           <PaidBanner show={sp.paid === "1" && !!selected?.access} what="this group" />
           {selected ? (
             <>
@@ -67,8 +67,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
                   <span data-testid="group-icon" role="img" aria-label={`${selected.name} icon`} className="size-12 shrink-0 rounded-xl bg-cover bg-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" style={{ backgroundImage: `url(${JSON.stringify(selected.icon_url)})` }} />
                 ) : null}
                 <div className="min-w-0">
-                  <h1 className="text-[22px] leading-tight font-bold tracking-tight">{selected.name}</h1>
-                  <p className="mt-1 text-sm text-black/55">
+                  <h1 className="text-2xl leading-tight font-bold tracking-tight sm:text-[28px]">{selected.name}</h1>
+                  <p className="mt-1 text-[15px] text-[var(--text-soft)]">
                     {selected.description ? `${selected.description} · ` : ""}
                     {selected.members} {selected.members === 1 ? words.member : words.members}
                   </p>
@@ -76,8 +76,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
               </div>
               {selected.access && groupCourses.length ? (
                 <div data-testid="group-courses-strip">
-                  <h2 className="mb-2 text-[15px] font-semibold">Courses in this group</h2>
-                  <ScrollRow as="ul" label="Courses in this group" what="courses" outerClassName="-mx-4 sm:mx-0" className="flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:px-0">
+                  <h2 className="mb-3 text-lg leading-snug font-bold tracking-tight">Courses in this group</h2>
+                  <ScrollRow as="ul" label="Courses in this group" what="courses" outerClassName="-mx-3 sm:mx-0" className="flex gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:px-0">
                     {groupCourses.map((c) => {
                       const price = c.mode === "paid" && !c.has_access ? fromPrice(space.courses.find((x) => x.id === c.id)?.offers ?? []) : null;
                       const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : c.opens_at ? opensNote(c.opens_at) : (price ?? "Locked");
@@ -87,7 +87,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                             <span className="block aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { backgroundColor: color, opacity: 0.85 }} aria-hidden="true" />
                             <span className="flex flex-1 flex-col gap-1 p-2.5">
                               <span className="line-clamp-2 text-sm font-semibold">{c.title}</span>
-                              <span className="mt-auto inline-flex items-center gap-1 text-xs text-black/60">
+                              <span className="mt-auto inline-flex items-center gap-1 text-[13px] text-[var(--muted)]">
                                 {c.has_access ? null : <Lock className="size-3" aria-hidden="true" />}
                                 {note}
                               </span>
@@ -113,7 +113,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
             </EmptyState>
           )}
         </section>
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

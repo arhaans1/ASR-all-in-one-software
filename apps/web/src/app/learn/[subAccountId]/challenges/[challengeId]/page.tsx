@@ -10,6 +10,7 @@ import { EngagementPulse } from "../../_ui/engagement/pulse";
 import { eCard, eChip, eMuted, ePrimary } from "../../_ui/engagement/styles";
 import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
+import { PortalCanvas } from "../../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Challenge", robots: { index: false } };
@@ -30,15 +31,15 @@ export default async function Challenge({ params }: { params: Promise<{ subAccou
   if (!c) {
     return (
       <PortalShell sub={sub} tab="challenges" home={home}>
-        <div className="mx-auto max-w-3xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+        <PortalCanvas width="max-w-3xl">
           <div className={`${eCard} px-6 py-10 text-center`}>
-            <Flag className="mx-auto size-8 text-[var(--primary)]" aria-hidden="true" />
+            <Flag className="mx-auto size-8 text-[var(--primary-ink)]" aria-hidden="true" />
             <p className="mt-3 font-semibold">This challenge isn&apos;t available</p>
             <Link href={`${base}/challenges`} className={`${ePrimary} mt-5`}>
               See all challenges
             </Link>
           </div>
-        </div>
+        </PortalCanvas>
       </PortalShell>
     );
   }
@@ -46,7 +47,7 @@ export default async function Challenge({ params }: { params: Promise<{ subAccou
   const pct = c.tasks ? Math.round((c.done / c.tasks) * 100) : 0;
   return (
     <PortalShell sub={sub} tab="challenges" home={home}>
-      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-5xl" className="space-y-4">
         <Link href={`${base}/challenges`} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-[var(--link)] hover:underline">
           <ArrowLeft className="size-4" aria-hidden="true" /> Challenges
         </Link>
@@ -99,8 +100,8 @@ export default async function Challenge({ params }: { params: Promise<{ subAccou
             )}
           </div>
           <aside className={`${eCard} p-5`} aria-labelledby="progress-board">
-            <h2 id="progress-board" className="flex items-center gap-2 text-sm font-semibold">
-              <Trophy className="size-4 text-[var(--primary)]" aria-hidden="true" /> Everyone&apos;s progress
+            <h2 id="progress-board" className="flex items-center gap-2 text-lg font-bold">
+              <Trophy className="size-4 text-[var(--primary-ink)]" aria-hidden="true" /> Everyone&apos;s progress
             </h2>
             {c.progress.length ? (
               <ol className="mt-3 space-y-2">
@@ -121,7 +122,7 @@ export default async function Challenge({ params }: { params: Promise<{ subAccou
             )}
           </aside>
         </div>
-      </div>
+      </PortalCanvas>
       <EngagementPulse sub={sub} shareUrl={`${base}/leaderboard`} />
     </PortalShell>
   );

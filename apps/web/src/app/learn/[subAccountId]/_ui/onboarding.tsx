@@ -46,13 +46,13 @@ export function OnboardingDialog({ sub, onboarding, firstName, businessName, col
       <div role="dialog" aria-modal="true" aria-labelledby="onboarding-title" data-testid={`onboarding-${step}`} className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 shadow-xl sm:rounded-3xl sm:p-8">
         {step === "welcome" ? (
           <>
-            <button type="button" onClick={() => finish("welcome")} disabled={pending} aria-label="Close" className="absolute top-4 right-4 rounded-full p-1.5 text-black/40 hover:bg-black/5 hover:text-black">
+            <button type="button" onClick={() => finish("welcome")} disabled={pending} aria-label="Close" className="absolute top-4 right-4 rounded-full p-1.5 text-[var(--muted)] hover:bg-black/5 hover:text-black">
               <X className="size-5" aria-hidden="true" />
             </button>
             <h2 id="onboarding-title" className="pr-8 text-2xl font-bold tracking-tight">
               {onboarding.welcome?.title?.replace(/\{\s*first_name\s*\}/gi, name) || `Welcome to ${businessName}, ${name}!`}
             </h2>
-            {welcomeText ? <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-line text-black/70">{welcomeText}</p> : null}
+            {welcomeText ? <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-line text-[var(--text-soft)]">{welcomeText}</p> : null}
             <button ref={button} type="button" onClick={() => finish("welcome")} disabled={pending} className="mt-6 w-full rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-sm disabled:opacity-60" style={{ backgroundColor: color }}>
               {onboarding.guidelines ? "Next" : "Let's go"}
             </button>
@@ -62,8 +62,8 @@ export function OnboardingDialog({ sub, onboarding, firstName, businessName, col
             <h2 id="onboarding-title" className="text-2xl font-bold tracking-tight">
               {onboarding.guidelines?.changed ? "Our community guidelines have changed" : "Community guidelines"}
             </h2>
-            <p className="mt-1 text-sm text-black/55">{onboarding.guidelines?.changed ? "Please read them again and accept them to carry on." : "Please read them and accept them to join in."}</p>
-            <div data-testid="guidelines-text" className="mt-4 max-h-[45vh] overflow-y-auto rounded-xl bg-black/[0.03] p-4 text-[15px] leading-relaxed whitespace-pre-line text-black/80">
+            <p className="mt-1 text-sm text-[var(--muted)]">{onboarding.guidelines?.changed ? "Please read them again and accept them to carry on." : "Please read them and accept them to join in."}</p>
+            <div data-testid="guidelines-text" className="mt-4 max-h-[45vh] overflow-y-auto rounded-xl bg-black/[0.03] p-4 text-[15px] leading-relaxed whitespace-pre-line text-[var(--text-soft)]">
               {onboarding.guidelines?.text}
             </div>
             <label className="mt-4 flex items-start gap-2 text-sm">
@@ -100,8 +100,8 @@ export function OnboardingChecklist({ sub, items, base, home, color }: { sub: st
     <section data-testid="onboarding-checklist" aria-labelledby="checklist-title" className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 id="checklist-title" className="font-bold">Your first week</h2>
-          <p className="text-xs text-black/50">{done} of {items.length} done</p>
+          <h2 id="checklist-title" className="text-lg font-bold tracking-tight">Your first week</h2>
+          <p className="text-[13px] text-[var(--muted)]">{done} of {items.length} done</p>
         </div>
         <button
           type="button"
@@ -113,7 +113,7 @@ export function OnboardingChecklist({ sub, items, base, home, color }: { sub: st
               router.refresh();
             })
           }
-          className="text-xs text-black/45 hover:text-black"
+          className="text-[13px] text-[var(--muted)] hover:text-black"
         >
           Hide
         </button>
@@ -131,7 +131,7 @@ export function OnboardingChecklist({ sub, items, base, home, color }: { sub: st
                 {i.done ? <Check className="size-3.5 text-white" aria-hidden="true" /> : null}
               </span>
               {i.done || !link ? (
-                <span className={i.done ? "text-black/45 line-through" : ""}>{label}</span>
+                <span className={i.done ? "text-[var(--muted)] line-through" : ""}>{label}</span>
               ) : (
                 <Link href={link} className="hover:underline">{label}</Link>
               )}

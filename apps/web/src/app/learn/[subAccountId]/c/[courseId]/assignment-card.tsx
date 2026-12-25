@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { startAssignmentUploadAction, submitAssignmentAction } from "../../actions";
 
-const STATUS_STYLE = { submitted: "bg-black/5 text-black/70", approved: "bg-green-100 text-green-800", changes: "bg-amber-100 text-amber-900" } as const;
+const STATUS_STYLE = { submitted: "bg-black/5 text-[var(--text-soft)]", approved: "bg-green-100 text-green-800", changes: "bg-amber-100 text-amber-900" } as const;
 
 /** The lesson's assignment for a student: the task, their answer (and files) and the team's review. */
 export function AssignmentCard({
@@ -94,15 +94,15 @@ export function AssignmentCard({
 
   const fileRow = (name: string, size: number, href: string | null, onRemove?: () => void) => (
     <li key={`${name}-${href ?? size}`} className="flex items-center gap-2 rounded-xl border border-black/10 px-3 py-2 text-sm">
-      <FileText className="size-4 shrink-0 text-black/50" />
+      <FileText className="size-4 shrink-0 text-[var(--muted)]" />
       {href ? (
-        <a href={href} className="min-w-0 flex-1 truncate font-medium underline-offset-2 hover:underline" style={{ color }} target="_blank" rel="noopener noreferrer">{name}</a>
+        <a href={href} className="min-w-0 flex-1 truncate font-medium underline-offset-2 hover:underline" style={{ color: "var(--primary-ink)" }} target="_blank" rel="noopener noreferrer">{name}</a>
       ) : (
         <span className="min-w-0 flex-1 truncate">{name}</span>
       )}
-      <span className="shrink-0 text-xs text-black/50">{fileSizeLabel(size)}</span>
+      <span className="shrink-0 text-[13px] text-[var(--muted)]">{fileSizeLabel(size)}</span>
       {onRemove ? (
-        <button type="button" onClick={onRemove} disabled={pending} className="shrink-0 rounded-full p-1 text-black/50 hover:bg-black/5 hover:text-black" aria-label={`Remove ${name}`}>
+        <button type="button" onClick={onRemove} disabled={pending} className="shrink-0 rounded-full p-1 text-[var(--muted)] hover:bg-black/5 hover:text-black" aria-label={`Remove ${name}`}>
           <X className="size-4" />
         </button>
       ) : null}
@@ -112,16 +112,16 @@ export function AssignmentCard({
   return (
     <section className="space-y-3 rounded-2xl border border-black/10 p-5" aria-labelledby={id} data-testid="assignment-card">
       <div className="flex flex-wrap items-center gap-2">
-        <ClipboardPen className="size-5" style={{ color }} />
+        <ClipboardPen className="size-5" style={{ color: "var(--primary-ink)" }} />
         <h2 id={id} className="text-lg font-semibold">Assignment</h2>
-        {sub ? <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[sub.status]}`}>{ASSIGNMENT_STATUS_LABELS[sub.status]}</span> : null}
+        {sub ? <span className={`ml-auto rounded-full px-2.5 py-0.5 text-[13px] font-medium ${STATUS_STYLE[sub.status]}`}>{ASSIGNMENT_STATUS_LABELS[sub.status]}</span> : null}
       </div>
-      <p className="text-[15px] whitespace-pre-wrap text-black/80">{assignment.prompt}</p>
-      {assignment.required && sub?.status !== "approved" ? <p className="text-sm text-black/60">Your answer needs to be approved to complete this lesson.</p> : null}
+      <p className="text-[15px] whitespace-pre-wrap text-[var(--text-soft)]">{assignment.prompt}</p>
+      {assignment.required && sub?.status !== "approved" ? <p className="text-sm text-[var(--muted)]">Your answer needs to be approved to complete this lesson.</p> : null}
       {sub?.feedback ? (
         <div className="rounded-xl bg-black/[0.03] p-3 text-sm">
           <p className="font-medium">{sub.status === "submitted" ? "Last feedback" : `Feedback from the ${team}`}</p>
-          <p className="mt-1 whitespace-pre-wrap text-black/75">{sub.feedback}</p>
+          <p className="mt-1 whitespace-pre-wrap text-[var(--text-soft)]">{sub.feedback}</p>
         </div>
       ) : null}
       {canWrite ? (
@@ -132,7 +132,7 @@ export function AssignmentCard({
             handIn();
           }}
         >
-          <label htmlFor={`${id}-answer`} className="text-sm font-medium">Your answer{filesOn ? <span className="font-normal text-black/50"> (or attach files)</span> : null}</label>
+          <label htmlFor={`${id}-answer`} className="text-sm font-medium">Your answer{filesOn ? <span className="font-normal text-[var(--muted)]"> (or attach files)</span> : null}</label>
           <textarea
             id={`${id}-answer`}
             rows={6}
@@ -157,7 +157,7 @@ export function AssignmentCard({
                   </label>
                 </>
               ) : null}
-              <p className="text-xs text-black/50">Up to {ASSIGNMENT_MAX_FILES} files: PDF, Word, Excel, PowerPoint or photos, 10 MB each. Only you and the {team} see them.</p>
+              <p className="text-[13px] text-[var(--muted)]">Up to {ASSIGNMENT_MAX_FILES} files: PDF, Word, Excel, PowerPoint or photos, 10 MB each. Only you and the {team} see them.</p>
             </div>
           ) : null}
           {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
@@ -168,9 +168,9 @@ export function AssignmentCard({
       ) : (
         <div className="space-y-1">
           <p className="text-sm font-medium">Your answer</p>
-          {sub!.answer ? <p className="rounded-xl border border-black/10 p-3 text-[15px] whitespace-pre-wrap text-black/80">{sub!.answer}</p> : null}
+          {sub!.answer ? <p className="rounded-xl border border-black/10 p-3 text-[15px] whitespace-pre-wrap text-[var(--text-soft)]">{sub!.answer}</p> : null}
           {sub!.files?.length ? <ul className="space-y-1.5" aria-label="Your files">{sub!.files.map((f) => fileRow(f.name, f.size, preview ? null : fileHref(f)))}</ul> : null}
-          {sub!.status === "submitted" ? <p className="text-sm text-black/55">Waiting for the {team} to review it.</p> : null}
+          {sub!.status === "submitted" ? <p className="text-sm text-[var(--muted)]">Waiting for the {team} to review it.</p> : null}
         </div>
       )}
     </section>

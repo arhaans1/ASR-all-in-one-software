@@ -6,7 +6,7 @@ import { portalBase } from "@/lib/portal-base";
 import { eCard, eChip, eMuted } from "../_ui/engagement/styles";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
-import { PageTitle } from "../_ui/ui";
+import { PageTitle, PortalCanvas } from "../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Rewards", robots: { index: false } };
@@ -28,21 +28,21 @@ export default async function Rewards({ params }: { params: Promise<{ subAccount
   const pointsWord = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "point" : "points"}`;
   return (
     <PortalShell sub={sub} tab="rewards" home={home}>
-      <div className="mx-auto max-w-3xl space-y-5 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-3xl" className="space-y-5">
         <PageTitle title="Rewards" sub={`You have ${pointsWord(points)}.`} />
         {rewards.length === 0 ? (
           <div data-empty-state="rewards" className={`${eCard} px-6 py-10 text-center`}>
             <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-[var(--primary-soft)]">
-              <Gift className="size-6 text-[var(--primary)]" aria-hidden="true" />
+              <Gift className="size-6 text-[var(--primary-ink)]" aria-hidden="true" />
             </span>
-            <p className="mt-4 font-semibold">No rewards yet</p>
-            <p className={`mx-auto mt-1 max-w-xs text-sm ${eMuted}`}>Keep earning points: when the team adds rewards, they show here.</p>
+            <p className="mt-4 text-lg font-semibold">No rewards yet</p>
+            <p className={`mx-auto mt-1 max-w-sm text-[15px] ${eMuted}`}>Keep earning points: when the team adds rewards, they show here.</p>
           </div>
         ) : (
           <>
             {next ? (
               <div className={`${eCard} p-4`} data-next-reward={next.name}>
-                <p className="text-sm font-semibold">
+                <p className="text-[15px] font-semibold">
                   {pointsWord(Math.max(next.min_points - points, 0))} to go for {next.name}
                 </p>
                 <div
@@ -57,7 +57,7 @@ export default async function Rewards({ params }: { params: Promise<{ subAccount
                 </div>
               </div>
             ) : (
-              <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--primary)]">
+              <p className="flex items-center gap-1.5 text-[15px] font-medium text-[var(--primary-ink)]">
                 <Sparkles className="size-4" aria-hidden="true" /> You've earned every reward. Well done!
               </p>
             )}
@@ -67,12 +67,12 @@ export default async function Rewards({ params }: { params: Promise<{ subAccount
                 const Icon = r.type === "badge" ? Award : r.type === "unlock_channel" ? Hash : r.type === "unlock_lesson" ? BookOpen : Gift;
                 const href = earned && r.channel ? `${base}/community/${r.channel.community_id}?c=${r.channel.id}` : earned && r.lesson ? `${base}/c/${r.lesson.course_id}?l=${r.lesson.id}` : null;
                 return (
-                  <li key={r.id} data-reward={r.name} data-earned={earned ? "true" : "false"} className={`${eCard} flex gap-3 p-4 ${earned ? "" : "opacity-80"}`}>
+                  <li key={r.id} data-reward={r.name} data-earned={earned ? "true" : "false"} className={`${eCard} flex gap-3 p-4`}>
                     <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${earned ? "bg-[var(--primary-soft)]" : "bg-[var(--surface-alt)]"}`}>
-                      {earned ? <Icon className="size-5 text-[var(--primary)]" aria-hidden="true" /> : <Lock className={`size-5 ${eMuted}`} aria-hidden="true" />}
+                      {earned ? <Icon className="size-5 text-[var(--primary-ink)]" aria-hidden="true" /> : <Lock className={`size-5 ${eMuted}`} aria-hidden="true" />}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{r.name}</p>
+                      <p className="text-base font-semibold">{r.name}</p>
                       <p className={`text-sm ${eMuted}`}>
                         {r.type === "badge" && r.badge ? `The “${r.badge.name}” badge` : null}
                         {r.type === "unlock_channel" && r.channel ? `Opens #${r.channel.name}` : null}
@@ -96,7 +96,7 @@ export default async function Rewards({ params }: { params: Promise<{ subAccount
             </ul>
           </>
         )}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

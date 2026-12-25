@@ -53,7 +53,7 @@ export function LessonVideo({
   return (
     <>
       <WrappedPlayer url={url} title={title} startAt={resume || undefined} startLabel={resume ? `Pick up at ${clock(resume)}` : undefined} onProgress={progress} onEnded={ended} />
-      {resume ? <p className="px-4 pt-2 text-xs text-black/50" data-resume-at={resume}>Picks up at {clock(resume)}, where you left off.</p> : null}
+      {resume ? <p className="px-4 pt-2 text-[13px] text-[var(--muted)]" data-resume-at={resume}>Picks up at {clock(resume)}, where you left off.</p> : null}
     </>
   );
 }
@@ -76,5 +76,5 @@ export function WatchToEnd({ lessonId, children }: { lessonId: string; children:
     window.addEventListener(VIDEO_ENDED, on);
     return () => window.removeEventListener(VIDEO_ENDED, on);
   }, [lessonId]);
-  return ended ? <>{children}</> : <p className="text-sm text-black/55" data-watch-to-end>Watch the video to the end to complete this lesson.</p>;
+  return ended ? <>{children}</> : <p className="text-sm text-[var(--muted)]" data-watch-to-end>Watch the video to the end to complete this lesson.</p>;
 }

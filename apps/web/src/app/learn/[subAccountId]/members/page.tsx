@@ -11,7 +11,7 @@ import { TierBadge } from "../_ui/tier-badge";
 import { MemberLevel } from "../_ui/level-badge";
 import { NameBadges } from "../_ui/member-badges";
 import { nameBadgesFor } from "../_ui/name-badges";
-import { EmptyState } from "../_ui/ui";
+import { EmptyState, PortalCanvas } from "../_ui/ui";
 import { MemberSearch } from "./search";
 import { MemberSort } from "./sort";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
@@ -81,13 +81,13 @@ export default async function Members({ params, searchParams }: { params: Promis
   return (
     <PortalShell sub={sub} tab="members" home={portal.home} wide>
       {/* Like Skool: one column of member rows (about 60% of the page) with the About card on the right. */}
-      <div data-members-page className="mx-auto grid max-w-[1100px] gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <PortalCanvas width="max-w-[1140px]" data-members-page="" className="grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_250px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-3">
           {/* While searching, the count is how many match. */}
           <h1 className="sr-only" data-testid="members-heading">
             {words.Members} ({NUM.format(q ? total : counts.members)})
           </h1>
-          <ScrollRow label={`${words.Members} filters`} what="filters" outerClassName="-mx-4 sm:mx-0" className="flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] sm:px-0.5">
+          <ScrollRow label={`${words.Members} filters`} what="filters" outerClassName="-mx-3 sm:mx-0" className="flex gap-2 overflow-x-auto px-3 py-0.5 [scrollbar-width:none] sm:px-0.5">
             {chips.map((c) => {
               const active = filter === c.f;
               return (
@@ -97,12 +97,12 @@ export default async function Members({ params, searchParams }: { params: Promis
                   scroll={false}
                   data-chip={c.f}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors ${active ? "text-white shadow-sm" : "bg-white text-black/70 ring-1 ring-black/10 hover:bg-black/[0.03]"}`}
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors ${active ? "text-white shadow-sm" : "bg-white text-[var(--text-soft)] ring-1 ring-black/10 hover:bg-black/[0.03]"}`}
                   style={active ? { backgroundColor: color } : undefined}
                 >
                   {c.f === "online" ? <span className={`size-2 rounded-full ${active ? "bg-current" : "bg-emerald-500"}`} aria-hidden="true" /> : null}
                   {c.label}
-                  <span className={`tabular-nums ${active ? "opacity-75" : "text-black/45"}`}>{NUM.format(c.n)}</span>
+                  <span className={`tabular-nums ${active ? "" : "text-[var(--muted)]"}`}>{NUM.format(c.n)}</span>
                 </Link>
               );
             })}
@@ -157,7 +157,7 @@ export default async function Members({ params, searchParams }: { params: Promis
                     <div className="flex min-w-0 items-start gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          <Link href={`${base}/members/${m.contact_id}`} data-member-name className="max-w-full truncate text-[15px] leading-5 font-bold after:absolute after:inset-0 hover:underline">
+                          <Link href={`${base}/members/${m.contact_id}`} data-member-name className="max-w-full truncate text-base leading-6 font-bold after:absolute after:inset-0 hover:underline">
                             {m.name}
                           </Link>
                           <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
@@ -165,21 +165,21 @@ export default async function Members({ params, searchParams }: { params: Promis
                           {/* Above the name's link (which covers the row), so each badge's name shows on hover. */}
                           <NameBadges all={earned} id={m.contact_id} className="relative z-10" />
                           <TierBadge badge={tiers[m.contact_id]} />
-                          {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
+                          {m.me ? <span className="shrink-0 text-[13px] text-[var(--muted)]">(you)</span> : null}
                         </p>
-                        <p className="truncate text-[13px] leading-5 text-black/50">@{m.handle}</p>
+                        <p className="truncate text-[13px] leading-5 text-[var(--muted)]">@{m.handle}</p>
                       </div>
                       <span className="relative z-10">
                         <MemberRowAction base={base} id={m.contact_id} name={m.name} me={m.me} chatOn={chatOn} settingsHref={settingsHref} />
                       </span>
                     </div>
                     {m.headline ? (
-                      <p data-headline className="mt-1.5 truncate text-sm font-medium text-black/80" title={m.headline}>
+                      <p data-headline className="mt-1.5 truncate text-sm font-medium text-[var(--text-soft)]" title={m.headline}>
                         {m.headline}
                       </p>
                     ) : null}
                     {m.bio ? (
-                      <p data-bio className={`${m.headline ? "mt-0.5" : "mt-1.5"} line-clamp-2 text-sm text-black/70 sm:line-clamp-1`} title={m.bio}>
+                      <p data-bio className={`${m.headline ? "mt-0.5" : "mt-1.5"} line-clamp-2 text-sm text-[var(--text-soft)] sm:line-clamp-1`} title={m.bio}>
                         {m.bio}
                       </p>
                     ) : null}
@@ -192,7 +192,7 @@ export default async function Members({ params, searchParams }: { params: Promis
 
           {pages > 1 ? (
             <nav className="flex items-center justify-between gap-3 pt-1 text-sm" aria-label="Pages">
-              <span className="text-black/50 tabular-nums">
+              <span className="text-[var(--muted)] tabular-nums">
                 {NUM.format((page - 1) * MEMBER_PAGE_SIZE + 1)}–{NUM.format(Math.min(page * MEMBER_PAGE_SIZE, total))} of {NUM.format(total)}
               </span>
               <span className="flex gap-2">
@@ -229,7 +229,7 @@ export default async function Members({ params, searchParams }: { params: Promis
             </div>
           </aside>
         ) : null}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

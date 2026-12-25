@@ -147,7 +147,7 @@ Tests: `packages/db/test/comm-my-team.test.ts` (isolation, table by table), `pac
 
 ## Internal workspaces
 
-Team Chat on the agency's own accounts (`sub_accounts.kind = 'internal'`; migration `1520_internal_team_chat`). It's the
+Team Chat on the agency's own accounts (`sub_accounts.kind = 'internal'`; migration `1521_internal_team_chat`). It's the
 same shared chat (`client` conversation), Messages and Calls, but between one team, with no client side:
 
 - **Who is on it**: the people added to that account itself, `app.comm_workspace_member`: an active `memberships` row with

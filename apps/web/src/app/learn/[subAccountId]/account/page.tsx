@@ -4,7 +4,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
-import { card } from "../_ui/ui";
+import { card, PortalCanvas } from "../_ui/ui";
 import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
@@ -54,13 +54,13 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
 
   return (
     <PortalShell sub={subAccountId} tab="profile" home={home}>
-      <div className="mx-auto max-w-3xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-3xl">
         <div className={`flex items-center gap-4 p-5 ${card}`}>
           <Avatar name={profile?.full_name ?? profile?.name ?? home.student.first_name ?? "?"} level={lv.level} color={color} size="lg" src={profile?.avatar_url} />
           <div className="min-w-0">
-            <h1 className="truncate text-[22px] leading-tight font-bold tracking-tight">{profile?.full_name ?? profile?.name ?? home.student.first_name ?? "My account"}</h1>
-            <p className="text-sm break-all text-black/60">{home.student.email}</p>
-            <Link href={`${base}/leaderboard`} className="mt-1 inline-flex h-7 items-center rounded-full px-2.5 text-[13px] font-semibold" style={{ color, backgroundColor: `${color}14` }}>
+            <h1 className="truncate text-2xl leading-tight font-bold tracking-tight">{profile?.full_name ?? profile?.name ?? home.student.first_name ?? "My account"}</h1>
+            <p className="text-sm break-all text-[var(--muted)]">{home.student.email}</p>
+            <Link href={`${base}/leaderboard`} className="mt-1 inline-flex h-7 items-center rounded-full px-2.5 text-[13px] font-semibold" style={{ color: "var(--primary-ink)", background: "var(--primary-soft)" }}>
               Level {lv.level} · {profile?.points ?? 0} points
             </Link>
           </div>
@@ -70,15 +70,15 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
           <section aria-label="Photo" className={`mt-4 flex items-center gap-4 p-5 ${card}`}>
             <Avatar name={profile.full_name ?? profile.name} color={color} src={profile.avatar_url} />
             <div className="min-w-0 flex-1">
-              <h2 className="text-[15px] font-semibold">Photo</h2>
-              <p className="text-xs text-black/50">Shown on the Members tab and your profile. JPG, PNG or WebP, up to 5 MB.</p>
+              <h2 className="text-lg font-bold tracking-tight">Photo</h2>
+              <p className="text-[13px] text-[var(--muted)]">Shown on the Members tab and your profile. JPG, PNG or WebP, up to 5 MB.</p>
             </div>
             <PhotoForm action={saveAvatarAction.bind(null, subAccountId)} hasPhoto={Boolean(profile.avatar_url)} color={color} />
           </section>
         ) : null}
         {profile ? (
           <ActionForm action={saveProfileAction.bind(null, subAccountId)} className="mt-4 space-y-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
-            <h2 className="text-[15px] font-semibold">Profile</h2>
+            <h2 className="text-lg font-bold tracking-tight">Profile</h2>
             <label className="block text-sm font-medium">
               Headline
               <input name="headline" type="text" maxLength={80} defaultValue={profile.headline ?? ""} placeholder="What you do, in one line" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
@@ -104,16 +104,16 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                 <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-5 shrink-0 rounded" style={{ accentColor: color }} /> a new module of my course opens
               </label>
             </fieldset>
-            <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your name and photo on the Members tab, your level, and your headline, bio, location and links. Never your email.</p>
+            <p className="text-[13px] text-[var(--muted)]">Other {portalWords(home.branding).members} see your name and photo on the Members tab, your level, and your headline, bio, location and links. Never your email.</p>
             <SubmitButton>Save</SubmitButton>
           </ActionForm>
         ) : null}
 
         <InstallAppCard base={base} name={home.business_name} color={color} />
 
-        <h2 className="mt-8 px-1 text-[15px] font-semibold">Subscriptions and payment plans</h2>
+        <h2 className="mt-8 px-1 text-lg font-bold tracking-tight">Subscriptions and payment plans</h2>
         {subs.length === 0 ? (
-          <p className={`mt-3 px-5 py-4 text-sm text-black/55 ${card}`}>You don&apos;t have any subscriptions.</p>
+          <p className={`mt-3 px-5 py-4 text-sm text-[var(--muted)] ${card}`}>You don&apos;t have any subscriptions.</p>
         ) : (
           <ul className="mt-3 space-y-3">
             {subs.map((s) => {
@@ -125,11 +125,11 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold">{s.product_name}</p>
-                      <p className="text-sm text-black/60">
+                      <p className="text-sm text-[var(--muted)]">
                         {label}
                         {s.billing === "instalments" && s.total_count ? ` · ${s.paid_count} of ${s.total_count} paid` : ""}
                       </p>
-                      {s.switching_to ? <p className="mt-1 text-sm text-black/60">Switching to {s.switching_to} at your next renewal{end ? ` (${end})` : ""}.</p> : null}
+                      {s.switching_to ? <p className="mt-1 text-sm text-[var(--muted)]">Switching to {s.switching_to} at your next renewal{end ? ` (${end})` : ""}.</p> : null}
                       <p className="mt-1 text-sm">
                         {!live
                           ? s.status === "completed"
@@ -183,9 +183,9 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             })}
           </ul>
         )}
-        <h2 className="mt-8 px-1 text-[15px] font-semibold">Purchases</h2>
+        <h2 className="mt-8 px-1 text-lg font-bold tracking-tight">Purchases</h2>
         {orders.length === 0 ? (
-          <p className={`mt-3 px-5 py-4 text-sm text-black/55 ${card}`}>You haven&apos;t bought anything yet.</p>
+          <p className={`mt-3 px-5 py-4 text-sm text-[var(--muted)] ${card}`}>You haven&apos;t bought anything yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" data-testid="portal-purchases">
             {orders.map((o) => (
@@ -193,21 +193,21 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                 <div className="min-w-0">
                   <p className="truncate font-medium">
                     {o.product_name}
-                    {o.subscription_seq ? <span className="font-normal text-black/60"> · payment {o.subscription_seq}</span> : null}
+                    {o.subscription_seq ? <span className="font-normal text-[var(--muted)]"> · payment {o.subscription_seq}</span> : null}
                   </p>
-                  <p className="text-sm text-black/60">
+                  <p className="text-sm text-[var(--muted)]">
                     {[day(o.paid_at), o.amount === 0 ? "Free" : formatMoney(o.amount, o.currency)].filter(Boolean).join(" · ")}
                     {o.status === "refunded" ? " · Refunded" : o.refunded_amount > 0 ? ` · ${formatMoney(o.refunded_amount, o.currency)} refunded` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-3 text-sm font-medium">
                   {o.invoice ? (
-                    <a href={invoiceLink(origin, o.invoice.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color }}>
+                    <a href={invoiceLink(origin, o.invoice.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color: "var(--primary-ink)" }}>
                       Invoice {o.invoice.number}
                     </a>
                   ) : null}
                   {o.credit_notes.map((c) => (
-                    <a key={c.id} href={creditNoteLink(origin, c.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color }}>
+                    <a key={c.id} href={creditNoteLink(origin, c.id)} target="_blank" rel="noopener" className="hover:underline" style={{ color: "var(--primary-ink)" }}>
                       Credit note {c.number}
                     </a>
                   ))}
@@ -216,9 +216,9 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             ))}
           </ul>
         )}
-        <h2 className="mt-8 px-1 text-[15px] font-semibold">Invoices and documents</h2>
+        <h2 className="mt-8 px-1 text-lg font-bold tracking-tight">Invoices and documents</h2>
         {docs.length === 0 ? (
-          <p className={`mt-3 px-5 py-4 text-sm text-black/55 ${card}`}>Nothing here yet.</p>
+          <p className={`mt-3 px-5 py-4 text-sm text-[var(--muted)] ${card}`}>Nothing here yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" data-portal-documents="">
             {docs.map((d) => {
@@ -228,16 +228,16 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                   <div className="min-w-0">
                     <p className="truncate font-medium">
                       {KIND_LABEL[d.kind]} {d.number}
-                      {d.title ? <span className="font-normal text-black/60"> · {d.title}</span> : null}
+                      {d.title ? <span className="font-normal text-[var(--muted)]"> · {d.title}</span> : null}
                     </p>
-                    <p className="text-sm text-black/60">
+                    <p className="text-sm text-[var(--muted)]">
                       {date(d.issueDate)}
                       {d.total ? ` · ${formatMoney(d.total, d.currency)}` : ""}
                       {d.kind === "invoice" && d.left > 0 && d.left < d.total ? ` · ${formatMoney(d.left, d.currency)} left to pay` : ""}
                     </p>
-                    <p className={`text-sm ${st.late ? "font-medium text-red-600" : st.todo ? "font-medium" : "text-black/60"}`}>{st.text}</p>
+                    <p className={`text-sm ${st.late ? "font-medium text-[var(--danger)]" : st.todo ? "font-medium" : "text-[var(--muted)]"}`}>{st.text}</p>
                   </div>
-                  <a href={d.path} target="_blank" rel="noopener" className="inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold text-white" style={{ background: color }}>
+                  <a href={d.path} target="_blank" rel="noopener" className="inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
                     {st.todo ? (d.kind === "invoice" ? "View and pay" : d.kind === "contract" ? "View and sign" : "View and answer") : "View"}
                     <span className="sr-only"> {KIND_LABEL[d.kind].toLowerCase()} {d.number}</span>
                   </a>
@@ -247,8 +247,8 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
           </ul>
         )}
 
-        <p className="mt-6 px-1 text-xs text-black/50">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>
-      </div>
+        <p className="mt-6 px-1 text-[13px] text-[var(--muted)]">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>
+      </PortalCanvas>
     </PortalShell>
   );
 }

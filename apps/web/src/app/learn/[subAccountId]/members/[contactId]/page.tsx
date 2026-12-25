@@ -12,7 +12,7 @@ import { PortalShell } from "../../_ui/shell";
 import { TierBadge } from "../../_ui/tier-badge";
 import { MemberLevel } from "../../_ui/level-badge";
 import { MemberBadges } from "../../_ui/member-badges";
-import { card } from "../../_ui/ui";
+import { card, PortalCanvas } from "../../_ui/ui";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -73,8 +73,8 @@ export default async function MemberProfilePage({ params, searchParams }: { para
 
   return (
     <PortalShell sub={sub} tab="members" home={portal.home} wide>
-      <div className="mx-auto max-w-6xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
-        <Link href={`${base}/members`} className="-ml-2 inline-flex h-11 items-center gap-1 rounded-xl px-2 text-sm font-medium text-black/60 hover:text-black">
+      <PortalCanvas width="max-w-6xl">
+        <Link href={`${base}/members`} className="-ml-2 inline-flex h-11 items-center gap-1 rounded-xl px-2 text-sm font-medium text-[var(--muted)] hover:text-black">
           <ChevronLeft className="size-4" aria-hidden="true" /> {words.Members}
         </Link>
         <div className="mt-1 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6">
@@ -96,16 +96,16 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                     )}
                   </div>
                 </div>
-                <h1 className="mt-3 flex flex-wrap items-center gap-2 text-xl leading-tight font-bold sm:text-2xl">
+                <h1 className="mt-3 flex flex-wrap items-center gap-2 text-2xl leading-tight font-bold sm:text-[28px]">
                   {m.name}
                   <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
                   <TierBadge badge={tier} />
-                  {m.me ? <span className="text-sm font-normal text-black/45">(you)</span> : null}
+                  {m.me ? <span className="text-sm font-normal text-[var(--muted)]">(you)</span> : null}
                   {!m.me && !staff ? <ReportButton sub={sub} target={{ type: "member", id: m.contact_id }} label="" className="ml-auto flex size-11 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:no-underline" /> : null}
                 </h1>
-                <p className="mt-0.5 text-sm text-black/50">@{m.handle}</p>
+                <p className="mt-0.5 text-sm text-[var(--muted)]">@{m.handle}</p>
                 {m.headline ? (
-                  <p data-headline className="mt-2 text-[15px] font-medium text-black/80">
+                  <p data-headline className="mt-2 text-[15px] font-medium text-[var(--text-soft)]">
                     {m.headline}
                   </p>
                 ) : null}
@@ -119,7 +119,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                     <div key={s.key} data-stat={s.key}>
                       <dt className="sr-only">{s.label}</dt>
                       <dd className="text-base font-bold tabular-nums">{NUM.format(s.n)}</dd>
-                      <dd className="text-[11px] text-black/50">{s.label}</dd>
+                      <dd className="text-[13px] text-[var(--muted)]">{s.label}</dd>
                     </div>
                   ))}
                 </dl>
@@ -163,7 +163,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                     />
                   ))
                 ) : (
-                  <p data-empty-state="member-posts-tab" className={`${card} p-5 text-sm text-black/50`}>
+                  <p data-empty-state="member-posts-tab" className={`${card} p-5 text-sm text-[var(--muted)]`}>
                     {page > 1 ? "No more posts." : m.me ? "You haven't posted yet." : `${first} hasn't posted where you can see yet.`}
                   </p>
                 )}
@@ -188,11 +188,11 @@ export default async function MemberProfilePage({ params, searchParams }: { para
 
             {postsTab ? null : m.bio || links.length ? (
               <section data-testid="member-about" aria-labelledby="member-about" className={`${card} p-4 sm:p-5`}>
-                <h2 id="member-about" className="text-[15px] font-semibold">
+                <h2 id="member-about" className="text-lg font-bold tracking-tight">
                   About
                 </h2>
                 {m.bio ? (
-                  <p data-bio className="mt-2 text-[15px] leading-relaxed whitespace-pre-line text-black/80">
+                  <p data-bio className="mt-2 text-[15px] leading-relaxed whitespace-pre-line text-[var(--text-soft)]">
                     {m.bio}
                   </p>
                 ) : null}
@@ -206,9 +206,9 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                           target="_blank"
                           rel="noopener noreferrer nofollow ugc"
                           className="-mx-2 flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm font-medium hover:bg-black/[0.03]"
-                          style={{ color }}
+                          style={{ color: "var(--primary-ink)" }}
                         >
-                          <Link2 className="size-4 shrink-0 text-black/45" aria-hidden="true" />
+                          <Link2 className="size-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
                           <span className="truncate">{linkLabel(href)}</span>
                         </a>
                       </li>
@@ -218,10 +218,10 @@ export default async function MemberProfilePage({ params, searchParams }: { para
               </section>
             ) : m.me ? (
               <section data-testid="member-about" data-empty-state="member-about" className={`${card} p-4 sm:p-5`}>
-                <h2 className="text-[15px] font-semibold">About</h2>
-                <p className="mt-1 text-sm text-black/50">
+                <h2 className="text-lg font-bold tracking-tight">About</h2>
+                <p className="mt-1 text-sm text-[var(--muted)]">
                   Add a headline, a few lines about you and your links on{" "}
-                  <Link href={`${base}/account`} className="font-semibold underline" style={{ color }}>
+                  <Link href={`${base}/account`} className="font-semibold underline" style={{ color: "var(--primary-ink)" }}>
                     My profile
                   </Link>
                   . Only what you fill in shows here.
@@ -231,7 +231,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
 
             {postsTab ? null : (
             <section aria-labelledby="recent-posts" className={`${card} p-4 sm:p-5`}>
-              <h2 id="recent-posts" className="text-[15px] font-semibold">
+              <h2 id="recent-posts" className="text-lg font-bold tracking-tight">
                 Recent posts
               </h2>
               {posts.length ? (
@@ -239,13 +239,13 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                   {posts.map((p) => (
                     <li key={p.id} data-member-post={p.id}>
                       <Link href={`${base}/community/${p.community_id}/p/${p.id}`} className="-mx-2 block rounded-lg px-2 py-3 hover:bg-black/[0.03]">
-                        <p className="text-xs text-black/50">
+                        <p className="text-[13px] text-[var(--muted)]">
                           {p.community_name ? `${p.community_name} · ` : ""}
                           {DAY.format(new Date(p.created_at))}
                         </p>
                         {p.title ? <p className="mt-0.5 truncate font-semibold">{p.title}</p> : null}
-                        <p className={`line-clamp-2 text-sm text-black/70 ${p.title ? "" : "mt-0.5"}`}>{p.body}</p>
-                        <p className="mt-1.5 flex gap-4 text-xs text-black/50">
+                        <p className={`line-clamp-2 text-sm text-[var(--text-soft)] ${p.title ? "" : "mt-0.5"}`}>{p.body}</p>
+                        <p className="mt-1.5 flex gap-4 text-[13px] text-[var(--muted)]">
                           <span className="inline-flex items-center gap-1">
                             <Heart className="size-3.5" aria-hidden="true" /> {NUM.format(p.like_count)}
                           </span>
@@ -258,12 +258,12 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                   ))}
                 </ul>
               ) : (
-                <p data-empty-state="member-posts" className="mt-2 text-sm text-black/50">
+                <p data-empty-state="member-posts" className="mt-2 text-sm text-[var(--muted)]">
                   {m.me ? "You haven't posted yet." : `${first} hasn't posted where you can see yet.`}
                 </p>
               )}
               {posts.length ? (
-                <Link href={`${here}?tab=posts`} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold" style={{ color }}>
+                <Link href={`${here}?tab=posts`} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold" style={{ color: "var(--primary-ink)" }}>
                   See all posts <ChevronRight className="size-4" aria-hidden="true" />
                 </Link>
               ) : null}
@@ -294,10 +294,10 @@ export default async function MemberProfilePage({ params, searchParams }: { para
               items={courses.map((c) => ({ id: c.id, label: c.title, href: `${base}/c/${c.id}`, image: c.cover_image_url, icon: BookOpen }))}
               color={color}
             />
-            {m.me ? null : <p className="px-1 text-xs text-black/45">Shows the groups and courses you&apos;re both in, and posts where you can read them.</p>}
+            {m.me ? null : <p className="px-1 text-[13px] text-[var(--muted)]">Shows the groups and courses you&apos;re both in, and posts where you can read them.</p>}
           </aside>
         </div>
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }
@@ -323,10 +323,10 @@ function ProfileList({
 }) {
   return (
     <section data-testid={testId} aria-label={title} className={`${card} p-4`}>
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold">
-        <Icon className="size-4 text-black/45" aria-hidden="true" />
+      <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight">
+        <Icon className="size-4 text-[var(--muted)]" aria-hidden="true" />
         {title}
-        <span className="text-sm font-normal text-black/45 tabular-nums">{items.length}</span>
+        <span className="text-sm font-normal text-[var(--muted)] tabular-nums">{items.length}</span>
       </h2>
       {items.length ? (
         <ul className="mt-2 space-y-0.5">
@@ -347,7 +347,7 @@ function ProfileList({
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-sm text-black/50">{empty}</p>
+        <p className="mt-2 text-sm text-[var(--muted)]">{empty}</p>
       )}
     </section>
   );
