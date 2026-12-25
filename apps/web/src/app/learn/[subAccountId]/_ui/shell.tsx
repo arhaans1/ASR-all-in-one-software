@@ -17,6 +17,7 @@ import { Drawer, DrawerButton, MoreTab, ShellProvider, SidebarFrame } from "./sh
 import { LeaderboardWidget } from "./leaderboard-widget";
 import { nameBadgesFor } from "./name-badges";
 import { brandColor } from "./brand-color";
+import { sectionTitle } from "./ui";
 
 export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search" | "saved" | "challenges" | "recordings" | "apps" | "journey" | "rewards";
 /** The main tab a page sits under (Challenges, Journey and Rewards under Leaderboard, Recordings under Events, Apps under Feed). */
@@ -99,7 +100,7 @@ export async function PortalShell({
   const tabIcon = "size-4 shrink-0 @max-[36rem]:hidden";
   const menuLink = (t: (typeof menuTabs)[number]) => ({ href: t.href, target: t.new_tab ? "_blank" : undefined, rel: t.new_tab || t.external ? "noopener noreferrer" : undefined });
   const phoneTab = "portal-menu-item my-1 flex min-h-12 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl transition duration-200";
-  const iconButton = "relative flex size-11 items-center justify-center rounded-full text-black/60 transition duration-200 hover:bg-black/[0.05] hover:text-black";
+  const iconButton = "relative flex size-11 items-center justify-center rounded-full text-[var(--muted)] transition duration-200 hover:bg-black/[0.05] hover:text-black";
 
   const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} recordings={recordings} apps={apps} growth={growth} />;
 
@@ -145,7 +146,7 @@ export async function PortalShell({
                     <div className="absolute top-11 right-0 z-40 w-56 rounded-[var(--radius-card,16px)] bg-white p-1.5 shadow-xl ring-1 ring-black/10">
                       {menuTabs.map((t, i) => (
                         <a key={t.href} {...menuLink(t)} className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm hover:bg-black/[0.04] ${i < shown.length ? "@min-[48rem]:hidden" : ""}`}>
-                          <NamedIcon name={t.icon} className="size-4 text-black/50" /> {t.label}
+                          <NamedIcon name={t.icon} className="size-4 text-[var(--muted)]" /> {t.label}
                         </a>
                       ))}
                     </div>
@@ -163,7 +164,7 @@ export async function PortalShell({
               <Link href={`${base}/notifications`} prefetch={false} aria-label={home.unread_notifications ? `Notifications, ${home.unread_notifications} new` : "Notifications"} className={iconButton}>
                 <Bell className="size-[22px]" aria-hidden="true" />
                 {home.unread_notifications ? (
-                  <span className="absolute top-1.5 right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white" style={{ backgroundColor: color }}>
+                  <span className="absolute top-0.5 right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs leading-none font-bold text-white ring-2 ring-white" style={{ backgroundColor: color }}>
                     {home.unread_notifications > 9 ? "9+" : home.unread_notifications}
                   </span>
                 ) : null}
@@ -177,11 +178,11 @@ export async function PortalShell({
           <SidebarFrame collapsedChildren={<CollapsedNav base={base} homeHref={homeHref} tab={tab} space={space} home={home} recordings={recordings} apps={apps} growth={growth} />}>{sidebar}</SidebarFrame>
           <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
             <div className={showRail ? "lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-2 xl:grid-cols-[minmax(0,1fr)_300px] lg:pr-5" : ""}>
-              <main id="portal-main" className={`min-w-0 ${wide || showRail ? "" : ""}`}>
+              <main id="portal-main" className="min-w-0">
                 {children}
               </main>
               {showRail ? (
-                <aside aria-label="More from the community" data-portal-rail className="space-y-4 px-4 pb-6 sm:px-6 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-4rem)] lg:-mr-2.5 lg:self-start lg:overflow-y-auto lg:pr-2.5 lg:pl-0 lg:pt-6">
+                <aside aria-label="More from the community" data-portal-rail className="space-y-4 px-2 pb-6 sm:px-4 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-4rem)] lg:-mr-2.5 lg:self-start lg:overflow-y-auto lg:pr-2.5 lg:pl-0 lg:pt-6">
                   {(looks?.rail ?? []).map((box) =>
                     !box.show ? null : box.key === "leaderboard" ? (
                       <Suspense key={box.key} fallback={<RailSkeleton />}>
@@ -203,9 +204,11 @@ export async function PortalShell({
                 </aside>
               ) : null}
             </div>
-            <footer className="mt-auto flex w-full flex-wrap items-center justify-between gap-2 px-4 pt-2 pb-8 text-xs text-black/40 sm:px-6">
-              <span>© {new Date().getFullYear()} {home.business_name}</span>
-              {home.legal ? <LegalLinks legal={home.legal} /> : null}
+            <footer className="mt-auto w-full px-2 pb-6 text-[13px] sm:px-4 xl:px-6">
+              <div className="portal-sheet flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--radius-card,16px)] px-4 py-2.5">
+                <span className="text-[var(--muted)]">© {new Date().getFullYear()} {home.business_name}</span>
+                {home.legal ? <LegalLinks legal={home.legal} /> : null}
+              </div>
             </footer>
           </div>
         </div>
@@ -273,7 +276,7 @@ function SidebarNav({
   const row = "portal-menu-item flex min-h-11 items-center gap-2.5 rounded-[var(--radius-control,12px)] px-3 transition duration-200";
   const badge = (n: number, label: string, chat = false) =>
     n > 0 ? (
-      <span data-unread data-chat-unread={chat || undefined} aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-fg)]">
+      <span data-unread data-chat-unread={chat || undefined} aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-xs leading-none font-bold text-[var(--primary-fg)]">
         {count(n)}
       </span>
     ) : null;
@@ -366,7 +369,7 @@ function SidebarNav({
                   <li key={g.id}>
                     <Link href={`${base}/groups/${g.id}`} data-locked-group aria-label={`${g.name} (locked: see how to join)`} aria-current={on ? "page" : undefined} className={row}>
                       {icon}
-                      <span title={g.name} className="portal-menu-label min-w-0 flex-1 truncate opacity-80">{g.name}</span>
+                      <span title={g.name} className="portal-menu-label min-w-0 flex-1 truncate">{g.name}</span>
                       <Lock className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                     </Link>
                   </li>
@@ -415,7 +418,7 @@ function SidebarNav({
             ) : null}
             <div className="p-3.5">
               <p className="text-sm font-semibold">{shell.promo.title}</p>
-              {shell.promo.text ? <p className="mt-1 text-[13px] text-black/60">{shell.promo.text}</p> : null}
+              {shell.promo.text ? <p className="mt-1 text-[13px] text-[var(--muted)]">{shell.promo.text}</p> : null}
               {shell.promo.button_label && shell.promo.button_url ? (
                 <a
                   href={shell.promo.button_url.startsWith("/") ? `${base}${shell.promo.button_url}` : shell.promo.button_url}
@@ -498,12 +501,12 @@ function CollapsedNav({
       {space.groups.slice(0, 8).map((g) => (
         <Link key={g.id} href={`${base}/groups/${g.id}`} title={g.name} aria-label={g.access ? g.name : `${g.name} (locked)`} className="relative flex size-11 items-center justify-center">
           <span
-            className="flex size-8 items-center justify-center rounded-lg bg-cover bg-center text-[11px] font-bold text-white"
+            className="flex size-8 items-center justify-center rounded-lg bg-cover bg-center text-[13px] font-bold text-white"
             style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: g.access ? "var(--primary)" : "#a1a1aa" }}
           >
             {g.icon_url || g.cover_image_url ? null : g.name.charAt(0).toUpperCase()}
           </span>
-          {g.access ? null : <Lock className="absolute right-0.5 bottom-0.5 size-3 rounded-full bg-white p-0.5 text-black/60" aria-hidden="true" />}
+          {g.access ? null : <Lock className="absolute right-0.5 bottom-0.5 size-3 rounded-full bg-white p-0.5 text-[var(--muted)]" aria-hidden="true" />}
         </Link>
       ))}
     </nav>
@@ -530,16 +533,16 @@ async function RailEvents({ sub, base }: { sub: string; base: string }) {
   const when = new Intl.DateTimeFormat("en-IN", { timeZone: events.timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   return (
     <section aria-labelledby="rail-events" data-rail-events className={`${card} p-4`}>
-      <h2 id="rail-events" className="flex items-center gap-2 text-[15px] font-semibold">
-        <CalendarDays className="size-4 text-[var(--primary)]" aria-hidden="true" /> Upcoming events
+      <h2 id="rail-events" className={`flex items-center gap-2 ${sectionTitle}`}>
+        <CalendarDays className="size-4 text-[var(--primary-ink)]" aria-hidden="true" /> Upcoming events
       </h2>
       {upcoming.length ? (
         <ul className="mt-2 space-y-1">
           {upcoming.map((e) => (
             <li key={`${e.id}-${e.starts_at}`}>
               <Link href={`${base}/calendar/${e.id}?at=${encodeURIComponent(new Date(e.starts_at).toISOString())}`} className="-mx-1.5 flex min-h-11 flex-col justify-center rounded-lg px-1.5 py-1.5 hover:bg-black/[0.03]">
-                <span className="truncate text-sm font-medium">{e.title}</span>
-                <span className="text-xs text-black/55">
+                <span className="truncate text-[15px] font-medium">{e.title}</span>
+                <span className="text-[13px] text-[var(--muted)]">
                   {when.format(new Date(e.starts_at))}
                   {e.kind === "group" ? ` · ${e.community_name}` : ""}
                 </span>
@@ -548,7 +551,7 @@ async function RailEvents({ sub, base }: { sub: string; base: string }) {
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-sm text-black/55">No events coming up.</p>
+        <p className="mt-2 text-sm text-[var(--muted)]">No events coming up.</p>
       )}
       <Link href={`${base}/calendar`} className="mt-1 -mb-1 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-[13px] font-medium text-[var(--link,#4f46e5)] hover:bg-black/[0.03]">
         See the calendar
@@ -594,7 +597,7 @@ export function LegalLinks({ legal, className = "" }: { legal: { privacyUrl: str
   ].filter((l): l is { href: string; label: string } => !!l);
   if (!links.length) return null;
   return (
-    <p className={`flex items-center gap-3 text-xs text-black/45 ${className}`}>
+    <p className={`flex items-center gap-3 text-[13px] text-[var(--muted)] ${className}`}>
       {links.map((l) => (
         <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" className="hover:text-black hover:underline">
           {l.label}

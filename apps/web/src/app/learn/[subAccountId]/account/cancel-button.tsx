@@ -21,7 +21,7 @@ export function CancelSubscriptionButton({ subAccountId, subscriptionId, until, 
         Cancel? You won&apos;t be charged again, and you keep access until {until ?? "the end of the paid period"}. After that, the courses and community that
         came with it close.
       </p>
-      {error ? <p role="alert" className="mt-2 text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-[var(--danger)]">{error}</p> : null}
       <div className="mt-3 flex gap-2">
         <button
           type="button"
@@ -37,7 +37,7 @@ export function CancelSubscriptionButton({ subAccountId, subscriptionId, until, 
         >
           {pending ? "Cancelling…" : "Yes, cancel"}
         </button>
-        <button type="button" onClick={() => setConfirming(false)} className="rounded-xl px-4 py-2 text-black/60 hover:text-black">
+        <button type="button" onClick={() => setConfirming(false)} className="rounded-xl px-4 py-2 text-[var(--muted)] hover:text-black">
           Keep it
         </button>
       </div>

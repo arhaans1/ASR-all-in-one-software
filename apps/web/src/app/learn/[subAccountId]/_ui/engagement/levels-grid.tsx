@@ -49,10 +49,10 @@ function LevelCardView({ l, total, base, color, earns }: { l: LevelBoardRow; tot
           <LevelBadge level={l.level} look={l} total={total} size={76} decorative />
         </span>
         <div className="min-w-0 flex-1 pt-1">
-          <p className={`flex items-center justify-between gap-2 text-xs font-semibold ${eMuted}`}>
+          <p className={`flex items-center justify-between gap-2 text-[13px] font-semibold ${eMuted}`}>
             <span>Level {l.level}</span>
             {state === "current" ? (
-              <span className="rounded-full bg-[var(--primary)] px-2 py-0.5 text-[11px] text-[var(--primary-fg)]">You're here</span>
+              <span className="rounded-full bg-[var(--primary)] px-2 py-0.5 text-[13px] text-[var(--primary-fg)]">You're here</span>
             ) : state === "finished" ? (
               <span className="inline-flex items-center gap-1 text-[var(--success)]">
                 <Check className="size-3.5" aria-hidden="true" /> Finished
@@ -65,7 +65,7 @@ function LevelCardView({ l, total, base, color, earns }: { l: LevelBoardRow; tot
           </p>
           <h3 className="mt-0.5 text-base leading-snug font-bold break-words">
             {l.icon ? (
-              <span className="mr-1.5 inline-flex align-[-2px] text-[var(--primary)]">
+              <span className="mr-1.5 inline-flex align-[-2px] text-[var(--primary-ink)]">
                 <NamedIcon name={l.icon} className="size-4" />
               </span>
             ) : null}
@@ -102,7 +102,7 @@ function LevelCardView({ l, total, base, color, earns }: { l: LevelBoardRow; tot
 
       {l.reward ? (
         <p data-level-reward className="mt-3 flex items-start gap-2 rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] px-3 py-2 text-sm leading-snug font-medium">
-          <Gift className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> <span className="min-w-0 break-words">{l.reward}</span>
+          <Gift className="mt-0.5 size-4 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" /> <span className="min-w-0 break-words">{l.reward}</span>
         </p>
       ) : null}
       {upgrade ? (
@@ -115,7 +115,7 @@ function LevelCardView({ l, total, base, color, earns }: { l: LevelBoardRow; tot
         <div className="border-t border-[var(--border)] pt-3">
           {top.length ? (
             <>
-              <p className={`text-xs ${eMuted}`}>
+              <p className={`text-[13px] ${eMuted}`}>
                 {num(l.members)} {l.members === 1 ? "member" : "members"} on this level
               </p>
               <ul className="mt-2 flex gap-2">
@@ -125,7 +125,7 @@ function LevelCardView({ l, total, base, color, earns }: { l: LevelBoardRow; tot
                       <Avatar name={p.hidden ? "?" : p.name} color={color} size="sm" src={p.avatar_url} />
                     </span>
                     <span className="sr-only">{p.me ? "You" : p.name}</span>
-                    <span className={`mt-1 flex items-center gap-0.5 text-[11px] tabular-nums ${eMuted}`}>
+                    <span className={`mt-1 flex items-center gap-0.5 text-[13px] tabular-nums ${eMuted}`}>
                       <Coin className="size-3" /> {num(p.points)}
                       <span className="sr-only"> points</span>
                     </span>
@@ -136,7 +136,7 @@ function LevelCardView({ l, total, base, color, earns }: { l: LevelBoardRow; tot
           ) : l.members ? (
             <p className={`text-sm ${eMuted}`}>{l.members === 1 ? "1 member is" : `${num(l.members)} members are`} getting started here</p>
           ) : (
-            <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--primary)]">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--primary-ink)]">
               <Sparkles className="size-4" aria-hidden="true" /> Be the first to get here
             </p>
           )}

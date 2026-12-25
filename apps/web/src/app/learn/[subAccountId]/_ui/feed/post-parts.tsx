@@ -132,12 +132,12 @@ export function PostFiles({ sub, files }: { sub: string; files: PostMedia[] }) {
       {files.map((f) => (
         <li key={f.id}>
           <button type="button" onClick={() => open(f)} disabled={busy === f.id} className="flex min-h-12 w-full items-center gap-3 rounded-[var(--radius-control,12px)] border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-left hover:border-[var(--primary)] disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-150">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--primary-soft)] text-[var(--primary-ink)]">
               <FileText className="size-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-[var(--text)]">{f.name ?? "File"}</span>
-              <span className="block text-xs text-[var(--muted)]">
+              <span className="block text-[13px] text-[var(--muted)]">
                 {ext(f.name)}
                 {f.size ? ` · ${size(f.size)}` : ""}
               </span>
@@ -212,7 +212,7 @@ export function ReportDialog({ sub, target, onClose }: { sub: string; target: { 
               <input type="radio" name="reason" value={r.id} checked={reason === r.id} onChange={() => setReason(r.id)} className="mt-1 accent-[var(--primary)]" />
               <span>
                 <span className="block text-sm font-medium">{r.label}</span>
-                <span className="block text-xs text-[var(--muted)]">{r.hint}</span>
+                <span className="block text-[13px] text-[var(--muted)]">{r.hint}</span>
               </span>
             </label>
           ))}
@@ -220,7 +220,7 @@ export function ReportDialog({ sub, target, onClose }: { sub: string; target: { 
         <label className="mt-3 block text-sm font-medium">
           Note (optional)
           <textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 500))} rows={3} maxLength={500} className="mt-1 w-full rounded-[var(--radius-control,12px)] border border-[var(--border)] bg-[var(--surface)] p-2.5 text-base leading-relaxed text-[var(--text)] outline-none focus:border-[var(--primary)] sm:text-sm" />
-          <span className="block text-right text-xs font-normal text-[var(--muted)] tabular-nums">{note.length}/500</span>
+          <span className="block text-right text-[13px] font-normal text-[var(--muted)] tabular-nums">{note.length}/500</span>
         </label>
         <div className="mt-3 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="h-11 rounded-full px-4 text-sm font-medium text-[var(--muted)] hover:bg-[var(--surface-alt)]">
@@ -359,7 +359,7 @@ export function PostActions({
         <button type="button" onClick={share} className={btn} aria-label="Share">
           <Share2 className="size-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={() => toggleSave(sub, postId, saved, setSaved)} aria-pressed={saved} aria-label={saved ? "Remove from Saved" : "Save post"} data-save className={`${btn} ${saved ? "text-[var(--primary)]" : ""}`}>
+        <button type="button" onClick={() => toggleSave(sub, postId, saved, setSaved)} aria-pressed={saved} aria-label={saved ? "Remove from Saved" : "Save post"} data-save className={`${btn} ${saved ? "text-[var(--primary-ink)]" : ""}`}>
           <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} aria-hidden="true" />
         </button>
         {menu ? <PostMenu sub={sub} postId={postId} url={url} saved={saved} onSaved={setSaved} mine={mine} /> : null}

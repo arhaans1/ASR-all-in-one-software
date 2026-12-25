@@ -9,6 +9,7 @@ import { tierLine } from "../../_ui/apps/app-cards";
 import { eCard, eMuted, ePrimary } from "../../_ui/engagement/styles";
 import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
+import { PortalCanvas } from "../../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "App", robots: { index: false } };
@@ -31,7 +32,7 @@ export default async function MiniApp({ params, searchParams }: { params: Promis
   const back = fromCourse ? { href: `${base}/c/${fromCourse}`, label: "Back to the course" } : { href: `${base}/apps`, label: "Apps" };
   return (
     <PortalShell sub={sub} tab={fromCourse ? "learning" : "apps"} home={home}>
-      <div className="mx-auto max-w-4xl space-y-3 px-3 pt-3 pb-6 text-[var(--text)] sm:px-6 sm:pt-6" data-mini-app={app?.slug ?? slug}>
+      <PortalCanvas width="max-w-4xl" className="space-y-3" data-mini-app={app?.slug ?? slug}>
         <Link href={back.href} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-[var(--link)] hover:underline">
           <ArrowLeft className="size-4" aria-hidden="true" /> {back.label}
         </Link>
@@ -54,9 +55,9 @@ export default async function MiniApp({ params, searchParams }: { params: Promis
         ) : (
           <>
             <div className="px-1">
-              <h1 className="text-[22px] leading-tight font-bold tracking-tight break-words sm:text-2xl">{app.name}</h1>
+              <h1 className="text-2xl leading-tight font-bold tracking-tight break-words sm:text-[28px]">{app.name}</h1>
               {app.description ? <p className={`mt-1 text-sm ${eMuted}`}>{app.description}</p> : null}
-              {preview ? <p className={`mt-1 text-xs font-medium ${eMuted}`}>Preview: nothing this app saves is kept.</p> : null}
+              {preview ? <p className={`mt-1 text-[13px] font-medium ${eMuted}`}>Preview: nothing this app saves is kept.</p> : null}
             </div>
             <AppFrame
               sub={sub}
@@ -75,7 +76,7 @@ export default async function MiniApp({ params, searchParams }: { params: Promis
             />
           </>
         )}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

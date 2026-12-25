@@ -19,7 +19,7 @@ export async function LevelUnlock({ sub, courseId, at, level, points, color }: {
       </span>
       {reached ? (
         <>
-          <p className="mx-auto mt-4 max-w-sm text-[15px] text-black/75">You&apos;ve reached level {at} in the community, so this course is yours for free.</p>
+          <p className="mx-auto mt-4 max-w-sm text-[15px] text-[var(--text-soft)]">You&apos;ve reached level {at} in the community, so this course is yours for free.</p>
           <form action={unlockCourseAction.bind(null, sub, courseId)} className="mt-5">
             <button type="submit" className="rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-sm hover:opacity-90" style={{ backgroundColor: color }}>
               Unlock this course
@@ -28,11 +28,11 @@ export async function LevelUnlock({ sub, courseId, at, level, points, color }: {
         </>
       ) : (
         <>
-          <p className="mx-auto mt-4 max-w-sm text-[15px] text-black/75">
+          <p className="mx-auto mt-4 max-w-sm text-[15px] text-[var(--text-soft)]">
             Reach level {at} in the community to open this course for free. You&apos;re level {level}: {toGo.toLocaleString("en-IN")} {toGo === 1 ? "point" : "points"} to go.
           </p>
-          <p className="mt-2 text-sm text-black/50">
-            Posts, comments, likes on your posts and comments, and finished lessons earn points. <Link href={`${base}/leaderboard`} className="font-medium underline" style={{ color }}>See the leaderboard</Link>
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            Posts, comments, likes on your posts and comments, and finished lessons earn points. <Link href={`${base}/leaderboard`} className="font-medium underline" style={{ color: "var(--primary-ink)" }}>See the leaderboard</Link>
           </p>
         </>
       )}

@@ -54,7 +54,7 @@ export function MessagesFrame({ sub, base, initial, tiers: initialTiers, childre
   return (
     <div data-messages className="mx-auto w-full max-w-[1000px] lg:px-6 lg:pt-6">
       <div className="lg:grid lg:h-[calc(100dvh-4rem-1.5rem-env(safe-area-inset-top))] lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-4">
-        <section aria-label="Conversations" data-messages-list className={`${open ? "hidden lg:flex" : "flex"} min-h-0 flex-col lg:overflow-hidden lg:rounded-[var(--radius-card,16px)] lg:border lg:border-[var(--border)] lg:bg-[var(--surface)]`}>
+        <section aria-label="Conversations" data-messages-list className={`${open ? "hidden lg:flex" : "flex"} min-h-0 flex-col max-lg:m-2 max-lg:rounded-[calc(var(--radius-card,16px)+4px)] max-lg:border max-lg:border-[var(--border)] max-lg:bg-[var(--sheet)] lg:overflow-hidden lg:rounded-[var(--radius-card,16px)] lg:border lg:border-[var(--border)] lg:bg-[var(--surface)]`}>
           <InboxList base={base} inbox={inbox} tiers={tiers} openId={openId} />
         </section>
         <div className={`${open ? "block" : "hidden lg:block"} min-h-0 min-w-0 lg:h-full`}>{children}</div>
@@ -84,8 +84,8 @@ function InboxList({ base, inbox, tiers, openId }: { base: string; inbox: Inbox;
     <>
       <div className="space-y-3 px-4 pt-4 pb-3 sm:px-6 lg:px-4">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-[22px] leading-tight font-bold tracking-tight">{filter === "archived" ? "Archived" : "Messages"}</h1>
-          <Link href={`${base}/messages/new`} scroll={false} aria-label="New message" title="New message" data-new-message className={`${iconBtn} text-[var(--primary)]`}>
+          <h1 className="text-2xl leading-tight font-bold tracking-tight">{filter === "archived" ? "Archived" : "Messages"}</h1>
+          <Link href={`${base}/messages/new`} scroll={false} aria-label="New message" title="New message" data-new-message className={`${iconBtn} text-[var(--primary-ink)]`}>
             <SquarePen className="size-5" aria-hidden="true" />
           </Link>
         </div>
@@ -106,7 +106,7 @@ function InboxList({ base, inbox, tiers, openId }: { base: string; inbox: Inbox;
                 type="button"
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
-                className={`h-9 rounded-full px-3.5 text-sm transition-colors duration-150 motion-reduce:transition-none ${filter === f.key ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-[var(--muted)] hover:bg-[var(--surface-alt)]"}`}
+                className={`h-9 rounded-full px-3.5 text-sm transition-colors duration-150 motion-reduce:transition-none ${filter === f.key ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary-ink)]" : "font-medium text-[var(--muted)] hover:bg-[var(--surface-alt)]"}`}
               >
                 {f.label}
               </button>
@@ -118,7 +118,7 @@ function InboxList({ base, inbox, tiers, openId }: { base: string; inbox: Inbox;
         {!inbox.threads.length ? (
           <div data-empty-state="messages" className="px-4 py-10 text-center">
             <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-[var(--primary-soft)]">
-              <MessageCircle className="size-6 text-[var(--primary)]" aria-hidden="true" />
+              <MessageCircle className="size-6 text-[var(--primary-ink)]" aria-hidden="true" />
             </span>
             <p className="mt-4 font-semibold">No messages yet</p>
             <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--muted)]">Start a conversation with someone in the community.</p>
@@ -163,7 +163,7 @@ function Row({ t, base, tier, active }: { t: InboxThread; base: string; tier: Ba
               <span className={`truncate ${t.unread ? "font-bold" : "font-semibold"}`}>{t.title}</span>
               {t.kind === "dm" ? <TierBadge badge={tier} /> : null}
             </span>
-            <span suppressHydrationWarning className={`shrink-0 text-xs ${t.unread ? "font-semibold text-[var(--primary)]" : "text-[var(--muted)]"}`}>
+            <span suppressHydrationWarning className={`shrink-0 text-[13px] ${t.unread ? "font-semibold text-[var(--primary-ink)]" : "text-[var(--muted)]"}`}>
               {listTime(t.last_at)}
             </span>
           </p>
@@ -172,7 +172,7 @@ function Row({ t, base, tier, active }: { t: InboxThread; base: string; tier: Ba
             {t.pinned ? <Pin className="size-3.5 shrink-0 text-[var(--muted)]" aria-label="Pinned" /> : null}
             {t.muted ? <BellOff className="size-3.5 shrink-0 text-[var(--muted)]" aria-label="Muted" /> : null}
             {t.unread ? (
-              <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[11px] font-bold text-[var(--primary-fg)]" aria-label={`${t.unread} unread`}>
+              <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-xs leading-none font-bold text-[var(--primary-fg)]" aria-label={`${t.unread} unread`}>
                 {t.unread > 99 ? "99+" : t.unread}
               </span>
             ) : null}

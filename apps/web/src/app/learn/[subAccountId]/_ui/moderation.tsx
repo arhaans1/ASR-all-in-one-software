@@ -51,12 +51,12 @@ export function ModPostMenu({ sub, postId, pinned, poll, canDelete, after, hidde
   }, [open]);
   return (
     <div ref={box} className="relative" data-mod-menu>
-      <button type="button" aria-label="Moderate this post" title="Moderate" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex size-11 items-center justify-center rounded-full text-black/45 hover:bg-black/[0.05] hover:text-black">
+      <button type="button" aria-label="Moderate this post" title="Moderate" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex size-11 items-center justify-center rounded-full text-[var(--muted)] hover:bg-black/[0.05] hover:text-black">
         <ShieldCheck className="size-[18px]" />
       </button>
       {open ? (
       <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl bg-white p-1 shadow-lg ring-1 ring-black/10">
-        <p className="flex items-center gap-1.5 px-3 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-black/40 uppercase"><ShieldCheck className="size-3.5" /> Moderate</p>
+        <p className="flex items-center gap-1.5 px-3 pt-1.5 pb-1 text-[13px] font-semibold tracking-wide text-[var(--muted)] uppercase"><ShieldCheck className="size-3.5" /> Moderate</p>
         <button type="button" disabled={busy} className={item} onClick={() => go(() => modPinAction(sub, postId, !pinned), pinned ? "Unpinned." : "Pinned to the top.")}>
           {pinned ? "Unpin" : "Pin to the top"}
         </button>
@@ -74,7 +74,7 @@ export function ModPostMenu({ sub, postId, pinned, poll, canDelete, after, hidde
           <button
             type="button"
             disabled={busy}
-            className={`${item} text-red-600 hover:bg-red-50`}
+            className={`${item} text-[var(--danger)] hover:bg-red-50`}
             onClick={() => confirm("Delete this post for everyone? Its comments go with it.") && go(() => modDeletePostAction(sub, postId), "Post deleted.", after ? () => router.push(after) : undefined)}
           >
             Delete post
@@ -89,7 +89,7 @@ export function ModPostMenu({ sub, postId, pinned, poll, canDelete, after, hidde
 export function ModDeleteComment({ sub, commentId }: { sub: string; commentId: string }) {
   const { busy, run } = useRun();
   return (
-    <button type="button" disabled={busy} className="text-red-600 hover:underline disabled:opacity-50" onClick={() => confirm("Delete this comment for everyone?") && run(() => modDeleteCommentAction(sub, commentId), "Comment deleted.")}>
+    <button type="button" disabled={busy} className="text-[var(--danger)] hover:underline disabled:opacity-50" onClick={() => confirm("Delete this comment for everyone?") && run(() => modDeleteCommentAction(sub, commentId), "Comment deleted.")}>
       Remove
     </button>
   );
@@ -116,24 +116,24 @@ function ModReports({ sub, reports, base }: { sub: string; reports: ModReport[];
       {reports.map((r) => (
         <article key={r.report_id} data-mod-report className="rounded-xl bg-white p-3 text-sm shadow-xs ring-1 ring-black/5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
+            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[13px] font-semibold text-red-700">
               <Flag className="size-3" aria-hidden="true" /> {r.reports > 1 ? `${r.reports} reports` : "Reported"}
             </span>
-            <span className="text-black/55">
+            <span className="text-[var(--muted)]">
               {r.target_type} · {r.reasons.map((x) => REASON[x] ?? x).join(", ")} · {TIME.format(new Date(r.first_at))}
             </span>
-            {r.hidden ? <span className="text-xs text-black/45">(hidden)</span> : null}
+            {r.hidden ? <span className="text-[13px] text-[var(--muted)]">(hidden)</span> : null}
           </p>
           {r.preview ? (
             <div className="mt-2 rounded-lg bg-black/[0.03] p-2.5">
-              <p className="text-xs font-semibold">{r.preview.author.name}</p>
+              <p className="text-[13px] font-semibold">{r.preview.author.name}</p>
               {r.preview.title ? <p className="font-semibold">{r.preview.title}</p> : null}
-              {r.preview.body ? <p className="line-clamp-4 whitespace-pre-wrap text-black/75">{r.preview.body}</p> : null}
+              {r.preview.body ? <p className="line-clamp-4 whitespace-pre-wrap text-[var(--text-soft)]">{r.preview.body}</p> : null}
             </div>
           ) : null}
-          {r.note ? <p className="mt-2 text-black/65">“{r.note}”</p> : null}
+          {r.note ? <p className="mt-2 text-[var(--text-soft)]">“{r.note}”</p> : null}
           {base && r.post_id ? (
-            <a href={`${base}/p/${r.post_id}`} className="mt-1 inline-block text-xs underline underline-offset-2">
+            <a href={`${base}/p/${r.post_id}`} className="mt-1 inline-block text-[13px] underline underline-offset-2">
               Open the post
             </a>
           ) : null}
@@ -153,7 +153,7 @@ function ModReports({ sub, reports, base }: { sub: string; reports: ModReport[];
               <button
                 type="button"
                 disabled={busy}
-                className={`${small} text-red-600`}
+                className={`${small} text-[var(--danger)]`}
                 onClick={() =>
                   confirm(`Delete this ${r.target_type} for everyone?`) &&
                   run(async () => {
@@ -185,7 +185,7 @@ export function ModQueue({ sub, queue, color, reports = [], base }: { sub: strin
       <button type="button" disabled={busy} onClick={approve} aria-label={`Approve ${what}`} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50" style={{ backgroundColor: color }}>
         <Check className="size-4" /> Approve
       </button>
-      <button type="button" disabled={busy} onClick={decline} aria-label={`Decline ${what}`} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-sm text-black/60 ring-1 ring-black/10 hover:bg-black/[0.03] disabled:opacity-50">
+      <button type="button" disabled={busy} onClick={decline} aria-label={`Decline ${what}`} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-sm text-[var(--muted)] ring-1 ring-black/10 hover:bg-black/[0.03] disabled:opacity-50">
         <X className="size-4" /> Decline
       </button>
     </div>
@@ -199,11 +199,11 @@ export function ModQueue({ sub, queue, color, reports = [], base }: { sub: strin
         {reports.length ? <ModReports sub={sub} reports={reports} base={base} /> : null}
         {queue.requests.map((r) => (
           <article key={r.id} data-mod-request className="rounded-xl bg-white p-3 text-sm shadow-xs ring-1 ring-black/5">
-            <p><span className="font-semibold">{r.author.name}</span> <span className="text-black/50">asked to join · {TIME.format(new Date(r.created_at))}</span></p>
+            <p><span className="font-semibold">{r.author.name}</span> <span className="text-[var(--muted)]">asked to join · {TIME.format(new Date(r.created_at))}</span></p>
             {r.questions.length ? (
               <dl className="mt-2 space-y-1">
                 {r.questions.map((q, i) => (
-                  <div key={i}><dt className="text-xs text-black/50">{q}</dt><dd className="whitespace-pre-wrap">{r.answers[i] ?? ""}</dd></div>
+                  <div key={i}><dt className="text-[13px] text-[var(--muted)]">{q}</dt><dd className="whitespace-pre-wrap">{r.answers[i] ?? ""}</dd></div>
                 ))}
               </dl>
             ) : null}
@@ -216,9 +216,9 @@ export function ModQueue({ sub, queue, color, reports = [], base }: { sub: strin
         ))}
         {queue.posts.map((q) => (
           <article key={q.id} data-mod-pending className="rounded-xl bg-white p-3 text-sm shadow-xs ring-1 ring-black/5">
-            <p><span className="font-semibold">{q.author.name}</span> <span className="text-black/50">in # {q.channel} · {TIME.format(new Date(q.created_at))}</span></p>
+            <p><span className="font-semibold">{q.author.name}</span> <span className="text-[var(--muted)]">in # {q.channel} · {TIME.format(new Date(q.created_at))}</span></p>
             {q.title ? <h3 className="mt-1.5 font-semibold">{q.title}</h3> : null}
-            <p className="mt-1 line-clamp-6 whitespace-pre-wrap text-black/75">{q.body}</p>
+            <p className="mt-1 line-clamp-6 whitespace-pre-wrap text-[var(--text-soft)]">{q.body}</p>
             {q.image_url ? (
               // eslint-disable-next-line @next/next/no-img-element -- a member's upload
               <img src={q.image_url} alt="" loading="lazy" className="mt-2 max-h-52 rounded-lg object-cover" />

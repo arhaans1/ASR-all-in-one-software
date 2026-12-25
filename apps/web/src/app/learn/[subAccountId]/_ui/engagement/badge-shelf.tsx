@@ -14,7 +14,7 @@ export function BadgeShelf({ badges, earns }: { badges: ShelfBadge[]; earns: boo
   return (
     <section aria-labelledby="badges" data-badge-shelf className="scroll-mt-20">
       <h2 id="badges" className="flex items-center gap-2 text-lg font-bold tracking-tight">
-        <Award className="size-5 text-[var(--primary)]" aria-hidden="true" /> Badges
+        <Award className="size-5 text-[var(--primary-ink)]" aria-hidden="true" /> Badges
       </h2>
       <p className={`mt-0.5 text-sm ${eMuted}`}>{earns ? `You've earned ${mine} of ${badges.length}` : "Every badge members can earn"}</p>
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -37,9 +37,9 @@ export function BadgeShelf({ badges, earns }: { badges: ShelfBadge[]; earns: boo
               <div className="min-w-0 flex-1">
                 <h3 className={`text-[15px] leading-snug font-semibold break-words ${grey ? "text-[var(--muted)]" : ""}`}>{b.name}</h3>
                 <p className={`mt-0.5 text-sm leading-snug break-words ${eMuted}`}>{b.how}</p>
-                {b.description && b.description !== b.how ? <p className={`mt-0.5 line-clamp-2 text-xs leading-snug break-words ${eMuted}`}>{b.description}</p> : null}
+                {b.description && b.description !== b.how ? <p className={`mt-0.5 line-clamp-2 text-[13px] leading-snug break-words ${eMuted}`}>{b.description}</p> : null}
                 {earns ? (
-                  <p className={`mt-1.5 inline-flex items-center gap-1 text-xs font-semibold ${b.earned ? "text-[var(--success)]" : "text-[var(--muted)]"}`}>
+                  <p className={`mt-1.5 inline-flex items-center gap-1 text-[13px] font-semibold ${b.earned ? "text-[var(--success)]" : "text-[var(--muted)]"}`}>
                     {b.earned ? <Check className="size-3.5" aria-hidden="true" /> : <Lock className="size-3.5" aria-hidden="true" />}
                     {b.earned ? "Earned" : "Not yet"}
                   </p>

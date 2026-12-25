@@ -9,7 +9,7 @@ import { requestLinkAction, sendPortalCodeAction, verifyPortalCodeAction } from 
 
 const RESEND_SECONDS = 60;
 const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-base outline-none focus:border-black/40";
-const muted = "text-sm text-black/55 hover:text-black hover:underline";
+const muted = "text-sm text-[var(--muted)] hover:text-black hover:underline";
 
 /**
  * Signing in to the member portal by email, under "Continue with Google" (docs/COURSES.md "Signing in"): a 6-digit code
@@ -80,7 +80,7 @@ export function EmailSignIn({ sub, next }: { sub: string; next: string | null })
   const message = error ? (
     <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
   ) : notice ? (
-    <p role="status" className="text-sm text-black/55">{notice}</p>
+    <p role="status" className="text-sm text-[var(--muted)]">{notice}</p>
   ) : null;
 
   const emailField = (
@@ -91,7 +91,7 @@ export function EmailSignIn({ sub, next }: { sub: string; next: string | null })
   );
 
   const divider = (
-    <div className="mt-5 flex items-center gap-3 text-xs text-black/40">
+    <div className="mt-5 flex items-center gap-3 text-[13px] text-[var(--muted)]">
       <span className="h-px flex-1 bg-black/10" /> {way === "code" ? "or get a code by email" : "or get an email link"} <span className="h-px flex-1 bg-black/10" />
     </div>
   );
@@ -133,7 +133,7 @@ export function EmailSignIn({ sub, next }: { sub: string; next: string | null })
             void verify();
           }}
         >
-          <div className="flex gap-3 rounded-xl bg-black/[0.04] px-3 py-2.5 text-sm text-black/75">
+          <div className="flex gap-3 rounded-xl bg-black/[0.04] px-3 py-2.5 text-sm text-[var(--text-soft)]">
             <Mail className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <p className="min-w-0 break-words">
               If <b className="font-medium">{sentTo}</b> has access, a 6-digit code is on its way (check spam too). It works once, for 10 minutes.

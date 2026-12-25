@@ -51,7 +51,7 @@ export function MemberSearch({ value, placeholder }: { value: string; placeholde
         go(text);
       }}
     >
-      <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-black/40" aria-hidden="true" />
+      <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
       <input
         name="q"
         type="search"

@@ -38,17 +38,17 @@ export function LeaderboardWidget({ sub, initial, earned, href, levels, color }:
   const card = cards[period];
   const me = card?.me && !card.top.some((r) => r.me) ? card.me : null;
   const points = (n: number) => (
-    <span className="flex shrink-0 items-center gap-1 text-xs font-semibold tabular-nums">
+    <span className="flex shrink-0 items-center gap-1 text-[13px] font-semibold tabular-nums">
       {n.toLocaleString("en-IN")} <Coin className="size-3.5" />
       <span className="sr-only">points</span>
     </span>
   );
   return (
     <section aria-labelledby="rail-leaderboard" data-rail-leaderboard className="rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--text)]">
-      <h2 id="rail-leaderboard" className="flex items-center gap-2 text-[15px] font-semibold">
+      <h2 id="rail-leaderboard" className="flex items-center gap-2 text-lg font-bold tracking-tight">
         <Trophy className="size-[18px] text-[var(--medal-gold,#d4a017)]" aria-hidden="true" /> Leaderboard
       </h2>
-      <div role="tablist" aria-label="Period" className="mt-3 grid grid-cols-3 rounded-full bg-[var(--surface-alt)] p-0.5 text-xs">
+      <div role="tablist" aria-label="Period" className="mt-3 grid grid-cols-3 rounded-full bg-[var(--surface-alt)] p-0.5 text-[13px]">
         {PERIODS.map((p) => (
           <button
             key={p.key}

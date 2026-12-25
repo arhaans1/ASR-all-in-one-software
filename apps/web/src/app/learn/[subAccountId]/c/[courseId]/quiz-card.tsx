@@ -25,22 +25,22 @@ export function QuizCard({ subAccountId, courseId, lessonId, quiz, color }: { su
   return (
     <section className="space-y-4 rounded-2xl border border-black/10 p-5" aria-labelledby={`quiz-${lessonId}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <ListChecks className="size-5" style={{ color }} />
+        <ListChecks className="size-5" style={{ color: "var(--primary-ink)" }} />
         <h2 id={`quiz-${lessonId}`} className="text-lg font-semibold">Quiz</h2>
-        <p className="ml-auto text-sm text-black/55">
+        <p className="ml-auto text-sm text-[var(--muted)]">
           Pass mark {quiz.pass_percent}%{quiz.best ? ` · Your best: ${quiz.best.score}%${quiz.best.passed ? " ✓" : ""}` : ""}
         </p>
       </div>
-      {quiz.required && !quiz.best?.passed ? <p className="text-sm text-black/60">Pass this quiz to complete the lesson.</p> : null}
+      {quiz.required && !quiz.best?.passed ? <p className="text-sm text-[var(--muted)]">Pass this quiz to complete the lesson.</p> : null}
       <ol className="space-y-4">
         {quiz.questions.map((q, qi) => (
           <li key={q.id}>
             <fieldset disabled={pending || Boolean(result)}>
               <legend className="mb-2 flex items-start gap-2 text-[15px] font-medium">
-                {result ? (wrong.has(q.id) ? <XCircle className="mt-0.5 size-4 shrink-0 text-red-600" aria-label="Wrong" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green-600" aria-label="Right" />) : null}
+                {result ? (wrong.has(q.id) ? <XCircle className="mt-0.5 size-4 shrink-0 text-[var(--danger)]" aria-label="Wrong" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--success)]" aria-label="Right" />) : null}
                 <span>
                   {qi + 1}. {q.prompt}
-                  {q.multi ? <span className="ml-1 text-xs font-normal text-black/50">(pick all that apply)</span> : null}
+                  {q.multi ? <span className="ml-1 text-[13px] font-normal text-[var(--muted)]">(pick all that apply)</span> : null}
                 </span>
               </legend>
               <div className="space-y-1.5">
@@ -58,7 +58,7 @@ export function QuizCard({ subAccountId, courseId, lessonId, quiz, color }: { su
           </li>
         ))}
       </ol>
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
       {result ? (
         <div role="status" className={`rounded-xl p-4 text-sm ${result.passed ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-900"}`}>
           <p className="font-semibold">

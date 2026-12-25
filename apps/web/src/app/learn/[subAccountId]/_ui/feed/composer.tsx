@@ -238,7 +238,7 @@ export function Composer({
   const tool = "inline-flex size-11 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] motion-safe:transition-colors motion-safe:duration-200 disabled:opacity-40";
   const sending = sent && refreshing ? (
     <article data-sending-post aria-live="polite" className="rounded-[var(--radius-card,16px)] border border-dashed border-[var(--border)] bg-[var(--surface)] p-4 opacity-80">
-      <p className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+      <p className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]">
         <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" /> Posting…
       </p>
       {sent.title ? <p className="mt-2 font-semibold text-[var(--text)]">{sent.title}</p> : null}
@@ -273,7 +273,7 @@ export function Composer({
         {avatar}
         <p className="flex-1 text-sm font-semibold text-[var(--text)]">New post</p>
         {channels.length > 1 ? (
-          <label className="text-xs text-[var(--muted)]">
+          <label className="text-[13px] text-[var(--muted)]">
             <span className="sr-only">Channel</span>
             <select value={channelId} onChange={(e) => setChannelId(e.target.value)} className="h-10 max-w-44 rounded-[var(--radius-control,12px)] border border-[var(--border)] bg-[var(--surface-alt)] px-2 text-base text-[var(--text)] sm:text-sm">
               {channels.map((c) => (
@@ -326,9 +326,9 @@ export function Composer({
           <ul className="space-y-2" aria-label="Files to post">
             {docs.map((d) => (
               <li key={d.id} className="flex items-center gap-3 rounded-[var(--radius-control,12px)] border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-sm">
-                <FileText className="size-5 shrink-0 text-[var(--primary)]" aria-hidden="true" />
+                <FileText className="size-5 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-[var(--text)]">{d.file.name}</span>
-                <span className="text-xs text-[var(--muted)] tabular-nums">{(d.file.size / 1024 / 1024).toFixed(1)} MB</span>
+                <span className="text-[13px] text-[var(--muted)] tabular-nums">{(d.file.size / 1024 / 1024).toFixed(1)} MB</span>
                 <button type="button" aria-label={`Remove ${d.file.name}`} onClick={() => setDocs((l) => l.filter((x) => x.id !== d.id))} className={tool}>
                   <X className="size-4" />
                 </button>
@@ -338,7 +338,7 @@ export function Composer({
         ) : null}
         {poll.on ? (
           <fieldset className="space-y-2 rounded-[var(--radius-control,12px)] border border-[var(--border)] p-3" data-composer-poll>
-            <legend className="px-1 text-xs font-semibold text-[var(--muted)]">Poll</legend>
+            <legend className="px-1 text-[13px] font-semibold text-[var(--muted)]">Poll</legend>
             {poll.options.map((o, i) => (
               <div key={i} className="flex items-center gap-2">
                 <input
@@ -381,7 +381,7 @@ export function Composer({
             {tagIds.map((id) => {
               const t = tags.find((x) => x.id === id);
               return t ? (
-                <button key={id} type="button" onClick={() => setTagIds((l) => l.filter((x) => x !== id))} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[var(--primary-soft)] px-3 text-xs font-medium text-[var(--primary)]" aria-label={`Remove tag ${t.name}`}>
+                <button key={id} type="button" onClick={() => setTagIds((l) => l.filter((x) => x !== id))} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[var(--primary-soft)] px-3 text-[13px] font-medium text-[var(--primary-ink)]" aria-label={`Remove tag ${t.name}`}>
                   #{t.name} <X className="size-3" aria-hidden="true" />
                 </button>
               ) : null;
@@ -408,13 +408,13 @@ export function Composer({
                   aria-pressed={on}
                   disabled={!on && tagIds.length >= 3}
                   onClick={() => setTagIds((l) => (on ? l.filter((x) => x !== t.id) : [...l, t.id]))}
-                  className={`min-h-9 rounded-full px-3 text-xs font-medium disabled:opacity-40 ${on ? "bg-[var(--primary)] text-[var(--primary-fg)]" : "border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-alt)]"}`}
+                  className={`min-h-9 rounded-full px-3 text-[13px] font-medium disabled:opacity-40 ${on ? "bg-[var(--primary)] text-[var(--primary-fg)]" : "border border-[var(--border)] text-[var(--text)] hover:bg-[var(--surface-alt)]"}`}
                 >
                   #{t.name}
                 </button>
               );
             })}
-            <p className="w-full px-1 text-xs text-[var(--muted)]">Up to 3 tags.</p>
+            <p className="w-full px-1 text-[13px] text-[var(--muted)]">Up to 3 tags.</p>
           </div>
         ) : null}
         {panel === "video" ? (
@@ -468,7 +468,7 @@ export function Composer({
         ) : null}
         <span className="ml-auto flex items-center gap-3">
           {busy ? (
-            <span className="flex items-center gap-1.5 text-xs text-[var(--muted)]" role="status">
+            <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]" role="status">
               <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> {busy}
             </span>
           ) : null}

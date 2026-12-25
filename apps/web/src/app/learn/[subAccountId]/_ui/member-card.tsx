@@ -26,9 +26,9 @@ export function RolePill({ role, color, teamLabel }: { role: MemberRole | null; 
   if (!role) return null;
   const label = role === "owner" ? "Owner" : role === "admin" ? "Admin" : role === "moderator" ? "Moderator" : teamLabel;
   return role === "moderator" ? (
-    <span data-role={role} className="shrink-0 rounded-full px-1.5 py-px text-[10px] leading-4 font-bold tracking-wide uppercase ring-1 ring-current" style={{ color }}>{label}</span>
+    <span data-role={role} className="shrink-0 rounded-full px-1.5 py-px text-xs leading-4 font-bold tracking-wide uppercase ring-1 ring-current" style={{ color: "var(--primary-ink)" }}>{label}</span>
   ) : (
-    <span data-role={role} className="shrink-0 rounded-full px-1.5 py-px text-[10px] leading-4 font-bold tracking-wide text-white uppercase" style={{ backgroundColor: color }}>{label}</span>
+    <span data-role={role} className="shrink-0 rounded-full px-1.5 py-px text-xs leading-4 font-bold tracking-wide text-white uppercase" style={{ backgroundColor: color }}>{label}</span>
   );
 }
 
@@ -73,10 +73,10 @@ export function MemberMeta({ m, stacked = false }: { m: Pick<DirectoryMember, "o
   ].filter((r) => r !== null);
   if (!rows.length) return null;
   return (
-    <ul className={`mt-2 flex text-[13px] text-black/60 ${stacked ? "flex-col gap-1.5" : "flex-wrap gap-x-4 gap-y-1 sm:flex-col sm:gap-1.5"}`}>
+    <ul className={`mt-2 flex text-[13px] text-[var(--muted)] ${stacked ? "flex-col gap-1.5" : "flex-wrap gap-x-4 gap-y-1 sm:flex-col sm:gap-1.5"}`}>
       {rows.map((r) => (
         <li key={r.key} data-meta={r.key} className="flex min-w-0 items-center gap-2">
-          <span className="flex size-4 shrink-0 items-center justify-center text-black/45">{r.icon}</span>
+          <span className="flex size-4 shrink-0 items-center justify-center text-[var(--muted)]">{r.icon}</span>
           <span className="truncate">{r.text}</span>
         </li>
       ))}

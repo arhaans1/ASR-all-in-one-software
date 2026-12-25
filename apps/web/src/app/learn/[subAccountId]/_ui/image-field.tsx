@@ -71,12 +71,12 @@ export function MemberImageField() {
         </div>
       ) : null}
       <div className="flex items-center gap-3">
-        <button type="button" onClick={() => input.current?.click()} disabled={busy} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black disabled:opacity-50">
+        <button type="button" onClick={() => input.current?.click()} disabled={busy} className="inline-flex items-center gap-1.5 text-sm text-[var(--muted)] hover:text-black disabled:opacity-50">
           <ImagePlus className="size-4" /> {busy ? "Preparing…" : preview ? "Change image" : "Add image"}
         </button>
-        <span className="text-xs text-black/40">Up to 5 MB</span>
+        <span className="text-[13px] text-[var(--muted)]">Up to 5 MB</span>
       </div>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
     </div>
   );
 }

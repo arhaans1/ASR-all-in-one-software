@@ -18,7 +18,7 @@ import { EngagementFeedWidgets } from "./_ui/engagement/feed-widgets";
 import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { EmailSignIn } from "./_ui/email-sign-in";
-import { EmptyState } from "./_ui/ui";
+import { EmptyState, PortalCanvas, sectionTitle } from "./_ui/ui";
 import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
@@ -83,8 +83,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               </span>
             )}
             {about ? <h1 className="mt-5 text-2xl font-bold tracking-tight">{brand.businessName}</h1> : <h1 className="mt-5 text-xl font-bold tracking-tight">Sign in to {brand.businessName}</h1>}
-            {brand.tagline ? <p className="mt-1 text-sm font-medium text-black/70">{brand.tagline}</p> : null}
-            {about ? null : <p className="mt-1 text-sm text-black/55">Use the Google account or email address you signed up with.</p>}
+            {brand.tagline ? <p className="mt-1 text-sm font-medium text-[var(--text-soft)]">{brand.tagline}</p> : null}
+            {about ? null : <p className="mt-1 text-sm text-[var(--muted)]">Use the Google account or email address you signed up with.</p>}
           </div>
     );
     const signIn = (
@@ -136,7 +136,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             }
             signIn={signIn}
           />
-          <LegalLinks legal={brand} className="mt-6" />
+          <LegalLinks legal={brand} className="portal-sheet mt-6 rounded-full px-4 py-2" />
         </main>
       );
     }
@@ -151,7 +151,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {logo}
           {signIn}
         </div>
-        <LegalLinks legal={brand} className="mt-6" />
+        <LegalLinks legal={brand} className="portal-sheet mt-6 rounded-full px-4 py-2" />
       </main>
     );
   }
@@ -195,8 +195,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     learning: myCourses.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               <div className="flex items-center justify-between">
-                <h2 className="text-[15px] font-semibold">Continue learning</h2>
-                <Link href={`${base}/learning`} className="-my-2 -mr-2 flex h-11 items-center px-2 text-[13px] font-medium text-black/50 hover:text-black">See all</Link>
+                <h2 className={sectionTitle}>Continue learning</h2>
+                <Link href={`${base}/learning`} className="-my-2 -mr-2 flex h-11 items-center px-2 text-sm font-semibold text-[var(--link)] hover:underline">See all</Link>
               </div>
               <ul className="mt-1 space-y-1">
                 {myCourses.slice(0, 4).map((c) => {
@@ -214,10 +214,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium group-hover:underline">{c.title}</span>
-                          {next ? <span className="block truncate text-xs text-black/50">Next: {next.title}</span> : null}
+                          {next ? <span className="block truncate text-[13px] text-[var(--muted)]">Next: {next.title}</span> : null}
                           <span className="mt-1.5 flex items-center gap-2">
                             <span className="block h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: portal.home.branding?.accentColor ?? color }} /></span>
-                            <span className="text-[11px] text-black/45 tabular-nums">{pct}%</span>
+                            <span className="text-[13px] text-[var(--muted)] tabular-nums">{pct}%</span>
                           </span>
                         </span>
                       </Link>
@@ -229,7 +229,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           ) : null,
     groups: myGroups.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
-              <h2 className="text-[15px] font-semibold">Your groups</h2>
+              <h2 className={sectionTitle}>Your groups</h2>
               <ul className="mt-2 space-y-0.5">
                 {myGroups.slice(0, 6).map((g) => (
                   <li key={g.id}>
@@ -242,7 +242,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                         {g.icon_url || g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{g.name}</span>
-                      <span className="shrink-0 text-xs text-black/40 tabular-nums">{g.members}</span>
+                      <span className="shrink-0 text-[13px] text-[var(--muted)] tabular-nums">{g.members}</span>
                     </Link>
                   </li>
                 ))}
@@ -252,8 +252,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   };
   return (
     <PortalShell sub={subAccountId} tab="community" home={portal.home} active={{ community: general?.id ?? null, channel: ch }} rail={rail}>
-      <div className="mx-auto max-w-[680px] px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
-        <div className="min-w-0 space-y-4">
+      <PortalCanvas width="max-w-[700px]">
+        <div className="min-w-0 space-y-6">
           <PaidBanner show={sp.paid === "1"} what="your purchase" />
           <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
           {/* Below 1024px the rail sits under the feed, so its leaderboard shows here, short. */}
@@ -287,7 +287,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             </EmptyState>
           )}
         </div>
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

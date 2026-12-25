@@ -27,7 +27,7 @@ export async function EngagementFeedWidgets({ sub, contactId, timeZone }: { sub:
   const events = w.events?.enabled ? data.events : [];
   if (!w.hero?.enabled && !live && !events.length) return null;
   return (
-    <div className="space-y-3" data-feed-widgets>
+    <div className="space-y-5" data-feed-widgets>
       {hero}
       {live ? <LiveCountdown title={live.title} startsAt={live.starts_at} endsAt={live.ends_at} href={`${base}/calendar/${live.id}?at=${encodeURIComponent(new Date(live.starts_at).toISOString())}`} /> : null}
       <EventsCarousel base={base} events={events} timeZone={loaded.zone} />

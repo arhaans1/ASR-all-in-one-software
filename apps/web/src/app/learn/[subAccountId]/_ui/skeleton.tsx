@@ -1,4 +1,4 @@
-import { card } from "./ui";
+import { card, PortalCanvas } from "./ui";
 
 /**
  * What a portal tab shows while it loads (docs/COURSES.md "Portal on phones"): the header and tabs in their places and
@@ -9,7 +9,7 @@ export function PortalSkeleton({ kind }: { kind: "feed" | "grid" | "list" | "les
   const bar = "animate-pulse rounded-full bg-black/[0.07]";
   const block = "animate-pulse rounded-xl bg-black/[0.06]";
   return (
-    <div aria-busy="true" aria-label="Loading" className="min-h-dvh bg-[var(--portal-canvas,#f6f6f8)]">
+    <div aria-busy="true" aria-label="Loading" data-portal-canvas className="min-h-dvh">
       <div className="sticky top-0 z-30 border-b border-black/[0.07] bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="border-b border-black/[0.06]">
           <div className="mx-auto flex h-14 max-w-5xl items-center gap-2.5 px-4 sm:px-6">
@@ -28,7 +28,7 @@ export function PortalSkeleton({ kind }: { kind: "feed" | "grid" | "list" | "les
           ))}
         </div>
       </div>
-      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+      <PortalCanvas width={kind === "feed" ? "max-w-[680px]" : "max-w-5xl"} className="space-y-4">
         {kind === "grid" ? (
           <>
             <span className={`${bar} block h-6 w-32`} />
@@ -91,7 +91,7 @@ export function PortalSkeleton({ kind }: { kind: "feed" | "grid" | "list" | "les
             ))}
           </>
         )}
-      </div>
+      </PortalCanvas>
     </div>
   );
 }

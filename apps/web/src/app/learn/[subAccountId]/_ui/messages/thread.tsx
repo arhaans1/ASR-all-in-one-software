@@ -202,9 +202,9 @@ export function ThreadView({ sub, base, initial, tiers: initialTiers, preview }:
               {other ? <TierBadge badge={tiers[other.contact_id]} /> : null}
             </span>
             {typingText ? (
-              <span className="block truncate text-xs font-medium text-[var(--primary)]">{typingText}</span>
+              <span className="block truncate text-[13px] font-medium text-[var(--primary-ink)]">{typingText}</span>
             ) : subtitle ? (
-              <span className={`block truncate text-xs ${presence?.online ? "text-[var(--success)]" : "text-[var(--muted)]"}`} data-presence>
+              <span className={`block truncate text-[13px] ${presence?.online ? "text-[var(--success)]" : "text-[var(--muted)]"}`} data-presence>
                 {subtitle}
               </span>
             ) : null}
@@ -291,7 +291,7 @@ function FragmentRow({ day, children }: { day: string | null; children: React.Re
   return (
     <>
       {day ? (
-        <li role="separator" className="my-3 flex items-center gap-3 px-6 text-xs font-medium text-[var(--muted)]" suppressHydrationWarning>
+        <li role="separator" className="my-3 flex items-center gap-3 px-6 text-[13px] font-medium text-[var(--muted)]" suppressHydrationWarning>
           <span className="h-px flex-1 bg-[var(--border)]" />
           {day}
           <span className="h-px flex-1 bg-[var(--border)]" />

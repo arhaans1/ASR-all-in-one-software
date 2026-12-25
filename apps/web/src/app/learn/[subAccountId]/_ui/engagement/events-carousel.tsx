@@ -1,6 +1,7 @@
 import type { EventCard } from "@asr/core";
 import { CalendarDays } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { sectionTitle } from "../ui";
 import { eCard, eChip, eGhost } from "./styles";
 
 /**
@@ -11,12 +12,12 @@ export function EventsCarousel({ base, events, timeZone }: { base: string; event
   if (!events.length) return null;
   const when = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone });
   return (
-    <section data-events-carousel aria-labelledby="events-carousel-title" className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h2 id="events-carousel-title" className="text-sm font-semibold">
+    <section data-events-carousel aria-labelledby="events-carousel-title" className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="events-carousel-title" className={sectionTitle}>
           Upcoming events
         </h2>
-        <Link href={`${base}/calendar`} className={`${eGhost} px-2`}>
+        <Link href={`${base}/calendar`} className={`${eGhost} -mr-2 px-3 text-[15px]`}>
           See all
         </Link>
       </div>
@@ -29,11 +30,11 @@ export function EventsCarousel({ base, events, timeZone }: { base: string; event
                 <img src={e.cover_url} alt="" className="aspect-[16/8] w-full object-cover" />
               ) : (
                 <div className="flex aspect-[16/8] items-center justify-center bg-[var(--primary-soft)]">
-                  <CalendarDays className="size-8 text-[var(--primary)]" aria-hidden="true" />
+                  <CalendarDays className="size-8 text-[var(--primary-ink)]" aria-hidden="true" />
                 </div>
               )}
               <div className="space-y-1.5 p-3">
-                <p className="line-clamp-2 text-sm leading-snug font-semibold">{e.title}</p>
+                <p className="line-clamp-2 text-[15px] leading-snug font-semibold">{e.title}</p>
                 <span className={eChip}>{when.format(new Date(e.starts_at))}</span>
               </div>
             </Link>

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { levelLooksFor, requirePortal } from "../../../../_ui/load";
 import { PortalShell } from "../../../../_ui/shell";
+import { PortalCanvas } from "../../../../_ui/ui";
 import { ConfirmSubmit } from "../../../../_ui/confirm-submit";
 import { PortalPoll } from "../../../../_ui/poll";
 import { PersonAvatar } from "../../../../_ui/level";
@@ -116,33 +117,33 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
           <OwnCommentBlock
             body={c.body}
             save={editOwnCommentAction.bind(null, subAccountId, c.id)}
-            header={<p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>}
+            header={<p className="flex items-center gap-1.5 text-[13px]"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>}
             footer={
               <>
                 <CommentTime at={c.created_at} edited={!!c.edited_at} />
                 {commentLike(c)}
                 {canComment ? <ReplyButton name="" /> : null}
                 <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}>
-                  <ConfirmSubmit message={c.parent_id ? "Delete your reply?" : "Delete your comment? Its replies go with it."} className="text-red-600 hover:underline">Delete</ConfirmSubmit>
+                  <ConfirmSubmit message={c.parent_id ? "Delete your reply?" : "Delete your comment? Its replies go with it."} className="text-[var(--danger)] hover:underline">Delete</ConfirmSubmit>
                 </form>
               </>
             }
           />
         ) : (
           <>
-            <div data-comment={c.id} className={`rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5 ${c.hidden ? "opacity-70" : ""}`}>
-              <p className="flex flex-wrap items-center gap-1.5 text-xs">
+            <div data-comment={c.id} className={`rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5 ${c.hidden ? "ring-1 ring-[var(--border)]" : ""}`}>
+              <p className="flex flex-wrap items-center gap-1.5 text-[13px]">
                 <span className="font-semibold text-black">{c.author.name}</span>
                 {badge(c.author)}
                 {c.hidden ? (
-                  <span className="inline-flex items-center gap-1 text-black/50">
+                  <span className="inline-flex items-center gap-1 text-[var(--muted)]">
                     <EyeOff className="size-3" aria-hidden="true" /> Hidden from members
                   </span>
                 ) : null}
               </p>
               <LinkedText text={c.body} className="mt-0.5 text-[15px] whitespace-pre-wrap break-words" />
             </div>
-            <p data-tap-row className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-1 text-xs text-black/45">
+            <p data-tap-row className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-1 text-[13px] text-[var(--muted)]">
               <CommentTime at={c.created_at} edited={!!c.edited_at} />
               {commentLike(c)}
               {canComment ? <ReplyButton name={c.author.name === "Member" ? "" : c.author.name} /> : null}
@@ -157,12 +158,12 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
   );
   return (
     <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home} active={{ community: communityId }} rail>
-      <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
-        <Link href={back} className="-my-1 -ml-1 inline-flex h-11 max-w-full items-center gap-1.5 px-1 text-sm font-medium text-black/55 hover:text-black"><ArrowLeft className="size-4 shrink-0" /> Back to {general ? "the community" : (space.groups.find((g) => g.id === communityId)?.name ?? "the group")}</Link>
+      <PortalCanvas width="max-w-2xl" className="space-y-4">
+        <Link href={back} className="-my-1 -ml-1 inline-flex h-11 max-w-full items-center gap-1.5 px-1 text-sm font-medium text-[var(--muted)] hover:text-black"><ArrowLeft className="size-4 shrink-0" /> Back to {general ? "the community" : (space.groups.find((g) => g.id === communityId)?.name ?? "the group")}</Link>
         <CountView sub={subAccountId} postId={post.id} />
         <article data-post-page={post.id} className="rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] sm:p-6">
           {isMod && post.hidden ? (
-            <p data-hidden-badge className="-mx-5 -mt-5 mb-4 flex items-center gap-1.5 rounded-t-[var(--radius-card,16px)] border-b border-[var(--border)] bg-[var(--surface-alt)] px-5 py-2 text-xs font-medium text-[var(--muted)] sm:-mx-6 sm:-mt-6 sm:px-6">
+            <p data-hidden-badge className="-mx-5 -mt-5 mb-4 flex items-center gap-1.5 rounded-t-[var(--radius-card,16px)] border-b border-[var(--border)] bg-[var(--surface-alt)] px-5 py-2 text-[13px] font-medium text-[var(--muted)] sm:-mx-6 sm:-mt-6 sm:px-6">
               <EyeOff className="size-3.5" aria-hidden="true" /> Hidden from members. Only moderators see it.
             </p>
           ) : null}
@@ -170,7 +171,7 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
             <PersonAvatar name={post.author.name} team={authorRole(post.author, roles.roles) === "team"} brand={color} />
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 text-sm"><span className="truncate font-semibold">{post.author.name}</span>{badge(post.author)}</p>
-              <p className="text-xs text-black/45">{TIME.format(new Date(post.created_at))}{post.edited_at ? " · Edited" : ""}{post.pinned ? " · Pinned" : ""}</p>
+              <p className="text-[13px] text-[var(--muted)]">{TIME.format(new Date(post.created_at))}{post.edited_at ? " · Edited" : ""}{post.pinned ? " · Pinned" : ""}</p>
             </div>
             {roles.me ? <ModPostMenu sub={subAccountId} postId={post.id} pinned={post.pinned} poll={poll ? { closed: poll.closed } : null} canDelete={canRemove(roles.me, post.author, roles.roles)} after={back} hidden={!!post.hidden} /> : null}
           </div>
@@ -207,7 +208,7 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
             mine={post.mine}
             menu
           />
-          <div className="mt-2 -mb-2 flex items-center gap-1 border-t border-black/[0.06] pt-2 text-sm text-black/55">
+          <div className="mt-2 -mb-2 flex items-center gap-1 border-t border-black/[0.06] pt-2 text-sm text-[var(--muted)]">
             {post.mine ? null : (
               // Follow: new comments come to the bell (docs/COMMUNITY.md "Following posts"); commenting follows too.
               <form action={followPostAction.bind(null, subAccountId, post.id, !post.following)}>
@@ -221,22 +222,22 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
             )}
             {post.mine ? (
               <form action={deleteOwnAction.bind(null, subAccountId, communityId, "post", post.id, post.id)} className="ml-auto">
-                <ConfirmSubmit message="Delete your post? Its comments go with it." className="inline-flex h-11 items-center rounded-full px-3 text-[13px] text-red-600 hover:bg-red-50">Delete my post</ConfirmSubmit>
+                <ConfirmSubmit message="Delete your post? Its comments go with it." className="inline-flex h-11 items-center rounded-full px-3 text-[13px] text-[var(--danger)] hover:bg-[var(--surface-alt)]">Delete my post</ConfirmSubmit>
               </form>
             ) : null}
           </div>
         </article>
         <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold">{plural(post.comments.length, "comment")}</h2>
+            <h2 className="text-lg font-bold tracking-tight">{plural(post.comments.length, "comment")}</h2>
             {tops.length > 1 ? (
-              <nav aria-label="Sort comments" className="flex gap-1 text-xs">
+              <nav aria-label="Sort comments" className="flex gap-1 text-[13px]">
                 {COMMENT_SORTS.map((o) => (
                   <Link
                     key={o.id}
                     href={o.id === "oldest" ? url : `${url}?sort=${o.id}`}
                     aria-current={csort === o.id ? "true" : undefined}
-                    className={`inline-flex h-9 items-center rounded-full px-3 font-medium ${csort === o.id ? "bg-black/[0.07] text-black" : "text-black/55 hover:bg-black/[0.04] hover:text-black"}`}
+                    className={`inline-flex h-9 items-center rounded-full px-3 font-medium ${csort === o.id ? "bg-black/[0.07] text-black" : "text-[var(--muted)] hover:bg-black/[0.04] hover:text-black"}`}
                   >
                     {o.label}
                   </Link>
@@ -257,7 +258,7 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
                     ) : null}
                     {repliesOf(c.id).length > REPLIES_SHOWN ? (
                       <details className="group mt-2 ml-11" data-more-replies>
-                        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-xs font-semibold text-black/60 hover:text-black group-open:hidden [&::-webkit-details-marker]:hidden">
+                        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-[13px] font-semibold text-[var(--muted)] hover:text-black group-open:hidden [&::-webkit-details-marker]:hidden">
                           View {plural(repliesOf(c.id).length - REPLIES_SHOWN, "more reply", "more replies")}
                         </summary>
                         <ul className="mt-1 space-y-3">
@@ -279,12 +280,12 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
               </div>
             </ActionForm>
           ) : (
-            <p data-read-only className="mt-5 flex items-center gap-2 border-t border-black/[0.06] pt-4 text-sm text-black/55">
+            <p data-read-only className="mt-5 flex items-center gap-2 border-t border-black/[0.06] pt-4 text-sm text-[var(--muted)]">
               <Lock className="size-4" aria-hidden="true" /> This channel is read-only, so comments are off.
             </p>
           )}
         </section>
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }
