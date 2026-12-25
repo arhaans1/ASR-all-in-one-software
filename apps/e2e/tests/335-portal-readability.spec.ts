@@ -39,7 +39,7 @@ async function seed(page: Page) {
     }
   }
 
-  const [{ id: general }] = (await db<{ id: string }[]>`select id from communities where sub_account_id = ${subAccountId} and kind = 'general'`) as [{ id: string }];
+  const general = (await db<{ id: string }[]>`select id from communities where sub_account_id = ${subAccountId} and kind = 'general'`)[0]!.id;
   const channel = await add("community_channels", { community_id: general, name: "Introductions", icon: "hand", description: "Say hello and tell us where you are.", position: 1 });
   let post = "";
   for (const [author, title] of [[kabir, "Hello from Pune"], [null, "Start here"], [anya, "My first week"]] as const)
