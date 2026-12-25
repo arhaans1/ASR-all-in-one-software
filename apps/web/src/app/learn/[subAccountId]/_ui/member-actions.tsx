@@ -9,7 +9,7 @@ import { useEffect, useId, useRef, useState } from "react";
 const base =
   "inline-flex h-11 min-w-fit items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-semibold ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2";
 const sizes = { fill: `${base} flex-1 basis-0 px-3 sm:h-10`, row: `${base} shrink-0 px-3.5 sm:h-9` } as const;
-const lightOf = (size: keyof typeof sizes) => `${sizes[size]} bg-black/[0.05] text-black/80 ring-black/15 hover:bg-black/[0.09]`;
+const lightOf = (size: keyof typeof sizes) => `${sizes[size]} bg-black/[0.05] text-[var(--text-soft)] ring-black/15 hover:bg-black/[0.09]`;
 
 /**
  * Chat when member chat is on (docs/COMMUNITY.md "Member chat"). When it's off the button still shows, and says so when
@@ -60,7 +60,7 @@ export function ChatButton({
         aria-describedby={note ? id : undefined}
         aria-expanded={admin ? note : undefined}
         data-chat-button="off"
-        className={`${cls} opacity-70`}
+        className={cls}
         style={style}
         onClick={() => {
           setNote(true);
@@ -85,7 +85,7 @@ export function ChatButton({
           onKeyDown={(e) => {
             if (e.key === "Escape") setNote(false);
           }}
-          className={`absolute z-20 w-60 ${size === "row" ? "top-full right-0 mt-2" : "bottom-full right-0 mb-2"} rounded-lg bg-[var(--portal-ink,#0b0b10)] px-3 py-2 text-xs leading-snug font-medium text-[var(--portal-canvas,#fff)] shadow-lg`}
+          className={`absolute z-20 w-60 ${size === "row" ? "top-full right-0 mt-2" : "bottom-full right-0 mb-2"} rounded-lg bg-[var(--portal-ink,#0b0b10)] px-3 py-2 text-[13px] leading-snug font-medium text-[var(--portal-canvas,#fff)] shadow-lg`}
         >
           Chat isn&apos;t turned on in this community yet.
           {settingsHref ? (

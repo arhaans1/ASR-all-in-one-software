@@ -18,7 +18,7 @@ export function LinksField({ initial, max, color }: { initial: string[]; max: nu
   return (
     <fieldset data-testid="profile-links">
       <legend className="text-sm font-medium">Links</legend>
-      <p className="text-xs text-black/50">Your website or social pages, up to {max}.</p>
+      <p className="text-[13px] text-[var(--muted)]">Your website or social pages, up to {max}.</p>
       <ul className="mt-1.5 space-y-2">
         {links.map((l, i) => (
           <li key={l.key} className="flex items-center gap-2">
@@ -37,7 +37,7 @@ export function LinksField({ initial, max, color }: { initial: string[]; max: nu
                 type="button"
                 aria-label={`Remove link ${i + 1}`}
                 onClick={() => setLinks((all) => all.filter((x) => x.key !== l.key))}
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-black/50 hover:bg-black/[0.05] hover:text-black"
+                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-[var(--muted)] hover:bg-black/[0.05] hover:text-black"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -54,7 +54,7 @@ export function LinksField({ initial, max, color }: { initial: string[]; max: nu
             setNext((n) => n + 1);
           }}
           className="mt-2 inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold"
-          style={{ color }}
+          style={{ color: "var(--primary-ink)" }}
         >
           <Plus className="size-4" aria-hidden="true" /> Add a link
         </button>

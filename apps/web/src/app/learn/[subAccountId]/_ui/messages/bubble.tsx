@@ -42,14 +42,14 @@ export function Bubble({
   if (m.kind === "system")
     return (
       <li data-message="system" className="my-2 flex justify-center px-6">
-        <span className="rounded-full bg-[var(--surface-alt)] px-3 py-1 text-center text-xs text-[var(--muted)]">{m.body}</span>
+        <span className="rounded-full bg-[var(--surface-alt)] px-3 py-1 text-center text-[13px] text-[var(--muted)]">{m.body}</span>
       </li>
     );
   const name = sender?.name ?? "Former member";
   if (sender?.blocked && !m.mine && !shown)
     return (
       <li className="my-1 flex px-3 sm:px-4">
-        <button type="button" onClick={() => setShown(true)} className="ml-10 min-h-9 rounded-full px-3 text-xs text-[var(--muted)] ring-1 ring-[var(--border)] hover:text-[var(--text)]">
+        <button type="button" onClick={() => setShown(true)} className="ml-10 min-h-9 rounded-full px-3 text-[13px] text-[var(--muted)] ring-1 ring-[var(--border)] hover:text-[var(--text)]">
           Message from a member you blocked · Show
         </button>
       </li>
@@ -61,7 +61,7 @@ export function Bubble({
     <li data-message={mine ? "mine" : "theirs"} data-message-id={m.id} className={`group/msg flex gap-2 px-3 sm:px-4 ${first ? "mt-3" : "mt-0.5"} ${mine ? "justify-end" : "justify-start"}`}>
       {group && !mine ? <span className="w-8 shrink-0">{first ? <Face name={name} src={sender?.avatar_url} size="sm" /> : null}</span> : null}
       <div className={`flex max-w-[82%] min-w-0 flex-col sm:max-w-[70%] ${mine ? "items-end" : "items-start"}`}>
-        {group && !mine && first ? <span className="mb-0.5 px-1 text-xs font-semibold text-[var(--muted)]">{name}</span> : null}
+        {group && !mine && first ? <span className="mb-0.5 px-1 text-[13px] font-semibold text-[var(--muted)]">{name}</span> : null}
         <div className={`flex items-center gap-1 ${mine ? "flex-row-reverse" : ""}`}>
           <div
             className={`min-w-0 overflow-hidden rounded-[1.125rem] ${m.deleted ? "border border-dashed border-[var(--border)] bg-transparent text-[var(--muted)]" : mine ? "bg-[var(--primary)] text-[var(--primary-fg)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}`}
@@ -71,9 +71,9 @@ export function Bubble({
             ) : (
               <>
                 {m.reply_to ? (
-                  <a href={`#m-${m.reply_to.id}`} className={`mx-1.5 mt-1.5 block rounded-xl border-l-[3px] px-2.5 py-1.5 text-xs ${mine ? "border-[var(--primary-fg)] bg-[var(--primary-fg)]/15" : "border-[var(--primary)] bg-[var(--surface-alt)]"}`}>
+                  <a href={`#m-${m.reply_to.id}`} className={`mx-1.5 mt-1.5 block rounded-xl border-l-[3px] px-2.5 py-1.5 text-[13px] ${mine ? "border-[var(--primary-fg)] bg-[var(--primary-fg)]/15" : "border-[var(--primary)] bg-[var(--surface-alt)]"}`}>
                     <span className="block font-semibold">{m.reply_to.name}</span>
-                    <span className="line-clamp-2 opacity-80">{m.reply_to.deleted ? "Message deleted" : m.reply_to.body || (m.reply_to.kind === "image" ? "Photo" : m.reply_to.kind === "voice" ? "Voice message" : "File")}</span>
+                    <span className="line-clamp-2">{m.reply_to.deleted ? "Message deleted" : m.reply_to.body || (m.reply_to.kind === "image" ? "Photo" : m.reply_to.kind === "voice" ? "Voice message" : "File")}</span>
                   </a>
                 ) : null}
                 {images.length ? <Photos files={images} base={base} solo={!m.body && !others.length} /> : null}
@@ -86,7 +86,7 @@ export function Bubble({
           </div>
           {!m.deleted ? <Menu m={m} canSend={canSend} actions={actions} /> : null}
         </div>
-        <span id={`m-${m.id}`} className="mt-0.5 px-1 text-[11px] text-[var(--muted)]" suppressHydrationWarning>
+        <span id={`m-${m.id}`} className="mt-0.5 px-1 text-[13px] text-[var(--muted)]" suppressHydrationWarning>
           {timeOf(m.at)}
           {m.edited_at && !m.deleted ? " · edited" : ""}
           {seen ? <span data-seen className="font-medium"> · {seen}</span> : null}
@@ -228,7 +228,7 @@ function FileCard({ f, base, mine }: { f: MessageFile; base: string; mine: boole
     return (
       <div data-message-audio className="px-2 pt-2 pb-1">
         <audio controls preload="none" src={fileHref(base, f)} className="h-10 w-60 max-w-full" aria-label={f.kind === "voice" ? "Voice message" : f.name} />
-        <p className="px-1 text-[11px] opacity-75">{f.kind === "voice" ? `Voice message · ${duration(f.duration_ms)}` : f.name}</p>
+        <p className="px-1 text-[13px]">{f.kind === "voice" ? `Voice message · ${duration(f.duration_ms)}` : f.name}</p>
       </div>
     );
   return (
@@ -236,9 +236,9 @@ function FileCard({ f, base, mine }: { f: MessageFile; base: string; mine: boole
       <FileText className="size-6 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{f.name}</span>
-        <span className="text-xs opacity-75">{fileSize(f.size)}</span>
+        <span className="text-[13px]">{fileSize(f.size)}</span>
       </span>
-      <Download className="size-4 shrink-0 opacity-75" aria-hidden="true" />
+      <Download className="size-4 shrink-0" aria-hidden="true" />
     </a>
   );
 }

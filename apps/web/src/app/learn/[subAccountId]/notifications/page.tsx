@@ -3,7 +3,7 @@ import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, LockOpen, Mega
 import { IntentLink as Link } from "@/components/intent-link";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
-import { EmptyState, PageTitle } from "../_ui/ui";
+import { EmptyState, PageTitle, PortalCanvas } from "../_ui/ui";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 
@@ -56,7 +56,7 @@ export default async function Notifications({ params }: { params: Promise<{ subA
   const base = await portalBase(sub);
   return (
     <PortalShell sub={sub} tab="community" home={{ ...home, unread_notifications: 0 }}>
-      <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-2xl" className="space-y-4">
         <PageTitle title="Notifications" />
         {list.items.length === 0 ? (
           <EmptyState icon={Bell} title="You're all caught up" color={color}>
@@ -70,11 +70,11 @@ export default async function Notifications({ params }: { params: Promise<{ subA
               return (
                 <li key={`${n.kind}:${n.id}`}>
                   <Link href={notificationHref(base, n)} className={`flex min-h-16 gap-3 px-4 py-3.5 hover:bg-black/[0.03] ${fresh ? "bg-black/[0.02]" : ""}`}>
-                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: `${color}14` }}><Icon className="size-[18px]" style={{ color }} aria-hidden="true" /></span>
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: `${color}14` }}><Icon className="size-[18px]" style={{ color: "var(--primary-ink)" }} aria-hidden="true" /></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[15px] leading-snug text-black/80">{line(n)}</span>
-                      {n.text && n.kind !== "team_post" ? <span className="mt-0.5 block truncate text-sm text-black/55">{n.text}</span> : null}
-                      <span className="mt-0.5 block text-xs text-black/45">{ago(n.created_at)}</span>
+                      <span className="block text-[15px] leading-snug text-[var(--text-soft)]">{line(n)}</span>
+                      {n.text && n.kind !== "team_post" ? <span className="mt-0.5 block truncate text-sm text-[var(--text-soft)]">{n.text}</span> : null}
+                      <span className="mt-0.5 block text-[13px] text-[var(--muted)]">{ago(n.created_at)}</span>
                     </span>
                     {fresh ? <span className="mt-2 size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-label="New" /> : null}
                   </Link>
@@ -83,7 +83,7 @@ export default async function Notifications({ params }: { params: Promise<{ subA
             })}
           </ul>
         )}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

@@ -19,8 +19,8 @@ export function canRemove(me: StudentCommunityRoles["me"], author: Author, roles
 export function RoleBadge({ role, color, teamLabel }: { role: "team" | "moderator" | null; color: string; teamLabel?: string }) {
   if (!role) return null;
   return role === "team" ? (
-    <span className="rounded-full px-1.5 py-px text-[10px] font-bold tracking-wide text-white uppercase" style={{ backgroundColor: color }}>{teamLabel || "Team"}</span>
+    <span className="rounded-full px-1.5 py-px text-xs font-bold tracking-wide text-white uppercase" style={{ backgroundColor: color }}>{teamLabel || "Team"}</span>
   ) : (
-    <span className="rounded-full px-1.5 py-px text-[10px] font-bold tracking-wide uppercase ring-1 ring-current" style={{ color }}>Moderator</span>
+    <span className="rounded-full px-1.5 py-px text-xs font-bold tracking-wide uppercase ring-1 ring-current" style={{ color: "var(--primary-ink)" }}>Moderator</span>
   );
 }

@@ -19,7 +19,7 @@ export function WelcomeCard({ branding, name, color }: { branding: StudentHome["
       {message ? (
         <div className="flex gap-3 p-4 sm:p-5">
           <span aria-hidden="true" className="mt-1 w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: color }} />
-          <p className="min-w-0 text-[15px] leading-relaxed whitespace-pre-wrap text-black/80">{message}</p>
+          <p className="min-w-0 text-[15px] leading-relaxed whitespace-pre-wrap text-[var(--text-soft)]">{message}</p>
         </div>
       ) : null}
     </section>

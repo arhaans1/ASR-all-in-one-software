@@ -18,10 +18,10 @@ export function LessonComments({ subAccountId, courseId, lessonId, comments, col
   return (
     <section className="space-y-4 rounded-2xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-labelledby={`comments-${lessonId}`}>
       <h2 id={`comments-${lessonId}`} className="flex items-center gap-2 text-lg font-semibold">
-        <MessageCircle className="size-5" style={{ color }} /> Questions and comments
+        <MessageCircle className="size-5" style={{ color: "var(--primary-ink)" }} /> Questions and comments
       </h2>
       <CommentBox subAccountId={subAccountId} courseId={courseId} lessonId={lessonId} parentId={null} color={color} placeholder="Ask a question or share what you learned…" />
-      {comments.length === 0 ? <p className="text-sm text-black/55">No comments yet. Be the first!</p> : null}
+      {comments.length === 0 ? <p className="text-sm text-[var(--muted)]">No comments yet. Be the first!</p> : null}
       <ul className="space-y-5">
         {comments.map((c) => (
           <li key={c.id} className="space-y-3">
@@ -46,22 +46,22 @@ function Comment({ subAccountId, courseId, comment, color, teamBadge, levels, lo
   const [pending, start] = useTransition();
   return (
     <div className={pending ? "opacity-50" : undefined}>
-      <p className="text-xs text-black/55">
-        <span className="font-semibold text-black/80">{comment.author.name}</span>
+      <p className="text-[13px] text-[var(--muted)]">
+        <span className="font-semibold text-[var(--text-soft)]">{comment.author.name}</span>
         {comment.author.contact_id ? <MemberLevel level={levels[comment.author.contact_id]} looks={looks} className="ml-1.5 align-middle" /> : null}
         <NameBadges all={earned} id={comment.author.contact_id} className="ml-1 align-middle" />
-        {comment.author.team ? <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: color }}>{teamBadge}</span> : null}
+        {comment.author.team ? <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[13px] font-semibold text-white" style={{ backgroundColor: color }}>{teamBadge}</span> : null}
         {" · "}{TIME.format(new Date(comment.created_at))}
       </p>
-      <LinkedText text={comment.body} className="mt-1 text-[15px] whitespace-pre-wrap break-words text-black/80" />
-      <div data-tap-row className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 text-xs font-medium text-black/50">
+      <LinkedText text={comment.body} className="mt-1 text-[15px] whitespace-pre-wrap break-words text-[var(--text-soft)]" />
+      <div data-tap-row className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] font-medium text-[var(--muted)]">
         {onReply ? <button type="button" onClick={onReply} aria-label={`Reply to ${comment.author.name}`} className="hover:text-black">Reply</button> : null}
         {comment.mine ? (
           <button
             type="button"
             disabled={pending}
             onClick={() => confirm("Delete your comment?") && start(async () => { await deleteLessonCommentAction(subAccountId, courseId, comment.id); router.refresh(); })}
-            className="hover:text-red-600"
+            className="hover:text-[var(--danger)]"
           >
             Delete
           </button>
@@ -102,7 +102,7 @@ function CommentBox({ subAccountId, courseId, lessonId, parentId, color, placeho
         autoFocus={autoFocus}
         className="w-full rounded-xl border border-black/10 px-3 py-2 text-base outline-none focus:border-black/30"
       />
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
       <button type="submit" disabled={pending || !body.trim()} className="h-11 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: color }}>
         {pending ? "Posting…" : parentId ? "Reply" : "Post"}
       </button>

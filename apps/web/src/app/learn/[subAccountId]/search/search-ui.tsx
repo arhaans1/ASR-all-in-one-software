@@ -42,8 +42,8 @@ export function RecentSearches({ sub, base }: { sub: string; base: string }) {
   return (
     <section aria-label="Recent searches" data-recent-searches className="rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)] p-2">
       <div className="flex items-center justify-between px-2 py-1">
-        <h2 className="text-[13px] font-semibold text-[var(--muted)]">Recent searches</h2>
-        <button type="button" onClick={clear} className="inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-xs text-[var(--muted)] hover:text-[var(--text)]">
+        <h2 className="text-lg font-bold tracking-tight text-[var(--text)]">Recent searches</h2>
+        <button type="button" onClick={clear} className="inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-[13px] text-[var(--muted)] hover:text-[var(--text)]">
           <X className="size-3.5" aria-hidden="true" /> Clear
         </button>
       </div>

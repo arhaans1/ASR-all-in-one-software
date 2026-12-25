@@ -35,16 +35,16 @@ export function InstallAppCard({ base, name, color }: { base: string; name: stri
   const { s, installed, install, help, setHelp } = useInstall(base);
   return (
     <section className="mt-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-labelledby="install-app-title">
-      <h2 id="install-app-title" className="text-[15px] font-semibold">
+      <h2 id="install-app-title" className="text-lg font-bold tracking-tight">
         App
       </h2>
       {installed ? (
-        <p className="mt-2 flex items-center gap-2 text-sm text-black/70" data-testid="portal-app-installed">
-          <Check className="size-4 text-emerald-600" aria-hidden="true" /> App installed
+        <p className="mt-2 flex items-center gap-2 text-sm text-[var(--text-soft)]" data-testid="portal-app-installed">
+          <Check className="size-4 text-[var(--success)]" aria-hidden="true" /> App installed
         </p>
       ) : (
         <>
-          <p className="mt-1 text-sm text-black/60">Open {name} from your home screen, full screen like any other app.</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">Open {name} from your home screen, full screen like any other app.</p>
           <button type="button" onClick={install} className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
             <Download className="size-4" aria-hidden="true" /> Install app
           </button>
@@ -59,7 +59,7 @@ export function InstallAppCard({ base, name, color }: { base: string; name: stri
 export function InstallSteps({ open, onOpenChange, ios, name, color }: { open: boolean; onOpenChange: (open: boolean) => void; ios: boolean; name: string; color: string }) {
   const step = "flex items-start gap-3 rounded-xl bg-black/[0.03] p-3 text-sm ring-1 ring-black/5";
   const num = (n: number) => (
-    <span className="flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white" style={{ backgroundColor: color }}>
+    <span className="flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white" style={{ backgroundColor: color }}>
       {n}
     </span>
   );
@@ -70,11 +70,11 @@ export function InstallSteps({ open, onOpenChange, ios, name, color }: { open: b
         <DialogPrimitive.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-[#0b0b10] shadow-lg sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <DialogPrimitive.Title className="text-lg font-semibold">Install the app</DialogPrimitive.Title>
-            <DialogPrimitive.Close aria-label="Close" className="rounded-full p-1 text-black/50 hover:bg-black/5 hover:text-black">
+            <DialogPrimitive.Close aria-label="Close" className="rounded-full p-1 text-[var(--muted)] hover:bg-black/5 hover:text-black">
               <X className="size-4" />
             </DialogPrimitive.Close>
           </div>
-          <DialogPrimitive.Description className="mt-1 text-sm text-black/60">
+          <DialogPrimitive.Description className="mt-1 text-sm text-[var(--muted)]">
             {ios ? `Add ${name} to your Home Screen: it opens full screen, like any other app.` : `Install ${name} on this device: it opens in its own window, like any other app.`}
           </DialogPrimitive.Description>
           {ios ? (

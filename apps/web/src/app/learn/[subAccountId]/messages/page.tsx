@@ -12,7 +12,7 @@ export default async function Messages({ params }: { params: Promise<{ subAccoun
   return (
     <div className="hidden h-full flex-col items-center justify-center rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center lg:flex">
       <span className="flex size-14 items-center justify-center rounded-2xl bg-[var(--primary-soft)]">
-        <MessageCircle className="size-7 text-[var(--primary)]" aria-hidden="true" />
+        <MessageCircle className="size-7 text-[var(--primary-ink)]" aria-hidden="true" />
       </span>
       <p className="mt-4 font-semibold">Your messages</p>
       <p className="mt-1 max-w-xs text-sm text-[var(--muted)]">Pick a conversation, or start a new one with someone in the community.</p>

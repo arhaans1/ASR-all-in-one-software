@@ -25,10 +25,10 @@ export function Avatar({
   /** Their profile photo (docs/COMMUNITY.md "Members tab"); initials without one. */
   src?: string | null;
 }) {
-  const box = size === "xl" ? "size-24 text-3xl" : size === "lg" ? "size-16 text-xl" : size === "sm" ? "size-8 text-xs" : "size-11 text-sm";
+  const box = size === "xl" ? "size-24 text-3xl" : size === "lg" ? "size-16 text-xl" : size === "sm" ? "size-8 text-[13px]" : "size-11 text-sm";
   const photo = src?.startsWith("https://") ? src : null;
   return (
-    <span className={`relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${box}`} style={{ backgroundColor: team ? color : personColor(name) }}>
+    <span className={`relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${team ? "text-white" : "text-[#fff]"} ${box}`} style={{ backgroundColor: team ? color : personColor(name) }}>
       {photo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={photo} alt="" data-avatar-photo loading="lazy" decoding="async" className="size-full rounded-full bg-black/[0.04] object-cover" />
@@ -44,7 +44,7 @@ export function Avatar({
           className={`absolute ${size === "xl" ? "-right-4 -bottom-3" : "-right-1.5 -bottom-1.5"}`}
         />
       ) : (
-        <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-[var(--portal-canvas,#fff)] text-[11px] font-bold text-[var(--portal-ink,#000)] ring-1 ring-black/10" aria-label={`Level ${level}`}>
+        <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-[var(--surface,#fff)] text-xs leading-none font-bold text-[var(--portal-ink,#000)] ring-1 ring-black/10" aria-label={`Level ${level}`}>
           {level}
         </span>
       )}

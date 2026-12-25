@@ -16,10 +16,10 @@ export async function PhoneLeaderboard({ sub, href, color }: { sub: string; href
   return (
     <section aria-label="Leaderboard" data-phone-leaderboard className={`${eCard} p-4 lg:hidden`}>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+        <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight">
           <Trophy className="size-4 text-[var(--medal-gold,#d4a017)]" aria-hidden="true" /> {top.length ? "Top this week" : "Leaderboard"}
         </h2>
-        <Link href={href} className="-my-2 -mr-2 flex h-11 items-center gap-0.5 px-2 text-[13px] font-medium text-[var(--link)]">
+        <Link href={href} className="-my-2 -mr-2 flex h-11 items-center gap-0.5 px-2 text-sm font-semibold text-[var(--link)]">
           View all <ChevronRight className="size-4" aria-hidden="true" />
         </Link>
       </div>
@@ -33,8 +33,8 @@ export async function PhoneLeaderboard({ sub, href, color }: { sub: string; href
                   <RankMark rank={r.rank} />
                 </span>
               </span>
-              <span className="mt-1.5 w-full truncate text-xs font-semibold">{r.me ? "You" : r.name}</span>
-              <span className={`flex items-center gap-1 text-xs tabular-nums ${eMuted}`}>
+              <span className="mt-1.5 w-full truncate text-[13px] font-semibold">{r.me ? "You" : r.name}</span>
+              <span className={`flex items-center gap-1 text-[13px] tabular-nums ${eMuted}`}>
                 <Coin className="size-3.5" /> {r.points.toLocaleString("en-IN")}
               </span>
             </li>

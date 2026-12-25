@@ -44,7 +44,7 @@ export function ProfileAchievements({ e, me }: { e: Pick<StudentEngagement, "bad
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={b.image_url} alt="" loading="lazy" decoding="async" className="size-5 object-contain" />
               ) : (
-                <NamedIcon name={b.icon} fallback={<Award className="size-3.5 text-[var(--primary)]" aria-hidden="true" />} className="size-3.5" />
+                <NamedIcon name={b.icon} fallback={<Award className="size-3.5 text-[var(--primary-ink)]" aria-hidden="true" />} className="size-3.5" />
               )}
               {b.name}
             </li>

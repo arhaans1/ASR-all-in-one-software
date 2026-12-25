@@ -11,8 +11,8 @@ import { MediaGrid, PostActions, PostBody, PostFiles } from "./post-parts";
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 const TAG_TONE: Record<TagColor, string> = {
-  primary: "var(--primary)",
-  secondary: "var(--secondary)",
+  primary: "var(--primary-ink)",
+  secondary: "var(--text-soft)",
   success: "var(--success)",
   warning: "var(--warning)",
   danger: "var(--danger)",
@@ -23,7 +23,7 @@ const TAG_TONE: Record<TagColor, string> = {
 /** A tag chip: its colour from the theme. `href` makes it a filter link. */
 export function TagChip({ tag, href, on }: { tag: PostTag; href?: string; on?: boolean }) {
   const tone = TAG_TONE[tag.color] ?? TAG_TONE.primary;
-  const cls = "inline-flex min-h-7 items-center rounded-full border px-2.5 text-xs font-medium motion-safe:transition-colors motion-safe:duration-150";
+  const cls = "inline-flex min-h-7 items-center rounded-full border px-2.5 text-[13px] font-medium motion-safe:transition-colors motion-safe:duration-150";
   const style = { color: tone, borderColor: `color-mix(in srgb, ${tone} 35%, transparent)`, backgroundColor: on ? `color-mix(in srgb, ${tone} 16%, transparent)` : `color-mix(in srgb, ${tone} 8%, transparent)` };
   return href ? (
     <Link href={href} className={`${cls} hover:brightness-95`} style={style} aria-current={on ? "true" : undefined} data-tag={tag.slug}>
@@ -50,9 +50,9 @@ export function LinkCard({ link }: { link: LinkPreview }) {
         <img src={link.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-24 shrink-0 object-cover sm:w-36" />
       ) : null}
       <span className="min-w-0 flex-1 p-3">
-        <span className="block truncate text-xs text-[var(--muted)] uppercase">{link.site_name || host}</span>
+        <span className="block truncate text-[13px] text-[var(--muted)] uppercase">{link.site_name || host}</span>
         {link.title ? <span className="mt-0.5 line-clamp-2 block text-sm font-semibold text-[var(--text)]">{link.title}</span> : null}
-        {link.description ? <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-[var(--muted)]">{link.description}</span> : null}
+        {link.description ? <span className="mt-0.5 line-clamp-2 block text-[13px] leading-relaxed text-[var(--muted)]">{link.description}</span> : null}
       </span>
     </a>
   );
@@ -98,12 +98,12 @@ export function PostCard({
   return (
     <article data-post={p.id} className={`rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] motion-safe:transition-colors motion-safe:duration-200 ${p.hidden ? "opacity-75" : ""}`}>
       {p.pinned ? (
-        <p className="flex items-center gap-1.5 border-b border-[var(--border)] px-4 py-2.5 text-xs font-semibold text-[var(--muted)] sm:px-5">
+        <p className="flex items-center gap-1.5 border-b border-[var(--border)] px-4 py-2.5 text-[13px] font-semibold text-[var(--muted)] sm:px-5">
           <Pin className="size-3.5" aria-hidden="true" /> Pinned
         </p>
       ) : null}
       {showHidden && p.hidden ? (
-        <p data-hidden-badge className="flex items-center gap-1.5 border-b border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2 text-xs font-medium text-[var(--muted)] sm:px-5">
+        <p data-hidden-badge className="flex items-center gap-1.5 border-b border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2 text-[13px] font-medium text-[var(--muted)] sm:px-5">
           <EyeOff className="size-3.5" aria-hidden="true" /> Hidden from members. Only moderators see it.
         </p>
       ) : null}
@@ -115,7 +115,7 @@ export function PostCard({
               <span className="truncate font-semibold">{p.author.name}</span>
               {badges}
             </p>
-            <p className="truncate text-xs text-[var(--muted)]">
+            <p className="truncate text-[13px] text-[var(--muted)]">
               <Link href={url} className="hover:underline">
                 <time dateTime={p.created_at}>{TIME.format(new Date(p.created_at))}</time>
               </Link>

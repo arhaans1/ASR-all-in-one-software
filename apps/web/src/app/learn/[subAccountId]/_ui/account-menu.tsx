@@ -34,7 +34,7 @@ export function AccountMenu({
   const formId = `portal-sign-out-${sub}`;
   const initial = (name || email || "?").trim().charAt(0).toUpperCase();
   const item =
-    "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-[15px] text-black/80 outline-none select-none data-[highlighted]:bg-black/[0.05] data-[highlighted]:text-black [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-black/45";
+    "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-[15px] text-[var(--text-soft)] outline-none select-none data-[highlighted]:bg-black/[0.05] data-[highlighted]:text-black [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-[var(--muted)]";
   return (
     <>
       <Menu.Root modal={false}>
@@ -66,7 +66,7 @@ export function AccountMenu({
                   {name || email}
                 </span>
                 {name && email ? (
-                  <span data-account-email className={`block text-[13px] leading-snug text-black/50 ${wrapEmail}`} title={email}>
+                  <span data-account-email className={`block text-[13px] leading-snug text-[var(--muted)] ${wrapEmail}`} title={email}>
                     {email}
                   </span>
                 ) : null}

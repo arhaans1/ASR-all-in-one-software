@@ -132,7 +132,7 @@ function Chevron({ side, label, onClick }: { side: "start" | "end"; label: strin
       onClick={onClick}
       aria-label={`Scroll ${label.toLowerCase()} ${side === "end" ? "right" : "left"}`}
       data-scroll-chevron={side}
-      className={`absolute top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-black/70 shadow-md ring-1 ring-black/10 hover:text-black ${side === "end" ? "right-1" : "left-1"}`}
+      className={`absolute top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[var(--text-soft)] shadow-md ring-1 ring-black/10 hover:text-black ${side === "end" ? "right-1" : "left-1"}`}
     >
       <Icon className="size-4" aria-hidden="true" />
     </button>

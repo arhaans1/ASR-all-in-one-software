@@ -12,6 +12,7 @@ import { RsvpButton } from "../../_ui/engagement/rsvp-button";
 import { eCard, eChip, eMuted, ePrimary } from "../../_ui/engagement/styles";
 import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
+import { PortalCanvas } from "../../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Event", robots: { index: false } };
@@ -37,16 +38,16 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   if (!event) {
     return (
       <PortalShell sub={sub} tab="calendar" home={home}>
-        <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+        <PortalCanvas width="max-w-3xl" className="space-y-4">
           <div className={`${eCard} px-6 py-10 text-center`}>
-            <CalendarDays className="mx-auto size-8 text-[var(--primary)]" aria-hidden="true" />
+            <CalendarDays className="mx-auto size-8 text-[var(--primary-ink)]" aria-hidden="true" />
             <p className="mt-3 font-semibold">This event isn&apos;t available</p>
             <p className={`mx-auto mt-1 max-w-xs text-sm ${eMuted}`}>It may have been removed, or be for a group you haven&apos;t joined.</p>
             <Link href={`${base}/calendar`} className={`${ePrimary} mt-5`}>
               Back to the calendar
             </Link>
           </div>
-        </div>
+        </PortalCanvas>
       </PortalShell>
     );
   }
@@ -75,7 +76,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
 
   return (
     <PortalShell sub={sub} tab="calendar" home={home}>
-      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-5xl" className="space-y-4">
         <Link href={`${base}/calendar`} className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control,12px)] text-sm font-medium text-[var(--link)] hover:underline">
           <ArrowLeft className="size-4" aria-hidden="true" /> Calendar
         </Link>
@@ -91,10 +92,10 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <img src={event.cover_url} alt="" className="aspect-[16/7] w-full object-cover" />
             ) : null}
             <div className="space-y-3 p-5 sm:p-6">
-              {event.series_label ? <p className="text-xs font-semibold tracking-wide text-[var(--primary)] uppercase">{event.series_label}</p> : null}
+              {event.series_label ? <p className="text-[13px] font-semibold tracking-wide text-[var(--primary-ink)] uppercase">{event.series_label}</p> : null}
               <h1 className="text-2xl leading-tight font-bold">{event.title}</h1>
               <div className="flex flex-wrap gap-1.5">
-                {event.live ? <span className="rounded-full bg-[var(--danger)] px-2.5 py-0.5 text-xs font-semibold text-white">Live now</span> : null}
+                {event.live ? <span className="rounded-full bg-[var(--danger)] px-2.5 py-0.5 text-[13px] font-semibold text-white">Live now</span> : null}
                 {event.ended ? <span className={eChip}>Ended</span> : null}
                 {event.attended ? (
                   <span className={`${eChip} text-[var(--success)]`}>
@@ -103,7 +104,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 ) : null}
                 <span className={eChip}>{event.community_name}</span>
               </div>
-              <ul className="space-y-1.5 text-sm">
+              <ul className="space-y-2 text-[15px]">
                 <li className="flex items-center gap-2">
                   <CalendarDays className={`size-4 shrink-0 ${eMuted}`} aria-hidden="true" /> {day.format(start)}
                 </li>
@@ -143,7 +144,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 <>
                   {event.rsvp_enabled ? <RsvpButton sub={sub} eventId={event.id} at={atIso} going={event.going} rsvps={event.rsvps} limit={event.rsvp_limit} /> : null}
                   {link ? (
-                    <a href={`${base}/calendar/${event.id}/join`} target="_blank" rel="noopener noreferrer" className={`${ePrimary} w-full ${event.live || soon ? "" : "opacity-90"}`}>
+                    <a href={`${base}/calendar/${event.id}/join`} target="_blank" rel="noopener noreferrer" className={`${ePrimary} w-full`}>
                       <Video className="size-4" aria-hidden="true" /> {event.live || soon ? "Join now" : "Meeting link"}
                     </a>
                   ) : null}
@@ -156,7 +157,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             </section>
             {event.next_dates.length ? (
               <section className={`${eCard} p-5`} aria-labelledby="next-dates">
-                <h2 id="next-dates" className="text-sm font-semibold">
+                <h2 id="next-dates" className="text-lg font-bold">
                   Next dates
                 </h2>
                 <ul className="mt-2 space-y-1">
@@ -172,7 +173,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             ) : null}
           </aside>
         </div>
-      </div>
+      </PortalCanvas>
       <EngagementPulse sub={sub} shareUrl={`${base}/leaderboard`} />
     </PortalShell>
   );

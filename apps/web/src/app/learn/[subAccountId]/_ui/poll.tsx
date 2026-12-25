@@ -26,16 +26,16 @@ export function PortalPoll({ sub, communityId, poll, color }: { sub: string; com
             {showResults ? <span aria-hidden className="absolute inset-y-0 left-0 rounded-lg opacity-15" style={{ width: `${pct}%`, backgroundColor: color }} /> : null}
             <span className="relative flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5">
-                {mine ? <Check className="size-4" style={{ color }} aria-label="Your vote" /> : null}
+                {mine ? <Check className="size-4" style={{ color: "var(--primary-ink)" }} aria-label="Your vote" /> : null}
                 {o}
               </span>
-              {showResults ? <span className="text-black/60 tabular-nums">{pct}%</span> : null}
+              {showResults ? <span className="text-[var(--muted)] tabular-nums">{pct}%</span> : null}
             </span>
           </>
         );
         const cls = `relative block w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-sm ${mine ? "border-current font-medium" : "border-black/10"}`;
         return poll.closed || (mine && !poll.multiple) ? (
-          <div key={i} className={cls} style={mine ? { color } : undefined}>
+          <div key={i} className={cls} style={mine ? { color: "var(--primary-ink)" } : undefined}>
             <span className="text-black">{inner}</span>
           </div>
         ) : (
@@ -46,7 +46,7 @@ export function PortalPoll({ sub, communityId, poll, color }: { sub: string; com
           </form>
         );
       })}
-      <div className="flex items-center gap-3 text-xs text-black/50">
+      <div className="flex items-center gap-3 text-[13px] text-[var(--muted)]">
         <span>
           {plural(poll.total, "vote")}
           {poll.multiple ? " · Choose any" : ""}

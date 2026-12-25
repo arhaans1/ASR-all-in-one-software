@@ -39,7 +39,7 @@ export function LiveCountdown({ title, startsAt, endsAt, href }: { title: string
   return (
     <section data-live-countdown aria-label={`Next live session: ${title}`} className={`${eCard} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
       <div className="min-w-0">
-        <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[var(--primary)] uppercase">
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-[var(--primary-ink)] uppercase">
           <Radio className="size-3.5" aria-hidden="true" /> {live ? "Live now" : "Next live session"}
         </p>
         <p className="mt-0.5 truncate font-semibold">{title}</p>
@@ -55,7 +55,7 @@ export function LiveCountdown({ title, startsAt, endsAt, href }: { title: string
             : cells.map(([n, label]) => (
                 <div key={label} className="min-w-11 text-center">
                   <p className="text-xl leading-none font-bold tabular-nums">{String(n).padStart(2, "0")}</p>
-                  <p className="mt-1 text-[11px] text-[var(--muted)]">{label}</p>
+                  <p className="mt-1 text-[13px] text-[var(--muted)]">{label}</p>
                 </div>
               ))}
           <a href={href} className="sr-only focus:not-sr-only focus:underline">

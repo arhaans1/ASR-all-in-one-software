@@ -132,7 +132,7 @@ export function PeoplePicker({ sub, selected, onToggle, exclude = [], label = "S
         <ul aria-label="Picked" className="mt-3 flex flex-wrap gap-1.5">
           {selected.map((p) => (
             <li key={p.contact_id}>
-              <button type="button" onClick={() => onToggle(p)} className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--primary-soft)] pr-2.5 pl-1 text-sm font-medium text-[var(--primary)]" aria-label={`Remove ${p.name}`}>
+              <button type="button" onClick={() => onToggle(p)} className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--primary-soft)] pr-2.5 pl-1 text-sm font-medium text-[var(--primary-ink)]" aria-label={`Remove ${p.name}`}>
                 <Face name={p.name} src={p.avatar_url} size="sm" className="size-7" /> {p.name.split(" ")[0]} <X className="size-3.5" aria-hidden="true" />
               </button>
             </li>
@@ -154,7 +154,7 @@ export function PeoplePicker({ sub, selected, onToggle, exclude = [], label = "S
             <button type="button" onClick={() => onToggle(p)} aria-pressed={single ? undefined : picked.has(p.contact_id)} data-person={p.name} className="flex min-h-14 w-full items-center gap-3 rounded-[var(--radius-control,12px)] px-2 text-left hover:bg-[var(--surface-alt)]">
               <Face name={p.name} src={p.avatar_url} />
               <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
-              {p.team ? <span className="rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]">Team</span> : null}
+              {p.team ? <span className="rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-[13px] font-semibold text-[var(--muted)]">Team</span> : null}
               {single ? null : (
               <span className={`flex size-6 items-center justify-center rounded-full border ${picked.has(p.contact_id) ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-fg)]" : "border-[var(--border)]"}`} aria-hidden="true">
                 {picked.has(p.contact_id) ? <Check className="size-4" /> : null}
@@ -278,7 +278,7 @@ export function InfoPanel({ sub, base, thread, tiers, onClose, onChanged }: { su
         {group ? (
           <section aria-labelledby="group-members" className="mt-6">
             <div className="mb-1 flex items-center justify-between">
-              <h3 id="group-members" className="text-xs font-semibold tracking-wider text-[var(--muted)] uppercase">
+              <h3 id="group-members" className="text-[13px] font-semibold tracking-wider text-[var(--muted)] uppercase">
                 Members
               </h3>
               {admin && adding === null ? (
@@ -316,7 +316,7 @@ export function InfoPanel({ sub, base, thread, tiers, onClose, onChanged }: { su
                       <span className="truncate text-sm font-medium">{m.me ? "You" : m.name}</span>
                       <TierBadge badge={tiers[m.contact_id]} />
                     </span>
-                    {m.role !== "member" ? <span className="text-xs text-[var(--muted)]">{m.role === "owner" ? "Owner" : "Admin"}</span> : null}
+                    {m.role !== "member" ? <span className="text-[13px] text-[var(--muted)]">{m.role === "owner" ? "Owner" : "Admin"}</span> : null}
                   </span>
                   {!m.me && admin && m.role !== "owner" ? (
                     <span className="flex shrink-0">
@@ -329,7 +329,7 @@ export function InfoPanel({ sub, base, thread, tiers, onClose, onChanged }: { su
                           onClick={() => void act(() => setRoleAction(sub, thread.id, m.contact_id, m.role === "admin" ? "member" : "admin"))}
                           className={iconBtn}
                         >
-                          <ShieldCheck className={`size-4 ${m.role === "admin" ? "text-[var(--primary)]" : ""}`} aria-hidden="true" />
+                          <ShieldCheck className={`size-4 ${m.role === "admin" ? "text-[var(--primary-ink)]" : ""}`} aria-hidden="true" />
                         </button>
                       ) : null}
                       {thread.role === "owner" || m.role === "member" ? (

@@ -3,7 +3,7 @@ import { BookOpen, CalendarDays, FileText, MessageSquare, PlayCircle, Search, Us
 import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { requirePortal } from "../_ui/load";
-import { EmptyState } from "../_ui/ui";
+import { EmptyState, PageTitle, PortalCanvas } from "../_ui/ui";
 import { PortalShell } from "../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
@@ -77,7 +77,8 @@ export default async function PortalSearchPage({ params, searchParams }: { param
   const field = "h-11 rounded-[var(--radius-control,12px)] border border-[var(--border)] bg-[var(--surface)] px-3 text-base text-[var(--text)] outline-none focus:border-[var(--primary)] sm:text-sm";
   return (
     <PortalShell sub={sub} tab="search" home={portal.home}>
-      <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-3xl" className="space-y-4">
+        <PageTitle title="Search" />
         <form role="search" className="space-y-2" data-search-form>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true" />
@@ -158,7 +159,7 @@ export default async function PortalSearchPage({ params, searchParams }: { param
             <Results found={found} q={q} base={base} memberLabel={words.Members} teamBadge={words.TeamBadge} tagHref={(slug) => self({ tag: slug })} />
           </>
         ) : null}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }
@@ -166,7 +167,7 @@ export default async function PortalSearchPage({ params, searchParams }: { param
 type Item = { key: string; href: string; icon: ReactNode; title: string; detail: ReactNode; snippet: string | null };
 
 function Results({ found, q, base, memberLabel, teamBadge, tagHref }: { found: PortalSearchV2; q: string; base: string; memberLabel: string; teamBadge: string; tagHref: (slug: string) => string }) {
-  const ic = "size-4 text-[var(--primary)]";
+  const ic = "size-4 text-[var(--primary-ink)]";
   return (
     <div className="space-y-5">
       <Group
@@ -271,7 +272,7 @@ function Group({ title, testid, items, q }: { title: string; testid: string; ite
   if (!items.length) return null;
   return (
     <section data-testid={testid} aria-label={title}>
-      <h2 className="mb-2 px-1 text-[13px] font-semibold text-[var(--muted)]">{title}</h2>
+      <h2 className="mb-3 text-lg leading-snug font-bold tracking-tight text-[var(--text)]">{title}</h2>
       <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-card,16px)] border border-[var(--border)] bg-[var(--surface)]">
         {items.map((i) => (
           <li key={i.key} className="relative">
@@ -288,7 +289,7 @@ function Group({ title, testid, items, q }: { title: string; testid: string; ite
                 ) : null}
               </span>
             </Link>
-            {i.detail ? <p className="-mt-2.5 truncate pr-4 pb-3 pl-11 text-xs text-[var(--muted)]">{i.detail}</p> : null}
+            {i.detail ? <p className="-mt-2.5 truncate pr-4 pb-3 pl-11 text-[13px] text-[var(--muted)]">{i.detail}</p> : null}
           </li>
         ))}
       </ul>

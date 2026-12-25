@@ -49,11 +49,11 @@ export default async function InvitePage({ params }: { params: Promise<{ subAcco
               <PortalLogo logo={brand.logoUrl} dark={brand.logoDarkUrl} alt={brand.businessName} className="h-12 max-w-[140px] object-contain" />
             ) : (
               <span className="flex size-12 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: `${color}14` }}>
-                <Users className="size-6" style={{ color }} aria-hidden="true" />
+                <Users className="size-6" style={{ color: "var(--primary-ink)" }} aria-hidden="true" />
               </span>
             )}
             <div className="min-w-0">
-              <p className="text-sm text-black/55">{brand.businessName}</p>
+              <p className="text-sm text-[var(--muted)]">{brand.businessName}</p>
               <h1 className="text-xl font-bold tracking-tight">{works ? `Join ${invite.name}` : "Invite link"}</h1>
             </div>
           </div>
@@ -64,9 +64,9 @@ export default async function InvitePage({ params }: { params: Promise<{ subAcco
             </>
           ) : (
             <>
-              {invite.description ? <p className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-black/70">{invite.description}</p> : null}
+              {invite.description ? <p className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-[var(--text-soft)]">{invite.description}</p> : null}
               {viewer?.preview ? (
-                <p className="mt-5 rounded-xl bg-black/[0.04] px-3.5 py-3 text-sm text-black/70">You&apos;re previewing as a member, so joining is off here.</p>
+                <p className="mt-5 rounded-xl bg-black/[0.04] px-3.5 py-3 text-sm text-[var(--text-soft)]">You&apos;re previewing as a member, so joining is off here.</p>
               ) : viewer ? (
                 <ActionForm action={memberInviteJoinAction.bind(null, subAccountId, token)} className="mt-5">
                   <SubmitButton className="w-full">Join {invite.kind === "general" ? "the community" : "the group"}</SubmitButton>
@@ -81,7 +81,7 @@ export default async function InvitePage({ params }: { params: Promise<{ subAcco
                   {/* Left empty by people; bots fill it in. */}
                   <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
                   <SubmitButton className="w-full">Join</SubmitButton>
-                  <p className="text-center text-xs text-black/50">We&apos;ll email you a link to sign in. Already a member? Use the same email.</p>
+                  <p className="text-center text-[13px] text-[var(--muted)]">We&apos;ll email you a link to sign in. Already a member? Use the same email.</p>
                 </ActionForm>
               )}
             </>
