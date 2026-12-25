@@ -31,10 +31,11 @@ export function ProjectPulse({ ws, base, updates, readAt, client }: { ws: Client
           : client ? "We're building your project" : "In progress";
   const href = onboarding ? `${base}/dashboard/onboarding` : `${base}/dashboard/project`;
   return (
-    <div className={cn("mb-6 grid gap-6", project && "lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]")} data-testid="project-pulse">
-      <Card className="overflow-hidden">
-        {/* Stacked on phones (ring, text, actions); one row from sm up. */}
-        <div className="flex flex-col items-start gap-4 bg-gradient-to-br from-brand/10 to-transparent p-5 sm:flex-row sm:items-center sm:gap-5">
+    <div className={cn("mb-6 grid gap-6", project && "xl:grid-cols-[minmax(0,1fr)_minmax(0,380px)]")} data-testid="project-pulse">
+      <Card className="@container overflow-hidden">
+        {/* By the card's own width, not the screen's (the menu takes 256px): ring and text over the actions, one row from 36rem. */}
+        <div className="flex h-full flex-col gap-4 bg-gradient-to-br from-brand/10 to-transparent p-5 @xl:flex-row @xl:items-center @xl:gap-5">
+          <div className="flex min-w-0 items-center gap-4 @xl:flex-1 @xl:gap-5">
           <div className="relative size-20 shrink-0">
             <svg viewBox="0 0 36 36" className="size-20 -rotate-90" aria-hidden>
               <circle cx="18" cy="18" r="15.5" fill="none" className="stroke-line" strokeWidth="3" />
@@ -46,7 +47,7 @@ export function ProjectPulse({ ws, base, updates, readAt, client }: { ws: Client
               <span className="text-[10px] font-medium text-muted uppercase">{onboarding || !summary ? "onboarding" : "done"}</span>
             </span>
           </div>
-          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+          <div className="min-w-0 flex-1">
             <p className="text-lg font-semibold text-ink">{title}</p>
             <p className="mt-1 text-sm text-muted">
               {onboarding
@@ -60,7 +61,8 @@ export function ProjectPulse({ ws, base, updates, readAt, client }: { ws: Client
                     : "Our team is on it."}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 @xl:shrink-0 @xl:flex-col @xl:items-end">
             {waiting ? <Badge tone="warning">{waiting} waiting on {client ? "you" : "the client"}</Badge> : <Badge tone="success">Nothing waiting on {client ? "you" : "the client"}</Badge>}
             <Link href={href} className={buttonClass("primary", "sm")}>
               {onboarding ? (client ? "Continue onboarding" : "See onboarding") : "Project overview"} <ArrowRight className="size-4" />

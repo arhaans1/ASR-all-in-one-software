@@ -1,7 +1,7 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { contactSortCookie, DEFAULT_CONTACT_SORT, isSortableContactColumn, nextContactSort, serializeContactSort, type ContactSort, type ContactSortKey } from "@asr/core/contact-columns";
+import { contactSortCookie, DEFAULT_CONTACT_COLUMNS, DEFAULT_CONTACT_SORT, isSortableContactColumn, nextContactSort, serializeContactSort, type ContactSort, type ContactSortKey } from "@asr/core/contact-columns";
 import { ArrowDown, ArrowUp, BellOff, Download, Kanban, Megaphone, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
@@ -340,6 +340,10 @@ export function ContactsTable({
   canBroadcast?: boolean;
 }) {
   const router = useRouter();
+  // With the usual columns, a narrow table (an iPad held upright, with the menu open) leaves out "Added" and shortens the
+  // email so the rest fits. Columns someone picked themselves all stay; the table scrolls.
+  const usual = columns.length === DEFAULT_CONTACT_COLUMNS.length && columns.every((c, i) => c.key === DEFAULT_CONTACT_COLUMNS[i]);
+  const narrow = (key: string) => (!usual ? "" : key === "added" ? "sm:@max-[54rem]:hidden" : key === "email" ? "sm:@max-[54rem]:max-w-48" : "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
   const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | "broadcast" | null>(null);
@@ -510,7 +514,7 @@ export function ContactsTable({
         </div>
       ) : null}
 
-      <div className={table.wrap}>
+      <div className={cn(table.wrap, "@container scroll-cue")}>
         <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
@@ -530,7 +534,7 @@ export function ContactsTable({
                 {header("name", "Name")}
               </th>
               {columns.map((col) => (
-                <th key={col.key} className={cn(table.th, "whitespace-nowrap")} aria-sort={ariaSort(col.key)}>
+                <th key={col.key} className={cn(table.th, "whitespace-nowrap", narrow(col.key))} aria-sort={ariaSort(col.key)}>
                   {header(col.key, col.label)}
                 </th>
               ))}
@@ -573,7 +577,7 @@ export function ContactsTable({
                       ) : null}
                     </td>
                   ) : (
-                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted")} title={v && v.length > 40 ? v : undefined} data-label={col.label}>
+                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted", narrow(col.key))} title={v && v.length > 40 ? v : undefined} data-label={col.label}>
                       {v}
                     </td>
                   );

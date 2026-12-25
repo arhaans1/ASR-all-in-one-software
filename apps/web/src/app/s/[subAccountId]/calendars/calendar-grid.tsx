@@ -360,7 +360,7 @@ export function CalendarGrid({
           className="overflow-auto rounded-xl border border-line bg-surface print:max-h-none! print:overflow-visible"
           style={{ maxHeight: gridHeight ? `${gridHeight}px` : `max(${MIN_GRID_PX}px, calc(100dvh - 16rem))` }}
         >
-          <div className={view === "week" ? "min-w-[52rem]" : ""}>
+          <div className={view === "week" ? "min-w-[52rem] sm:min-w-[40rem]" : ""}>
             <div className="sticky top-0 z-30 grid border-b border-line bg-surface" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
               <div className="sticky left-0 bg-surface" />
               {days.map((d) => (

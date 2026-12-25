@@ -28,6 +28,8 @@ export function listQuery(p: ListParams): Record<string, string> {
 
 /** Columns left out on phones (the details panel shows them). */
 const PHONE_HIDDEN = "hidden sm:table-cell";
+/** "Created": also left out of a narrow table (an iPad held upright, with the menu open), so names keep their room. */
+const WIDE_ONLY = "hidden sm:table-cell sm:@max-[54rem]:hidden";
 
 export function AppointmentTable({
   subAccountId,
@@ -126,7 +128,7 @@ export function AppointmentTable({
         </a>
       </form>
 
-      <div className={table.wrap}>
+      <div className={cn(table.wrap, "scroll-cue @container")}>
         <table className={table.table}>
           <thead className={table.head}>
             <tr>
@@ -137,7 +139,7 @@ export function AppointmentTable({
               <th className={cn(table.th, PHONE_HIDDEN)}>Assigned to</th>
               <th className={cn(table.th, PHONE_HIDDEN)}>Meeting</th>
               {sortHead("status", "Status")}
-              {sortHead("created", "Created", PHONE_HIDDEN)}
+              {sortHead("created", "Created", WIDE_ONLY)}
             </tr>
           </thead>
           <tbody>
@@ -156,7 +158,7 @@ export function AppointmentTable({
                       {time.format(a.startsAt)} – {time.format(a.endsAt)}
                     </span>
                   </td>
-                  <td className={cn(table.td, "wrap-anywhere")}>
+                  <td className={cn(table.td, "wrap-anywhere sm:min-w-44")}>
                     {a.contactId ? (
                       <Link href={`/s/${subAccountId}/contacts/${a.contactId}`} onClick={(e) => e.stopPropagation()} className="font-medium text-ink hover:underline">
                         {a.contactName ?? a.contactEmail ?? a.contactPhone ?? "Contact"}
@@ -180,7 +182,7 @@ export function AppointmentTable({
                   <td className={table.td}>
                     <StatusBadge status={a.status} />
                   </td>
-                  <td className={cn(table.td, PHONE_HIDDEN, "whitespace-nowrap text-muted")}>{created.format(a.createdAt)}</td>
+                  <td className={cn(table.td, WIDE_ONLY, "whitespace-nowrap text-muted")}>{created.format(a.createdAt)}</td>
                 </tr>
               ))
             )}

@@ -617,3 +617,12 @@ Rough figures — check current pricing before signing up.
 | `packages/db` | Schema, migrations, RLS policies, typed client | Phase 1 |
 | `packages/core` | Business rules per module, no UI | Phase 1 |
 | `packages/ui` | Shared design system (extract from `apps/web` when `apps/sites` starts) | Later |
+
+## iPad and narrow pages
+
+From 1024 px the 256 px menu is open, so an iPad held upright has the `lg:` rules but only about 700 px for the page. Size
+wide cards and tables by their own width (`@container`), not the screen's: the dashboard's onboarding card, and the
+Contacts, Deals, Members and Appointments tables, which leave out their least needed columns when narrow (phones show the
+same as before; Contacts columns someone picked themselves always stay). A table that still has to scroll sideways gets
+`scroll-cue` (globals.css), a shadow at the edge with more behind it. `apps/e2e/tests/332-ipad-portrait.spec.ts` opens the
+client tabs at 1024 × 1366 and 768 × 1024 and fails on squeezed, overlapping or cut-off content.

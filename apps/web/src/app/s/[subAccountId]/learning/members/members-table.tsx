@@ -102,6 +102,9 @@ export function MembersTable({
       </th>
     );
   };
+  // A narrow table (an iPad held upright, with the menu open) leaves out "Progress", "Joined" and "Remove member" and shortens names, so the rest fits;
+  // "All columns" still shows everything, and scrolls.
+  const narrow = (cls: string) => (wide ? "" : cls);
   const num = (n: number) => (n ? n.toLocaleString("en-IN") : "—");
   const apply = async () => {
     if (!action || !picked.size) return;
@@ -152,7 +155,7 @@ export function MembersTable({
           </div>
         ) : null}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
+      <div className="scroll-cue @container overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
         <table className={cn("w-full text-sm", table.stack, wide && "sm:min-w-[1500px]")}>
           <thead className="border-b border-line bg-surface-muted/50 text-left text-xs font-medium text-muted">
             <tr>
@@ -162,7 +165,7 @@ export function MembersTable({
               {sortTh("name", "Person")}
               {showGroups ? <th className="px-3 py-2">Groups</th> : null}
               {showCourses ? <th className="px-3 py-2">Courses</th> : null}
-              {showCourses ? sortTh("progress", "Progress") : null}
+              {showCourses ? sortTh("progress", "Progress", narrow("sm:@max-[56rem]:hidden")) : null}
               {wide && showCourses ? <th className="px-3 py-2 text-right whitespace-nowrap">Courses done</th> : null}
               {wide && showCourses ? <th className="px-3 py-2 text-right">Modules</th> : null}
               {wide && showCourses ? sortTh("lessons", "Lessons", "text-right") : null}
@@ -173,10 +176,10 @@ export function MembersTable({
               {wide && showGroups ? <th className="px-3 py-2 text-right">Comments</th> : null}
               {wide && showGroups ? <th className="px-3 py-2 text-right">Likes</th> : null}
               {wide && showGroups ? sortTh("level", "Level", "text-right") : null}
-              {sortTh("joined", "Joined")}
+              {sortTh("joined", "Joined", narrow("sm:@max-[56rem]:hidden"))}
               {wide && showGroups ? <th className="px-3 py-2 whitespace-nowrap">Last post</th> : null}
               <th className="px-3 py-2">Role</th>
-              {canRemove ? <th className="px-3 py-2"><span className="sr-only">Actions</span></th> : null}
+              {canRemove ? <th className={cn("px-3 py-2", narrow("sm:@max-[56rem]:hidden"))}><span className="sr-only">Actions</span></th> : null}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -188,17 +191,17 @@ export function MembersTable({
                 <td className="px-3 py-2 align-top" data-pick="">
                   <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
                 </td>
-                <td className="max-w-56 px-3 py-2 align-top" data-main="">
+                <td className={cn("max-w-56 px-3 py-2 align-top", narrow("sm:@max-[56rem]:max-w-40"))} data-main="">
                   <Link href={`/s/${subAccountId}/learning/members/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
                   {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
                 </td>
                 {showGroups ? (
-                  <td className="max-w-56 px-3 py-2 align-top text-xs text-muted" data-label="Groups">
+                  <td className="max-w-56 px-3 py-2 align-top text-xs text-muted sm:min-w-28" data-label="Groups">
                     {m.groups.length ? m.groups.map((g) => g.name).join(", ") : "—"}
                   </td>
                 ) : null}
                 {showCourses ? (
-                  <td className="max-w-64 px-3 py-2 align-top text-xs" data-label="Courses">
+                  <td className={cn("max-w-64 px-3 py-2 align-top text-xs", narrow("sm:@max-[56rem]:max-w-36"))} data-label="Courses">
                     {m.courses.length ? (
                       <ul className="space-y-0.5">
                         {m.courses.map((c) => (
@@ -215,7 +218,7 @@ export function MembersTable({
                   </td>
                 ) : null}
                 {showCourses ? (
-                  <td className="px-3 py-2 align-top tabular-nums" data-label="Progress">
+                  <td className={cn("px-3 py-2 align-top tabular-nums", narrow("sm:@max-[56rem]:hidden"))} data-label="Progress">
                     {m.progress == null ? <span className="text-muted">—</span> : (
                       <div className="flex items-center gap-2">
                         <span className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-muted"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.round(m.progress * 100)}%` }} /></span>
@@ -242,7 +245,7 @@ export function MembersTable({
                     <td className="px-3 py-2 text-right align-top tabular-nums" data-col="level">{m.stats.level}</td>
                   </>
                 ) : null}
-                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted" data-label="Joined">{day(m.stats.joinedAt)}</td>
+                <td className={cn("px-3 py-2 align-top text-xs whitespace-nowrap text-muted", narrow("sm:@max-[56rem]:hidden"))} data-label="Joined">{day(m.stats.joinedAt)}</td>
                 {wide && showGroups ? <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{day(m.stats.lastPostAt)}</td> : null}
                 <td className="px-3 py-2 align-top" data-label="Role">
                   <div className="inline-flex flex-wrap gap-1">
@@ -255,7 +258,7 @@ export function MembersTable({
                   </div>
                 </td>
                 {canRemove ? (
-                  <td className="px-3 py-2 text-right align-top" data-actions="">
+                  <td className={cn("px-3 py-2 text-right align-top", narrow("sm:@max-[56rem]:hidden"))} data-actions="">
                     {!m.blocked && (m.courses.some((c) => c.source !== "team") || m.groups.some((g) => g.source !== "team")) ? (
                       <RemoveMemberButton subAccountId={subAccountId} contactId={m.contactId} name={m.name} back={`/s/${subAccountId}/learning/members`} />
                     ) : null}
