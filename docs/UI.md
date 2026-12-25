@@ -102,6 +102,9 @@ Below `md` (768px) the agency and client account frames have a tab bar at the bo
 - **Room**: the page's end is kept clear of the bar by `globals.css`. Anything else fixed or sticky at the bottom adds
   `var(--bottom-tabs, 0px)` to its `bottom` (0 when there's no bar); a full-height box subtracts
   `var(--bottom-tabs-room, 0px)`.
+- **The phone's own bars** (Android's three buttons or gesture bar, the iPhone's home indicator): use `var(--safe-bottom)`
+  (and `--safe-top`, `--safe-left`, `--safe-right`) from `globals.css`, not `env(safe-area-inset-bottom)`: Chrome on
+  Android changes that one while the page scrolls, and it can be 0 in the Android app.
 
 ## Scrollbars
 
