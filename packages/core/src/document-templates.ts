@@ -204,7 +204,7 @@ export async function createDocumentFromTemplate(
   tx: UserTx,
   scope: Scope,
   templateId: string,
-  opts: { contactId?: string | null; title?: string | null; issueDate?: string; now?: Date } = {},
+  opts: { contactId?: string | null; dealId?: string | null; title?: string | null; issueDate?: string; now?: Date } = {},
 ): Promise<string> {
   const t = await getDocumentTemplate(tx, scope.subAccountId, templateId);
   if (!t) throw new UserFacingError("That template is gone.");
@@ -214,6 +214,7 @@ export async function createDocumentFromTemplate(
   return createDocument(tx, scope, {
     kind: t.kind,
     contactId: opts.contactId ?? null,
+    dealId: opts.dealId ?? null,
     title: title || null,
     gstMode: t.gstMode as "gst" | "non_gst",
     issueDate,

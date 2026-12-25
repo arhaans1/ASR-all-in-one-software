@@ -4638,6 +4638,62 @@ describe("proposals, estimates, contracts and invoices", () => {
   });
 });
 
+describe("payments.manage without settings.edit (a sales closer)", () => {
+  it("writes products and documents, not document settings, gateways or plan-selling products; other agencies see nothing", async () => {
+    const { billingDocuments, billingSettings, paymentAccounts, products } = await import("../src/schema");
+    for (const [fn, roles] of [
+      ["app.document_snapshot(uuid)", ["app_service"]],
+      ["app.document_email_file(uuid, uuid, jsonb)", ["app_service"]],
+      ["app.connected_gateways(uuid)", ["authenticated"]],
+    ] as const)
+      for (const role of ["anon", "authenticated", "app_service"]) {
+        const [r] = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect([fn, role, r!.ok]).toEqual([fn, role, (roles as readonly string[]).includes(role)]);
+      }
+
+    const closer = await t.createUser("sales-closer@example.com");
+    await t.admin.insert(subAccountMembers).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: closer, role: "user", modules: ["payments"] });
+    await t.admin.execute(sql`insert into membership_overrides (membership_id, permission_key, effect)
+      select id, 'payments.manage', 'allow' from memberships where user_id = ${closer} on conflict (membership_id, permission_key) do update set effect = 'allow'`);
+    const can = await as(closer, (tx) => tx.execute<{ m: boolean; s: boolean }>(sql`select app.can(${ids.subA1}::uuid, 'payments.manage') as m, app.can(${ids.subA1}::uuid, 'settings.edit') as s`));
+    expect(can[0]).toEqual({ m: true, s: false });
+
+    const place = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const product = { ...place, name: "Closer product", amount: 1000, currency: "INR", provider: "razorpay" as const };
+    const [p] = await as(closer, (tx) => tx.insert(products).values(product).returning());
+    expect(await as(closer, (tx) => tx.update(products).set({ name: "Renamed" }).where(eq(products.id, p!.id)).returning())).toHaveLength(1);
+    expect(await as(closer, (tx) => tx.delete(products).where(eq(products.id, p!.id)).returning())).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(products).values(product)))).toBe("42501");
+    const [doc] = await as(closer, (tx) => tx.insert(billingDocuments).values({ ...place, kind: "proposal", lines: [] as never }).returning());
+    expect(doc!.number).toBeTruthy();
+
+    await as(ids.clientAdmin, (tx) => tx.insert(billingSettings).values({ ...place, upiId: "asr@upi" }).onConflictDoUpdate({ target: billingSettings.subAccountId, set: { upiId: "asr@upi" } }));
+    expect(await as(closer, (tx) => tx.update(billingSettings).set({ upiId: "closer@upi" }).where(eq(billingSettings.subAccountId, ids.subA1)).returning())).toEqual([]);
+    expect(await pgError(as(closer, (tx) => tx.insert(billingSettings).values({ ...place, upiId: "closer@upi" }).onConflictDoUpdate({ target: billingSettings.subAccountId, set: { upiId: "closer@upi" } })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingSettings).set({ signatureImageUrl: "javascript:alert(1)" }).where(eq(billingSettings.subAccountId, ids.subA1))))).toBe("23514");
+    expect(await as(closer, (tx) => tx.select({ provider: paymentAccounts.provider }).from(paymentAccounts))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from app.connected_gateways(${ids.subA1}::uuid)`))).toHaveLength(0);
+
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    await t.admin.delete(products).where(eq(products.id, p!.id));
+    await t.admin.delete(subAccountMembers).where(eq(subAccountMembers.userId, closer));
+  });
+
+  it("a document's deal is one of its own account, and a deleted deal leaves it", async () => {
+    const { billingDocuments } = await import("../src/schema");
+    const [deal] = await t.admin.select().from(opportunities).where(eq(opportunities.subAccountId, ids.subA1)).limit(1);
+    const [copy] = await t.admin.insert(opportunities).values({ agencyId: deal!.agencyId, subAccountId: deal!.subAccountId, pipelineId: deal!.pipelineId, stageId: deal!.stageId, contactId: deal!.contactId, title: "Temp" }).returning();
+    const row = { kind: "estimate", lines: [] as never, dealId: copy!.id };
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingDocuments).values({ ...row, agencyId: ids.agencyB, subAccountId: ids.subB1 })))).toBe("23503");
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocuments).values({ ...row, agencyId: ids.agencyA, subAccountId: ids.subA1 }).returning());
+    await as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ status: "accepted" }).where(eq(billingDocuments.id, doc!.id)));
+    await t.admin.delete(opportunities).where(eq(opportunities.id, copy!.id));
+    const [left] = await t.admin.select().from(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(left).toMatchObject({ dealId: null, status: "accepted" });
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+  });
+});
+
 describe("invoice payments in parts", () => {
   it("payments users read them; payments.manage records and removes the team's own; online ones only come from the database", async () => {
     const { billingDocuments, billingDocumentPayments } = await import("../src/schema");

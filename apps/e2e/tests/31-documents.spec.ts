@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { gatewayWindows, inWindow, lastWindow } from "./gateway-windows";
-import { db, eventually, newWorkspace, sentTo, tick, unique } from "./helpers";
+import { db, eventually, newWorkspace, mailText, sentTo, tick, unique } from "./helpers";
 
 async function clientLink(page: Page) {
   await page.getByRole("button", { name: "Mark sent and get the link" }).click();
@@ -109,8 +109,9 @@ test("documents: a proposal is accepted, the contract signed, and its invoice pa
   const invoice = await eventually(async () => (await db`select id, status, number, paid_at, payment_method from billing_documents where source_document_id = ${contractId} and kind = 'invoice'`)[0], "the paid invoice");
   expect(invoice).toMatchObject({ status: "paid", payment_method: "razorpay" });
   await tick();
-  const mail = await eventually(async () => (await sentTo("ses")).find((r) => JSON.stringify(r.body).includes(email) && JSON.stringify(r.body).includes(invoice.number)), "the paid-invoice email");
-  expect(mail).toBeTruthy();
+  const mail = await eventually(async () => (await sentTo("ses")).find((r) => mailText(r).includes(email) && mailText(r).includes(invoice.number)), "the paid-invoice email");
+  // With the paid invoice attached as a PDF (docs/DOCUMENTS.md "PDF files").
+  expect(mailText(mail)).toContain(`Invoice-${String(invoice.number).replace(/[^\w-]+/g, "-")}.pdf`);
 
   // Staff see it paid, and the contact has the three documents.
   await page.goto(`/s/${subAccountId}/payments/documents/${invoice.id}`);

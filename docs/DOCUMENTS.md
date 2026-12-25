@@ -42,7 +42,7 @@ request from the plan, billed to the client's Claude, ChatGPT, Grok or OpenRoute
   quantities, descriptions) and total, and the brand kit's facts and tone of voice. Save first after changing lines.
 - A proposal gets an opening, the plan, what's included, timeline, why us and next steps; a contract gets the usual
   agreement parts (scope, fees and payment, term, revisions, confidentiality, ownership, ending it, liability,
-  governing law). Plain text with headings in capitals, matching how the client's view shows text.
+  governing law), in Markdown (see "Formatting").
 - It never invents prices, dates, results or contact details: anything missing comes back as `[add …]` to fill in.
   An AI contract is a starting draft, not legal advice.
 - Nothing is saved or sent: the text replaces what's in the box, and **Save** keeps it. Only people who can manage
@@ -121,7 +121,41 @@ sent and gives the link to share yourself. The link is `documentLink()`: `<docum
 `APP_ENCRYPTION_KEY`. It doesn't expire, so a client can always open their copy. Proposals and estimates with a "valid
 until" date can't be accepted after it.
 
-The client's page can be printed or saved as PDF (Print button).
+An invoice sent by email also has its PDF attached (see "PDF files").
+
+## Logo
+
+The account's logo (Business profile, `tax_profiles.logo_url`) is at the top of every document, on the page and in the
+PDF. `app.billing_document_prepare` copies it into the document's `seller` with the legal name and GSTIN while it's a
+draft, so a sent document keeps the logo it was sent with. Documents sent before logos were copied show the logo of
+today (`app.document_json`, and `getDocument` for the team). Because sent documents point at the file, replacing or
+removing the main logo leaves the old file in storage.
+
+## PDF files
+
+`packages/core/src/document-pdf.ts` (`renderDocumentPdf`) makes an A4 PDF of any document with pdfmake (the same engine
+and font as Docs' export): logo, "Tax invoice" or "Invoice", seller and client details, lines, CGST + SGST or IGST (none
+on a non-GST bill), totals in words, payment schedule, bank details and UPI ID, a PAID stamp, and signatures and stamp.
+What the page and the PDF share (heading, signature blocks) is in `document-look.ts`. The font has no Hindi or other
+Indian scripts, like Docs' PDF export.
+
+- **Download PDF** is on the team's page (`/s/<account>/payments/documents/<id>/pdf`, after the person's own read of the
+  document; drafts too) and on the client's and other signers' pages (`/doc/<token>/pdf`, from the same signed link).
+  Both read the document as its client sees it with `app.document_snapshot` or the public functions.
+- Invoices sent **by email** carry the PDF next to the link: **Send**, the paid-invoice email, recurring invoices and
+  "Request a payment" (`deliverDocumentMessage`). The file is also kept with the conversation (`attachments` bucket,
+  listed on the message by `app.document_email_file`, which takes only an email that is still waiting to go). Reminders,
+  WhatsApp messages and other kinds carry the link only.
+- If an image can't be fetched it's left out. If the PDF can't be made, the email goes with its link; if it can't be
+  stored, it's still attached.
+
+## Deals
+
+A document can be for a deal (`billing_documents.deal_id`, one of the same account's; cleared if the deal is deleted).
+The deal panel on the Opportunities board has **Proposals & invoices** for people who can open Payments: the deal's
+documents and its contact's that aren't for any deal, with their status, and **New proposal** (any kind, or a template)
+which fills in the contact, the deal's name and, if ticked, a line with the deal's value (taken as before GST, INR deals).
+What a document is made into stays with the deal. `list_documents` and `create_document` take `deal_id`.
 
 ## Contacts
 
@@ -293,7 +327,7 @@ countersigning.
   to 5). Each signer gets their own link (`/doc/s.<id>.<signature>`), shown with **Copy** and **Send** (email or
   WhatsApp, through their conversation) once the document is out. The client keeps signing on the main link.
 - **We sign it too (countersign)** in the editor: someone with `payments.manage` signs for the business in the app
-  (**Countersign**: typed name and drawn signature), any time while the document is out. On proposals and estimates it
+  (**Countersign**: typed name, and the saved signature and stamp or a drawn one), any time while the document is out. On proposals and estimates it
   needs the client's signature to be on.
 - Everyone signs in any order. The document stays Sent / Viewed until the last signature, then turns Signed
   (contracts) or Accepted, dated then, with a contact note "…: everyone has signed". Until then the client's page and
@@ -317,6 +351,47 @@ countersigning.
   saves the client's signature and waits; `app.document_signer_public` and `app.document_signer_respond` (`app_service`,
   after the server checks the signer's link) are the signer's page and answer; `app.document_countersign`
   (`authenticated`, checks `payments.manage`) is the countersign. The public JSON has `signing` (who signs and who has).
+
+## How documents look
+
+The web page (`apps/web/src/components/billing-doc/document-view.tsx`) and the PDF (`packages/core/src/document-pdf.ts`)
+show the same parts in the same order and colours; change both together. `document-look.ts` has what they share.
+
+- **Colour**: the Brand Kit's first colour (`accentColor`, always today's), else slate. `documentPalette` makes text in it
+  dark enough to read on white, whatever the colour, and picks black or white for text on it.
+- **Header**: bar along the top, logo (else the business's name), a pill with the kind (Proposal, Estimate, Agreement,
+  Tax Invoice or Invoice) and Paid, and the number, issue date and due / valid-until / start date on the right.
+- **From** and **For / Billed to** cards, the text, the lines ("Investment" except on invoices), a summary box (tax split,
+  Total, Paid or Balance due), payment schedule, bank and UPI card, notes, terms and signatures.
+- **Signatures**: agreements and proposals show **Authorized Signatory** next to **Client Signature** (or **Client
+  Acceptance** when no signature is asked), empty until signed; once complete, empty boxes go. Other documents only show
+  who accepted or signed.
+- Cards, table rows and signatures stay on one page, and a heading isn't left at the bottom of one.
+
+## Formatting
+
+A proposal's or agreement's text, notes and terms are Markdown: headings (`##`, `###`), bold, italics, bullet and
+numbered lists, checklists, `---` dividers, `>` callouts (also `> [!NOTE]`), links and tables.
+
+- Plain text still reads as typed: line breaks are kept, and indenting, `<tags>`, a lone `~` or dashes under a line don't
+  turn into something else (`textMarkdownToHtml` in `doc-format.ts`).
+- HTML shows as text; the result goes through the docs' sanitizer, unsafe links lose their address, and pictures become
+  links so that a document never loads one from elsewhere.
+- The PDF draws the same blocks (`document-text.ts`). Its font has no emoji, ticks or arrows: ticks and arrows are
+  swapped for signs it has and emoji are left out. It has no Indian scripts either: print those from the page.
+
+## Saved signature and stamp
+
+**Document settings → Signature and stamp** (admins): a signature image, a company stamp image (PNG, JPG or WebP, up to
+1 MB, in the public `branding` bucket like the logo) and the **Authorised signatory** name.
+
+- A contract or proposal carries them for the business from the start ("For ASR Media Pvt Ltd"), copied into its `seller` while it's
+  a draft and fixed once sent. Ones sent earlier aren't changed, so replaced files stay in storage.
+- With **We sign it too (countersign)** on, nothing shows until someone countersigns. **Use the saved signature and
+  stamp** is ticked in that dialog (`app.document_countersign` with `saved`); untick it to draw one.
+- Estimates only carry them through a countersignature; invoices never do.
+- Data: `billing_settings.signature_image_url`, `stamp_image_url`, `default_signer_name` (https only, checked).
+  `update_document_settings` takes them too.
 
 ## Fields for the client
 
@@ -389,8 +464,9 @@ their **My account** page, like GoHighLevel's client portal billing tab:
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant
   tables: `agency_id` + `sub_account_id`, a composite foreign key to `sub_accounts`, RLS, and audit and `updated_at`
-  triggers. Payments users read them; people with `payments.manage` add, change and send them and change the
-  settings. Only drafts can be deleted (RLS).
+  triggers. Payments users read them; people with `payments.manage` (a sales closer) add, change and send documents.
+  Changing `billing_settings` (bank details, UPI ID, numbering, signature and stamp) needs `settings.edit`. Only drafts
+  can be deleted (RLS).
 - Contact, company and source document links are cleared (only that column) if those are deleted.
 - `billing_document_prepare` (BEFORE INSERT/UPDATE trigger) assigns numbers, copies the seller, sets the place of
   supply, works out the lines and totals, keeps the kind fixed, and locks agreed documents. Optional lines and client

@@ -222,12 +222,12 @@ export async function connectIntakeGateway(
   if (!/^rzp_(test|live)_\w{6,}$/.test(keyId)) throw new UserFacingError("Razorpay Key IDs start with rzp_live_ (or rzp_test_ for test keys).");
   if (keySecret.length < 10 || keySecret.length > 200) throw new UserFacingError("Paste the whole Key Secret.");
   let status: "connected" | "sent";
+  const { connectPaymentAccount, GATEWAY_ADMINS_ONLY } = await import("./payments");
   try {
-    const { connectPaymentAccount } = await import("./payments");
     await tx.transaction((sp) => connectPaymentAccount(sp, scope, { provider: "razorpay", publicKey: keyId, secret: keySecret }, verify));
     status = "connected";
   } catch (error) {
-    if (!(error instanceof UserFacingError) || error.message !== "Only admins can connect payment accounts.") throw error;
+    if (!(error instanceof UserFacingError) || error.message !== GATEWAY_ADMINS_ONLY) throw error;
     await saveIntakeSecret(tx, scope.subAccountId, "gateway_key_secret", keySecret);
     status = "sent";
   }

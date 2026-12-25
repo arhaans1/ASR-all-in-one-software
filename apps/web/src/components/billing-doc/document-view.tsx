@@ -1,6 +1,8 @@
-import { amountInWords, formatMoney, stateName, type PublicDocument } from "@asr/core";
-import { KIND_LABEL, PAYMENT_METHOD_LABEL, type PaymentMethod } from "@asr/core/document-math";
+import { amountInWords, documentHeading, documentPalette, documentSignatures, dueLabel, formatMoney, imageUrl, stateName, textMarkdownToHtml, type PublicDocument } from "@asr/core";
+import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@asr/core/document-math";
 import { signaturePath, SIGNATURE_HEIGHT, SIGNATURE_WIDTH } from "@asr/core/form-signature";
+import type { CSSProperties, ReactNode } from "react";
+import css from "./document-view.module.css";
 
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const day = (d: string | null) => (d ? DATE.format(new Date(`${d}T12:00:00+05:30`)) : "");
@@ -9,6 +11,7 @@ export type ViewDocument = Omit<PublicDocument, "business" | "bank" | "fields" |
   fields?: PublicDocument["fields"];
   fieldValues?: PublicDocument["fieldValues"];
   business: string;
+  accentColor?: PublicDocument["accentColor"];
   bank: PublicDocument["bank"];
   paymentMethod?: string | null;
 };
@@ -20,231 +23,298 @@ function fieldText(type: string, v: string | boolean) {
   return String(v);
 }
 
-/** What a document is called at the top: a GST invoice is a "Tax invoice"; a non-GST one is just an "Invoice". */
-function heading(d: ViewDocument) {
-  if (d.kind === "invoice") return d.gstMode === "gst" ? "Tax invoice" : "Invoice";
-  return KIND_LABEL[d.kind];
+const CARD = "rounded-xl border border-[var(--doc-line)] p-4 break-inside-avoid sm:p-5";
+const LABEL = "text-[11px] font-semibold tracking-wider text-[var(--doc-ink)] uppercase";
+const NUM = "text-right whitespace-nowrap tabular-nums";
+/** Columns a phone has no room for: quantity, price and GST are under the item's name there. */
+const WIDE = "max-sm:hidden print:table-cell";
+const HEAD = "bg-[var(--doc-tint)] text-xs text-[var(--doc-ink)]";
+
+/** Markdown or plain text, as safe HTML (textMarkdownToHtml keeps only formatting tags). */
+function DocText({ text, className }: { text: string; className?: string }) {
+  return <div className={`${css.text} ${className ?? ""}`} data-document-text="" dangerouslySetInnerHTML={{ __html: textMarkdownToHtml(text) }} />;
 }
 
+function Section({ title, className = "mt-9", children, ...rest }: { title: string; className?: string; children: ReactNode } & Record<`data-${string}`, string>) {
+  return (
+    <section className={className} {...rest}>
+      <h2 className="mb-3 border-b border-[var(--doc-line)] pb-1.5 text-base font-semibold text-[var(--doc-ink)] [break-after:avoid]">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Fact({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-black/55">{label}</dt>
+      <dd className={`font-medium [overflow-wrap:anywhere]${mono ? " font-mono text-[13px]" : ""}`}>{children}</dd>
+    </div>
+  );
+}
+
+const Row = ({ label, children, className = "text-black/65" }: { label: string; children: ReactNode; className?: string }) => (
+  <div className={`flex justify-between gap-4 px-4 py-1.5 tabular-nums ${className}`}>
+    <span>{label}</span>
+    <span className="whitespace-nowrap">{children}</span>
+  </div>
+);
+
 /**
- * A proposal, estimate, contract or invoice laid out for reading, printing or saving as PDF (docs/DOCUMENTS.md). Used on
- * the client's page and the team's preview.
+ * A proposal, estimate, contract or invoice laid out for reading, printing or saving as PDF (docs/DOCUMENTS.md "How
+ * documents look"). Used on the client's page and the team's preview; document-pdf.ts in core draws the same.
  */
 export function DocumentView({ doc: d }: { doc: ViewDocument }) {
   const money = (n: number) => formatMoney(n, d.currency);
   const gst = d.gstMode === "gst";
   const intra = d.igst === 0;
   const hasLines = d.lines.length > 0;
-  const sig = signaturePath(d.signature);
+  const live = d.status !== "void";
   const seller = d.seller;
+  const logo = imageUrl(seller.logoUrl);
+  const signatures = documentSignatures(d);
   const answered = (d.fields ?? []).filter((f) => d.fieldValues?.[f.id] !== undefined);
+  const c = documentPalette(d.accentColor);
+  const heading = documentHeading(d);
+  const colors = { "--doc-accent": c.accent, "--doc-on-accent": c.onAccent, "--doc-ink": c.ink, "--doc-tint": c.tint, "--doc-line": c.line } as CSSProperties;
+
+  const table = (
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full border-collapse text-left text-[13px] sm:text-sm">
+        <thead>
+          <tr className={HEAD}>
+            <th className="rounded-l-md py-2.5 pr-2 pl-3 font-semibold">Item</th>
+            {gst ? <th className={`px-2 py-2.5 font-semibold whitespace-nowrap ${WIDE}`}>HSN/SAC</th> : null}
+            <th className={`px-2 py-2.5 text-right font-semibold ${WIDE}`}>Qty</th>
+            <th className={`px-2 py-2.5 text-right font-semibold ${WIDE}`}>Rate</th>
+            <th className={`px-2 py-2.5 text-right font-semibold whitespace-nowrap${gst ? ` ${WIDE}` : " rounded-r-md pr-3"}`}>{gst ? "Taxable value" : "Amount"}</th>
+            {gst ? <th className={`px-2 py-2.5 text-right font-semibold ${WIDE}`}>GST</th> : null}
+            {gst ? <th className="rounded-r-md py-2.5 pr-3 pl-2 text-right font-semibold">Total</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {d.lines.map((l, n) => (
+            <tr key={n} className={`border-b border-black/10 align-top break-inside-avoid${l.optional && !l.selected ? " text-black/50" : ""}`} data-optional-line={l.optional ? (l.selected ? "included" : "not-included") : undefined}>
+              <td className="min-w-40 py-3 pr-2 pl-3">
+                <span className="font-medium">{l.name}</span>
+                {l.optional ? <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[11px] font-medium text-black/60">Optional{l.selected ? "" : " · not included"}</span> : null}
+                {l.qtyEditable ? <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[11px] font-medium text-black/60">You pick the quantity</span> : null}
+                <span className="mt-0.5 block text-[13px] text-black/60 sm:hidden print:hidden">
+                  {l.qty} × {money(l.unitPrice)}
+                  {gst ? ` + ${l.rate}% GST` : ""}
+                </span>
+                {l.description ? <span className="mt-0.5 block text-[13px] leading-relaxed whitespace-pre-line text-black/60">{l.description}</span> : null}
+              </td>
+              {gst ? <td className={`px-2 py-3 ${WIDE}`}>{l.hsnSac ?? "—"}</td> : null}
+              <td className={`px-2 py-3 ${NUM} ${WIDE}`}>{l.qty}</td>
+              <td className={`px-2 py-3 ${NUM} ${WIDE}`}>{money(l.unitPrice)}</td>
+              <td className={`px-2 py-3 ${NUM}${gst ? ` ${WIDE}` : " pr-3 font-medium"}`}>{money(l.amount)}</td>
+              {gst ? (
+                <td className={`px-2 py-3 ${NUM} ${WIDE}`}>
+                  {money(l.cgst + l.sgst + l.igst)}
+                  <span className="block text-xs text-black/50">{l.rate}%</span>
+                </td>
+              ) : null}
+              {gst ? <td className={`py-3 pr-3 pl-2 font-medium ${NUM}`}>{money(l.total)}</td> : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   return (
-    <div className="mx-auto max-w-3xl bg-white p-6 text-[13px] text-[#0b0b10] sm:p-10 print:p-0">
-      {d.status === "void" ? <p className="mb-4 rounded-md bg-[#fef3f2] px-3 py-2 font-semibold text-[#b42318]">This {d.kind} was cancelled.</p> : null}
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold">{heading(d)}</h1>
-          {d.title ? <p className="mt-1 text-base">{d.title}</p> : null}
-        </div>
-        <div className="text-right">
-          <p className="font-semibold">{d.number}</p>
-          <p className="text-black/60">Date: {day(d.issueDate)}</p>
-          {d.dueDate ? <p className="text-black/60">{d.kind === "invoice" ? "Due" : d.kind === "contract" ? "Starts" : "Valid until"}: {day(d.dueDate)}</p> : null}
-          {!d.paidAt && d.amountPaid > 0 && d.status !== "void" ? <p className="mt-1 font-semibold text-[#b54708]">Part paid · {money(d.total - d.amountPaid)} due</p> : null}
-          {d.paidAt ? <p className="mt-1 font-semibold text-[#067647]">Paid {DATE.format(new Date(d.paidAt))}{d.paymentMethod ? ` · ${PAYMENT_METHOD_LABEL[d.paymentMethod as PaymentMethod] ?? d.paymentMethod}` : ""}</p> : null}
-        </div>
-      </div>
+    <article className="mx-auto max-w-3xl bg-white text-sm text-[#1f2430] [print-color-adjust:exact]" style={colors} data-document="">
+      <div className="h-1.5 bg-[var(--doc-accent)]" />
+      <div className="p-5 sm:p-10 print:px-0 print:pt-6 print:pb-0">
+        {!live ? <p className="mb-6 rounded-lg bg-[#fef3f2] px-4 py-2.5 font-semibold text-[#b42318]">This {d.kind} was cancelled.</p> : null}
+        <header className="mb-8 flex flex-col justify-between gap-6 sm:flex-row print:flex-row">
+          <div className="min-w-0">
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- the business's own logo, at its stored address
+              <img src={logo} alt={`${seller.businessName || d.business} logo`} className="mb-5 max-h-16 max-w-[200px] object-contain object-left" data-document-logo="" />
+            ) : (
+              <p className="mb-4 text-lg font-bold">{seller.businessName || seller.legalName || d.business}</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="rounded-full bg-[var(--doc-accent)] px-3.5 py-1 text-[13px] font-semibold text-[var(--doc-on-accent)]">{heading}</h1>
+              {d.paidAt && live ? <span className="rounded-full bg-[#ecfdf3] px-3 py-1 text-[13px] font-semibold text-[#067647]">Paid</span> : null}
+            </div>
+            {d.title ? <p className="mt-3 text-2xl leading-tight font-bold tracking-tight text-balance">{d.title}</p> : null}
+          </div>
+          <div className="shrink-0 sm:text-right print:text-right" data-document-meta="">
+            <p className="text-xs text-black/55">{heading} no.</p>
+            <p className="mb-2 text-lg font-bold">{d.number}</p>
+            <dl className="inline-grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-[13px]">
+              <dt className="text-black/55">Issue date</dt>
+              <dd className="font-medium sm:text-right print:text-right">{day(d.issueDate)}</dd>
+              {d.dueDate ? (
+                <>
+                  <dt className="text-black/55">{dueLabel(d.kind)}</dt>
+                  <dd className="font-medium sm:text-right print:text-right">{day(d.dueDate)}</dd>
+                </>
+              ) : null}
+            </dl>
+            {!d.paidAt && d.amountPaid > 0 && live ? <p className="mt-2 font-semibold text-[#b54708]">Part paid · {money(d.total - d.amountPaid)} due</p> : null}
+            {d.paidAt ? <p className="mt-2 font-semibold text-[#067647]">Paid {DATE.format(new Date(d.paidAt))}{d.paymentMethod ? ` · ${PAYMENT_METHOD_LABEL[d.paymentMethod as PaymentMethod] ?? d.paymentMethod}` : ""}</p> : null}
+          </div>
+        </header>
 
-      <div className="mb-6 grid gap-6 sm:grid-cols-2">
-        <div>
-          <p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">From</p>
-          <p className="font-semibold">{seller.legalName || seller.businessName || d.business}</p>
-          {seller.legalName && seller.businessName && seller.businessName !== seller.legalName ? <p>{seller.businessName}</p> : null}
-          {seller.address ? <p className="whitespace-pre-line">{seller.address}</p> : null}
-          {gst && seller.gstin ? <p className="mt-1">GSTIN: {seller.gstin}</p> : null}
-          {seller.stateCode ? <p>State: {stateName(seller.stateCode)} ({seller.stateCode})</p> : null}
+        <div className="grid gap-3 leading-relaxed sm:grid-cols-2 print:grid-cols-2">
+          <div className={`${CARD} bg-[var(--doc-tint)]`}>
+            <p className={`mb-1.5 ${LABEL}`}>From</p>
+            <p className="text-[15px] font-semibold">{seller.legalName || seller.businessName || d.business}</p>
+            {seller.legalName && seller.businessName && seller.businessName !== seller.legalName ? <p>{seller.businessName}</p> : null}
+            {seller.address ? <p className="whitespace-pre-line">{seller.address}</p> : null}
+            {gst && seller.gstin ? <p>GSTIN: {seller.gstin}</p> : null}
+            {seller.stateCode ? <p>State: {stateName(seller.stateCode)} ({seller.stateCode})</p> : null}
+          </div>
+          <div className={`${CARD} bg-[var(--doc-tint)]`}>
+            <p className={`mb-1.5 ${LABEL}`}>{d.kind === "invoice" ? "Billed to" : "For"}</p>
+            <p className="text-[15px] font-semibold">{d.client.companyName || d.client.name || "Client"}</p>
+            {d.client.companyName && d.client.name ? <p>{d.client.name}</p> : null}
+            {d.client.address ? <p className="whitespace-pre-line">{d.client.address}</p> : null}
+            {d.client.email ? <p className="[overflow-wrap:anywhere]">{d.client.email}</p> : null}
+            {d.client.phone ? <p>{d.client.phone}</p> : null}
+            {d.client.gstin ? <p>GSTIN: {d.client.gstin}</p> : d.client.pan ? <p>PAN: {d.client.pan}</p> : null}
+            {gst && d.placeOfSupply ? <p>Place of supply: {stateName(d.placeOfSupply)} ({d.placeOfSupply})</p> : null}
+          </div>
         </div>
-        <div>
-          <p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">{d.kind === "invoice" ? "Billed to" : "For"}</p>
-          <p className="font-semibold">{d.client.companyName || d.client.name || "Client"}</p>
-          {d.client.companyName && d.client.name ? <p>{d.client.name}</p> : null}
-          {d.client.address ? <p className="whitespace-pre-line">{d.client.address}</p> : null}
-          {d.client.email ? <p>{d.client.email}</p> : null}
-          {d.client.phone ? <p>{d.client.phone}</p> : null}
-          {d.client.gstin ? <p className="mt-1">GSTIN: {d.client.gstin}</p> : d.client.pan ? <p className="mt-1">PAN: {d.client.pan}</p> : null}
-          {gst && d.placeOfSupply ? <p className="mt-1">Place of supply: {stateName(d.placeOfSupply)} ({d.placeOfSupply})</p> : null}
-        </div>
-      </div>
 
-      {d.body ? <div className="mb-6 whitespace-pre-line leading-relaxed">{d.body}</div> : null}
+        {d.body ? <DocText text={d.body} className="mt-9 text-[15px] leading-7" /> : null}
 
-      {hasLines ? (
-        <>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
+        {hasLines ? (
+          <>
+            {d.kind === "invoice" ? <div className="mt-9">{table}</div> : <Section title="Investment">{table}</Section>}
+            <div className="mt-5 flex flex-col-reverse justify-between gap-5 break-inside-avoid sm:flex-row print:flex-row">
+              <div className="max-w-xs">
+                {d.currency === "INR" ? (
+                  <>
+                    <p className={LABEL}>Amount in words</p>
+                    <p className="mt-1 text-black/70">{amountInWords(d.total)}</p>
+                  </>
+                ) : null}
+              </div>
+              <div className="w-full shrink-0 overflow-hidden rounded-xl border border-[var(--doc-line)] pt-1.5 sm:w-72 print:w-72" data-document-totals="">
+                <Row label={gst ? "Taxable value" : "Subtotal"}>{money(d.subtotal)}</Row>
+                {gst ? (
+                  intra ? (
+                    <>
+                      <Row label="CGST">{money(d.cgst)}</Row>
+                      <Row label="SGST">{money(d.sgst)}</Row>
+                    </>
+                  ) : (
+                    <Row label="IGST">{money(d.igst)}</Row>
+                  )
+                ) : null}
+                <Row label="Total" className="mt-1.5 bg-[var(--doc-tint)] !py-3 text-lg font-bold text-[var(--doc-ink)]">{money(d.total)}</Row>
+                {!live ? null : d.paidAt ? (
+                  <Row label="Paid" className="bg-[#ecfdf3] !py-2.5 font-semibold text-[#067647]">{money(d.amountPaid)}</Row>
+                ) : d.amountPaid > 0 ? (
+                  <>
+                    <Row label="Paid so far" className="!py-2 text-[#067647]">{money(d.amountPaid)}</Row>
+                    <Row label="Balance due" className="bg-[#fffaeb] !py-2.5 font-semibold text-[#b54708]">{money(d.total - d.amountPaid)}</Row>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </>
+        ) : null}
+
+        {d.schedule && live ? (
+          <Section title="Payment schedule" data-payment-schedule="">
+            <table className="w-full border-collapse text-left text-[13px] sm:text-sm">
               <thead>
-                <tr className="border-y border-black/15 text-xs text-black/60">
-                  <th className="py-2 pr-2 font-medium">Item</th>
-                  {gst ? <th className="px-2 py-2 font-medium">HSN/SAC</th> : null}
-                  <th className="px-2 py-2 text-right font-medium">Qty</th>
-                  <th className="px-2 py-2 text-right font-medium">Rate</th>
-                  <th className="px-2 py-2 text-right font-medium">{gst ? "Taxable value" : "Amount"}</th>
-                  {gst ? <th className="px-2 py-2 text-right font-medium">GST</th> : null}
-                  {gst ? <th className="py-2 pl-2 text-right font-medium">Total</th> : null}
+                <tr className={HEAD}>
+                  <th className="rounded-l-md py-2.5 pr-2 pl-3 font-semibold">Part</th>
+                  <th className="px-2 py-2.5 font-semibold">Due</th>
+                  <th className="px-2 py-2.5 text-right font-semibold">Amount</th>
+                  <th className="rounded-r-md py-2.5 pr-3 pl-2 text-right font-semibold">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {d.lines.map((l, n) => (
-                  <tr key={n} className={`border-b border-black/10 align-top${l.optional && !l.selected ? " text-black/50" : ""}`} data-optional-line={l.optional ? (l.selected ? "included" : "not-included") : undefined}>
-                    <td className="py-2 pr-2">
-                      {l.name}
-                      {l.optional ? <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[11px] font-medium text-black/60">Optional{l.selected ? "" : " · not included"}</span> : null}
-                      {l.qtyEditable ? <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[11px] font-medium text-black/60">You pick the quantity</span> : null}
-                      {l.description ? <span className="block whitespace-pre-line text-xs text-black/60">{l.description}</span> : null}
+                {d.schedule.map((p, n) => (
+                  <tr key={n} className="border-b border-black/10 break-inside-avoid">
+                    <td className="py-2.5 pr-2 pl-3">{p.label || `Part ${n + 1}`} <span className="text-black/50">({p.percent}%)</span></td>
+                    <td className="px-2 py-2.5">{day(p.dueDate)}</td>
+                    <td className={`px-2 py-2.5 ${NUM}`}>{money(p.amount)}</td>
+                    <td className="py-2.5 pr-3 pl-2 text-right tabular-nums">
+                      {p.left === 0 ? <span className="font-medium text-[#067647]">Paid</span> : p.left < p.amount ? `${money(p.left)} left` : "Due"}
                     </td>
-                    {gst ? <td className="px-2 py-2">{l.hsnSac ?? "—"}</td> : null}
-                    <td className="px-2 py-2 text-right">{l.qty}</td>
-                    <td className="px-2 py-2 text-right">{money(l.unitPrice)}</td>
-                    <td className="px-2 py-2 text-right">{money(l.amount)}</td>
-                    {gst ? (
-                      <td className="px-2 py-2 text-right">
-                        {money(l.cgst + l.sgst + l.igst)}
-                        <span className="block text-xs text-black/50">{l.rate}%</span>
-                      </td>
-                    ) : null}
-                    {gst ? <td className="py-2 pl-2 text-right">{money(l.total)}</td> : null}
                   </tr>
                 ))}
               </tbody>
             </table>
+          </Section>
+        ) : null}
+
+        {d.bank && !d.paidAt && live && hasLines ? (
+          <div className={`mt-9 ${CARD}`} data-document-bank="">
+            <p className={`mb-3 ${LABEL}`}>Pay by bank transfer or UPI</p>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 print:grid-cols-3">
+              {d.bank.bankName ? <Fact label="Bank name">{d.bank.bankName}</Fact> : null}
+              {d.bank.accountName ? <Fact label="Account name">{d.bank.accountName}</Fact> : null}
+              {d.bank.accountNumber ? <Fact label="Account number" mono>{d.bank.accountNumber}</Fact> : null}
+              {d.bank.ifsc ? <Fact label="IFSC" mono>{d.bank.ifsc}</Fact> : null}
+              {d.bank.branch ? <Fact label="Branch">{d.bank.branch}</Fact> : null}
+              {d.bank.upiId ? <Fact label="UPI ID" mono>{d.bank.upiId}</Fact> : null}
+            </dl>
+            {d.bank.note ? <p className="mt-3 border-t border-black/10 pt-3 whitespace-pre-line text-black/70">{d.bank.note}</p> : null}
           </div>
-          <div className="mt-4 ml-auto w-full max-w-xs space-y-1">
-            <div className="flex justify-between"><span>{gst ? "Taxable value" : "Subtotal"}</span><span>{money(d.subtotal)}</span></div>
-            {gst ? (
-              intra ? (
-                <>
-                  <div className="flex justify-between"><span>CGST</span><span>{money(d.cgst)}</span></div>
-                  <div className="flex justify-between"><span>SGST</span><span>{money(d.sgst)}</span></div>
-                </>
-              ) : (
-                <div className="flex justify-between"><span>IGST</span><span>{money(d.igst)}</span></div>
-              )
-            ) : null}
-            <div className="flex justify-between border-t border-black/15 pt-1 text-base font-semibold"><span>Total</span><span>{money(d.total)}</span></div>
-          </div>
-          {d.currency === "INR" ? <p className="mt-4 text-black/70">{amountInWords(d.total)}</p> : null}
-          {!d.paidAt && d.amountPaid > 0 ? (
-            <div className="mt-2 ml-auto w-full max-w-xs space-y-1">
-              <div className="flex justify-between"><span>Paid so far</span><span>{money(d.amountPaid)}</span></div>
-              <div className="flex justify-between font-semibold"><span>Balance due</span><span>{money(d.total - d.amountPaid)}</span></div>
-            </div>
-          ) : null}
-        </>
-      ) : null}
+        ) : null}
 
-      {d.schedule && d.status !== "void" ? (
-        <div className="mt-6" data-payment-schedule="">
-          <p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">Payment schedule</p>
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-y border-black/15 text-xs text-black/60">
-                <th className="py-2 pr-2 font-medium">Part</th>
-                <th className="px-2 py-2 font-medium">Due</th>
-                <th className="px-2 py-2 text-right font-medium">Amount</th>
-                <th className="py-2 pl-2 text-right font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.schedule.map((p, n) => (
-                <tr key={n} className="border-b border-black/10">
-                  <td className="py-2 pr-2">{p.label || `Part ${n + 1}`} <span className="text-black/50">({p.percent}%)</span></td>
-                  <td className="px-2 py-2">{day(p.dueDate)}</td>
-                  <td className="px-2 py-2 text-right">{money(p.amount)}</td>
-                  <td className="py-2 pl-2 text-right">
-                    {p.left === 0 ? <span className="text-[#067647]">Paid</span> : p.left < p.amount ? `${money(p.left)} left` : "Due"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+        {d.notes?.trim() ? <Section title="Notes"><DocText text={d.notes} className="leading-relaxed" /></Section> : null}
+        {d.terms?.trim() ? <Section title="Terms"><DocText text={d.terms} className="leading-relaxed text-black/80" /></Section> : null}
 
-      {d.notes ? <div className="mt-6"><p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">Notes</p><p className="whitespace-pre-line">{d.notes}</p></div> : null}
-      {d.terms ? <div className="mt-6"><p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">Terms</p><p className="whitespace-pre-line text-black/80">{d.terms}</p></div> : null}
-
-      {d.bank && !d.paidAt && d.status !== "void" && hasLines ? (
-        <div className="mt-6 rounded-lg border border-black/10 p-4">
-          <p className="mb-2 text-xs font-semibold tracking-wide text-black/50 uppercase">Pay by bank transfer</p>
-          <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-            {d.bank.accountName ? <div><dt className="inline text-black/60">Account name: </dt><dd className="inline">{d.bank.accountName}</dd></div> : null}
-            {d.bank.accountNumber ? <div><dt className="inline text-black/60">Account number: </dt><dd className="inline font-mono">{d.bank.accountNumber}</dd></div> : null}
-            {d.bank.ifsc ? <div><dt className="inline text-black/60">IFSC: </dt><dd className="inline font-mono">{d.bank.ifsc}</dd></div> : null}
-            {d.bank.bankName ? <div><dt className="inline text-black/60">Bank: </dt><dd className="inline">{[d.bank.bankName, d.bank.branch].filter(Boolean).join(", ")}</dd></div> : null}
-            {d.bank.upiId ? <div><dt className="inline text-black/60">UPI: </dt><dd className="inline font-mono">{d.bank.upiId}</dd></div> : null}
-          </dl>
-          {d.bank.note ? <p className="mt-2 text-black/70">{d.bank.note}</p> : null}
-        </div>
-      ) : null}
-
-      {answered.length ? (
-        <div className="mt-6 rounded-lg border border-black/10 p-4" data-field-answers="">
-          <p className="mb-2 text-xs font-semibold tracking-wide text-black/50 uppercase">Filled in by the client</p>
-          <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-            {answered.map((f) => (
-              <div key={f.id}>
-                <dt className="inline text-black/60">{f.label}: </dt>
-                <dd className="inline">{fieldText(f.type, d.fieldValues![f.id]!)}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ) : null}
-
-      {d.signing && (d.signing.clientSigned || d.signing.countersignedAt || d.signing.signers.some((x) => x.signedAt)) ? (
-        <div className="mt-8 border-t border-black/10 pt-4" data-signatures="">
-          <p className="text-xs font-semibold tracking-wide text-black/50 uppercase">
-            {d.status === "signed" || d.status === "accepted" ? "Signed by everyone" : "Signatures so far"}
-          </p>
-          <div className="mt-2 grid gap-4 sm:grid-cols-2">
-            {[
-              ...(d.signing.clientSigned ? [{ key: "client", name: d.signerName, role: d.client.companyName || d.client.name || "Client", signature: d.signature, at: null as string | null }] : []),
-              ...d.signing.signers.filter((x) => x.signedAt).map((x, i) => ({ key: `s${i}`, name: x.signerName, role: x.name, signature: x.signature, at: x.signedAt })),
-              ...(d.signing.countersignedAt ? [{ key: "us", name: d.signing.countersignerName, role: d.business, signature: d.signing.countersignature, at: d.signing.countersignedAt }] : []),
-            ].map((x) => {
-              const path = signaturePath(x.signature);
-              return (
-                <div key={x.key}>
-                  {path ? (
-                    <svg viewBox={`0 0 ${SIGNATURE_WIDTH} ${SIGNATURE_HEIGHT}`} className="h-16 w-48" role="img" aria-label={`Signature of ${x.name ?? x.role}`}>
-                      <path d={path} fill="none" stroke="#111827" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  ) : null}
-                  <p>
-                    {x.name}
-                    {x.role && x.role !== x.name ? <span className="text-black/50"> · {x.role}</span> : null}
-                  </p>
-                  {x.at ? <p className="text-black/50">{DATE.format(new Date(x.at))}</p> : null}
+        {answered.length ? (
+          <Section title="Filled in by the client" data-field-answers="">
+            <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2 print:grid-cols-2">
+              {answered.map((f) => (
+                <div key={f.id}>
+                  <dt className="inline text-black/60">{f.label}: </dt>
+                  <dd className="inline font-medium">{fieldText(f.type, d.fieldValues![f.id]!)}</dd>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : d.respondedAt && (d.status === "accepted" || d.status === "signed") ? (
-        <div className="mt-8 border-t border-black/10 pt-4">
-          <p className="text-xs font-semibold tracking-wide text-black/50 uppercase">{d.status === "signed" ? "Signed" : "Accepted"}</p>
-          {sig ? (
-            <svg viewBox={`0 0 ${SIGNATURE_WIDTH} ${SIGNATURE_HEIGHT}`} className="mt-1 h-16 w-48" role="img" aria-label={`Signature of ${d.signerName ?? "the client"}`}>
-              <path d={sig} fill="none" stroke="#111827" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          ) : null}
-          <p>{d.signerName ? `${d.signerName} · ` : ""}{DATE.format(new Date(d.respondedAt))}</p>
-        </div>
-      ) : null}
-      {d.status === "declined" ? (
-        <p className="mt-8 border-t border-black/10 pt-4 text-[#b42318]">Declined{d.declineReason ? `: ${d.declineReason}` : ""}</p>
-      ) : null}
-      {d.kind === "invoice" && gst ? <p className="mt-6 text-xs text-black/50">This is a computer-generated invoice and needs no signature. Tax payable on reverse charge: No.</p> : null}
-    </div>
+              ))}
+            </dl>
+          </Section>
+        ) : null}
+
+        {signatures ? (
+          <Section title={signatures.title} className="mt-10 break-inside-avoid" data-signatures="">
+            <div className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">
+              {signatures.blocks.map((x) => {
+                const path = signaturePath(x.signature);
+                const saved = imageUrl(x.signature);
+                const by = x.name ?? x.role ?? "the client";
+                const marked = Boolean(path || saved || x.stampUrl);
+                return (
+                  <div key={x.key} className={`${CARD} flex flex-col`} data-signature-block={x.key}>
+                    <p className={LABEL}>{x.label}</p>
+                    <div className={`mt-2 mb-2.5 flex min-h-16 flex-1 sm:min-h-24 items-end gap-3 border-b pb-1.5 ${marked ? "border-black/30" : "border-dashed border-black/25"}`}>
+                      {path ? (
+                        <svg viewBox={`0 0 ${SIGNATURE_WIDTH} ${SIGNATURE_HEIGHT}`} className="h-16 w-48 max-w-full" role="img" aria-label={`Signature of ${by}`}>
+                          <path d={path} fill="none" stroke="#111827" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      ) : null}
+                      {/* eslint-disable-next-line @next/next/no-img-element -- the saved signature, at its stored address */}
+                      {saved ? <img src={saved} alt={`Signature of ${by}`} className="max-h-16 max-w-[55%] object-contain" /> : null}
+                      {/* eslint-disable-next-line @next/next/no-img-element -- the saved stamp, at its stored address */}
+                      {x.stampUrl ? <img src={x.stampUrl} alt="Company stamp" className="max-h-24 max-w-[40%] object-contain" /> : null}
+                    </div>
+                    {x.name ? <p className="font-semibold">{x.name}</p> : x.waiting ? <p className="text-black/50">{x.waiting}</p> : null}
+                    {x.role && x.role !== x.name ? <p className="text-[13px] text-black/60">{x.role}</p> : null}
+                    {x.at ? <p className="text-[13px] text-black/60">Date: {DATE.format(new Date(x.at))}</p> : null}
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        ) : null}
+        {d.status === "declined" ? (
+          <p className="mt-8 rounded-lg bg-[#fef3f2] px-4 py-2.5 font-medium text-[#b42318]">Declined{d.declineReason ? `: ${d.declineReason}` : ""}</p>
+        ) : null}
+        {d.kind === "invoice" && gst ? <p className="mt-8 border-t border-black/10 pt-4 text-xs text-black/55">This is a computer-generated invoice and needs no signature. Tax payable on reverse charge: No.</p> : null}
+      </div>
+    </article>
   );
 }

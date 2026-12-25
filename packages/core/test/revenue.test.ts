@@ -281,7 +281,7 @@ describe("client account revenue (database, RLS)", () => {
     expect(r.products).toEqual([]);
     expect(r.plans).toMatchObject({ mrr: 0, activeTrials: 0, renewals: [] });
     expect(await as((tx) => revenueOrdersCsvRows(tx, subAccountId, parseRevenueRange({ range: "30d" }, NOW)), stranger)).toHaveLength(1);
-    await expect(as((tx) => setProductSalesRole(tx, subAccountId, ids.l1!, "upsell"), stranger)).rejects.toThrow("Only admins can change products.");
+    await expect(as((tx) => setProductSalesRole(tx, subAccountId, ids.l1!, "upsell"), stranger)).rejects.toThrow("You need permission to manage payments to change products");
     const own = await as((tx) => listProducts(tx, subAccountId));
     expect(own.find((p) => p.id === ids.l1)?.salesRole).toBe("l1");
   });

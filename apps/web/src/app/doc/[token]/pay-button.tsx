@@ -4,7 +4,7 @@ import { PayNotice, usePay } from "@/components/use-pay";
 import { payAction } from "./actions";
 
 /** "Pay ₹X online": opens the payment window of the account's gateway for this document (or its payment page). */
-export function PayButton({ token, label }: { token: string; label: string }) {
+export function PayButton({ token, label, colors }: { token: string; label: string; colors: { background: string; color: string } }) {
   const { start, busy, notice, setNotice } = usePay();
   const click = () =>
     start(async () => {
@@ -15,7 +15,7 @@ export function PayButton({ token, label }: { token: string; label: string }) {
     });
   return (
     <div className="space-y-2">
-      <button type="button" onClick={() => void click()} disabled={busy} className="w-full rounded-lg bg-neutral-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto">
+      <button type="button" onClick={() => void click()} disabled={busy} style={colors} className="w-full rounded-lg px-5 py-3 text-sm font-semibold disabled:opacity-60 sm:w-auto">
         {busy ? "Opening payment…" : label}
       </button>
       <PayNotice notice={notice} />

@@ -6,13 +6,13 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 
 /**
  * Payment options at checkout (docs/PAYMENTS.md "Payment options"): the same steps as the product's "Payment options"
- * dialog on the Payments page. Saving needs an admin (products are admin-only, also in RLS); reading shows the
+ * dialog on the Payments page. Saving needs payments.manage, like products (also in RLS); reading shows the
  * choices exactly as the public checkout does (the trusted server step it uses).
  */
 export function paymentOptionTools(tool: ToolFn, ctx: McpCtx) {
-  const account = async (sub: string | undefined, admin = false) => {
+  const account = async (sub: string | undefined, change = false) => {
     const a = await ctx.account(sub);
-    requireModuleAccess(a, "payments", admin ? { admin: "Only admins can change products." } : undefined);
+    requireModuleAccess(a, "payments", change ? { permission: { key: "payments.manage", message: "You need permission to manage payments to change products." } } : undefined);
     return a;
   };
   const preview = async (sub: string, productId: string) => {
@@ -36,7 +36,7 @@ export function paymentOptionTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_payment_options",
-    `Let buyers choose how to pay on a product's checkout (admins), like "Pay in full ₹9,999" or "3 monthly payments of ₹3,499". options: up to ${MAX_PAYMENT_OPTIONS} other products of this account in the same currency (create the instalment or subscription product first), in order; this product is always the first choice. Labels are optional (empty shows the product's name). Each choice charges, invoices and gives access as its own checkout does. An empty options list removes them.`,
+    `Let buyers choose how to pay on a product's checkout (needs permission to manage payments), like "Pay in full ₹9,999" or "3 monthly payments of ₹3,499". options: up to ${MAX_PAYMENT_OPTIONS} other products of this account in the same currency (create the instalment or subscription product first), in order; this product is always the first choice. Labels are optional (empty shows the product's name). Each choice charges, invoices and gives access as its own checkout does. An empty options list removes them.`,
     {
       ...subArg,
       product_id: z.uuid(),

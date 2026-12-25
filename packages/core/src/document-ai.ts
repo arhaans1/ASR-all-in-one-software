@@ -53,7 +53,7 @@ The document:
 ${c.lines.length ? c.lines.map((l) => `  - ${l}`).join("\n") : "  (no lines yet)"}${c.total ? `\n- Total: ${c.total}` : ""}
 
 How to write:
-- Plain text only: no markdown, no asterisks or # signs. Put a short heading in capitals on its own line before each part, and a blank line between parts. Use "- " for lists.
+- Format with simple Markdown: "## " before each part's short heading, blank lines between parts, "- " or "1. " for lists, **bold** for a few key words, a table only for things with two or more columns (like a timeline), and "> " for one highlight at most. No HTML, no pictures, no emoji.
 ${
   c.kind === "contract"
     ? `- Parts, in order: who the agreement is between, the services (scope), what the client provides, fees and payment (refer to the lines and total; never invent amounts), timeline and term, revisions, confidentiality, ownership of work, ending the agreement (notice), limitation of liability, governing law (India, unless told otherwise).
@@ -113,8 +113,6 @@ export async function writeDocumentText(run: Runner, scope: Scope, documentId: s
   await run((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "document_text", inputTokens: out.inputTokens, outputTokens: out.outputTokens }));
   const text = out.data.text
     .replace(/\r\n/g, "\n")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/\*\*(.+?)\*\*/g, "$1")
     .trim()
     .slice(0, DOCUMENT_AI_MAX);
   if (!text) throw new UserFacingError("The AI didn't write anything. Try again with a little more detail.");

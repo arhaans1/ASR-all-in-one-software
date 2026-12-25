@@ -1,9 +1,10 @@
-import { formatMoney, getPublicDocument, getSignerDocument, type PublicDocument } from "@asr/core";
+import { documentPalette, formatMoney, getPublicDocument, getSignerDocument, type PublicDocument } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { everyLabel } from "@asr/core/document-math";
 import { DocumentView } from "@/components/billing-doc/document-view";
+import { DownloadPdfLink } from "@/components/billing-doc/download-pdf";
 import { PrintButton } from "@/components/invoice/print-button";
 import { PayButton } from "./pay-button";
 import { RespondForm } from "./respond-form";
@@ -21,6 +22,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
   if (token.startsWith("s.")) return <SignerPage token={token} />;
   const doc = await withService(getDatabase(), (tx) => getPublicDocument(tx, token));
   if (!doc) notFound();
+  const look = documentPalette(doc.accentColor);
   const rec = doc.recurring && doc.recurring.error === undefined ? doc.recurring : null;
   // The schedule's next part ("Part 2 of 3" or its label), for the Pay button.
   const nextIndex = doc.schedule?.findIndex((p) => p.left > 0) ?? -1;
@@ -68,6 +70,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
             <h2 className="mb-3 text-lg font-semibold">Pay online</h2>
             <PayButton
               token={token}
+              colors={{ background: look.accent, color: look.onAccent }}
               label={
                 rec
                   ? `Start ${rec.billing === "instalments" ? "instalments" : "subscription"}: pay ${formatMoney(rec.firstAmount, doc.currency)}`
@@ -78,7 +81,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
             />
           </div>
         ) : null}
-        <div className="flex justify-end print:hidden">
+        <div className="flex justify-end gap-2 print:hidden">
+          <DownloadPdfLink href={`/doc/${encodeURIComponent(token)}/pdf`} />
           <PrintButton />
         </div>
       </div>
@@ -123,7 +127,8 @@ async function SignerPage({ token }: { token: string }) {
             <p className="text-sm text-neutral-600">{doc.status === "declined" ? "This document was declined, so it can't be signed now." : "This document can't be signed now."}</p>
           )}
         </div>
-        <div className="flex justify-end print:hidden">
+        <div className="flex justify-end gap-2 print:hidden">
+          <DownloadPdfLink href={`/doc/${encodeURIComponent(token)}/pdf`} />
           <PrintButton />
         </div>
       </div>

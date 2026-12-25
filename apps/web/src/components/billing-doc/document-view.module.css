@@ -1,0 +1,179 @@
+/*
+ * A document's own text (proposal or agreement, notes, terms): Markdown as HTML from textMarkdownToHtml. The PDF draws the
+ * same blocks in packages/core/src/document-text.ts. Colours come from the --doc-* variables DocumentView sets.
+ */
+.text {
+  overflow-wrap: anywhere;
+}
+.text > :first-child {
+  margin-top: 0;
+}
+.text > :last-child {
+  margin-bottom: 0;
+}
+.text p {
+  margin: 0 0 0.85em;
+}
+.text h1,
+.text h2,
+.text h3,
+.text h4 {
+  break-after: avoid;
+  font-weight: 650;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.text h1,
+.text h2 {
+  margin: 1.7em 0 0.7em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--doc-line);
+  color: var(--doc-ink);
+}
+.text h1 {
+  font-size: 1.5em;
+}
+.text h2 {
+  font-size: 1.25em;
+}
+.text h3 {
+  margin: 1.4em 0 0.45em;
+  font-size: 1.08em;
+}
+.text h4 {
+  margin: 1.2em 0 0.35em;
+  font-size: 1em;
+}
+.text ul,
+.text ol {
+  margin: 0 0 0.95em;
+  padding-left: 1.5em;
+}
+.text ul {
+  list-style: disc;
+}
+.text ol {
+  list-style: decimal;
+}
+.text li {
+  margin: 0.3em 0;
+  padding-left: 0.2em;
+}
+.text li::marker {
+  color: var(--doc-ink);
+}
+.text li > p,
+.text li > ul,
+.text li > ol {
+  margin: 0.2em 0;
+}
+.text ul[data-type="taskList"] {
+  padding-left: 0;
+  list-style: none;
+}
+.text li[data-type="taskItem"] {
+  position: relative;
+  padding-left: 1.7em;
+}
+.text li[data-type="taskItem"]::before {
+  position: absolute;
+  top: 0.3em;
+  left: 0;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid #9ca3af;
+  border-radius: 3px;
+  content: "";
+}
+.text li[data-checked="true"]::before {
+  border-color: var(--doc-ink);
+  background: var(--doc-ink);
+}
+.text li[data-checked="true"]::after {
+  position: absolute;
+  top: 0.42em;
+  left: 0.36em;
+  width: 0.3em;
+  height: 0.58em;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  content: "";
+  rotate: 45deg;
+}
+.text hr {
+  margin: 1.6em 0;
+  border: 0;
+  border-top: 1px solid #d9dce1;
+}
+.text blockquote {
+  margin: 1.1em 0;
+  padding: 0.85em 1.1em;
+  border-left: 3px solid var(--doc-accent);
+  border-radius: 0 0.5rem 0.5rem 0;
+  background: var(--doc-tint);
+  break-inside: avoid;
+}
+.text blockquote > :last-child {
+  margin-bottom: 0;
+}
+.text a {
+  color: var(--doc-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.text code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: #f3f4f6;
+  font-size: 0.9em;
+}
+.text pre {
+  margin: 0 0 1em;
+  padding: 0.8em 1em;
+  border-radius: 0.5rem;
+  background: #f3f4f6;
+  white-space: pre-wrap;
+}
+.text pre code {
+  padding: 0;
+}
+/* Wide tables scroll inside the page on phones. */
+.text table {
+  display: block;
+  width: 100%;
+  margin: 1.1em 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.94em;
+  overflow-wrap: normal;
+}
+.text th,
+.text td {
+  min-width: 6.5rem;
+  padding: 0.6em 0.8em;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+  vertical-align: top;
+}
+.text th {
+  background: var(--doc-tint);
+  color: var(--doc-ink);
+  font-weight: 600;
+}
+.text td p,
+.text th p {
+  margin: 0;
+}
+.text tr {
+  break-inside: avoid;
+}
+@media (min-width: 640px) {
+  .text table {
+    display: table;
+  }
+}
+@media print {
+  .text table {
+    display: table;
+  }
+}

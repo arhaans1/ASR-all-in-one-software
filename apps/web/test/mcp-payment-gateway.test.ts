@@ -39,7 +39,7 @@ function setup(level: string, modules = ["payments"]) {
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level, modules, features: {}, permissions: level === "user" ? [] : ["payments.manage", "settings.edit"], scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   paymentGatewayTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
@@ -123,7 +123,7 @@ describe("MCP payment gateway tools", () => {
   });
 
   it("is admin-only with Payments, for status too", async () => {
-    await expect(setup("user")("connect_payment_gateway")({ provider: "razorpay", key_id: KEY_ID, key_secret: SECRET })).rejects.toThrow("Only admins can connect payment accounts.");
+    await expect(setup("user")("connect_payment_gateway")({ provider: "razorpay", key_id: KEY_ID, key_secret: SECRET })).rejects.toThrow("can connect payment gateways.");
     await expect(setup("user")("get_payment_gateway_status")({})).rejects.toThrow("Only admins");
     await expect(setup("admin", ["contacts"])("get_payment_gateway_status")({})).rejects.toThrow("isn't turned on for you");
     expect(calls).toEqual([]);

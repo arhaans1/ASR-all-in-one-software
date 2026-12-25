@@ -17,7 +17,7 @@ import { getForm, saveForm } from "./forms";
 import { funnelGatewayWarning, getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
 import { emptyAutomationsReport } from "./funnel-automation-sync";
 import { getPage, publishPage, savePageContent } from "./pages";
-import { listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
+import { connectedGateways, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import type { ProviderKey } from "./payment-providers";
 import { renameStage } from "./pipelines";
 import type { WorkflowStep } from "./workflow-schema";
@@ -241,7 +241,7 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   if (input.gateway !== undefined) {
     const productId = productIdOf(f);
     if (!productId) throw new UserFacingError("The funnel has no product of its own to change.");
-    const accounts = await listPaymentAccounts(tx, sub);
+    const accounts = await connectedGateways(tx, sub);
     if (!accounts.some((a) => a.provider === input.gateway)) throw new UserFacingError(`Connect ${PAYMENT_PROVIDERS[input.gateway]} first (Payments → Connect, or connect_payment_gateway).`);
     const rows = await tx.update(products).set({ provider: input.gateway }).where(and(eq(products.subAccountId, sub), eq(products.id, productId))).returning({ id: products.id });
     if (!rows.length) throw new UserFacingError("The funnel's product no longer exists.");

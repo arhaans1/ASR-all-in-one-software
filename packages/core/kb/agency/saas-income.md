@@ -16,7 +16,7 @@ money it brings in on **SaaS income** in the agency menu (`/agency/<your agency>
   people who can't see that workspace's payments see empty totals.
 - Creating client plans, choosing a product's client plan and changing the grace period need the **Client plans**
   permission (agency owners and admins by default). See [Agency team and roles](/help/agency-team-and-roles).
-- Creating products in your own workspace needs the **Products and payment settings** permission there.
+- Creating products in your own workspace needs the **Products, proposals and invoices** permission there.
 
 ## How it works
 
