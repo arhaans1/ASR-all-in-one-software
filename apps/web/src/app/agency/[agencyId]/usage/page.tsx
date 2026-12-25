@@ -22,6 +22,7 @@ import {
   stateName,
 } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Check } from "lucide-react";
@@ -240,10 +241,10 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
               ) : (
                 <ul className="divide-y divide-line text-sm">
                   {invoices.map((inv) => (
-                    <li key={inv.id} className="flex items-center justify-between gap-3 py-2">
-                      <Link href={`/agency/${agencyId}/usage/invoices/${inv.id}`} className="font-medium text-ink hover:underline">
+                    <li data-click-row="" key={inv.id} className="flex items-center justify-between gap-3 py-2">
+                      <RowLink href={`/agency/${agencyId}/usage/invoices/${inv.id}`} className="font-medium text-ink hover:underline">
                         {inv.number}
-                      </Link>
+                      </RowLink>
                       <span className="text-muted">
                         {formatDate(inv.issuedAt)} · {formatMoney(inv.total, inv.currency)}
                       </span>

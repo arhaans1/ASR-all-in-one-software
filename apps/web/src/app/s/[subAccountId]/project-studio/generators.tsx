@@ -4,6 +4,7 @@ import type { CamInputs, JobKind } from "@asr/core";
 import type { LibraryPickKind } from "@asr/core/library-client";
 import { Boxes, FileText, Image as ImageIcon, Images, LayoutTemplate, Mail, Megaphone, MonitorPlay, Settings2, Sparkles } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -205,10 +206,10 @@ export function Generators({
       {jobs.length ? (
         <ul className="divide-y divide-line border-t border-line">
           {jobs.slice(0, 8).map((j) => (
-            <li key={j.id} className="flex items-center justify-between gap-3 px-5 py-2 text-sm">
-              <Link href={`/s/${subAccountId}/project-studio/jobs/${j.id}`} className="font-medium text-ink hover:underline">
+            <li data-click-row="" key={j.id} className="flex items-center justify-between gap-3 px-5 py-2 text-sm">
+              <RowLink href={`/s/${subAccountId}/project-studio/jobs/${j.id}`} className="font-medium text-ink hover:underline">
                 {ALL_LABELS[j.kind] ?? j.kind}
-              </Link>
+              </RowLink>
               <span className="flex items-center gap-2 text-xs text-muted">
                 ${Number(j.costUsd).toFixed(2)} <Badge tone={TONE[j.status] ?? "neutral"}>{j.status.replace("_", " ")}</Badge>
               </span>

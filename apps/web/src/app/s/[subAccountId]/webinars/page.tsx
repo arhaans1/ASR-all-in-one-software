@@ -1,6 +1,6 @@
 import { canManage, listWebinars } from "@asr/core";
 import { Presentation } from "lucide-react";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -31,8 +31,8 @@ export default async function WebinarsPage({ params }: { params: Promise<{ subAc
             <thead className={table.head}><tr><th className={table.th}>Webinar</th><th className={table.th}>Schedule</th><th className={table.th}>Registered</th><th className={table.th}>Attended</th><th className={table.th}>Clicked offer</th></tr></thead>
             <tbody>
               {list.map((w) => (
-                <tr key={w.id} className={table.row}>
-                  <td className={table.td}><Link href={`/s/${subAccountId}/webinars/${w.id}`} className="font-medium text-ink hover:underline">{w.title}</Link> {w.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft</Badge>}</td>
+                <tr data-click-row="" key={w.id} className={table.row}>
+                  <td className={table.td}><RowLink href={`/s/${subAccountId}/webinars/${w.id}`} className="font-medium text-ink hover:underline">{w.title}</RowLink> {w.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft</Badge>}</td>
                   <td className={`${table.td} text-muted`}>{w.kind === "live" ? (w.startsAt ? zoneTime(w.startsAt, w.timezone, TIME) : "—") : `Daily ${w.dailyTimes.join(", ")}`}</td>
                   <td className={table.td}>{w.registered}</td>
                   <td className={table.td}>{w.attended}{w.registered ? ` (${Math.round((w.attended / w.registered) * 100)}%)` : ""}</td>

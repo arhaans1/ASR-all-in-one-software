@@ -237,6 +237,30 @@ img[data-logo="dark"] {
   }
 }
 
+/*
+ * Rows and cards that open from anywhere (components/row-link.tsx, docs/UI.md "Rows you can click anywhere"). The main
+ * link covers the card, or its own cell in a table: Safari doesn't treat a <tr> as the box of what's inside it, so a
+ * link stretched over a table row could cover the whole table. Other controls, and anything with a tooltip, sit above it.
+ */
+@layer base {
+  [data-click-row] {
+    cursor: pointer;
+  }
+  [data-click-row]:not(tr),
+  tr[data-click-row] > td {
+    position: relative;
+  }
+  a[data-row-link]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  [data-click-row] :is(a, button, input, select, textarea, label, summary, video, audio, [role="switch"], [title], [aria-disabled="true"]):not([data-row-link]) {
+    position: relative;
+    z-index: 1;
+  }
+}
+
 /* Embeds (forms, booking) in another page's iframe: no page colour of their own, the frame shows the page or the form's background. */
 :root:has([data-embed]),
 :root:has([data-embed]) body {

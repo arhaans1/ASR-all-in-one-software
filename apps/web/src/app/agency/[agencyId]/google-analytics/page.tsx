@@ -1,6 +1,6 @@
 import { canConnectAgencyAnalytics, GA_CREATE_URL, getAgencyGaConnection, googleAnalyticsEnabled, listAgencyGaLinks, listAgencyGaSync } from "@asr/core";
 import { GaActionButton, GaPropertyPicker } from "@/components/google-analytics/property-picker";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Badge, buttonClass, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, requireAgencySection, startLoading } from "@/lib/session";
 import { agencyGaPropertiesAction, assignGaPropertyAction, disconnectAgencyGaAction, unassignGaPropertyAction } from "./actions";
@@ -99,11 +99,11 @@ export default async function AgencyGoogleAnalyticsPage({ params, searchParams }
                 const s = sync.get(c.subAccountId);
                 const own = l?.source === "client";
                 return (
-                  <tr key={c.subAccountId} className={table.row}>
+                  <tr data-click-row="" key={c.subAccountId} className={table.row}>
                     <td className={table.td} data-main="">
-                      <Link href={`/s/${c.subAccountId}/reporting/google-analytics`} className="font-medium text-ink hover:text-brand">
+                      <RowLink href={`/s/${c.subAccountId}/reporting/google-analytics`} className="font-medium text-ink hover:text-brand">
                         {c.name}
-                      </Link>
+                      </RowLink>
                     </td>
                     <td className={table.td} data-label="Property">
                       {l?.propertyId ? (

@@ -2,6 +2,7 @@ import { googleCalendarLink, isEventLink, outlookCalendarLink, repeatLabel, stud
 import type { CSSProperties } from "react";
 import { CalendarDays, CheckCircle2, MapPin, PlayCircle, Radio, Repeat, Users, Video } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { eCard, eChip, eMuted, eSegment, eSegments } from "../_ui/engagement/styles";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
@@ -97,7 +98,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
               const x = extras.get(`${e.id}:${start.getTime()}`);
               const room = x?.join_type === "youtube_live";
               return (
-                <article
+                <article data-click-row=""
                   key={`${e.id}:${e.starts_at}`}
                   id={anchor ? `event-${e.id}` : undefined}
                   data-event={e.id}
@@ -119,9 +120,9 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                     <div className="min-w-0 flex-1">
                       {x?.series_label ? <p className="mb-0.5 text-xs font-semibold tracking-wide text-[var(--primary)] uppercase">{x.series_label}</p> : null}
                       <p className="leading-snug font-semibold">
-                        <Link href={eventHref(e.id, e.starts_at)} data-event-link className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]">
+                        <RowLink href={eventHref(e.id, e.starts_at)} data-event-link className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]">
                           {e.title}
-                        </Link>
+                        </RowLink>
                         {live ? <span className="ml-2 inline-block rounded-full bg-red-500 px-2 py-0.5 align-middle text-[11px] font-semibold text-white">Live now</span> : null}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-black/55">
@@ -186,16 +187,16 @@ function Completed({ cards, base, color, timezone, eventHref }: { cards: EventCa
   return (
     <ul data-completed-events className="grid gap-3 sm:grid-cols-2">
       {cards.map((c) => (
-        <li key={`${c.id}:${c.starts_at}`} data-event={c.id} className={`${eCard} overflow-hidden`}>
+        <li data-click-row="" key={`${c.id}:${c.starts_at}`} data-event={c.id} className={`${eCard} overflow-hidden`}>
           {c.cover_url ? (
             // eslint-disable-next-line @next/next/no-img-element -- the team's own image
             <img src={c.cover_url} alt="" loading="lazy" className="aspect-video w-full object-cover" />
           ) : null}
           <div className="p-4">
             {c.series_label ? <p className="mb-0.5 text-xs font-semibold tracking-wide text-[var(--primary)] uppercase">{c.series_label}</p> : null}
-            <Link href={eventHref(c.id, c.starts_at)} className="leading-snug font-semibold hover:underline">
+            <RowLink href={eventHref(c.id, c.starts_at)} className="leading-snug font-semibold hover:underline">
               {c.title}
-            </Link>
+            </RowLink>
             <p className={`mt-1 text-[13px] ${eMuted}`}>
               {when.format(new Date(c.starts_at))} · {c.community_name}
             </p>

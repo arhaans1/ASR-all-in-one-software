@@ -4,6 +4,7 @@ import { keepDates, type DateRangeValue } from "@asr/core/date-range";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { AlertTriangle, ArrowRightLeft, Copy, ExternalLink, Folder, FolderInput, FolderPlus, LayoutGrid, List, MoreHorizontal, Pencil, PenLine, Search, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -453,7 +454,7 @@ export function FunnelsBrowser({
               </thead>
               <tbody className="divide-y divide-line">
                 {shown.map((f) => (
-                  <tr key={f.id} data-funnel-row={f.name} {...dragProps(f)} className={cn("hover:bg-surface-muted/40", dragIds?.includes(f.id) && "opacity-50", admin && "cursor-grab active:cursor-grabbing")}>
+                  <tr data-click-row="" key={f.id} data-funnel-row={f.name} {...dragProps(f)} className={cn("hover:bg-surface-muted/40", dragIds?.includes(f.id) && "opacity-50", admin && "cursor-grab active:cursor-grabbing")}>
                     {admin ? (
                       <td className="px-3 py-2">
                         <input type="checkbox" checked={selected.has(f.id)} onChange={() => toggle(f.id)} aria-label={`Select ${f.name}`} className="size-4 accent-brand" />
@@ -463,9 +464,9 @@ export function FunnelsBrowser({
                       <div className="flex items-center gap-3">
                         <PageThumb subAccountId={subAccountId} pageId={f.firstPageId} html={f.firstIsHtml} title={f.name} className="w-14 shrink-0" />
                         <div className="min-w-0">
-                          <Link href={`${base}/${f.id}`} className="block truncate font-medium text-ink hover:underline" draggable={false}>
+                          <RowLink href={`${base}/${f.id}`} className="block truncate font-medium text-ink hover:underline">
                             {f.name}
-                          </Link>
+                          </RowLink>
                           <span className="block truncate text-xs text-muted">
                             {f.typeLabel}
                             {f.folderId ? ` · ${folderName.get(f.folderId) ?? "Folder"}` : ""}
@@ -503,7 +504,7 @@ export function FunnelsBrowser({
             ) : null}
             <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="funnels-grid">
               {shown.map((f) => (
-                <li key={f.id} data-funnel-card={f.name} {...dragProps(f)} className={cn("relative overflow-hidden rounded-xl border border-line bg-surface", dragIds?.includes(f.id) && "opacity-50", selected.has(f.id) && "ring-2 ring-brand")}>
+                <li data-click-row="" key={f.id} data-funnel-card={f.name} {...dragProps(f)} className={cn("relative overflow-hidden rounded-xl border border-line bg-surface", dragIds?.includes(f.id) && "opacity-50", selected.has(f.id) && "ring-2 ring-brand")}>
                   {admin ? (
                     <input type="checkbox" checked={selected.has(f.id)} onChange={() => toggle(f.id)} aria-label={`Select ${f.name}`} className="absolute top-5 left-5 z-10 size-4 accent-brand shadow" />
                   ) : null}
@@ -512,9 +513,9 @@ export function FunnelsBrowser({
                 </Link>
                 <div className="flex items-start justify-between gap-2 p-3">
                   <div className="min-w-0">
-                    <Link href={`${base}/${f.id}`} className="block truncate font-medium text-ink hover:underline" draggable={false}>
+                    <RowLink href={`${base}/${f.id}`} className="block truncate font-medium text-ink hover:underline">
                       {f.name}
-                    </Link>
+                    </RowLink>
                     <span className="block truncate text-xs text-muted">
                       {f.typeLabel} · {f.steps} step{f.steps === 1 ? "" : "s"}
                       {f.folderId ? ` · ${folderName.get(f.folderId) ?? "Folder"}` : ""}

@@ -8,6 +8,7 @@ import {
   type SupportThread,
 } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, Checkbox, EmptyState, Field, Label, SelectField, Textarea, cn, table } from "@/components/ui";
@@ -48,12 +49,12 @@ export function TicketList({ threads, base, viewer, showPlace, empty }: { thread
           {threads.map((t) => {
             const unread = viewer === "staff" ? staffUnread(t) : customerUnread(t);
             return (
-              <tr key={t.id} className={table.row} data-ticket={t.number}>
+              <tr data-click-row="" key={t.id} className={table.row} data-ticket={t.number}>
                 <td className={table.td}>
-                  <Link href={`${base}/${t.id}`} className={cn("text-ink hover:underline", unread && "font-semibold")}>
+                  <RowLink href={`${base}/${t.id}`} className={cn("text-ink hover:underline", unread && "font-semibold")}>
                     {unread ? <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-brand align-middle" aria-label="New reply" /> : null}
                     {t.subject}
-                  </Link>
+                  </RowLink>
                   <div className="text-xs text-muted">
                     #{t.number}
                     {t.kind === "chat" ? " · Chat" : ""}

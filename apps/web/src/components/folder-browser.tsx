@@ -2,6 +2,7 @@
 
 import { ChevronRight, Folder, FolderInput, FolderOpen, GripVertical, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -291,17 +292,17 @@ export function FolderBrowser({
               </tr>
             ) : null}
             {subfolders.map((f) => (
-              <tr key={f.id} data-folder-row={f.name} {...dragProps(FOLDER_TYPE, f.id)} {...dropProps(f.id)} className={cn(table.row, over === f.id && "bg-brand/5 outline-2 -outline-offset-2 outline-brand")}>
+              <tr data-click-row="" key={f.id} data-folder-row={f.name} {...dragProps(FOLDER_TYPE, f.id)} {...dropProps(f.id)} className={cn(table.row, over === f.id && "bg-brand/5 outline-2 -outline-offset-2 outline-brand")}>
                 {pick ? <td className="w-10 pl-4" /> : null}
                 <td className={table.td} data-main="">
-                  <Link href={href(f.id)} className="group inline-flex items-center gap-2 font-medium text-ink">
+                  <RowLink href={href(f.id)} className="group inline-flex items-center gap-2 font-medium text-ink">
                     {manage ? <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden /> : null}
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-500/10 text-amber-600" aria-hidden>
                       <Folder className="size-4 group-hover:hidden" />
                       <FolderOpen className="hidden size-4 group-hover:block" />
                     </span>
                     <span className="group-hover:underline">{f.name}</span>
-                  </Link>
+                  </RowLink>
                 </td>
                 <td colSpan={columns.length} className={`${table.td} text-muted`} data-label="Inside">
                   {items(f.total)}
@@ -315,7 +316,7 @@ export function FolderBrowser({
               </tr>
             ))}
             {rows.map((w) => (
-              <tr key={w.id} {...dragProps(ITEM_TYPE, w.id)} className={cn(table.row, selected.has(w.id) && "bg-brand-soft/60")}>
+              <tr data-click-row="" key={w.id} {...dragProps(ITEM_TYPE, w.id)} className={cn(table.row, selected.has(w.id) && "bg-brand-soft/60")}>
                 {pick ? (
                   <td className="w-10 pl-4" data-pick="">
                     <input type="checkbox" aria-label={`Select ${w.name}`} checked={selected.has(w.id)} onChange={() => toggle(w.id)} className="size-4 accent-[var(--brand)]" />
@@ -324,9 +325,9 @@ export function FolderBrowser({
                 <td className={table.td} data-main="">
                   <span className="inline-flex items-center gap-2">
                     {manage ? <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden /> : null}
-                    <Link href={w.href} className="font-medium text-ink hover:underline">
+                    <RowLink href={w.href} className="font-medium text-ink hover:underline">
                       {w.name}
-                    </Link>
+                    </RowLink>
                   </span>
                   {w.where ? (
                     <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted">

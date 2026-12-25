@@ -16,6 +16,7 @@ import {
 } from "@asr/core";
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, cn, EmptyState, Field, PageHeader } from "@/components/ui";
 import { audienceOrigin } from "@/lib/audience-origin";
@@ -155,13 +156,13 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {cals.map((c) => (
-              <Card key={c.id} className="p-4">
+              <Card data-click-row={manager ? "" : undefined} key={c.id} className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     {manager ? (
-                      <Link href={`${base}/${c.id}`} className="font-medium text-ink hover:underline">
+                      <RowLink href={`${base}/${c.id}`} className="font-medium text-ink hover:underline">
                         {c.name}
-                      </Link>
+                      </RowLink>
                     ) : (
                       <p className="font-medium text-ink">{c.name}</p>
                     )}

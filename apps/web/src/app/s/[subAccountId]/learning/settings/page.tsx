@@ -1,5 +1,5 @@
 import { ensureGeneralCommunity, LEVEL_POINTS, listCommunities, POINTS_FOR } from "@asr/core";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
@@ -33,9 +33,9 @@ export default async function LearningSettingsPage({ params }: { params: Promise
         <CardHeader title="Post approval" description="Spaces where members' new posts wait under “Waiting for approval” until an admin or moderator approves them. Comments and your team's posts aren't checked." />
         <ul className="divide-y divide-line" data-testid="post-approval-list">
           {list.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+            <li data-click-row="" key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
               <div className="min-w-0 flex-1">
-                <Link href={`/s/${subAccountId}/learning/community/${c.id}?tab=settings`} className="font-medium text-ink hover:text-brand hover:underline">{c.name}</Link>
+                <RowLink href={`/s/${subAccountId}/learning/community/${c.id}?tab=settings`} className="font-medium text-ink hover:text-brand hover:underline">{c.name}</RowLink>
                 <p className="text-xs text-muted">{c.kind === "general" ? "Main community" : c.courseTitle ? `Group of "${c.courseTitle}"` : "Group"}{c.status === "published" ? "" : " · draft"}</p>
               </div>
               <ActionForm action={postApprovalAction.bind(null, subAccountId, c.id)} className="flex items-center gap-2">

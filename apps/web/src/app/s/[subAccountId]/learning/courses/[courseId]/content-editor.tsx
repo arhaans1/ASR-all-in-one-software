@@ -18,6 +18,7 @@ import { Dialog, Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction, videoThumbnailAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
+import { useRowClicks } from "@/components/row-link";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
 
 type Lesson = { id: string; title: string; videoUrl: string; thumbnailUrl: string; body: string; attachments: LessonAttachment[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
@@ -282,15 +283,16 @@ function LessonRow({ l, canEdit, ghost, onOpen, onDuplicate }: { l: Lesson; canE
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: L(l.id), disabled: !canEdit });
   const kind = lessonKind(l);
   const missing = deletedFiles(l, useContext(LibraryFiles));
+  useRowClicks();
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={`flex items-center gap-2 bg-surface px-3 py-2.5 ${isDragging || ghost ? "relative z-10 opacity-70 shadow-sm" : ""}`} data-lesson={l.title}>
+    <li data-click-row="" ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={`flex items-center gap-2 bg-surface px-3 py-2.5 hover:bg-surface-muted/60 ${isDragging || ghost ? "relative z-10 opacity-70 shadow-sm" : ""}`} data-lesson={l.title}>
       {canEdit ? (
         <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Drag ${l.title}`} title="Drag to reorder" className="cursor-grab touch-none rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink active:cursor-grabbing [&_svg]:size-4">
           <GripVertical />
         </button>
       ) : null}
       <kind.Icon className={`size-4 shrink-0 ${kind.label === "Video lesson" ? "text-brand" : "text-muted"}`} aria-label={kind.label} role="img" />
-      <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={onOpen}>{l.title}</button>
+      <button type="button" data-row-link="" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={onOpen}>{l.title}</button>
       {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><ListChecks className="size-3.5" /> Quiz</span> : null}
       {l.freePreview ? <span title="Anyone signed in to your portal can watch this lesson" className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><Eye className="size-3.5" /> Free preview</span> : null}
       {l.assignment ? <span title="This lesson has an assignment" className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><ClipboardPen className="size-3.5" /> Assignment</span> : null}

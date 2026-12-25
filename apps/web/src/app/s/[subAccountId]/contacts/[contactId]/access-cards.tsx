@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { formatMoney, SUBSCRIPTION_STATUSES, type ContactCommunity, type ContactCourse, type listCommunities, type listCourses, type listOrders, type listSubscriptions, type PaymentFailure } from "@asr/core";
 import { ArrowRight, CreditCard, GraduationCap, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { RemoveMemberButton, UnblockMemberButton } from "@/components/remove-member-button";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, SelectField } from "@/components/ui";
@@ -217,14 +218,14 @@ export function AccessCard({
           {courses.map((c) => {
             const pct = c.lessons ? Math.round((Math.min(c.completed, c.lessons) / c.lessons) * 100) : 0;
             return (
-              <li key={c.enrollmentId} className="px-4 py-2.5 text-sm">
+              <li data-click-row="" key={c.enrollmentId} className="px-4 py-2.5 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2">
                     <GraduationCap className="mt-0.5 size-4 shrink-0 text-muted" />
                     <div className="min-w-0">
-                      <Link href={`/s/${subAccountId}/learning/courses/${c.courseId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
+                      <RowLink href={`/s/${subAccountId}/learning/courses/${c.courseId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
                         {c.title}
-                      </Link>
+                      </RowLink>
                       <p className="text-xs text-muted">
                         {c.lessons ? `${Math.min(c.completed, c.lessons)} of ${c.lessons} lessons done` : "No lessons yet"} · {source(c.source)}
                       </p>
@@ -247,13 +248,13 @@ export function AccessCard({
             );
           })}
           {communities.map((m) => (
-            <li key={m.memberId} className="flex items-start justify-between gap-2 px-4 py-2.5 text-sm">
+            <li data-click-row="" key={m.memberId} className="flex items-start justify-between gap-2 px-4 py-2.5 text-sm">
               <div className="flex min-w-0 items-start gap-2">
                 <Users className="mt-0.5 size-4 shrink-0 text-muted" />
                 <div className="min-w-0">
-                  <Link href={`/s/${subAccountId}/learning/community/${m.communityId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
+                  <RowLink href={`/s/${subAccountId}/learning/community/${m.communityId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
                     {m.name}
-                  </Link>
+                  </RowLink>
                   <p className="text-xs text-muted">Community · {m.source === "manual" ? "added by hand" : source(m.source)}</p>
                 </div>
               </div>

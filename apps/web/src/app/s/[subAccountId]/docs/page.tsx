@@ -1,6 +1,7 @@
 import { docsLandingFolder, listDocs } from "@asr/core";
 import { FileText, Search, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocImport } from "@/components/docs/doc-import";
@@ -92,11 +93,11 @@ export default async function DocsPage({ params, searchParams }: { params: Promi
             </thead>
             <tbody>
               {rows.map((d) => (
-                <tr key={d.id} className={table.row}>
+                <tr data-click-row="" key={d.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/${d.id}`} className="font-medium text-ink hover:text-brand">
+                    <RowLink href={`${base}/${d.id}`} className="font-medium text-ink hover:text-brand">
                       {d.title}
-                    </Link>
+                    </RowLink>
                     {d.snippet ? <p className="mt-0.5 line-clamp-1 max-w-2xl text-xs text-muted">{d.snippet}</p> : null}
                   </td>
                   <td className={cn(table.td, "hidden whitespace-nowrap text-muted md:table-cell")}>

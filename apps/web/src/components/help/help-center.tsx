@@ -1,6 +1,7 @@
 import { KB_AUDIENCE_LABELS, kbLinksUnder, type KbArticle, type KbAudience, type KbSearchResult } from "@asr/core";
 import { Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Fragment, type ReactNode } from "react";
 import "../docs/doc-prose.css";
 import { Badge, Card, EmptyState, Input, PageHeader } from "@/components/ui";
@@ -88,10 +89,10 @@ export function HelpCenter({ base, query, results, audiences, actions, searchAct
               {results.length} result{results.length === 1 ? "" : "s"} for “{query}”
             </p>
             {results.map((r) => (
-              <Card key={r.id} className="p-4">
-                <Link href={`${base}/${r.slug}`} className="font-medium text-ink hover:underline">
+              <Card data-click-row="" key={r.id} className="p-4">
+                <RowLink href={`${base}/${r.slug}`} className="font-medium text-ink hover:underline">
                   {r.title}
-                </Link>
+                </RowLink>
                 {!r.published ? <Badge className="ml-2">Draft</Badge> : null}
                 {audiences.length > 1 ? <span className="ml-2 text-xs text-muted">{KB_AUDIENCE_LABELS[r.audience]}</span> : null}
                 <p className="mt-1 text-sm text-muted">

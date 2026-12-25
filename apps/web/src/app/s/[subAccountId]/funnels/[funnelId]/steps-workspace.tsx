@@ -25,6 +25,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AiButton } from "@/components/ai-button";
+import { useRowClicks } from "@/components/row-link";
 import { PageThumb } from "@/components/page-thumb";
 import { QrButton } from "@/components/qr-code";
 import { Badge, Button, buttonClass, Input, Label, Select, Textarea } from "@/components/ui";
@@ -150,6 +151,8 @@ export function StepsWorkspace({
     const p = q.get("panel");
     if (p && PANEL_TABS.some(([k]) => k === p)) setTab(p as PanelTab);
   }, []);
+  // The whole step card selects the step; its icons, menu and drag handle keep their own clicks.
+  useRowClicks();
   const selected = steps.find((s) => s.id === selectedId) ?? steps[0] ?? null;
   useEffect(() => {
     if (!selected) return;
@@ -226,15 +229,15 @@ export function StepsWorkspace({
                   }}
                 >
                   {i < steps.length - 1 ? <span aria-hidden className="absolute top-10 bottom-[-0.5rem] left-[1.6rem] w-px bg-line" /> : null}
-                  <div className={cn("relative flex gap-2.5 rounded-lg px-2 py-2", isSel ? "bg-brand-soft" : "hover:bg-surface-muted/60")}>
+                  <div data-click-row="" className={cn("relative flex gap-2.5 rounded-lg px-2 py-2", isSel ? "bg-brand-soft" : "hover:bg-surface-muted/60")}>
                     {canEdit ? (
-                      <span className="absolute top-3 -left-1 hidden cursor-grab text-subtle group-hover:block" title="Drag to reorder" aria-hidden>
+                      <span data-row-ignore="" className="absolute top-3 -left-1 hidden cursor-grab text-subtle group-hover:block" title="Drag to reorder" aria-hidden>
                         <GripVertical className="size-3.5" />
                       </span>
                     ) : null}
                     <span className={cn("relative z-10 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold", isSel ? "bg-action text-on-action" : "bg-surface-muted text-muted")}>{i + 1}</span>
                     <div className="min-w-0 flex-1">
-                      <button type="button" onClick={() => setSelectedId(s.id)} aria-current={isSel ? "step" : undefined} className="block w-full min-w-0 text-left">
+                      <button type="button" data-row-link="" onClick={() => setSelectedId(s.id)} aria-current={isSel ? "step" : undefined} className="block w-full min-w-0 text-left">
                         <span className="flex items-center gap-1.5">
                           <span className="shrink-0">{ICONS[s.kind] ?? <Link2 className="size-4 text-subtle" />}</span>
                           <span className="truncate text-sm font-medium text-ink" data-step-name>

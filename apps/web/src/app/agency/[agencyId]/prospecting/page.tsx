@@ -1,5 +1,5 @@
 import { auditGrade, listProspectAudits } from "@asr/core";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, EmptyState, Field, PageHeader, formatDate, table } from "@/components/ui";
@@ -46,9 +46,9 @@ export default async function ProspectingPage({ params }: { params: Promise<{ ag
             </thead>
             <tbody>
               {audits.map((a) => (
-                <tr key={a.id} className={table.row} data-audit={a.businessName}>
+                <tr data-click-row="" key={a.id} className={table.row} data-audit={a.businessName}>
                   <td className={table.td}>
-                    <Link href={`/agency/${agencyId}/prospecting/${a.id}`} className="font-medium text-ink hover:underline">{a.businessName}</Link>
+                    <RowLink href={`/agency/${agencyId}/prospecting/${a.id}`} className="font-medium text-ink hover:underline">{a.businessName}</RowLink>
                   </td>
                   <td className={`${table.td} max-w-xs truncate text-muted`} title={a.finalUrl}>{a.finalUrl.replace(/^https:\/\//, "").replace(/\/$/, "")}</td>
                   <td className={`${table.td} text-right`}>

@@ -1,6 +1,6 @@
 import { listCompanies } from "@asr/core";
 import { ArrowLeft, Building2, Search } from "lucide-react";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -68,11 +68,11 @@ export default async function CompaniesPage({ params, searchParams }: { params: 
             </thead>
             <tbody>
               {rows.map((c) => (
-                <tr key={c.id} className={table.row}>
+                <tr data-click-row="" key={c.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/companies/${c.id}`} className="font-medium text-ink hover:text-brand hover:underline">
+                    <RowLink href={`${base}/companies/${c.id}`} className="font-medium text-ink hover:text-brand hover:underline">
                       {c.name}
-                    </Link>
+                    </RowLink>
                     {c.website ? <p className="text-xs text-muted">{c.website.replace(/^https?:\/\//, "")}</p> : null}
                   </td>
                   <td className={`${table.td} text-muted`}>{c.industry ?? "—"}</td>

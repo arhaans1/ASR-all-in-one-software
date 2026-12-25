@@ -1,6 +1,7 @@
 import { docsLandingFolder, listSheets } from "@asr/core";
 import { Search, Sheet, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocsSheetsNav } from "@/components/docs/docs-sheets-nav";
@@ -97,11 +98,11 @@ export default async function SheetsPage({ params, searchParams }: { params: Pro
             </thead>
             <tbody>
               {rows.map((s) => (
-                <tr key={s.id} className={table.row}>
+                <tr data-click-row="" key={s.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/${s.id}`} className="font-medium text-ink hover:text-brand">
+                    <RowLink href={`${base}/${s.id}`} className="font-medium text-ink hover:text-brand">
                       {s.title}
-                    </Link>
+                    </RowLink>
                     {s.snippet ? <p className="mt-0.5 line-clamp-1 max-w-2xl text-xs text-muted">{s.snippet}</p> : null}
                   </td>
                   <td className={cn(table.td, "hidden text-muted sm:table-cell")}>{s.tabs}</td>

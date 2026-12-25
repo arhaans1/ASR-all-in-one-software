@@ -1,5 +1,6 @@
 import { agencyMetaAdsSummary, formatAdMoney, formatCount, formatMoney, formatRange, formatRoas, resultLabels, type AgencyAdsClient, type DateSelection } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { StatTile } from "@/components/charts";
 import { table } from "@/components/ui";
 import { asUser } from "@/lib/session";
@@ -96,11 +97,11 @@ export async function AllClientsSummary({ agencyId, selection, sort, clientHref,
           </thead>
           <tbody>
             {clients.map((c) => (
-              <tr key={c.subAccountId} className={table.row}>
+              <tr data-click-row="" key={c.subAccountId} className={table.row}>
                 <td className={table.td} data-main="">
-                  <Link href={clientHref(c.subAccountId)} className="font-medium text-ink hover:text-brand">
+                  <RowLink href={clientHref(c.subAccountId)} className="font-medium text-ink hover:text-brand">
                     {c.name}
-                  </Link>
+                  </RowLink>
                   <span className="block text-xs text-muted">
                     {c.accounts.length > 1 ? `${c.accounts.length} ad accounts` : c.accounts[0]?.name}
                     {c.errors.length ? <span className="text-warning"> · {c.errors.length} not read</span> : null}

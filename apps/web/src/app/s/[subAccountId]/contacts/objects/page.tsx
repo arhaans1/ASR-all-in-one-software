@@ -1,6 +1,6 @@
 import { canManage, listCustomObjects } from "@asr/core";
 import { ArrowLeft, Boxes } from "lucide-react";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -53,11 +53,11 @@ export default async function ObjectsPage({ params }: { params: Promise<{ subAcc
             </thead>
             <tbody>
               {objects.map((o) => (
-                <tr key={o.id} className={table.row}>
+                <tr data-click-row="" key={o.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/objects/${o.id}`} className="font-medium text-ink hover:text-brand hover:underline">
+                    <RowLink href={`${base}/objects/${o.id}`} className="font-medium text-ink hover:text-brand hover:underline">
                       {o.pluralName}
-                    </Link>
+                    </RowLink>
                     {o.description ? <p className="text-xs text-muted">{o.description}</p> : null}
                   </td>
                   <td className={`${table.td} text-muted`}>{[o.primaryLabel, ...o.fields.map((f) => f.label)].slice(0, 6).join(", ")}{o.fields.length > 5 ? "…" : ""}</td>
