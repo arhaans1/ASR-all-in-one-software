@@ -110,6 +110,7 @@ A long template list is easier to manage in folders. Folders only organise the t
 
 - **From the inbox**: pick **Send as → WhatsApp**, tick **Approved template**, choose the template, fill in each variable (and header or link values if it has them), check the preview and send. You can also schedule it with **Send later**.
 - **In automations**: use the **Send WhatsApp template** step.
+- **To your own team**: an automation's **Notify team** step can send it to team members' phones, outside **Conversations**. See [Automations](/help/automations).
 - **As a broadcast**: pick **WhatsApp (approved template)** as the broadcast's channel. Variables can use merge fields like `{{contact.first_name}}`. See [Broadcasts](/help/broadcasts).
 
 ## WhatsApp (QR): link a phone

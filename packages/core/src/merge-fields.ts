@@ -18,6 +18,10 @@ export type MergeContext = {
   appointment?: Record<string, string | undefined>;
   /** {{form.name}} and {{form.answers}} in a form's confirmation email. */
   form?: Record<string, string | undefined>;
+  /** {{recipient.first_name}} in "Notify team": the team member the message goes to. */
+  recipient?: Record<string, string | undefined>;
+  /** {{lead.details}} and {{lead.link}} in "Notify team": the contact's details, and a link to them in the CRM. */
+  lead?: Record<string, string | undefined>;
   /** {{webhook.<field>}} in automations started by an inbound webhook: the request's fields. */
   webhook?: Record<string, string | undefined>;
   /** {{webhook_response.<path>}} in automations: the last "Custom webhook" response of the run (flattened JSON, http_status). */

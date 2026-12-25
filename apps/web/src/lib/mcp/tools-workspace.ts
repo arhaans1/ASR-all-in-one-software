@@ -26,8 +26,10 @@ import {
   updateSubAccount,
   UserFacingError,
   visibleModules,
+  teamPhones,
 } from "@asr/core";
 import { z } from "zod";
+import { phoneOut } from "./team-phone";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 /** Workspaces, client accounts, agency and super-admin tools. */
@@ -237,9 +239,10 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("list_agency_team", "The agency's team (owners and staff).", { agency_id: z.uuid() }, async ({ agency_id }) => {
+  tool("list_agency_team", "The agency's team (owners and staff), and whether each has a phone number saved (set_agency_member_phone).", { agency_id: z.uuid() }, async ({ agency_id }) => {
     await agency(agency_id);
-    return ctx.as((tx) => listAgencyTeam(tx, agency_id));
+    const [team, phones] = await ctx.as(async (tx) => [await listAgencyTeam(tx, agency_id), await teamPhones(tx, agency_id)] as const);
+    return team.map((m) => ({ ...m, ...phoneOut(phones.get(m.userId)) }));
   }, { readOnly: true });
 
   tool(

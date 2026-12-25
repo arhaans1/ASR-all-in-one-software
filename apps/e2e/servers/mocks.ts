@@ -10,6 +10,7 @@
  * - Resend (platform emails): recorded.
  * - Facebook's Graph API (social planner): Facebook Login's token swaps, one granted Page ("E2E Clinic", no
  *   Instagram), webhook subscriptions, and publishing (feed posts, photos, first comments), all recorded.
+ *   WhatsApp Cloud API messages (token "e2e-wa-token") are taken too, and so are the WhatsApp (QR) worker's (service wa-worker).
  *
  * - Cashfree (sandbox.cashfree.com): key check, payment links with a stand-in hosted page (`/cf/<link id>`, "Pay now"
  *   marks it paid and returns to the app), the link's orders and refunds. Instamojo (test.instamojo.com): tokens and
@@ -519,6 +520,11 @@ export function startMocks(port: number) {
       if (params.get("client_secret") !== "e2e-social-secret") return json(res, 400, { error: { message: "Error validating client secret.", code: 1 } });
       return json(res, 200, { access_token: params.get("grant_type") === "fb_exchange_token" ? "e2e-long-user-token" : "e2e-short-user-token", token_type: "bearer" });
     }
+    // WhatsApp Cloud API: every message is taken (the token goes in the Authorization header).
+    if (req.method === "POST" && /^\/\w+\/messages$/.test(p) && body?.messaging_product === "whatsapp") {
+      if (req.headers.authorization !== "Bearer e2e-wa-token") return json(res, 401, { error: { message: "Invalid OAuth access token.", code: 190 } });
+      return json(res, 200, { messages: [{ id: `wamid.${randomBytes(8).toString("hex")}` }] });
+    }
     if (!params.get("access_token")) return json(res, 400, { error: { message: "An access token is required.", code: 104 } });
     if (p === "/me") return json(res, 200, { id: "100200300" });
     if (p === "/me/accounts") {
@@ -711,6 +717,8 @@ export function startMocks(port: number) {
         if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         // A receiver of chat webhooks: takes everything, except at addresses ending in /down.
         if (service === "hooks") return json(res, path.endsWith("/down") ? 500 : 200, {});
+        // The WhatsApp (QR) worker (apps/wa-worker): sends are taken, everything else is an empty answer.
+        if (host === "wa-worker") return json(res, 200, path.endsWith("/send") ? { id: `3EB0${randomBytes(8).toString("hex").toUpperCase()}` } : {});
         if (host === "93.184.216.34") return prospectSite(res, path);
         if (service === "clarity") return clarity(req, res, path);
         // Grok's speech to text (call recordings, tests/329-call-recordings.spec.ts): the same words for any sound.

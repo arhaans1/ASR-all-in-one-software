@@ -118,6 +118,12 @@ Rules you'll notice:
 
 If your agency has assigned some of its staff to this account, they're listed under **Agency staff assigned to this account**. Their role is set on the agency's Team page, but you can fine-tune their access here with **Permissions**.
 
+## Phone numbers
+
+Under each person on **Team** you see their phone number, or **No phone number**. Automations' **Notify team** step sends WhatsApp to it. Admins can click **Add number** or **Change**, type the number with its country code and click **Save number** (empty removes it). It's the same phone as on the person's own **My profile**.
+
+If someone also works outside your team, you only see whether they have a number, and they set it themselves on **My profile**. The numbers of the agency's own staff are changed on the agency's Team page.
+
 ## Remove someone
 
 1. Click **Remove** next to their name.
@@ -172,7 +178,8 @@ The session ends by itself after one hour. Every change you make while logged in
 
 ## Use it from AI apps (MCP)
 
-- `list_team`: the account's team members and their access.
+- `list_team`: the account's team members, their access and whether they have a phone number.
+- `set_team_member_phone`: add, change or remove a team member's phone number (admins).
 - `list_roles`: roles you can give in this account (built in, agency and this account's own).
 - `create_role`: create a role template for this account (admins).
 - `invite_team_member`: invite someone with a role (admins).

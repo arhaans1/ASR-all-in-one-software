@@ -5419,6 +5419,13 @@
       "when": 1798190275021,
       "tag": "1518_document_branding_deals",
       "breakpoints": true
+    },
+    {
+      "idx": 776,
+      "version": "7",
+      "when": 1798192949384,
+      "tag": "1521_notify_team_whatsapp",
+      "breakpoints": true
     }
   ]
 }

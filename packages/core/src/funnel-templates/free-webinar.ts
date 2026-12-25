@@ -1,6 +1,6 @@
 import { POPUP_FORM_FIELDS } from "../form-schema";
 import { nextEventStart } from "../funnel-settings";
-import type { WorkflowStep } from "../workflow-schema";
+import { NOTIFY_WHATSAPP_DEFAULTS, type WorkflowStep } from "../workflow-schema";
 import { email, hi, move, stageWorkflow, STOP_BOOKED_PAID as STOP, untilEvent, wait, webinarReminders, webinarTrigger, WEBINAR_WA_TEMPLATES, whatsapp } from "./helpers";
 import type { FunnelTemplate } from "./types";
 
@@ -204,7 +204,7 @@ export const freeWebinar: FunnelTemplate = {
         steps: [
           { id: "w4-tag", type: "add_tag", tag: TAG.offer },
           ...move(ctx, "w4-deal", "offer_clicked"),
-          { id: "w4-notify", type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", includeLead: false, subject: "Offer clicked: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) clicked the offer in {{funnel.event_title}}." },
+          { id: "w4-notify", type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", ...NOTIFY_WHATSAPP_DEFAULTS, includeLead: false, subject: "Offer clicked: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) clicked the offer in {{funnel.event_title}}." },
           { id: "w4-wait-30m", type: "wait", amount: 30, unit: "minutes" },
           // Official API: free text only within 24 h of their last message, so this one is QR only.
           ...(ctx.settings.whatsappChannel === "qr" ? whatsapp(ctx.settings, "w4-wa", `${hi} saw you checked out the offer. Any questions? Just reply here.`) : []),

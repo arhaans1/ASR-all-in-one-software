@@ -409,7 +409,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_whatsapp_numbers",
-    "The account's linked WhatsApp (QR) numbers: id, owner (team member), phone, status (connected / connecting / qr / disconnected), which is the default and whether unknown senders become contacts (create_contacts; set_whatsapp_number_create_contacts). Use an id as send_message's whatsapp_number_id or a send_whatsapp step's qrFrom.",
+    "The account's linked WhatsApp (QR) numbers: id, owner (team member), phone, status (connected / connecting / qr / disconnected), which is the default and whether unknown senders become contacts (create_contacts; set_whatsapp_number_create_contacts). Use an id as send_message's whatsapp_number_id a send_whatsapp step's qrFrom or a notify_team step's whatsappNumber.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);

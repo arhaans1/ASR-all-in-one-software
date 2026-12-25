@@ -117,6 +117,7 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   list_agency_team: "team",
   set_agency_member_role: "team",
   rename_agency_member: "team",
+  set_agency_member_phone: "team",
   remove_agency_member: "team",
   list_agency_staff_access: "team",
   set_staff_access: "team",

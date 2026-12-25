@@ -1,0 +1,46 @@
+# Automations
+
+The step catalog for AI tools is docs/AUTOMATIONS-MCP.md; the help article is `packages/core/kb/account/automations.md`.
+
+## Notify team on WhatsApp
+
+The "Notify team" step (`notify_team`) sends by email, WhatsApp or both. The code: the step's schema in
+`packages/core/src/workflow-schema.ts`, the runner in `automations.ts`, the WhatsApp part in `team-whatsapp.ts`, team phone
+numbers in `team-phones.ts`, the screen in `notify-whatsapp.tsx` next to the workflow builder, the database in migration
+1521.
+
+| Field | Meaning |
+|---|---|
+| `recipients` | admins, host (the assigned closer), owner, members (`userIds`), emails (`emails`), phones (`phones`, up to 10 typed numbers) |
+| `channel` | email (default), whatsapp, both |
+| `whatsappVia` | qr (default): a number linked by QR code, the message as written; api: the official WhatsApp API |
+| `whatsappNumber` | `default` or a QR number's id. An account has one API number, so there's nothing to choose there |
+| `whatsappBackup` | none (default), or the other kind |
+| `template`, `language`, `params`, `header`, `urlButtons` | the API's approved template; an empty `template` sends the message itself |
+
+**Choosing the line.** Only the number picked in the step is used. If it isn't connected, was removed, or the API number's
+registration is pending, nothing goes out on WhatsApp and the run's log says why. The other kind is used only when it's the
+step's backup: when the first can't be used, a send fails, or the 24-hour window is closed.
+
+**The 24-hour window.** API messages without a template need a message from that phone in the last 24 hours
+(`app.team_whatsapp_last_inbound`). A teammate's reply to the API number is remembered on their last send
+(`last_inbound_at`, by `app.record_inbound_message`) without making a contact.
+
+**Recipients.** Phones come from My profile (`user_preferences.prefs.phone`), read with the sending number's country when they
+have no country code (else the account's time zone, else India). One message per phone. `{{recipient.*}}` is filled for each
+person, in email too; typed addresses and numbers have no name, so use `{{recipient.first_name | there}}`.
+
+**Kept apart from customers.** Sends never touch `contacts`, `conversations` or `messages`, and Do not disturb or the plan's
+WhatsApp count don't apply. `team_whatsapp_sends` keeps each one (admins read it; only the runner writes it) for the delivery
+status, the window, and so that a reply from that phone within 30 days isn't taken for a new lead. Someone who is already a
+contact keeps their conversation as before.
+
+**Failures.** Nothing here throws: the next steps always run. The log line names each person skipped or failed and the
+reason. When Meta reports a failure later, `app.update_message_status` adds its own `send_failed` line. The backup isn't tried
+for those.
+
+## Team phone numbers
+
+`app.team_member_phones` lists who has a number (Team pages, the step's picker, MCP); `app.set_team_member_phone` changes it.
+A person has one number for the whole app, so an admin sees and changes it only when that person works nowhere outside their
+reach (`app.can_edit_member_phone`); for others only whether there is one. Changes are in the activity log without the number.

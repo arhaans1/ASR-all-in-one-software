@@ -167,6 +167,48 @@ export const workflowEvents = pgTable(
 );
 
 /**
+ * WhatsApp messages "Notify team" sent to the team (docs/AUTOMATIONS.md "Notify team on WhatsApp"): never a contact,
+ * conversation or message row. Kept for the delivery status, the 24-hour window of the official number and to keep a
+ * teammate's reply out of Conversations. Written only by app_service functions; admins can read it (phone numbers).
+ */
+export const teamWhatsappSends = pgTable(
+  "team_whatsapp_sends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** The run it belongs to (no foreign keys: the row stays when the workflow goes). */
+    workflowId: uuid("workflow_id"),
+    enrollmentId: uuid("enrollment_id"),
+    stepIndex: integer("step_index"),
+    /** The team member; null for a number typed in the step. */
+    userId: uuid("user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** Who it was for, as the run's log names them. */
+    recipient: text("recipient").notNull(),
+    /** In full, with the country code: +919876543210. */
+    phone: text("phone").notNull(),
+    channel: text("channel").notNull(),
+    messagingChannelId: uuid("messaging_channel_id"),
+    template: text("template"),
+    status: text("status").notNull(),
+    providerMessageId: text("provider_message_id"),
+    error: text("error"),
+    /** Their last message to the number after this one (opens WhatsApp's 24-hour window). */
+    lastInboundAt: timestamp("last_inbound_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "team_whatsapp_sends_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("team_whatsapp_sends_channel_check", sql`${t.channel} in ('whatsapp', 'whatsapp_qr')`),
+    check("team_whatsapp_sends_status_check", sql`${t.status} in ('sent', 'delivered', 'read', 'failed', 'skipped')`),
+    check("team_whatsapp_sends_phone_check", sql`${t.phone} ~ '^\\+[0-9]{6,15}$'`),
+    uniqueIndex("team_whatsapp_sends_provider_unique").on(t.channel, t.providerMessageId),
+    index("team_whatsapp_sends_phone_idx").on(t.subAccountId, t.phone, t.createdAt.desc()),
+    index("team_whatsapp_sends_user_idx").on(t.userId),
+  ],
+);
+
+/**
  * A trigger link: a tracked link for messages ({{trigger_link.<slug>}}). Each contact gets their own
  * signed copy; a click is recorded, starts "Trigger link clicked" workflows and goes to the
  * destination.

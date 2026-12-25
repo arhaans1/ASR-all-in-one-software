@@ -16,12 +16,14 @@ import { CatalogPicker, splitLabel } from "./step-picker";
 import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
-import { automationMergeFields, InsertFieldMenu, rememberTextField, type MergeFieldGroup } from "@/components/insert-field";
+import { automationMergeFields, InsertFieldMenu, notifyTeamMergeFields, rememberTextField, type MergeFieldGroup } from "@/components/insert-field";
 import { SearchPicker, type PickerOption } from "@/components/search-picker";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { InboundWebhookPanel } from "./inbound-webhook";
 import { WEEKDAYS } from "@asr/core/availability";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
+import { NotifyWhatsApp, type TeamPhoneState, type WaLine } from "./notify-whatsapp";
+import { TeamPhone } from "@/components/team-phone";
 import { CustomWebhookEditor } from "./custom-webhook-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
@@ -36,7 +38,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", list: "First; second", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; objects: (Opt & { primaryLabel: string; fields: Opt[] })[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[]; leadForms: (Opt & { accountId: string })[]; leadsOn: boolean };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; objects: (Opt & { primaryLabel: string; fields: Opt[] })[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; agencyId: string; teamPhones: Record<string, TeamPhoneState>; waLines: WaLine[]; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[]; leadForms: (Opt & { accountId: string })[]; leadsOn: boolean };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -2255,7 +2257,9 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
       const userIds = s.userIds ?? [];
       const pick = (k: NotifyRecipient, on: boolean) => {
         const next = on ? [...new Set([...who, k])] : who.filter((x) => x !== k);
-        onChange({ recipients: next, to: next.length === 1 && next[0] === "emails" ? "emails" : "admins" });
+        // Typing WhatsApp numbers needs WhatsApp on.
+        const channel = k === "phones" && on && (s.channel ?? "email") === "email" ? { channel: "both" as const } : {};
+        onChange({ ...channel, recipients: next, to: next.length === 1 && next[0] === "emails" ? "emails" : "admins" });
       };
       const toggleUser = (id: string, on: boolean) => onChange({ userIds: on ? [...new Set([...userIds, id])] : userIds.filter((x) => x !== id) });
       const choices: { key: NotifyRecipient; label: string; hint?: string }[] = [
@@ -2264,9 +2268,11 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
         { key: "owner", label: "The contact's owner" },
         { key: "members", label: "These team members" },
         { key: "emails", label: "These email addresses" },
+        { key: "phones", label: "These WhatsApp numbers" },
       ];
+      const onWhatsApp = (s.channel ?? "email") !== "email";
       return (
-        <div className={cn(box, "space-y-3")}>
+        <div className={cn(box, "space-y-3")} onFocusCapture={(e) => ([f("em"), f("ph")].includes((e.target as HTMLElement).id) ? undefined : rememberTextField(lastText)(e))}>
           <fieldset>
             <legend className="text-sm font-medium">Send to</legend>
             <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
@@ -2287,10 +2293,13 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               {options.people.length === 0 ? <p className="text-sm text-muted">Nobody on this account&apos;s team yet.</p> : null}
               <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
                 {options.people.map((p) => (
-                  <label key={p.id} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={userIds.includes(p.id)} disabled={disabled} onChange={(e) => toggleUser(p.id, e.target.checked)} />
-                    {p.name}
-                  </label>
+                  <div key={p.id} className="flex flex-wrap items-center gap-x-2">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={userIds.includes(p.id)} disabled={disabled} onChange={(e) => toggleUser(p.id, e.target.checked)} />
+                      {p.name}
+                    </label>
+                    {onWhatsApp ? <TeamPhone agencyId={options.agencyId} subAccountId={options.subAccountId} userId={p.id} name={p.name} info={disabled && options.teamPhones[p.id] ? { ...options.teamPhones[p.id]!, canEdit: false } : options.teamPhones[p.id]} /> : null}
+                  </div>
                 ))}
                 {userIds.filter((id) => !options.people.some((p) => p.id === id)).map((id) => (
                   <label key={id} className="flex items-center gap-2 text-sm text-muted">
@@ -2302,6 +2311,12 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
             </div>
           ) : null}
           {who.includes("emails") ? <div><Label htmlFor={f("em")}>Emails</Label><Input id={f("em")} value={s.emails} disabled={disabled} placeholder="sales@yourclinic.in, owner@yourclinic.in" onChange={(e) => onChange({ emails: e.target.value })} /></div> : null}
+          {who.includes("phones") ? (
+            <div>
+              <Label htmlFor={f("ph")} hint="with the country code, separated by commas">WhatsApp numbers</Label>
+              <Input id={f("ph")} value={s.phones ?? ""} disabled={disabled} placeholder="+91 98765 43210, +91 98111 22333" onChange={(e) => onChange({ phones: e.target.value })} />
+            </div>
+          ) : null}
           <div className="w-56">
             <Label htmlFor={f("ch")}>Send by</Label>
             <Select id={f("ch")} value={s.channel ?? "email"} disabled={disabled} onChange={(e) => onChange({ channel: e.target.value as "email" })}>
@@ -2310,16 +2325,23 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               <option value="both">Email and WhatsApp</option>
             </Select>
           </div>
-          {(s.channel ?? "email") !== "email" ? <p className="text-xs text-muted">WhatsApp to team members isn&apos;t available yet: for now only the email goes out, and the run&apos;s log says so.</p> : null}
-          <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
-          <div><Label htmlFor={f("body")}>Message</Label><Textarea id={f("body")} rows={3} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
+          {onWhatsApp ? <NotifyWhatsApp step={s} who={who} lines={options.waLines} people={options.people} phones={options.teamPhones} templates={options.templates} subAccountId={options.subAccountId} disabled={disabled} onChange={onChange} /> : null}
+          <div>
+            <Label htmlFor={f("sub")} hint={s.channel === "whatsapp" ? "WhatsApp messages have no subject: this is the name in the run's log" : undefined}>Subject</Label>
+            <Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} />
+          </div>
+          <div>
+            <Label htmlFor={f("body")} hint={onWhatsApp && s.template && (s.whatsappVia === "api" || s.whatsappBackup === "api") ? "for email and WhatsApp (QR); the official API sends the template" : undefined}>Message</Label>
+            <Textarea id={f("body")} rows={3} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
+          </div>
+          <InsertFieldMenu groups={[...notifyTeamMergeFields, ...mergeFields]} disabled={disabled} target={() => (lastText.current?.isConnected ? lastText.current : (document.getElementById(f("body")) as HTMLTextAreaElement | null))} />
           <LibraryLinkPicker disabled={disabled} target={() => document.getElementById(f("body"))} ariaLabel="Library file link" />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={s.includeLead ?? false} disabled={disabled} onChange={(e) => onChange({ includeLead: e.target.checked })} />
             Include the lead&apos;s details (name, email, phone, their latest form answers and the appointment)
           </label>
           <p className="text-xs text-muted">
-            Each person gets one message, with a link to the contact. Anyone without an email is skipped and named in the run&apos;s log. Merge fields work, including {"{{appointment.date}}"}, {"{{appointment.time}}"} (in the host&apos;s time zone from My profile, else the calendar&apos;s), {"{{appointment.calendar_name}}"}, {"{{appointment.meeting_link}}"}, {"{{appointment.host_name}}"} and {"{{form.answers}}"}.
+            Each person gets one message, with a link to the contact. Anyone without an email (or, for WhatsApp, a phone number) is skipped and named in the run&apos;s log. Merge fields work, including {"{{recipient.first_name}}"} (the team member it goes to), {"{{appointment.date}}"}, {"{{appointment.time}}"} (in the host&apos;s time zone from My profile, else the calendar&apos;s), {"{{appointment.calendar_name}}"}, {"{{appointment.meeting_link}}"}, {"{{appointment.host_name}}"} and {"{{form.answers}}"}.
           </p>
         </div>
       );

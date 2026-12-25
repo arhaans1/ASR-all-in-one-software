@@ -19,6 +19,8 @@ const ENTITY_LABEL: Record<string, string> = {
   agency_members: "agency team member",
   sub_accounts: "client account",
   sub_account_members: "team member",
+  team_member_phones: "team member's phone number",
+  team_whatsapp_sends: "team WhatsApp notification",
   contacts: "contact",
   contact_notes: "note",
   messages: "message",

@@ -9280,3 +9280,79 @@ describe("google ads", () => {
     expect(await t.admin.select().from(googleAdsInsightsSync)).toEqual([]);
   });
 });
+
+describe("Notify team on WhatsApp (team_whatsapp_sends, team phone numbers; 1521)", () => {
+  const phones = (who: string, sub: string | null, agency = ids.agencyA) =>
+    as(who, async (tx) => [...(await tx.execute<{ user_id: string; has_phone: boolean; phone: string | null; can_edit: boolean }>(sql`select user_id, has_phone, phone, can_edit from app.team_member_phones(${agency}::uuid, ${sub}::uuid)`))]);
+  const setPhone = (who: string, sub: string | null, user: string, phone: string) => as(who, (tx) => tx.execute(sql`select app.set_team_member_phone(${ids.agencyA}::uuid, ${sub}::uuid, ${user}::uuid, ${phone})`));
+
+  // Another agency's account of its own: earlier tests delete agency B.
+  let otherAgency: string;
+  let otherSub: string;
+  beforeAll(async () => {
+    [{ id: otherAgency }] = (await t.admin.insert(agencies).values({ name: "Other", slug: "notify-other" }).returning({ id: agencies.id })) as [{ id: string }];
+    await t.admin.insert(agencyMembers).values({ agencyId: otherAgency, userId: ids.ownerB, role: "owner" });
+    [{ id: otherSub }] = (await t.admin.insert(subAccounts).values({ agencyId: otherAgency, name: "B notify" }).returning({ id: subAccounts.id })) as [{ id: string }];
+  });
+
+  it("the log is read by the account's admins and written only by the runner", async () => {
+    const [c] = await t.admin.execute<{ id: string }>(sql`insert into public.contacts (agency_id, sub_account_id, first_name) values (${ids.agencyA}, ${ids.subA1}, 'Lead') returning id`);
+    const [w] = await t.admin.execute<{ id: string }>(sql`insert into public.workflows (agency_id, sub_account_id, name) values (${ids.agencyA}, ${ids.subA1}, 'Alert') returning id`);
+    const [e] = await t.admin.execute<{ id: string }>(sql`insert into public.workflow_enrollments (agency_id, sub_account_id, workflow_id, contact_id) values (${ids.agencyA}, ${ids.subA1}, ${w!.id}, ${c!.id}) returning id`);
+    const [other] = await t.admin.execute<{ id: string }>(sql`insert into public.messaging_channels (agency_id, sub_account_id, kind, address, encrypted_secret) values (${otherAgency}, ${otherSub}, 'whatsapp_qr', '+919800000077', 'x') returning id`);
+    const send = JSON.stringify({ step_index: 0, user_id: ids.clientUser, recipient: "Client User", phone: "+919811112222", channel: "whatsapp", channel_id: other!.id, status: "sent", provider_id: "wamid.rls" });
+    const record = sql`select app.workflow_team_whatsapp_record(${e!.id}::uuid, ${send}::jsonb)`;
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(record)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.team_whatsapp_last_inbound(${ids.subA1}::uuid, '+919811112222')`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(record)))).toBe("42501");
+    await withService(t.admin, (tx) => tx.execute(record));
+    const read = (who: string) => as(who, async (tx) => [...(await tx.execute<{ phone: string; messaging_channel_id: string | null }>(sql`select phone, messaging_channel_id from public.team_whatsapp_sends`))]);
+    // Another account's number isn't kept on it.
+    expect(await read(ids.clientAdmin)).toEqual([{ phone: "+919811112222", messaging_channel_id: null }]);
+    expect(await read(ids.ownerA)).toHaveLength(1);
+    expect(await read(ids.clientUser)).toEqual([]);
+    expect(await read(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select 1 from public.team_whatsapp_sends`)))).toBe("42501");
+    for (const q of [sql`delete from public.team_whatsapp_sends`, sql`update public.team_whatsapp_sends set phone = '+910000000000'`, sql`insert into public.team_whatsapp_sends (agency_id, sub_account_id, recipient, phone, channel, status) values (${ids.agencyA}, ${ids.subA1}, 'x', '+919811112222', 'whatsapp', 'sent')`])
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    expect(await t.admin.execute(sql`select 1 from public.audit_log where entity_type = 'team_whatsapp_sends' and sub_account_id = ${ids.subA1}`)).not.toHaveLength(0);
+  });
+
+  it("an admin sees and sets numbers of people who only work in their reach, never of others", async () => {
+    const helper = await t.createUser("phone-helper@example.com");
+    const both = await t.createUser("phone-both@example.com");
+    const staff = await t.createUser("phone-staff@example.com");
+    for (const u of [helper, both]) await t.admin.insert(subAccountMembers).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: u, role: "user", modules: ["contacts"] });
+    await t.admin.insert(subAccountMembers).values({ agencyId: otherAgency, subAccountId: otherSub, userId: both, role: "user", modules: ["contacts"] });
+    await t.admin.insert(agencyMembers).values({ agencyId: ids.agencyA, userId: staff, role: "staff" });
+    await t.admin.execute(sql`insert into public.user_preferences (user_id, prefs) values (${both}, '{"phone":"+919811118888","theme":"dark"}')`);
+
+    const list = new Map((await phones(ids.clientAdmin, ids.subA1)).map((r) => [r.user_id, r]));
+    expect(list.get(helper)).toMatchObject({ has_phone: false, phone: null, can_edit: true });
+    // Also works at another agency: whether there's a number, not the number.
+    expect(list.get(both)).toMatchObject({ has_phone: true, phone: null, can_edit: false });
+    expect(await pgError(setPhone(ids.clientAdmin, ids.subA1, both, "+919811110000"))).toBe("22023");
+    // The agency's own people aren't a client admin's to change.
+    expect(await pgError(setPhone(ids.clientAdmin, ids.subA1, ids.ownerA, "+919811110000"))).toBe("22023");
+    await setPhone(ids.clientAdmin, ids.subA1, helper, "+919811117777");
+    expect((await phones(ids.ownerA, ids.subA1)).find((r) => r.user_id === helper)).toMatchObject({ phone: "+919811117777", can_edit: true });
+    expect(await pgError(setPhone(ids.clientAdmin, ids.subA1, helper, "<script>"))).toBe("22023");
+    // Not allowed, another agency, or a place that isn't that agency's: nothing.
+    expect(await phones(ids.clientUser, ids.subA1)).toEqual([]);
+    expect(await phones(ids.ownerB, ids.subA1)).toEqual([]);
+    expect(await phones(ids.ownerB, ids.subA1, otherAgency)).toEqual([]);
+    for (const who of [ids.clientUser, ids.ownerB]) expect(await pgError(setPhone(who, ids.subA1, helper, "+919811110000"))).toBe("22023");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.team_member_phones(${ids.agencyA}::uuid, ${ids.subA1}::uuid)`)))).toBe("42501");
+    // The agency's own team: its owner, not a client's admin.
+    expect(await phones(ids.clientAdmin, null)).toEqual([]);
+    await setPhone(ids.ownerA, null, staff, "+919811116666");
+    expect((await phones(ids.ownerA, null)).find((r) => r.user_id === staff)).toMatchObject({ phone: "+919811116666" });
+    // The rest of someone's settings stays, and the log names the change without the number.
+    await setPhone(ids.ownerA, null, staff, "");
+    expect((await phones(ids.ownerA, null)).find((r) => r.user_id === staff)).toMatchObject({ has_phone: false });
+    const log = await t.admin.execute<{ metadata: unknown }>(sql`select metadata from public.audit_log where entity_type = 'team_member_phones' and entity_id = ${helper}`);
+    expect(log.length).toBe(1);
+    expect(JSON.stringify(log[0]!.metadata)).toContain("phone");
+    expect(JSON.stringify(log[0]!.metadata)).not.toContain("9811117777");
+  });
+});
