@@ -140,7 +140,8 @@ export function BottomTabs({ tabs, sections, menuOpen, onMore }: { tabs: BottomT
   const item = (on: boolean) =>
     cn(
       "relative flex h-14 min-w-0 touch-manipulation flex-col items-center justify-center gap-1 text-[10px] leading-none font-medium select-none active:bg-surface-muted",
-      on ? "text-brand" : "text-muted",
+      // The brand colour pulled towards the ink (docs/UI.md "Chat bubbles"): a 10px label in plain brand is dim in dark mode.
+      on ? "text-bubble-link" : "text-muted",
     );
   const pill = (on: boolean) => cn("relative grid h-6 w-11 place-items-center rounded-full", on && "bg-brand-soft");
   return (
