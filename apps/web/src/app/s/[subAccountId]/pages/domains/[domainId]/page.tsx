@@ -23,6 +23,8 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
   const { domain, settings, redirects, pagesList } = data;
   const robots = settings?.robotsTxt ?? null;
   const host = domain.hostname;
+  // A community's domain opens the member portal: redirects apply, the sitemap, robots.txt and 404 page are for pages.
+  const portal = domain.purpose === "portal";
 
   return (
     <>
@@ -30,18 +32,18 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
         <ArrowLeft className="size-4" /> Domains
       </Link>
       <h1 className="mb-1 text-2xl font-semibold text-ink">{host}</h1>
-      <p className="mb-6 text-sm text-muted">Redirects, search engines, the 404 page and the favicon for this domain.</p>
+      <p className="mb-6 text-sm text-muted">{portal ? "Redirects for this community's domain, for example from the links in older emails." : "Redirects, search engines, the 404 page and the favicon for this domain."}</p>
 
       <div className="space-y-6">
         <Card>
           <CardHeader
             title="Redirects"
-            description="Send visitors from an old address on this domain to a new page or another website. A published page at the same address always shows instead."
+            description={portal ? "Send visitors from an old address on this domain to a page of your community (/ is its home) or another website. The community's own pages always show instead." : "Send visitors from an old address on this domain to a new page or another website. A published page at the same address always shows instead."}
           />
           <CardBody className="space-y-4">
             <ActionForm action={saveRedirectAction.bind(null, subAccountId, domainId)} successMessage="Redirect saved." resetOnSuccess className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-              <Field label="From address" name="path" required placeholder="/old-page" maxLength={600} />
-              <Field label="Send visitors to" name="target" required placeholder="/new-page or https://…" maxLength={2000} />
+              <Field label="From address" name="path" required placeholder={portal ? "/communities/groups/old-group/home" : "/old-page"} maxLength={600} />
+              <Field label="Send visitors to" name="target" required placeholder={portal ? "/ or https://…" : "/new-page or https://…"} maxLength={2000} />
               <SubmitButton>Add redirect</SubmitButton>
               <Checkbox name="temporary" value="1" label="Temporary (302): search engines keep the old address" className="sm:col-span-3" />
             </ActionForm>
@@ -84,6 +86,7 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
           </CardBody>
         </Card>
 
+        {portal ? null : (<>
         <Card>
           <CardHeader title="Site settings" description="What visitors see at a missing address, and the icon in their browser tab." />
           <CardBody>
@@ -120,6 +123,7 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
             </ActionForm>
           </CardBody>
         </Card>
+        </>)}
       </div>
     </>
   );

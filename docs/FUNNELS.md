@@ -1519,7 +1519,7 @@ home page isn't published shows a warning: its root is Not Found until the page 
 
 ## Sitemap, robots.txt and redirects
 
-Each connected domain (Pages & websites → Domains → **Redirects & SEO**,
+Each connected domain (Pages & websites → Domains → **Redirects & SEO**; **Redirects** on a community's domain,
 `apps/web/src/app/s/[subAccountId]/pages/domains/[domainId]`, `packages/core/src/site-redirects.ts`) has:
 
 - **Redirects:** an old address on the domain (e.g. `/old-offer`) sends visitors to a path on the same domain
@@ -1530,7 +1530,11 @@ Each connected domain (Pages & websites → Domains → **Redirects & SEO**,
   wins (the table marks those), and so do a page's old addresses (`page_slug_redirect`, 308). The proxy asks
   `app.domain_redirect(host, path)` (granted to visitors) only when nothing is live at the address and caches
   the answer for 30 seconds per instance. The visitor's query string (UTMs, fbclid) is kept when the target
-  has none. Only admins add or remove redirects (`site_redirects`, like `domains`); everyone with Pages &
+  has none. **Community (member portal) domains** redirect the same way: there the portal's own pages win
+  (`isPortalPath`, `packages/core/src/portal-paths.ts`; a new portal route must be added, checked by
+  `apps/web/test/portal-paths.test.ts`) and are never looked up; any other address, such as an old community's
+  `/communities/groups/<name>/home`, follows its saved redirect before the portal's "not found" (`portalAnswer` in the
+  proxy; `/cdn/site` for signed-out visits to one-part addresses). Only admins add or remove redirects (`site_redirects`, like `domains`); everyone with Pages &
   websites can see them.
 - **robots.txt:** `https://<domain>/robots.txt` shows the domain's own text (`domains.robots_txt`, up to 10,000
   characters; empty means "allow everything"). A `Sitemap:` line pointing at the domain's sitemap is added when
