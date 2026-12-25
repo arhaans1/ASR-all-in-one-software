@@ -1,7 +1,6 @@
-import { documentSnapshot, getDocument } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { documentPdfResponse } from "@/lib/document-pdf";
-import { asUser, requireModule } from "@/lib/session";
+import { requireModule } from "@/lib/session";
+import { teamDocument } from "@/lib/team-document";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_: Request, { params }: { params: Promise<{ subAccountId: string; documentId: string }> }) {
   const { subAccountId, documentId } = await params;
   await requireModule(subAccountId, "payments");
-  const own = await asUser((tx) => getDocument(tx, subAccountId, documentId));
-  const doc = own ? await withService(getDatabase(), (tx) => documentSnapshot(tx, own.id)) : null;
+  const doc = await teamDocument(subAccountId, documentId);
   if (!doc) return new Response("Not found", { status: 404 });
   return documentPdfResponse(doc);
 }

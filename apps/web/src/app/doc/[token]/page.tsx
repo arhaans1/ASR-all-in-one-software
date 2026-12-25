@@ -22,7 +22,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
   if (token.startsWith("s.")) return <SignerPage token={token} />;
   const doc = await withService(getDatabase(), (tx) => getPublicDocument(tx, token));
   if (!doc) notFound();
-  const look = documentPalette(doc.accentColor);
+  const look = documentPalette(doc.accentColor, doc.style);
   const rec = doc.recurring && doc.recurring.error === undefined ? doc.recurring : null;
   // The schedule's next part ("Part 2 of 3" or its label), for the Pay button.
   const nextIndex = doc.schedule?.findIndex((p) => p.left > 0) ?? -1;

@@ -56,6 +56,7 @@
     "./post-links": "./src/post-links.ts",
     "./page-tree/icon-mask": "./src/page-tree/icon-mask.ts",
     "./doc-format": "./src/doc-format.ts",
+    "./document-blocks": "./src/document-blocks.ts",
     "./sheet-format": "./src/sheet-format.ts",
     "./sheet-xlsx": "./src/sheet-xlsx.ts",
     "./support-chat": "./src/support-chat.ts",

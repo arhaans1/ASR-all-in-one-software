@@ -8,6 +8,14 @@
 .text > :first-child {
   margin-top: 0;
 }
+/* Text that goes on after a visual block keeps the space above its heading. */
+.body > :not(:first-child).text > h1:first-child,
+.body > :not(:first-child).text > h2:first-child {
+  margin-top: 1.7em;
+}
+.body > :not(:last-child).text > p:last-child {
+  margin-bottom: 0.85em;
+}
 .text > :last-child {
   margin-bottom: 0;
 }
@@ -175,5 +183,359 @@
 @media print {
   .text table {
     display: table;
+  }
+}
+
+/* ── The editorial style (docs/DOCUMENTS.md "Styles") ── */
+.editorial {
+  color: #1a1a1a;
+  font-family: var(--doc-body-font), ui-sans-serif, system-ui, sans-serif;
+}
+.display {
+  font-family: var(--doc-display-font), ui-sans-serif, system-ui, sans-serif;
+}
+.editorial .heading,
+.editorial .text h1,
+.editorial .text h2 {
+  padding-bottom: 0;
+  border-bottom: 0;
+  color: var(--doc-ink);
+  font-family: var(--doc-display-font), ui-sans-serif, system-ui, sans-serif;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.editorial .heading::after,
+.editorial .text h1::after,
+.editorial .text h2::after {
+  display: block;
+  width: 56px;
+  height: 3px;
+  margin: 0.4em 0 0.85em;
+  background: var(--doc-accent);
+  content: "";
+}
+.editorial .text h1 {
+  font-size: 1.5rem;
+}
+.editorial .text h1,
+.editorial .text h2 {
+  margin: 1.9em 0 0;
+}
+.editorial .text > h1:first-child,
+.editorial .text > h2:first-child {
+  margin-top: 0;
+}
+.editorial .body > :not(:first-child).text > h1:first-child,
+.editorial .body > :not(:first-child).text > h2:first-child {
+  margin-top: 1.9em;
+}
+.editorial .text h3,
+.editorial .text h4 {
+  font-weight: 600;
+}
+.editorial .text li::marker {
+  color: #1a1a1a;
+}
+.editorial .text a {
+  color: inherit;
+  text-decoration-color: var(--doc-accent);
+}
+.editorial .text blockquote {
+  background: var(--doc-soft);
+}
+.editorial .lead > p:first-of-type {
+  font-size: 1.14em;
+  line-height: 1.6;
+}
+
+/* ── Visual blocks: the same in both styles. The PDF's are in packages/core/src/document-text.ts. ── */
+.block,
+.meta,
+.steps,
+.scope {
+  margin: 1.1em 0 1.4em;
+}
+.body > :first-child {
+  margin-top: 0;
+}
+.body > :last-child {
+  margin-bottom: 0;
+}
+.title {
+  color: var(--doc-dark);
+  font-size: 1.08em;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.editorial .title {
+  font-family: var(--doc-display-font), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 500;
+}
+.text.quiet {
+  margin-top: 0.3em;
+  color: var(--doc-muted);
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+.number {
+  color: var(--doc-figure);
+  font-size: 0.93em;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.editorial .number,
+.editorial .figure {
+  font-family: var(--doc-display-font), ui-sans-serif, system-ui, sans-serif;
+}
+.figure {
+  color: var(--doc-figure);
+  font-size: 2.3em;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.figure.long {
+  font-size: 1.5em;
+}
+.notes,
+.captions {
+  color: var(--doc-muted);
+  font-size: 0.82em;
+  line-height: 1.6;
+}
+.notes {
+  margin-top: 0.6em;
+}
+.captions {
+  margin-top: 0.5em;
+  font-weight: 600;
+}
+
+.meta {
+  padding: 0.5rem 0;
+  border-radius: 0.5rem;
+  background: var(--doc-stone);
+  break-inside: avoid;
+}
+.meta > div {
+  display: grid;
+  gap: 0.1rem 1rem;
+  padding: 0.6rem 1.1rem;
+}
+.meta > div + div {
+  border-top: 1px solid var(--doc-stone-line);
+}
+.meta dt,
+.eyebrow {
+  color: var(--doc-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+.meta dd {
+  min-width: 0;
+  color: var(--doc-dark);
+}
+
+.steps > ol {
+  display: grid;
+  gap: 2.1rem;
+}
+.steps > ol + ol {
+  margin-top: 1.25rem;
+}
+.steps li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.step {
+  position: relative;
+  flex: 1;
+  padding: 0.9rem 1.1rem 1rem;
+  border: 1px solid var(--doc-stone-line);
+  border-radius: 0.75rem;
+  background: var(--doc-stone);
+  break-inside: avoid;
+}
+.step .title {
+  margin-top: 0.35em;
+}
+.highlight {
+  border-color: var(--doc-dark);
+  background: var(--doc-dark);
+}
+.highlight .title {
+  color: #fff;
+}
+.highlight .number {
+  color: var(--doc-on-dark);
+}
+.highlight .text.quiet {
+  color: #cfccc6;
+}
+.highlight .text a,
+.highlight .text li::marker {
+  color: inherit;
+}
+.arrow {
+  position: absolute;
+  bottom: calc(-1.05rem - 5px);
+  left: calc(50% - 10px);
+  width: 20px;
+  height: 10px;
+  color: var(--doc-accent);
+  rotate: 90deg;
+}
+/* A caption under a card on a phone: the arrow goes under it. */
+.step:has(+ .captions) .arrow {
+  display: none;
+}
+
+.columns {
+  display: grid;
+  gap: 1rem;
+}
+.stat,
+.card {
+  min-width: 0;
+  padding: 1rem 1.2rem 1.1rem;
+  border-radius: 0.6rem;
+  break-inside: avoid;
+}
+.stat {
+  background: var(--doc-soft);
+}
+.card {
+  border: 1px solid var(--doc-stone-line);
+  background: var(--doc-stone);
+}
+.card .title {
+  margin-bottom: 0.35em;
+}
+
+.scope > li {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  padding: 0.95rem 0 0.8rem;
+  border-top: 1px solid var(--doc-stone-line);
+  break-inside: avoid;
+}
+.scope .number {
+  font-size: 1.08em;
+  line-height: 1.35;
+}
+.scope .title {
+  margin-bottom: 0.3em;
+}
+
+.grid > div {
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--doc-stone-line);
+  break-inside: avoid;
+}
+.grid dt {
+  color: var(--doc-dark);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.grid .text.quiet {
+  margin-top: 0.1em;
+}
+
+.callout {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.1rem 1.4rem;
+  border-radius: 0.6rem;
+  background: var(--doc-soft);
+  color: var(--doc-dark);
+  break-inside: avoid;
+}
+.callout > .figure {
+  flex: none;
+  min-width: 3.2rem;
+  max-width: 40%;
+  text-align: center;
+}
+.callout > div {
+  flex: 1;
+  min-width: 0;
+}
+@media (min-width: 640px) {
+  .meta > div {
+    grid-template-columns: minmax(7rem, 24%) minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .steps > ol {
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 0 2rem;
+  }
+  /* Cards share one row and their captions the next, so a caption doesn't make its card shorter. */
+  .steps li {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .step .arrow {
+    top: calc(50% - 5px);
+    bottom: auto;
+    left: calc(100% + 1rem - 9px);
+    rotate: none;
+  }
+  .step:has(+ .captions) .arrow {
+    display: block;
+  }
+  .columns {
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+  .grid > div:nth-child(odd):nth-last-child(2),
+  .grid > div:last-child {
+    border-bottom: 0;
+  }
+}
+@media print {
+  .meta > div {
+    grid-template-columns: minmax(7rem, 24%) minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .steps > ol {
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 0 2rem;
+  }
+  /* Cards share one row and their captions the next, so a caption doesn't make its card shorter. */
+  .steps li {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .step .arrow {
+    top: calc(50% - 5px);
+    bottom: auto;
+    left: calc(100% + 1rem - 9px);
+    rotate: none;
+  }
+  .step:has(+ .captions) .arrow {
+    display: block;
+  }
+  .columns {
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+  .grid > div:nth-child(odd):nth-last-child(2),
+  .grid > div:last-child {
+    border-bottom: 0;
   }
 }

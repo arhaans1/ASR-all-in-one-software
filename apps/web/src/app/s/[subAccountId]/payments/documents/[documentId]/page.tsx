@@ -1,6 +1,6 @@
-import { documentContactChoices, documentLink, documentSignReminders, listDocumentSigners, signerLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne, visibleModules } from "@asr/core";
+import { documentContactChoices, documentLink, documentSignReminders, listDocumentSigners, signerLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, filledDocument, getDocument, type DocumentKind, type PublicDocument, oneByOne, visibleModules } from "@asr/core";
 import { CONVERTS_TO, dueNow, everyLabel, isOverdue, KIND_LABEL, nextDueDate, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
-import { ArrowLeft, Download, ExternalLink } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, Eye } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -62,8 +62,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const overdue = isOverdue(doc);
   const methodLabel = (m: string | null) => (m ? (PAYMENT_METHOD_LABEL[m as PaymentMethod]?.toLowerCase() ?? m) : "");
 
+  // Only shown where there's no editor; a draft's merge fields are filled when it's sent.
+  const filled = !editable && status === "draft" ? await asUser((tx) => filledDocument(tx, doc)) : null;
   const view: PublicDocument = {
     ...doc,
+    ...filled,
     kind,
     status,
     gstMode: doc.gstMode as "gst" | "non_gst",
@@ -109,6 +112,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
             <a href={`${base}/${doc.id}/pdf`} download className={buttonClass("secondary")}>
               <Download /> Download PDF
             </a>
+            {editable ? (
+              <Link href={`${base}/${doc.id}/preview`} className={buttonClass("secondary")}>
+                <Eye /> Preview
+              </Link>
+            ) : null}
             {canManage ? (
             <>
               {status === "draft" ? <DeleteButton {...p} number={doc.number} /> : status !== "void" ? <VoidButton {...p} number={doc.number} /> : null}

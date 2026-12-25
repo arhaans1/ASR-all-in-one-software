@@ -314,9 +314,51 @@ function pdf() {
   return printer;
 }
 
+let brandPrinter: ReturnType<typeof pdf> | null = null;
+/** With the editorial documents' fonts too (Poppins, Fira Sans: document-fonts.generated.ts), loaded when first needed. */
+function brandPdf() {
+  brandPrinter ??= (async () => {
+    const [{ default: PdfPrinter }, { DOCUMENT_FONTS }] = await Promise.all([import("pdfmake"), import("./document-fonts.generated")]);
+    const font = (name: string) => Buffer.from(DOCUMENT_FONTS[name]!, "base64");
+    const same = (name: string) => ({ normal: font(name), bold: font(name), italics: font(name), bolditalics: font(name) });
+    return new PdfPrinter({
+      Poppins: { ...same("Poppins-Regular"), bold: font("Poppins-Bold"), bolditalics: font("Poppins-Bold") },
+      PoppinsMedium: same("Poppins-Medium"),
+      Fira: { normal: font("FiraSans-Regular"), bold: font("FiraSans-SemiBold"), italics: font("FiraSans-Italic"), bolditalics: font("FiraSans-SemiBoldItalic") },
+    });
+  })().catch((error: unknown) => {
+    brandPrinter = null;
+    throw error;
+  });
+  return brandPrinter;
+}
+
+const printerFor = (def: Record<string, unknown>) => ((def.defaultStyle as { font?: string } | undefined)?.font === "Fira" ? brandPdf() : pdf());
+
+/** How tall pieces of a pdfmake document come out at their widths, laid out on one endless page that's thrown away. */
+export async function measurePdf(pieces: { content: Record<string, unknown>; width: number }[], defaultStyle: Record<string, unknown>): Promise<number[]> {
+  const tops = new Map<string, number>();
+  const mark = (id: string) => ({ text: ".", id, fontSize: 1, lineHeight: 1 });
+  const def = {
+    pageSize: { width: 800, height: 1_000_000 },
+    pageMargins: 0,
+    defaultStyle,
+    content: pieces.flatMap((p, n) => [mark(`a${n}`), { columns: [{ width: p.width, stack: [p.content] }] }, mark(`z${n}`)]),
+    pageBreakBefore: (node: { id?: string; startPosition: { top: number } }) => {
+      if (node.id) tops.set(node.id, node.startPosition.top);
+      return false;
+    },
+  };
+  (await printerFor(def)).createPdfKitDocument(def);
+  // The mark's own line comes off (1 pt text).
+  const line = (tops.get("z0") ?? 0) && pieces.length ? MARK_LINE : 0;
+  return pieces.map((_, n) => Math.max(0, (tops.get(`z${n}`) ?? 0) - (tops.get(`a${n}`) ?? 0) - line));
+}
+const MARK_LINE = 1.2;
+
 /** Writes a pdfmake document definition as a PDF (images must be data: URLs). Also for documents' PDFs (document-pdf.ts). */
 export async function renderPdf(def: Record<string, unknown>): Promise<Buffer> {
-  const doc = (await pdf()).createPdfKitDocument(def);
+  const doc = (await printerFor(def)).createPdfKitDocument(def);
   const chunks: Buffer[] = [];
   return new Promise<Buffer>((resolve, reject) => {
     doc.on("data", (c: Buffer) => chunks.push(c));

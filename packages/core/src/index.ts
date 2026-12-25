@@ -379,6 +379,8 @@ export * from "./billing-details";
 export * from "./page-preview-links";
 export * from "./page-book-delay";
 export * from "./documents";
+export * from "./document-blocks";
+export { filledDocument } from "./document-merge";
 export * from "./document-look";
 export * from "./document-pdf";
 export * from "./payment-request";

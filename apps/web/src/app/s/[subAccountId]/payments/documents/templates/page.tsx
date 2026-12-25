@@ -6,6 +6,7 @@ import { ButtonLink, Checkbox, EmptyState, Field, Label, PageHeader, Textarea, t
 import { asUser, requireModule } from "@/lib/session";
 import { updateTemplateAction } from "../actions";
 import { NewDocumentButton } from "../new-document";
+import { LookFields } from "../look-fields";
 import { DeleteTemplateButton } from "./template-buttons";
 
 export const metadata = { title: "Document templates" };
@@ -96,6 +97,7 @@ export default async function DocumentTemplatesPage({ params }: { params: Promis
                             >
                               <Field label="Name" name="name" defaultValue={t.name} maxLength={80} required />
                               <Field label="Title" name="title" hint="optional; merge fields work" defaultValue={t.title ?? ""} maxLength={200} />
+                              <LookFields scope="template" id={`tl-${t.id}`} values={t} subtitle={t.kind !== "invoice"} />
                               {t.kind === "contract" ? null : (
                                 <Field label="Due (days after the document's date)" name="dueDays" type="number" min={0} max={365} hint="blank for no due date" defaultValue={t.dueDays ?? ""} />
                               )}

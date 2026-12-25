@@ -35,6 +35,7 @@ import {
   sendToSigner,
   countersignDocument,
   type DocumentKind,
+  type DocumentStyle,
   type SendChannel,
   writeDocumentText,
 } from "@asr/core";
@@ -61,6 +62,14 @@ async function settingsAdmin(sub: string) {
   if (ctx.level !== "platform_admin" && !ctx.permissions.includes("settings.edit")) throw new UserFacingError("Only people who can change the account's settings can change document settings.");
   return { agencyId: ctx.agency.id, subAccountId: sub };
 }
+
+/** The Look fields (look-fields.tsx): blank follows Document settings. */
+const look = (form: FormData) => ({
+  style: formText(form, "style") as DocumentStyle | "",
+  accentColor: formText(form, "accentColor"),
+  subtitle: formText(form, "subtitle"),
+  headerLocation: formText(form, "headerLocation"),
+});
 
 const bool = (form: FormData, key: string) => form.get(key) === "on" || form.get(key) === "true";
 
@@ -110,6 +119,7 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
     await asUser((tx) =>
       updateDocument(tx, sub, id, {
         title: formText(form, "title"),
+        ...(form.has("lookShown") ? look(form) : {}),
         number: formText(form, "number"),
         issueDate: formText(form, "issueDate"),
         dueDate: formText(form, "dueDate"),
@@ -302,6 +312,7 @@ export async function saveBillingSettingsAction(sub: string, _: ActionState, for
       // The signature and stamp images have their own upload (below).
       const { signatureImageUrl, stampImageUrl } = await getBillingSettings(tx, sub);
       await saveBillingSettings(tx, scope, {
+        ...look(form),
         signatureImageUrl,
         stampImageUrl,
         defaultSignerName: t("defaultSignerName"),
@@ -389,6 +400,7 @@ export async function updateTemplateAction(sub: string, templateId: string, _: A
         kind: t.kind,
         name: formText(form, "name"),
         title: formText(form, "title") || null,
+        ...look(form),
         gstMode: t.gstMode as "gst" | "non_gst",
         lines: t.lines,
         body: t.body,
@@ -399,6 +411,7 @@ export async function updateTemplateAction(sub: string, templateId: string, _: A
         requiresSignature: t.kind === "proposal" || t.kind === "estimate" ? bool(form, "requiresSignature") : t.requiresSignature,
         dueDays: due === "" ? null : Number(due),
         paymentSchedule: t.paymentSchedule,
+        fields: t.fields,
       });
     });
     return { message: "Template saved." };

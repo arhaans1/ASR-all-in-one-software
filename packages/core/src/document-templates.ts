@@ -1,11 +1,10 @@
-import { agencies, billingDocumentTemplates, billingDocuments, profiles, subAccounts, type DocumentLine, type TemplateScheduleItem, type UserTx } from "@asr/db";
+import { billingDocumentTemplates, billingDocuments, type DocumentLine, type TemplateScheduleItem, type UserTx } from "@asr/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getContact } from "./contacts";
-import { listCustomFields } from "./custom-fields";
-import { buildMergeContext, listCustomValues, renderTemplate } from "./custom-values";
+import type { DocumentStyle } from "./document-look";
 import { DOCUMENT_KINDS, todayInIndia, type DocumentKind } from "./document-math";
-import { createDocument, documentFieldsInput, lineInput } from "./documents";
+import { documentFiller } from "./document-merge";
+import { createDocument, documentFieldsInput, type DocumentInput, documentLookInput, lineInput } from "./documents";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 
 /**
@@ -59,6 +58,8 @@ export const documentTemplateInput = z.object({
   kind: z.enum(DOCUMENT_KINDS),
   name: z.string().trim().min(1, "Give the template a name").max(80, "Up to 80 characters"),
   title: optional(200),
+  /** The line under the title (merge fields work) and the look; blank: Document settings' (docs/DOCUMENTS.md "Styles"). */
+  ...documentLookInput,
   gstMode: z.enum(["gst", "non_gst"]).default("gst"),
   lines: z.array(lineInput).max(100, "Up to 100 lines").default([]),
   body: optional(50000),
@@ -82,6 +83,10 @@ function values(data: z.output<typeof documentTemplateInput>) {
     kind: data.kind,
     name: data.name,
     title: data.title,
+    subtitle: data.subtitle,
+    style: data.style,
+    accentColor: data.accentColor,
+    headerLocation: data.headerLocation,
     gstMode: data.gstMode,
     lines: data.lines as unknown as DocumentLine[],
     body: data.body,
@@ -178,6 +183,10 @@ export async function saveDocumentAsTemplate(tx: UserTx, scope: Scope, documentI
     kind: d.kind as DocumentKind,
     name,
     title: d.title,
+    subtitle: d.subtitle,
+    style: d.style as DocumentStyle | null,
+    accentColor: d.accentColor,
+    headerLocation: d.headerLocation,
     gstMode: d.gstMode as "gst" | "non_gst",
     lines: d.lines.map((l) => ({ productId: l.productId ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsnSac ?? null, qty: l.qty, unitPrice: l.unitPrice, rate: l.rate, optional: l.optional, selected: l.selected, qtyEditable: l.qtyEditable, maxQty: l.maxQty })),
     body: d.body,
@@ -204,11 +213,11 @@ export async function createDocumentFromTemplate(
   tx: UserTx,
   scope: Scope,
   templateId: string,
-  opts: { contactId?: string | null; dealId?: string | null; title?: string | null; issueDate?: string; now?: Date } = {},
+  opts: { contactId?: string | null; dealId?: string | null; title?: string | null; look?: Pick<DocumentInput, "style" | "accentColor" | "subtitle" | "headerLocation">; issueDate?: string; now?: Date } = {},
 ): Promise<string> {
   const t = await getDocumentTemplate(tx, scope.subAccountId, templateId);
   if (!t) throw new UserFacingError("That template is gone.");
-  const fill = await mergeFiller(tx, scope, opts.contactId ?? null, opts.now);
+  const fill = await documentFiller(tx, { subAccountId: scope.subAccountId, userId: scope.userId, contactId: opts.contactId, now: opts.now });
   const issueDate = opts.issueDate ?? todayInIndia();
   const title = opts.title?.trim() || (t.title ? fill(t.title) : null);
   return createDocument(tx, scope, {
@@ -216,6 +225,10 @@ export async function createDocumentFromTemplate(
     contactId: opts.contactId ?? null,
     dealId: opts.dealId ?? null,
     title: title || null,
+    subtitle: opts.look?.subtitle !== undefined ? opts.look.subtitle : (t.subtitle ?? undefined),
+    style: opts.look?.style || (t.style as DocumentStyle | null),
+    accentColor: opts.look?.accentColor || t.accentColor,
+    headerLocation: opts.look?.headerLocation || t.headerLocation,
     gstMode: t.gstMode as "gst" | "non_gst",
     issueDate,
     dueDate: t.dueDays === null ? null : addDays(issueDate, t.dueDays),
@@ -231,29 +244,4 @@ export async function createDocumentFromTemplate(
       : null,
     fields: t.fields,
   });
-}
-
-/** Fills merge fields for a contact (or none: contact tags use their fallbacks), like snippets do. */
-async function mergeFiller(tx: UserTx, scope: Scope, contactId: string | null, now?: Date) {
-  const [account] = await tx
-    .select({ name: subAccounts.name, agencyName: agencies.name, timezone: subAccounts.timezone, phone: subAccounts.businessPhone, address: subAccounts.businessAddress })
-    .from(subAccounts)
-    .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
-    .where(eq(subAccounts.id, scope.subAccountId));
-  const [me] = await tx.select({ fullName: profiles.fullName, email: profiles.email }).from(profiles).where(eq(profiles.id, scope.userId));
-  const contact = contactId ? await getContact(tx, scope.subAccountId, contactId) : null;
-  const ctx = buildMergeContext({
-    contact,
-    contactFields: contact ? await listCustomFields(tx, scope.subAccountId) : [],
-    values: await listCustomValues(tx, scope.subAccountId),
-    locationName: account?.name,
-    locationPhone: account?.phone,
-    locationAddress: account?.address,
-    agencyName: account?.agencyName,
-  });
-  const fullName = me?.fullName?.trim() || "";
-  ctx.user = { name: fullName, first_name: fullName.split(/\s+/)[0] ?? "", email: me?.email ?? "" };
-  ctx.timeZone = account?.timezone;
-  if (now) ctx.now = now;
-  return (text: string) => (text.includes("{{") ? renderTemplate(text, ctx) : text);
 }
