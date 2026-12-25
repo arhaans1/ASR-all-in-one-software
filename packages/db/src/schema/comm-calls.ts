@@ -204,7 +204,7 @@ export const commVoiceNotes = pgTable(
  * A call with more than two possible people (docs/COMM-HUB.md "Group calls, huddles and team calls"), browser to browser
  * between every pair (a mesh, at most 6 people): `direct` is a 1:1 call between two teammates, `huddle` an open call in
  * the Internal Team or a group, `conference` a client call the team added people to. A conference belongs to the client
- * account and its 1:1 call; the other two are the agency's own (no client account), and clients never see them.
+ * account and its 1:1 call; `group` is several of an internal workspace's team; the others are the agency's own (no client account) or a workspace's, and clients never see them.
  */
 export const commCallRooms = pgTable(
   "comm_call_rooms",
@@ -218,6 +218,7 @@ export const commCallRooms = pgTable(
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => commConversations.id, { onDelete: "cascade" }),
+    /** direct (two people), huddle (a chat's drop-in), conference (a client call with more people), group (an internal workspace's call with several). */
     kind: text("kind").notNull(),
     /** The 1:1 client call a conference grew from: its two people keep their own connection while it's on. */
     callId: uuid("call_id").references(() => commCalls.id, { onDelete: "cascade" }),
@@ -234,8 +235,8 @@ export const commCallRooms = pgTable(
     uniqueIndex("comm_call_rooms_huddle_key").on(t.conversationId).where(sql`kind = 'huddle' and ended_at is null`),
     index("comm_call_rooms_conversation_idx").on(t.conversationId, t.createdAt),
     index("comm_call_rooms_sub_account_idx").on(t.subAccountId, t.createdAt),
-    check("comm_call_rooms_kind_check", sql`${t.kind} in ('direct', 'huddle', 'conference')`),
-    check("comm_call_rooms_client_check", sql`(${t.kind} <> 'conference' or ${t.subAccountId} is not null) and (${t.kind} = 'conference') = (${t.callId} is not null)`),
+    check("comm_call_rooms_kind_check", sql`${t.kind} in ('direct', 'huddle', 'conference', 'group')`),
+    check("comm_call_rooms_client_check", sql`(${t.kind} not in ('conference', 'group') or ${t.subAccountId} is not null) and (${t.kind} = 'conference') = (${t.callId} is not null)`),
   ],
 );
 
