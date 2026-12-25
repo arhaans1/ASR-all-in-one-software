@@ -18,14 +18,16 @@ const STATUS_LABEL: Record<DealStatus, string> = { open: "Open", won: "Won", los
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 const PAGE = 100;
 
+/** Left out of a narrow table on screens wider than a phone's (phones scroll to them). */
+const WIDE_ONLY = "sm:@max-[56rem]:hidden";
 const COLUMNS: { key: SortKey; label: string; className?: string }[] = [
   { key: "title", label: "Deal" },
   { key: "contact", label: "Contact" },
   { key: "stage", label: "Stage" },
   { key: "value", label: "Value", className: "text-right" },
   { key: "owner", label: "Owner" },
-  { key: "updated", label: "Updated" },
-  { key: "created", label: "Created" },
+  { key: "updated", label: "Updated", className: WIDE_ONLY },
+  { key: "created", label: "Created", className: WIDE_ONLY },
 ];
 
 function compare(a: Row, b: Row, key: SortKey): number {
@@ -250,8 +252,9 @@ export function DealTable({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[760px] text-sm" data-deal-table>
+      {/* A narrow table (an iPad held upright) leaves out the dates so the rest fits; phones scroll to them. */}
+      <div className="scroll-cue @container overflow-x-auto rounded-xl border border-line bg-surface">
+        <table className="w-full min-w-[760px] text-sm sm:@max-[56rem]:min-w-0" data-deal-table>
           <thead className="border-b border-line bg-surface-muted/60 text-left text-xs text-muted">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -282,7 +285,7 @@ export function DealTable({
                 <td className="px-3 py-2">
                   <input type="checkbox" aria-label={`Select ${d.title}`} checked={selected.has(d.id)} onChange={() => toggle(d.id)} className="accent-[var(--brand)]" />
                 </td>
-                <td className="max-w-64 px-3 py-2">
+                <td className="max-w-64 px-3 py-2 sm:@max-[56rem]:max-w-44">
                   <button type="button" onClick={() => onOpen(d)} className="block max-w-full truncate text-left font-medium text-ink hover:text-brand hover:underline">
                     {d.title}
                   </button>
@@ -292,15 +295,15 @@ export function DealTable({
                     </Badge>
                   ) : null}
                 </td>
-                <td className="max-w-56 px-3 py-2">
+                <td className="max-w-56 px-3 py-2 sm:@max-[56rem]:max-w-44">
                   <p className="truncate text-ink">{d.contactName}</p>
                   {d.contactEmail || d.contactPhone ? <p className="truncate text-xs text-muted">{d.contactEmail ?? d.contactPhone}</p> : null}
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap text-ink">{d.stageName}</td>
                 <td className="px-3 py-2 text-right whitespace-nowrap text-ink tabular-nums">{formatMoney(d.value, d.currency)}</td>
-                <td className="max-w-40 truncate px-3 py-2 text-muted">{d.ownerName ?? "—"}</td>
-                <td className="px-3 py-2 whitespace-nowrap text-muted">{zoneTime(d.updatedAt, timeZone, DATE)}</td>
-                <td className="px-3 py-2 whitespace-nowrap text-muted">{zoneTime(d.createdAt, timeZone, DATE)}</td>
+                <td className="max-w-40 truncate px-3 sm:@max-[56rem]:max-w-28 py-2 text-muted">{d.ownerName ?? "—"}</td>
+                <td className={cn("px-3 py-2 whitespace-nowrap text-muted", WIDE_ONLY)}>{zoneTime(d.updatedAt, timeZone, DATE)}</td>
+                <td className={cn("px-3 py-2 whitespace-nowrap text-muted", WIDE_ONLY)}>{zoneTime(d.createdAt, timeZone, DATE)}</td>
               </tr>
             ))}
             {rows.length === 0 ? (

@@ -542,6 +542,19 @@ main[aria-busy="true"] {
 }
 
 /*
+ * A table that can scroll sideways shows a soft shadow at the edge with more behind it (iPads hide the scrollbar). The
+ * shadows stay put; the surface-coloured covers move with the table and hide them at its ends.
+ */
+.scroll-cue {
+  background:
+    linear-gradient(to right, var(--color-surface) 40%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--color-surface) 40%, transparent) right / 2rem 100% no-repeat local,
+    linear-gradient(to right, rgb(0 0 0 / 0.14), transparent) left / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, rgb(0 0 0 / 0.14), transparent) right / 0.75rem 100% no-repeat scroll,
+    var(--color-surface);
+}
+
+/*
  * The member portal on phones (docs/COURSES.md "Portal on phones"): the small text actions under comments (Like, Reply,
  * Edit, Delete) get a 44px tap area without looking bigger, and taps don't flash grey.
  */
