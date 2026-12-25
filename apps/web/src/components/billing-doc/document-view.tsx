@@ -1,8 +1,32 @@
-import { amountInWords, documentHeading, documentPalette, documentSignatures, dueLabel, formatMoney, imageUrl, stateName, textMarkdownToHtml, type PublicDocument } from "@asr/core";
+import { amountInWords, defaultDocumentStyle, documentHeading, documentPalette, documentSignatures, dueLabel, editorialOpening, formatMoney, imageUrl, longDate, stateName, type PublicDocument } from "@asr/core";
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@asr/core/document-math";
 import { signaturePath, SIGNATURE_HEIGHT, SIGNATURE_WIDTH } from "@asr/core/form-signature";
+import localFont from "next/font/local";
 import type { CSSProperties, ReactNode } from "react";
+import { DocText } from "./document-blocks";
 import css from "./document-view.module.css";
+
+// The editorial style's fonts, the same as the PDF's (document-fonts.generated.ts in core). Not preloaded: only a
+// document in that style asks for them.
+const display = localFont({
+  src: [
+    { path: "./fonts/Poppins-Regular.woff2", weight: "400" },
+    { path: "./fonts/Poppins-Medium.woff2", weight: "500" },
+    { path: "./fonts/Poppins-Bold.woff2", weight: "700" },
+  ],
+  variable: "--doc-display-font",
+  preload: false,
+});
+const body = localFont({
+  src: [
+    { path: "./fonts/FiraSans-Regular.woff2", weight: "400" },
+    { path: "./fonts/FiraSans-Italic.woff2", weight: "400", style: "italic" },
+    { path: "./fonts/FiraSans-SemiBold.woff2", weight: "600" },
+    { path: "./fonts/FiraSans-SemiBoldItalic.woff2", weight: "600", style: "italic" },
+  ],
+  variable: "--doc-body-font",
+  preload: false,
+});
 
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const day = (d: string | null) => (d ? DATE.format(new Date(`${d}T12:00:00+05:30`)) : "");
@@ -24,21 +48,16 @@ function fieldText(type: string, v: string | boolean) {
 }
 
 const CARD = "rounded-xl border border-[var(--doc-line)] p-4 break-inside-avoid sm:p-5";
-const LABEL = "text-[11px] font-semibold tracking-wider text-[var(--doc-ink)] uppercase";
+const LABEL = "text-[11px] font-semibold tracking-wider text-[var(--doc-label)] uppercase";
 const NUM = "text-right whitespace-nowrap tabular-nums";
 /** Columns a phone has no room for: quantity, price and GST are under the item's name there. */
 const WIDE = "max-sm:hidden print:table-cell";
 const HEAD = "bg-[var(--doc-tint)] text-xs text-[var(--doc-ink)]";
 
-/** Markdown or plain text, as safe HTML (textMarkdownToHtml keeps only formatting tags). */
-function DocText({ text, className }: { text: string; className?: string }) {
-  return <div className={`${css.text} ${className ?? ""}`} data-document-text="" dangerouslySetInnerHTML={{ __html: textMarkdownToHtml(text) }} />;
-}
-
 function Section({ title, className = "mt-9", children, ...rest }: { title: string; className?: string; children: ReactNode } & Record<`data-${string}`, string>) {
   return (
     <section className={className} {...rest}>
-      <h2 className="mb-3 border-b border-[var(--doc-line)] pb-1.5 text-base font-semibold text-[var(--doc-ink)] [break-after:avoid]">{title}</h2>
+      <h2 className={`${css.heading} mb-3 border-b border-[var(--doc-line)] pb-1.5 text-base font-semibold text-[var(--doc-ink)] [break-after:avoid]`}>{title}</h2>
       {children}
     </section>
   );
@@ -74,9 +93,105 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
   const logo = imageUrl(seller.logoUrl);
   const signatures = documentSignatures(d);
   const answered = (d.fields ?? []).filter((f) => d.fieldValues?.[f.id] !== undefined);
-  const c = documentPalette(d.accentColor);
+  const style = d.style ?? defaultDocumentStyle(d.kind);
+  const editorial = style === "editorial";
+  const c = documentPalette(d.accentColor, style);
+  const opening = editorialOpening(d);
   const heading = documentHeading(d);
-  const colors = { "--doc-accent": c.accent, "--doc-on-accent": c.onAccent, "--doc-ink": c.ink, "--doc-tint": c.tint, "--doc-line": c.line } as CSSProperties;
+  const colors = { "--doc-accent": c.accent, "--doc-on-accent": c.onAccent, "--doc-ink": c.ink, "--doc-label": c.label, "--doc-tint": c.tint, "--doc-line": c.line, "--doc-figure": c.figure, "--doc-stone": c.stone, "--doc-stone-line": c.stoneLine, "--doc-soft": c.soft, "--doc-dark": c.dark, "--doc-on-dark": c.onDark, "--doc-muted": c.muted } as CSSProperties;
+  const paidLine = !d.paidAt && d.amountPaid > 0 && live ? (
+    <p className="mt-2 font-semibold text-[#b54708]">Part paid · {money(d.total - d.amountPaid)} due</p>
+  ) : d.paidAt ? (
+    <p className="mt-2 font-semibold text-[#067647]">Paid {DATE.format(new Date(d.paidAt))}{d.paymentMethod ? ` · ${PAYMENT_METHOD_LABEL[d.paymentMethod as PaymentMethod] ?? d.paymentMethod}` : ""}</p>
+  ) : null;
+
+  const long = opening.title.length;
+  const openingHeader = (
+    <>
+      <header className="mb-8 flex items-center justify-between gap-5" data-document-meta="">
+        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the business's own logo, at its stored address
+            <img src={logo} alt={`${seller.businessName || d.business} logo`} className="max-h-14 max-w-28 shrink-0 object-contain object-left sm:max-h-18 sm:max-w-44" data-document-logo="" />
+          ) : null}
+          <div className="min-w-0">
+            <p className={`${css.display} text-base leading-snug font-bold text-[var(--doc-ink)] [overflow-wrap:anywhere] sm:text-xl`}>{opening.business}</p>
+            {d.headerLocation ? <p className="mt-0.5 text-[13px] text-[var(--doc-muted)]" data-document-city="">{d.headerLocation}</p> : null}
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-xs font-semibold text-[var(--doc-muted)] uppercase">{opening.heading}</p>
+          <p className="mt-0.5 text-[var(--doc-ink)] sm:text-[15px]">{longDate(d.issueDate)}</p>
+          <p className="mt-0.5 text-xs text-[var(--doc-muted)]"><span className="whitespace-nowrap">{d.number}</span>{d.dueDate ? <span className="max-sm:block sm:before:mx-1.5 sm:before:content-['·']">{dueLabel(d.kind)} {day(d.dueDate)}</span> : null}</p>
+          {paidLine}
+        </div>
+      </header>
+      <div className="mb-7">
+        <h1 className={`${css.display} ${long > 90 ? "text-2xl" : long > 45 ? "text-[1.75rem] sm:text-3xl" : "text-[2rem] sm:text-[2.6rem]"} leading-[1.15] font-bold tracking-tight text-balance text-[var(--doc-ink)] [overflow-wrap:anywhere]`}>{opening.title}</h1>
+        {opening.subtitle.length ? (
+          <p className={`${css.display} mt-1 text-xl leading-snug text-[var(--doc-ink)] sm:text-2xl`} data-document-subtitle="">
+            {opening.subtitle.map((r, n) => <span key={n} className={r.accent ? "text-[var(--doc-figure)]" : undefined}>{r.text}</span>)}
+          </p>
+        ) : null}
+      </div>
+      {opening.meta.length ? <DocText text={[":::meta", ...opening.meta.map((r) => `${r.label}: ${r.value.replace(/\s*\n\s*/g, ", ")}`), ":::"].join("\n")} className="mb-9 text-[15px]" /> : null}
+    </>
+  );
+  const classicHeader = (
+      <header className="mb-8 flex flex-col justify-between gap-6 sm:flex-row print:flex-row">
+        <div className="min-w-0">
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the business's own logo, at its stored address
+            <img src={logo} alt={`${seller.businessName || d.business} logo`} className="mb-5 max-h-16 max-w-[200px] object-contain object-left" data-document-logo="" />
+          ) : (
+            <p className="mb-4 text-lg font-bold">{seller.businessName || seller.legalName || d.business}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="rounded-full bg-[var(--doc-accent)] px-3.5 py-1 text-[13px] font-semibold text-[var(--doc-on-accent)]">{heading}</h1>
+            {d.paidAt && live ? <span className="rounded-full bg-[#ecfdf3] px-3 py-1 text-[13px] font-semibold text-[#067647]">Paid</span> : null}
+          </div>
+          {d.title ? <p className="mt-3 text-2xl leading-tight font-bold tracking-tight text-balance">{d.title}</p> : null}
+          {opening.subtitle.length ? <p className="mt-1 text-base text-black/65" data-document-subtitle="">{opening.subtitle.map((r, n) => <span key={n} className={r.accent ? "text-[var(--doc-ink)]" : undefined}>{r.text}</span>)}</p> : null}
+        </div>
+        <div className="shrink-0 sm:text-right print:text-right" data-document-meta="">
+          <p className="text-xs text-black/55">{heading} no.</p>
+          <p className="mb-2 text-lg font-bold">{d.number}</p>
+          <dl className="inline-grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-[13px]">
+            <dt className="text-black/55">Issue date</dt>
+            <dd className="font-medium sm:text-right print:text-right">{day(d.issueDate)}</dd>
+            {d.dueDate ? (
+              <>
+                <dt className="text-black/55">{dueLabel(d.kind)}</dt>
+                <dd className="font-medium sm:text-right print:text-right">{day(d.dueDate)}</dd>
+              </>
+            ) : null}
+          </dl>
+          {paidLine}
+        </div>
+      </header>
+  );
+  const parties = (
+    <div className="grid gap-3 leading-relaxed sm:grid-cols-2 print:grid-cols-2">
+      <div className={`${CARD} bg-[var(--doc-tint)]`}>
+        <p className={`mb-1.5 ${LABEL}`}>From</p>
+        <p className="text-[15px] font-semibold">{seller.legalName || seller.businessName || d.business}</p>
+        {seller.legalName && seller.businessName && seller.businessName !== seller.legalName ? <p>{seller.businessName}</p> : null}
+        {seller.address ? <p className="whitespace-pre-line">{seller.address}</p> : null}
+        {gst && seller.gstin ? <p>GSTIN: {seller.gstin}</p> : null}
+        {seller.stateCode ? <p>State: {stateName(seller.stateCode)} ({seller.stateCode})</p> : null}
+      </div>
+      <div className={`${CARD} bg-[var(--doc-tint)]`}>
+        <p className={`mb-1.5 ${LABEL}`}>{d.kind === "invoice" ? "Billed to" : "For"}</p>
+        <p className="text-[15px] font-semibold">{d.client.companyName || d.client.name || "Client"}</p>
+        {d.client.companyName && d.client.name ? <p>{d.client.name}</p> : null}
+        {d.client.address ? <p className="whitespace-pre-line">{d.client.address}</p> : null}
+        {d.client.email ? <p className="[overflow-wrap:anywhere]">{d.client.email}</p> : null}
+        {d.client.phone ? <p>{d.client.phone}</p> : null}
+        {d.client.gstin ? <p>GSTIN: {d.client.gstin}</p> : d.client.pan ? <p>PAN: {d.client.pan}</p> : null}
+        {gst && d.placeOfSupply ? <p>Place of supply: {stateName(d.placeOfSupply)} ({d.placeOfSupply})</p> : null}
+      </div>
+    </div>
+  );
 
   const table = (
     <div className="overflow-x-auto print:overflow-visible">
@@ -124,64 +239,17 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
   );
 
   return (
-    <article className="mx-auto max-w-3xl bg-white text-sm text-[#1f2430] [print-color-adjust:exact]" style={colors} data-document="">
-      <div className="h-1.5 bg-[var(--doc-accent)]" />
-      <div className="p-5 sm:p-10 print:px-0 print:pt-6 print:pb-0">
+    <article className={`mx-auto max-w-3xl bg-white text-sm [print-color-adjust:exact] ${editorial ? `${css.editorial} ${display.variable} ${body.variable}` : "text-[#1f2430]"}`} style={colors} data-document="" data-document-style={style}>
+      {editorial ? null : <div className="h-1.5 bg-[var(--doc-accent)]" />}
+      <div className={`p-5 ${editorial ? "sm:p-14" : "sm:p-10"} print:px-0 print:pt-6 print:pb-0`}>
         {!live ? <p className="mb-6 rounded-lg bg-[#fef3f2] px-4 py-2.5 font-semibold text-[#b42318]">This {d.kind} was cancelled.</p> : null}
-        <header className="mb-8 flex flex-col justify-between gap-6 sm:flex-row print:flex-row">
-          <div className="min-w-0">
-            {logo ? (
-              // eslint-disable-next-line @next/next/no-img-element -- the business's own logo, at its stored address
-              <img src={logo} alt={`${seller.businessName || d.business} logo`} className="mb-5 max-h-16 max-w-[200px] object-contain object-left" data-document-logo="" />
-            ) : (
-              <p className="mb-4 text-lg font-bold">{seller.businessName || seller.legalName || d.business}</p>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="rounded-full bg-[var(--doc-accent)] px-3.5 py-1 text-[13px] font-semibold text-[var(--doc-on-accent)]">{heading}</h1>
-              {d.paidAt && live ? <span className="rounded-full bg-[#ecfdf3] px-3 py-1 text-[13px] font-semibold text-[#067647]">Paid</span> : null}
-            </div>
-            {d.title ? <p className="mt-3 text-2xl leading-tight font-bold tracking-tight text-balance">{d.title}</p> : null}
-          </div>
-          <div className="shrink-0 sm:text-right print:text-right" data-document-meta="">
-            <p className="text-xs text-black/55">{heading} no.</p>
-            <p className="mb-2 text-lg font-bold">{d.number}</p>
-            <dl className="inline-grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-[13px]">
-              <dt className="text-black/55">Issue date</dt>
-              <dd className="font-medium sm:text-right print:text-right">{day(d.issueDate)}</dd>
-              {d.dueDate ? (
-                <>
-                  <dt className="text-black/55">{dueLabel(d.kind)}</dt>
-                  <dd className="font-medium sm:text-right print:text-right">{day(d.dueDate)}</dd>
-                </>
-              ) : null}
-            </dl>
-            {!d.paidAt && d.amountPaid > 0 && live ? <p className="mt-2 font-semibold text-[#b54708]">Part paid · {money(d.total - d.amountPaid)} due</p> : null}
-            {d.paidAt ? <p className="mt-2 font-semibold text-[#067647]">Paid {DATE.format(new Date(d.paidAt))}{d.paymentMethod ? ` · ${PAYMENT_METHOD_LABEL[d.paymentMethod as PaymentMethod] ?? d.paymentMethod}` : ""}</p> : null}
-          </div>
-        </header>
+        {editorial ? openingHeader : classicHeader}
 
-        <div className="grid gap-3 leading-relaxed sm:grid-cols-2 print:grid-cols-2">
-          <div className={`${CARD} bg-[var(--doc-tint)]`}>
-            <p className={`mb-1.5 ${LABEL}`}>From</p>
-            <p className="text-[15px] font-semibold">{seller.legalName || seller.businessName || d.business}</p>
-            {seller.legalName && seller.businessName && seller.businessName !== seller.legalName ? <p>{seller.businessName}</p> : null}
-            {seller.address ? <p className="whitespace-pre-line">{seller.address}</p> : null}
-            {gst && seller.gstin ? <p>GSTIN: {seller.gstin}</p> : null}
-            {seller.stateCode ? <p>State: {stateName(seller.stateCode)} ({seller.stateCode})</p> : null}
-          </div>
-          <div className={`${CARD} bg-[var(--doc-tint)]`}>
-            <p className={`mb-1.5 ${LABEL}`}>{d.kind === "invoice" ? "Billed to" : "For"}</p>
-            <p className="text-[15px] font-semibold">{d.client.companyName || d.client.name || "Client"}</p>
-            {d.client.companyName && d.client.name ? <p>{d.client.name}</p> : null}
-            {d.client.address ? <p className="whitespace-pre-line">{d.client.address}</p> : null}
-            {d.client.email ? <p className="[overflow-wrap:anywhere]">{d.client.email}</p> : null}
-            {d.client.phone ? <p>{d.client.phone}</p> : null}
-            {d.client.gstin ? <p>GSTIN: {d.client.gstin}</p> : d.client.pan ? <p>PAN: {d.client.pan}</p> : null}
-            {gst && d.placeOfSupply ? <p>Place of supply: {stateName(d.placeOfSupply)} ({d.placeOfSupply})</p> : null}
-          </div>
-        </div>
+        {!editorial || opening.parties === "top" ? parties : null}
 
-        {d.body ? <DocText text={d.body} className="mt-9 text-[15px] leading-7" /> : null}
+        {d.body ? <DocText text={d.body} lead={editorial && d.kind === "proposal"} className={`text-[15px] leading-7${editorial && opening.parties !== "top" ? "" : " mt-9"}`} /> : null}
+
+        {editorial && opening.parties === "end" ? <div className="mt-10">{parties}</div> : null}
 
         {hasLines ? (
           <>
@@ -207,7 +275,7 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
                     <Row label="IGST">{money(d.igst)}</Row>
                   )
                 ) : null}
-                <Row label="Total" className="mt-1.5 bg-[var(--doc-tint)] !py-3 text-lg font-bold text-[var(--doc-ink)]">{money(d.total)}</Row>
+                <Row label="Total" className={`mt-1.5 ${editorial ? "bg-[var(--doc-soft)]" : "bg-[var(--doc-tint)]"} !py-3 text-lg font-bold text-[var(--doc-ink)]`}>{money(d.total)}</Row>
                 {!live ? null : d.paidAt ? (
                   <Row label="Paid" className="bg-[#ecfdf3] !py-2.5 font-semibold text-[#067647]">{money(d.amountPaid)}</Row>
                 ) : d.amountPaid > 0 ? (

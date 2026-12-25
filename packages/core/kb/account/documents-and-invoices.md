@@ -73,9 +73,42 @@ Proposal and agreement text, notes and terms can be plain text or formatted with
 
 Clients see the finished look, on the page and in the PDF. Text you wrote before reads as it did. The PDF leaves out emoji; for text in Hindi or another Indian script, use **Print** on the page instead of the PDF.
 
+### Add visual blocks
+
+Under a proposal's or agreement's text, the **Add** buttons put in a ready-made block to type over: **Details**, **Steps**, **Figures**, **Scope**, **Two cards**, **Grid** and **Callout**. A block starts with a line like `:::steps` and ends with `:::`:
+
+```
+:::steps
+### Meta ads
+India only
+### High-ticket programme {highlight}
+Target 8%+ of buyers upgrade
+:::
+```
+
+- Each card or row starts with `### Title`, with its text on the lines below. Use `- ` for bullets.
+- A big figure or a small line above the title goes first: `### 14 | working days to launch`.
+- `{highlight}` after a step's title makes that card dark. A line starting with `^ ` is a small note under it.
+- `:::scope start=6` carries on the numbers from an earlier scope block.
+
+**How visual blocks are written**, under the text, has the same reminders.
+
+### Use the client's name and other merge fields
+
+Fields such as `{{contact.name}}` and `{{location.name}}` work in the title, subtitle, text, notes, terms and lines. A draft keeps them as typed. They're filled when you send it. Save, then click **Preview** to see the document as your client will.
+
 ### How it looks
 
-Documents use your logo and the first colour of your **Brand Kit** (a dark slate when there is none). Set the colour there and every document follows.
+There are two styles. **Editorial** has your logo, name and city at the top, a large title and clean headings; proposals and contracts start with it. **Classic** uses your colour throughout; estimates and invoices start with it.
+
+Set these in **Settings → Look** for every document, or on one template or document under **Look**:
+
+- **Subtitle**: the line under the title, such as `for {{contact.name}}`. The client's name shows in your accent colour.
+- **Style**: Editorial or Classic.
+- **Accent colour**: such as `#D45B43`. Without one, the first colour of your **Brand Kit** is used.
+- **City**: shown under your name at the top.
+
+A change in Settings also changes how documents you already sent look, unless they have their own.
 
 ### Fields for the client
 
@@ -154,6 +187,7 @@ Each invoice is made on its date (from 9 am in the account's time zone) from the
 
 **Proposals & invoices → Settings** (Document settings):
 
+- **Look**: the **Subtitle**, **Style**, **Accent colour** and **City** of your documents (see "How it looks").
 - **Bank details**: **Account name**, **Account number**, **IFSC**, **Bank**, **Branch**, **UPI ID** and a **Note under the bank details**. Shown on documents with bank details turned on.
 - **Authorised signatory**: the name under your saved signature.
 - **Signature and stamp**: a **Signature** and a **Company stamp** image (PNG, JPG or WebP, up to 1 MB). They go on every contract and proposal sent from then on; ones already sent keep what they had.
@@ -184,11 +218,11 @@ Contacts who sign in to the account's member portal see **Invoices and documents
 ## Use it from AI apps (MCP)
 
 - `list_documents`, `get_document`: see documents with their lines, totals, status and links.
-- `create_document`, `update_document`: create or change drafts (lines, GST, schedule, fields, payment link, reminders).
+- `create_document`, `update_document`: create or change drafts (lines, GST, schedule, fields, payment link, reminders), their look (`style`, `accent_color`, `subtitle`, `header_location`) and text with visual blocks.
 - `send_document`: send by email or WhatsApp, or mark sent and get the link.
 - `convert_document`: make the next document (proposal to estimate to contract to invoice).
 - `record_document_payment`, `void_document`: record an offline payment or cancel a sent document.
-- `get_document_settings`, `update_document_settings`: bank details, numbering, default text and reminders.
+- `get_document_settings`, `update_document_settings`: bank details, numbering, default text, reminders and the look.
 - `list_document_templates`, `create_document_template`, `update_document_template`, `save_document_as_template`, `delete_document_template`: templates.
 - `list_recurring_invoices`, `create_recurring_invoice`, `update_recurring_invoice`, `delete_recurring_invoice`: recurring invoices.
 - `get_contact_billing`, `request_billing_details`: a contact's billing details and the form link.

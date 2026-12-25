@@ -121,10 +121,22 @@ export const billingSettings = pgTable(
     signatureImageUrl: text("signature_image_url"),
     stampImageUrl: text("stamp_image_url"),
     defaultSignerName: text("default_signer_name"),
+    /** How it looks (docs/DOCUMENTS.md "Styles"): 'editorial' or 'classic'; null: by kind, editorial for proposals and contracts. */
+    style: text("style"),
+    /** "#d45b43"; null: the Brand Kit's first colour. */
+    accentColor: text("accent_color"),
+    /** The line under the title; merge fields work, new proposals and contracts start with it. */
+    subtitle: text("subtitle").default("for {{contact.name}}"),
+    /** The city under the company name. */
+    headerLocation: text("header_location"),
     ...timestamps,
   },
   (t) => [
     foreignKey({ name: "billing_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check(
+      "billing_settings_look_check",
+      sql`(${t.style} is null or ${t.style} in ('editorial', 'classic')) and (${t.accentColor} is null or ${t.accentColor} ~ '^#[0-9a-f]{6}$') and length(${t.subtitle}) <= 200 and length(${t.headerLocation}) <= 100`,
+    ),
     check(
       "billing_settings_prefix_check",
       sql`${t.proposalPrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.estimatePrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.contractPrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.invoicePrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.nonGstPrefix} ~ '^[A-Za-z0-9/-]{0,10}$'`,
@@ -166,6 +178,14 @@ export const billingDocuments = pgTable(
     /** Set by the database from the series when left empty. */
     number: text("number").notNull().default(""),
     title: text("title"),
+    /** How it looks (docs/DOCUMENTS.md "Styles"): 'editorial' or 'classic'; null: Document settings'. */
+    style: text("style"),
+    /** "#d45b43"; null: Document settings'. */
+    accentColor: text("accent_color"),
+    /** The line under the title; merge fields work. */
+    subtitle: text("subtitle"),
+    /** The city under the company name; null: Document settings'. */
+    headerLocation: text("header_location"),
     status: text("status").notNull().default("draft"),
     contactId: uuid("contact_id"),
     companyId: uuid("company_id"),
@@ -244,6 +264,10 @@ export const billingDocuments = pgTable(
     index("billing_documents_deal_idx").on(t.dealId),
     index("billing_documents_source_idx").on(t.sourceDocumentId),
     index("billing_documents_recurring_idx").on(t.recurringId),
+    check(
+      "billing_documents_look_check",
+      sql`(${t.style} is null or ${t.style} in ('editorial', 'classic')) and (${t.accentColor} is null or ${t.accentColor} ~ '^#[0-9a-f]{6}$') and length(${t.subtitle}) <= 200 and length(${t.headerLocation}) <= 100`,
+    ),
     check("billing_documents_kind_check", sql`${t.kind} in ('proposal', 'estimate', 'contract', 'invoice')`),
     check(
       "billing_documents_status_check",
@@ -402,6 +426,14 @@ export const billingDocumentTemplates = pgTable(
     kind: text("kind").notNull(),
     name: text("name").notNull(),
     title: text("title"),
+    /** How it looks (docs/DOCUMENTS.md "Styles"): 'editorial' or 'classic'; null: Document settings'. */
+    style: text("style"),
+    /** "#d45b43"; null: Document settings'. */
+    accentColor: text("accent_color"),
+    /** The line under the title; merge fields work; null: Document settings'. */
+    subtitle: text("subtitle"),
+    /** The city under the company name; null: Document settings'. */
+    headerLocation: text("header_location"),
     gstMode: text("gst_mode").notNull().default("gst"),
     lines: jsonb("lines").$type<DocumentLine[]>().notNull().default([]),
     fields: jsonb("fields").$type<DocumentField[]>().notNull().default([]),
@@ -421,6 +453,10 @@ export const billingDocumentTemplates = pgTable(
   (t) => [
     foreignKey({ name: "billing_document_templates_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     uniqueIndex("billing_document_templates_name_key").on(t.subAccountId, sql`lower(${t.name})`),
+    check(
+      "billing_document_templates_look_check",
+      sql`(${t.style} is null or ${t.style} in ('editorial', 'classic')) and (${t.accentColor} is null or ${t.accentColor} ~ '^#[0-9a-f]{6}$') and length(${t.subtitle}) <= 200 and length(${t.headerLocation}) <= 100`,
+    ),
     check("billing_document_templates_kind_check", sql`${t.kind} in ('proposal', 'estimate', 'contract', 'invoice')`),
     check("billing_document_templates_gst_mode_check", sql`${t.gstMode} in ('gst', 'non_gst')`),
     check("billing_document_templates_name_check", sql`length(btrim(${t.name})) between 1 and 80`),

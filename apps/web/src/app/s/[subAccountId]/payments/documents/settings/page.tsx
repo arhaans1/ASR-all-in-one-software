@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Checkbox, Field, FileDropzone, PageHeader, SelectField, Textarea, Label } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { removeDocumentImageAction, saveBillingSettingsAction, uploadDocumentImageAction } from "../actions";
+import { LookFields } from "../look-fields";
 
 export const metadata = { title: "Document settings" };
 
@@ -61,6 +62,17 @@ export default async function DocumentSettingsPage({ params }: { params: Promise
         description="Your bank details, how documents are numbered, and the text new ones start with. Your GSTIN, legal name and address come from the business profile on Payments."
       />
       <ActionForm action={saveBillingSettingsAction.bind(null, subAccountId)} className="max-w-3xl space-y-6">
+        <Card data-look-settings="">
+          <CardHeader
+            title="Look"
+            description="How your proposals, estimates, contracts and invoices look, on the client's page and in the PDF. Editorial is a clean printed look with large headings; Classic uses your colour throughout. A template or a document can have its own."
+          />
+          <CardBody className="space-y-3">
+            <LookFields scope="settings" values={s} />
+            <p className="text-xs text-muted">New proposals and contracts start with the subtitle. Without an accent colour, your Brand Kit&apos;s first colour is used.</p>
+          </CardBody>
+        </Card>
+
         <Card>
           <CardHeader title="Bank details" description="Shown on documents that have “Show bank details” on, so clients can pay by bank transfer or UPI. You then record the payment." />
           <CardBody className="space-y-4">

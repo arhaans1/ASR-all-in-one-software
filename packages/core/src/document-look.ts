@@ -1,3 +1,4 @@
+import { hasDocumentBlock, subtitleRuns } from "./document-blocks";
 import type { PublicDocument } from "./documents";
 import { isHex, mix, nudgeForContrast, readableOn } from "./portal-colors";
 
@@ -15,28 +16,96 @@ export function documentHeading(d: Pick<PublicDocument, "kind" | "gstMode">) {
 /** What the date under the issue date means. */
 export const dueLabel = (kind: PublicDocument["kind"]) => (kind === "invoice" ? "Due date" : kind === "contract" ? "Start date" : "Valid until");
 
-/** Without a Brand Kit colour. */
+export const DOCUMENT_STYLES = ["editorial", "classic"] as const;
+export type DocumentStyle = (typeof DOCUMENT_STYLES)[number];
+/** A kind's style when neither the document nor Document settings choose one (app.document_json does the same). */
+export const defaultDocumentStyle = (kind: PublicDocument["kind"]): DocumentStyle => (kind === "proposal" || kind === "contract" ? "editorial" : "classic");
+
+/** Without a colour of the document's, the settings' or the Brand Kit's. */
 export const DOCUMENT_ACCENT = "#334155";
+export const EDITORIAL_ACCENT = "#d45b43";
 
 export type DocumentPalette = {
-  /** The bar at the top and small marks. */
+  style: DocumentStyle;
+  /** Bars and small marks. */
   accent: string;
   /** Text on the accent. */
   onAccent: string;
-  /** The accent dark enough to read as text on white (4.5:1) and on the tint. */
+  /** Headings and marks: classic, the accent dark enough to read on white and the tint (4.5:1); editorial, near black. */
   ink: string;
+  /** Small uppercase labels. */
+  label: string;
   /** Card and table header backgrounds. */
   tint: string;
-  /** Borders and rules in the accent's shade. */
+  /** Borders and rules. */
   line: string;
+  // The visual blocks, the same in both styles.
+  /** Big figures and numbers in the accent (3:1 on white, stone and soft: large text). */
+  figure: string;
+  stone: string;
+  stoneLine: string;
+  /** The accent, very light: figures' cards and callouts. */
+  soft: string;
+  /** The highlighted step, and the accent on it. */
+  dark: string;
+  onDark: string;
+  muted: string;
 };
 
-/** A document's colours from the account's Brand Kit colour, readable whatever colour that is. */
-export function documentPalette(color: string | null | undefined): DocumentPalette {
+const STONE = "#f4f2ee";
+const STONE_LINE = "#e2dfd9";
+const DARK = "#141414";
+
+/** A document's colours, readable whatever its accent is. */
+export function documentPalette(color: string | null | undefined, style: DocumentStyle = "classic"): DocumentPalette {
   const c = (color ?? "").toLowerCase();
-  const accent = isHex(c) ? c : DOCUMENT_ACCENT;
-  const tint = mix(accent, "#ffffff", 0.94);
-  return { accent, onAccent: readableOn(accent), ink: nudgeForContrast(accent, tint), tint, line: mix(accent, "#ffffff", 0.78) };
+  const editorial = style === "editorial";
+  const accent = isHex(c) ? c : editorial ? EDITORIAL_ACCENT : DOCUMENT_ACCENT;
+  const tint = editorial ? STONE : mix(accent, "#ffffff", 0.94);
+  const soft = mix(accent, "#ffffff", 0.88);
+  return {
+    style,
+    accent,
+    onAccent: readableOn(accent),
+    ink: editorial ? DARK : nudgeForContrast(accent, tint),
+    label: editorial ? "#66625c" : nudgeForContrast(accent, tint),
+    tint,
+    line: editorial ? STONE_LINE : mix(accent, "#ffffff", 0.78),
+    figure: nudgeForContrast(nudgeForContrast(accent, soft, 3), STONE, 3),
+    stone: STONE,
+    stoneLine: STONE_LINE,
+    soft,
+    dark: DARK,
+    onDark: nudgeForContrast(accent, DARK),
+    muted: "#66625c",
+  };
+}
+
+const LONG_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+/** "10 December 2026". */
+export const longDate = (d: string | null | undefined) => (d ? LONG_DATE.format(new Date(`${d}T12:00:00+05:30`)) : "");
+
+/** How the editorial style opens a document, worked out once for the web page and the PDF. */
+export function editorialOpening(d: Pick<PublicDocument, "kind" | "gstMode" | "title" | "subtitle" | "client" | "seller" | "business" | "number" | "dueDate" | "body"> & { lines: unknown[] }) {
+  const heading = documentHeading(d);
+  const business = d.seller.businessName || d.seller.legalName || d.business;
+  const client = d.client.name || d.client.companyName || "";
+  const subtitle = subtitleRuns(d.subtitle, [d.client.name, d.client.companyName]);
+  const pitch = d.kind === "proposal" || d.kind === "contract";
+  const title = d.title || heading;
+  // A proposal says who it's for right away, unless its text has its own details block.
+  const meta = pitch && !hasDocumentBlock(d.body, "meta") ? [["Prepared for", [d.client.name, d.client.companyName].filter(Boolean).join(", ")], ["Prepared by", business], ["Number", d.number], [dueLabel(d.kind), longDate(d.dueDate)]].filter(([, v]) => v).map(([label, value]) => ({ label: label!, value: value! })) : [];
+  return {
+    heading,
+    business,
+    client,
+    title,
+    subtitle,
+    meta,
+    /** The full From and For details: up front on an invoice or estimate, by the prices or the signatures otherwise. */
+    parties: !pitch ? ("top" as const) : d.lines.length || d.kind === "contract" ? ("end" as const) : null,
+    footer: `${business} · ${title}${subtitle.length ? ` ${subtitle.map((r) => r.text).join("")}` : ""}`,
+  };
 }
 
 export type SignatureBlock = {

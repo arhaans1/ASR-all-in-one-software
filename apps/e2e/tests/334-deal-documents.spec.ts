@@ -141,8 +141,8 @@ test("a proposal's Markdown, brand colour and signature boxes show on the client
   await db`insert into brand_kits (agency_id, sub_account_id, colors) values (${agencyId}, ${subAccountId}, ${["#0f766e"]})
     on conflict (sub_account_id) do update set colors = excluded.colors`;
   const body = "## Your goal\n\nMore **patient enquiries** from Pune.\nSecond line.\n\n> [!NOTE]\n> Ad spend is paid to Meta.\n\n### Plan\n\n1. Kick-off\n2. Launch\n\n- 12 creatives\n- Landing page\n\n| Phase | What happens | Weeks |\n| --- | --- | ---: |\n| Setup | Tracking and page | 1 |\n| Launch | First campaigns | 2 |\n\n---\n\n<script>window.hacked = 1</script>";
-  const [doc] = await db`insert into billing_documents (agency_id, sub_account_id, kind, contact_id, title, gst_mode, lines, body, terms, status, sent_at)
-    values (${agencyId}, ${subAccountId}, 'proposal', ${contactId}, 'Patient growth plan', 'non_gst', ${db.json([{ name: "Meta ads", description: "Strategy and creative", qty: 1, unitPrice: 4500000, rate: 0 }, { name: "Landing page", qty: 2, unitPrice: 750000, rate: 0 }])}, ${body}, '**50%** to start', 'sent', now()) returning id`;
+  const [doc] = await db`insert into billing_documents (agency_id, sub_account_id, kind, contact_id, title, style, gst_mode, lines, body, terms, status, sent_at)
+    values (${agencyId}, ${subAccountId}, 'proposal', ${contactId}, 'Patient growth plan', 'classic', 'non_gst', ${db.json([{ name: "Meta ads", description: "Strategy and creative", qty: 1, unitPrice: 4500000, rate: 0 }, { name: "Landing page", qty: 2, unitPrice: 750000, rate: 0 }])}, ${body}, '**50%** to start', 'sent', now()) returning id`;
   await page.goto(`/s/${subAccountId}/payments/documents/${doc!.id}`);
   const link = (await page.getByRole("link", { name: "Open the client's view" }).getAttribute("href"))!;
   const client = await browser.newPage();

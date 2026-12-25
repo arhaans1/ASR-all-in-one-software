@@ -1,6 +1,8 @@
 import "server-only";
 import {
   convertDocument,
+  DOCUMENT_BLOCK_GUIDE,
+  DOCUMENT_STYLES,
   createDocument,
   createPaymentRequest,
   createDocumentFromTemplate,
@@ -40,6 +42,21 @@ const fieldsArg = z
   .max(20)
   .optional()
   .describe("Proposals, estimates and contracts: up to 20 fields the client fills in when they accept or sign (text, long_text, date, number, checkbox, initials). Replaces them all; the answers show on the document (fieldValues, by field id).");
+/** How a document looks (docs/DOCUMENTS.md "Styles"); null goes back to the account's default. */
+const lookArgs = (unset: string) => ({
+  style: z.enum(DOCUMENT_STYLES).nullable().optional().describe(`The look, on the web page and in the PDF. editorial: a clean printed look (large bold title, headings with a short accent bar, warm stone panels); classic: the accent colour throughout. ${unset}`),
+  accent_color: z.string().max(7).nullable().optional().describe(`The accent colour as hex, e.g. #D45B43. ${unset}`),
+  header_location: z.string().max(100).nullable().optional().describe(`The city or place under the business name at the top, e.g. Mumbai. ${unset}`),
+});
+const subtitleArg = z.string().max(200).nullable().optional();
+const ownLook = {
+  ...lookArgs("null or left out on create: Document settings' (update_document_settings)."),
+  subtitle: subtitleArg.describe("The line right under the title, e.g. 'for {{contact.name}}'; the client's name in it shows in the accent colour (or what's between **…**). New proposals and contracts start with the account's; null or empty for none"),
+};
+type Look = { style?: (typeof DOCUMENT_STYLES)[number] | null; accent_color?: string | null; header_location?: string | null; subtitle?: string | null };
+const toLook = (i: Look) => ({ style: i.style, accentColor: i.accent_color, headerLocation: i.header_location, subtitle: i.subtitle });
+const BODY = `Proposal or agreement text. ${DOCUMENT_BLOCK_GUIDE}`;
+
 const lineArg = z.object({
   product_id: z.uuid().optional(),
   name: z.string().min(1).max(200),
@@ -100,7 +117,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_document",
-    "One document with its client, lines, GST, totals (paise), status, signature details, payment, and the documents it came from or was made into. The client's link is included once it's sent.",
+    "One document with its client, lines, GST, totals (paise), status, signature details, payment, and the documents it came from or was made into. style, accentColor and headerLocation are as shown; look has the ones set on this document itself (null follows Document settings). The client's link is included once it's sent.",
     { ...subArg, document_id: z.uuid() },
     async ({ sub_account_id, document_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -114,7 +131,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_document",
-    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given. With template_id (list_document_templates) the draft starts from that template instead: its kind, GST setting, lines, text, settings and due days, with merge fields filled for the contact; only contact_id, deal_id and title are used then (change the rest with update_document).",
+    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given. With template_id (list_document_templates) the draft starts from that template instead: its kind, GST setting, lines, text, settings and due days, with merge fields filled for the contact; only contact_id, deal_id, title, subtitle and the look are used then (change the rest with update_document). For a polished proposal, write body with the visual blocks it describes (:::meta, :::steps, :::stats, :::scope, :::cards, :::grid, :::callout) and set title, subtitle, style and accent_color. Merge fields stay as typed in a draft and are filled when it's sent.",
     {
       ...subArg,
       template_id: z.uuid().optional().describe("Start from this document template (kind is then taken from the template)"),
@@ -123,11 +140,12 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       deal_id: z.uuid().optional().describe("The deal (opportunity) it's for: shown in the deal's panel; its contact is used when contact_id is left out"),
       gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
       title: z.string().max(200).optional(),
+      ...ownLook,
       number: z.string().max(30).optional(),
       product_ids: z.array(z.uuid()).max(50).optional(),
       lines: z.array(lineArg).max(100).optional(),
       client: clientArg,
-      body: z.string().max(50000).optional().describe("Proposal or agreement text, in Markdown: headings (##), **bold**, lists, tables, > callouts, --- dividers; plain text works too. Notes and terms take the same"),
+      body: z.string().max(50000).optional().describe(BODY),
       notes: z.string().max(5000).optional(),
       terms: z.string().max(20000).optional(),
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Invoice due date, or 'valid until' for proposals and estimates"),
@@ -147,7 +165,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
       if (i.template_id) {
-        const id = await ctx.as((tx) => createDocumentFromTemplate(tx, a.scope, i.template_id!, { contactId: i.contact_id ?? null, dealId: i.deal_id ?? null, title: i.title ?? null }));
+        const id = await ctx.as((tx) => createDocumentFromTemplate(tx, a.scope, i.template_id!, { contactId: i.contact_id ?? null, dealId: i.deal_id ?? null, title: i.title ?? null, look: toLook(i) }));
         return { id, url: url(a.scope.subAccountId, id) };
       }
       const id = await ctx.as((tx) =>
@@ -157,6 +175,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           dealId: i.deal_id ?? null,
           gstMode: i.gst_mode,
           title: i.title,
+          ...toLook(i),
           number: i.number,
           productIds: i.product_ids,
           lines: i.lines ? toLines(i.lines) : undefined,
@@ -179,17 +198,18 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_document",
-    "Change a document that the client hasn't accepted, signed or paid: number (must stay unique), title, client, GST setting, place of supply, lines (replaces them all), text, dates.",
+    "Change a document that the client hasn't accepted, signed or paid: number (must stay unique), title, client, GST setting, place of supply, lines (replaces them all), text (the same Markdown and visual blocks as create_document's body), dates, and its look: style, accent_color, subtitle, header_location. Only the fields given change.",
     {
       ...subArg,
       document_id: z.uuid(),
       number: z.string().min(1).max(30).optional(),
       title: z.string().max(200).optional(),
+      ...ownLook,
       gst_mode: z.enum(["gst", "non_gst"]).optional(),
       place_of_supply: z.string().length(2).optional(),
       lines: z.array(lineArg).max(100).optional(),
       client: clientArg,
-      body: z.string().max(50000).optional(),
+      body: z.string().max(50000).optional().describe("The whole text again: Markdown and the visual blocks (:::steps … :::) explained at create_document's body"),
       notes: z.string().max(5000).optional(),
       terms: z.string().max(20000).optional(),
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -212,6 +232,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
         updateDocument(tx, a.scope.subAccountId, i.document_id, {
           number: i.number,
           title: i.title,
+          ...toLook(i),
           gstMode: i.gst_mode,
           placeOfSupply: i.place_of_supply,
           lines: i.lines ? toLines(i.lines) : undefined,
@@ -301,7 +322,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_document_settings",
-    "The account's document settings: bank details, number series (prefix and next number per type; GST and non-GST invoices separate), default terms and agreement text, and the saved signature, stamp and signatory for contracts.",
+    "The account's document settings: bank details, number series (prefix and next number per type; GST and non-GST invoices separate), default terms and agreement text, the saved signature, stamp and signatory for contracts, and how documents look (style, accentColor, subtitle, headerLocation; null: the default).",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -312,9 +333,11 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_document_settings",
-    "Change document settings (needs permission to change the account's settings). Only the fields given change. E.g. invoice_prefix 'INV-' and invoice_next 33 makes the next GST invoice INV-33.",
+    "Change document settings (needs permission to change the account's settings). Only the fields given change. E.g. invoice_prefix 'INV-' and invoice_next 33 makes the next GST invoice INV-33. style, accent_color, subtitle and header_location set how the account's documents look; a template or document can have its own.",
     {
       ...subArg,
+      ...lookArgs("null: the default (editorial for proposals and contracts, classic for estimates and invoices; the Brand Kit's first colour; no city)."),
+      subtitle: subtitleArg.describe("What new proposals and contracts say under their title (starts as 'for {{contact.name}}'); null or empty for none"),
       bank_account_name: z.string().max(200).optional(),
       bank_account_number: z.string().max(40).optional(),
       bank_ifsc: z.string().max(11).optional(),
@@ -361,9 +384,11 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
   const templateArgs = {
     name: z.string().min(1).max(80),
     title: z.string().max(200).nullable().optional().describe("Merge fields like {{contact.first_name}} are filled when a document is made from it"),
+    ...lookArgs("null or left out: Document settings'."),
+    subtitle: subtitleArg.describe("The line under the title, e.g. 'for {{contact.name}}'; null or left out: Document settings'"),
     gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
     lines: z.array(lineArg).max(100).default([]),
-    body: z.string().max(50000).nullable().optional().describe("Proposal or agreement text (Markdown or plain text; merge fields work)"),
+    body: z.string().max(50000).nullable().optional().describe(BODY),
     notes: z.string().max(5000).nullable().optional(),
     terms: z.string().max(20000).nullable().optional(),
     show_bank_details: z.boolean().default(true),
@@ -384,6 +409,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     kind,
     name: i.name,
     title: i.title ?? null,
+    ...toLook(i),
     gstMode: i.gst_mode,
     lines: toLines(i.lines),
     body: i.body ?? null,
@@ -399,7 +425,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_document_templates",
-    "The account's document templates (reusable proposals, estimates, contracts and invoices), with their lines (unitPrice in paise), text, settings and due days. Use one with create_document's template_id.",
+    "The account's document templates (reusable proposals, estimates, contracts and invoices), with their lines (unitPrice in paise), text, settings, due days and look (style, accentColor, subtitle, headerLocation; null follows Document settings). Use one with create_document's template_id.",
     { ...subArg, kind: z.enum(DOCUMENT_KINDS).optional() },
     async ({ sub_account_id, kind }) => {
       const a = await ctx.account(sub_account_id);
@@ -410,7 +436,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_document_template",
-    "Add a document template. Names are unique in the account (any case). Prices in rupees before GST.",
+    "Add a document template: a reusable proposal, estimate, contract or invoice, with its look and its text in Markdown and visual blocks. Names are unique in the account (any case). Prices in rupees before GST.",
     { ...subArg, kind: z.enum(DOCUMENT_KINDS), ...templateArgs },
     async ({ sub_account_id, kind, ...i }) => {
       const a = await ctx.account(sub_account_id);
@@ -421,8 +447,8 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_document_template",
-    "Replace a document template's name, lines, text and settings (its kind stays). Send every field you want to keep.",
-    { ...subArg, template_id: z.uuid(), ...templateArgs },
+    "Replace a document template's name, lines, text, look and settings (its kind stays). Send every field you want to keep; body takes the same Markdown and visual blocks as create_document_template's.",
+    { ...subArg, template_id: z.uuid(), ...templateArgs, body: z.string().max(50000).nullable().optional().describe("Proposal or agreement text: Markdown and the visual blocks (:::steps … :::) explained at create_document_template's body") },
     async ({ sub_account_id, template_id, ...i }) => {
       const a = await ctx.account(sub_account_id);
       await ctx.as(async (tx) => {

@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button, Card, CardBody, CardHeader, Checkbox, Field, Input, Label, Select, SelectField, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
+import { LookFields, type LookValues } from "../look-fields";
 import { DocumentText } from "./document-text";
 
 type Product = { id: string; name: string; description: string | null; hsnSac: string | null; rate: number; unitPrice: number; billing: string };
@@ -16,6 +17,9 @@ export type EditableDocument = {
   kind: DocumentKind;
   number: string;
   title: string | null;
+  subtitle: string | null;
+  /** Set on this document itself; null follows Document settings. */
+  look: LookValues;
   issueDate: string;
   dueDate: string | null;
   gstMode: string;
@@ -164,6 +168,14 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
       </Card>
 
       <Card>
+        <CardHeader title="Look" description="For this document only. Left empty, it follows Document settings." />
+        <CardBody>
+          <input type="hidden" name="lookShown" value="1" />
+          <LookFields scope="document" values={{ ...doc.look, subtitle: doc.subtitle }} />
+        </CardBody>
+      </Card>
+
+      <Card>
         <CardHeader title="Client" description="Filled from the contact and their company. Changes here apply to this document only." />
         <CardBody className="grid gap-4 sm:grid-cols-2">
           <Field label="Contact name" name="clientName" maxLength={200} defaultValue={doc.client.name ?? ""} />
@@ -189,7 +201,7 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
 
       {textKinds ? (
         <Card>
-          <CardHeader title={doc.kind === "contract" ? "Agreement" : "Proposal"} description="Write plainly, or format it: ## heading, **bold**, - list, > highlight, --- divider, and Markdown tables. Notes and terms take the same." />
+          <CardHeader title={doc.kind === "contract" ? "Agreement" : "Proposal"} description="Write plainly, or format it: ## heading, **bold**, - list, > highlight, --- divider, and Markdown tables. Add visual blocks with the buttons below. Notes and terms take the same." />
           <CardBody>
             {ai ? (
               <DocumentText subAccountId={ai.subAccountId} documentId={ai.documentId} kind={doc.kind === "contract" ? "contract" : "proposal"} initial={doc.body ?? ""} />

@@ -4,9 +4,10 @@ import sharp from "sharp";
 import { ATTACHMENT_MAX_BYTES, newAttachmentPath, safeFileName, serverStorageConfigured, uploadAttachmentAsServer } from "./attachments";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { renderPdf } from "./doc-export";
-import { documentHeading, documentPalette, documentSignatures, dueLabel, imageUrl } from "./document-look";
+import { hasLead } from "./document-blocks";
+import { defaultDocumentStyle, documentHeading, documentPalette, documentSignatures, dueLabel, editorialOpening, imageUrl, longDate } from "./document-look";
 import { KIND_LABEL, PAYMENT_METHOD_LABEL, type PaymentMethod } from "./document-math";
-import { cleanPdfText, documentTextPdf, keepHeadings, pdfText } from "./document-text";
+import { brandFontsCover, cleanPdfText, documentTextPdf, keepHeadings, pdfBold, pdfSectionHeading, PdfPanels, pdfText, type PdfTheme } from "./document-text";
 import type { PublicDocument } from "./documents";
 import { signaturePath, SIGNATURE_HEIGHT, SIGNATURE_WIDTH } from "./form-signature";
 import { amountInWords, stateName } from "./gst";
@@ -22,16 +23,16 @@ type Content = Record<string, unknown>;
 type Img = { data: string; width: number; height: number };
 type Download = (url: string) => Promise<{ data: Buffer }>;
 
-const MUTED = "#6b7280";
+const GREY = "#6b7280";
 const GREEN = "#067647";
-const LINE = "#d9dce1";
+const COOL_LINE = "#d9dce1";
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const day = (d: string | null) => (d ? DATE.format(new Date(`${d}T12:00:00+05:30`)) : "");
 const RED = "#b42318";
 const AMBER = "#b54708";
-/** A4 without the side margins. */
-const WIDTH = 515;
-const rules = { hLineWidth: () => 0.5, vLineWidth: () => 0, hLineColor: () => LINE, paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 5, paddingBottom: () => 5 };
+/** A4 without the side margins: classic, and the editorial style's wider ones. */
+const WIDTHS = { classic: 515, editorial: 483 };
+const rules = (line: string) => ({ hLineWidth: () => 0.5, vLineWidth: () => 0, hLineColor: () => line, paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 5, paddingBottom: () => 5 });
 /** A one-cell coloured badge. */
 const badge = (text: string, fill: string, color: string, extra: Content = {}): Content => ({
   table: { body: [[{ text, bold: true, fontSize: 9, color, fillColor: fill }]] },
@@ -76,13 +77,20 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
   const money = (n: number) => formatMoney(n, d.currency);
   const gst = d.gstMode === "gst";
   const seller = d.seller;
-  const c = documentPalette(d.accentColor);
+  const style = d.style ?? defaultDocumentStyle(d.kind);
+  const editorial = style === "editorial";
+  const WIDTH = WIDTHS[style];
+  const c: PdfTheme = { ...documentPalette(d.accentColor, style), fonts: editorial && brandFontsCover({ ...d, id: "", seller: { ...seller, logoUrl: null, signatureUrl: null, stampUrl: null } }) };
+  const defaultStyle = c.fonts ? { font: "Fira", fontSize: 10, lineHeight: 1.12, color: "#1a1a1a" } : { font: "Roboto", fontSize: 10, lineHeight: 1.2, color: editorial ? "#1a1a1a" : "#1f2430" };
+  const MUTED = editorial ? c.muted : GREY;
+  const opening = editorialOpening(d);
+  const business = opening.business;
   const right = (text: string, extra: Content = {}): Content => ({ text, alignment: "right", ...extra });
-  const label = (text: string, extra: Content = {}): Content => ({ text: text.toUpperCase(), fontSize: 8, bold: true, color: c.ink, characterSpacing: 0.5, margin: [0, 0, 0, 4], ...extra });
+  const label = (text: string, extra: Content = {}): Content => ({ text: text.toUpperCase(), fontSize: 8, bold: true, color: c.label, ...(editorial ? {} : { characterSpacing: 0.5 }), margin: [0, 0, 0, 4], ...extra });
   /** A section's heading with its rule, and what's in it. */
   const section = (title: string, inner: Content[], extra: Content = {}): Content => ({
-    margin: [0, 16, 0, 0],
-    stack: [{ text: title, fontSize: 12, bold: true, color: c.ink, margin: [0, 0, 0, 3], ...(extra.unbreakable ? {} : { headlineLevel: 1 }) }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: WIDTH, y2: 0, lineWidth: 0.75, lineColor: c.line }], margin: [0, 0, 0, 7] }, ...inner],
+    margin: [0, editorial ? 22 : 16, 0, 0],
+    stack: editorial ? [{ ...pdfSectionHeading(c, title, true), ...(extra.unbreakable ? {} : { headlineLevel: 1 }) }, ...inner] : [{ text: title, fontSize: 12, bold: true, color: c.ink, margin: [0, 0, 0, 3], ...(extra.unbreakable ? {} : { headlineLevel: 1 }) }, { canvas: [{ type: "line", x1: 0, y1: 0, x2: WIDTH, y2: 0, lineWidth: 0.75, lineColor: c.line }], margin: [0, 0, 0, 7] }, ...inner],
     ...extra,
   });
   /** Boxes side by side, the same height, kept on one page. */
@@ -90,24 +98,56 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
     const none = [false, false, false, false];
     return {
       margin,
-      table: { widths: cells.flatMap((_, n) => (n ? [6, "*"] : ["*"])), dontBreakRows: true, body: [cells.flatMap((stack, n) => [...(n ? [{ text: "", border: none }] : []), stack.length ? { stack, fillColor: fill, border: [true, true, true, true] } : { text: "", border: none }])] },
+      table: { widths: cells.flatMap((_, n) => (n ? [editorial ? 17 : 6, "*"] : ["*"])), dontBreakRows: true, body: [cells.flatMap((stack, n) => [...(n ? [{ text: "", border: none }] : []), stack.length ? { stack, fillColor: fill, border: [true, true, true, true] } : { text: "", border: none }])] },
       layout: { hLineWidth: () => 0.75, vLineWidth: () => 0.75, hLineColor: () => c.line, vLineColor: () => c.line, paddingLeft: (i: number) => (i % 2 ? 0 : 12), paddingRight: (i: number) => (i % 2 ? 0 : 12), paddingTop: () => 10, paddingBottom: () => 10 },
     };
   };
+  const build = (panels: PdfPanels): Content[] => {
   const content: Content[] = [];
 
   if (d.status === "void") content.push(badge(`This ${d.kind} was cancelled.`, "#fef3f2", RED, { margin: [0, 0, 0, 12] }));
 
   // ── Logo, kind, number and dates ──
   const logo = at(seller.logoUrl);
-  const business = seller.businessName || seller.legalName || d.business;
   const meta: [string, string][] = [["Issue date", day(d.issueDate)], ...(d.dueDate ? ([[dueLabel(d.kind), day(d.dueDate)]] as [string, string][]) : [])];
   const state: Content[] = [];
   if (d.status === "draft") state.push(badge("Draft", "#f3f4f6", MUTED));
   else if (d.paidAt && d.status !== "void") state.push(badge("PAID", "#ecfdf3", GREEN));
   else if (d.amountPaid > 0 && d.status !== "void") state.push(badge("Part paid", "#fffaeb", AMBER));
   const method = d.paymentMethod ? ` · ${PAYMENT_METHOD_LABEL[d.paymentMethod as PaymentMethod] ?? d.paymentMethod}` : "";
-  content.push({
+  const paid: Content[] = [
+    ...(d.paidAt ? [right(`Paid ${DATE.format(new Date(d.paidAt))}${method}`, { color: GREEN, bold: true, fontSize: 9.5 })] : []),
+    ...(!d.paidAt && d.amountPaid > 0 && d.status !== "void" ? [right(`${money(d.total - d.amountPaid)} due`, { color: AMBER, bold: true, fontSize: 9.5 })] : []),
+  ];
+  if (editorial) {
+    const long = opening.title.length;
+    const size = long > 90 ? 18 : long > 45 ? 22 : 29;
+    content.push(
+      {
+        columns: [
+          ...(logo ? [{ width: "auto", ...picture(logo, [130, 54]) }] : []),
+          { width: "*", margin: [0, logo ? 10 : 0, 0, 0], stack: [{ text: opening.business, ...pdfBold(c, 14), color: c.ink }, ...(d.headerLocation ? [{ text: d.headerLocation, fontSize: 9, color: c.muted, margin: [0, 3, 0, 0] }] : [])] },
+          {
+            width: "auto",
+            margin: [0, logo ? 11 : 1, 0, 0],
+            stack: [
+              right(opening.heading.toUpperCase(), { fontSize: 8, bold: true, color: c.muted, margin: [0, 0, 0, 3] }),
+              right(longDate(d.issueDate), { fontSize: 10, color: c.ink, noWrap: true }),
+              right([d.number, ...(d.dueDate ? [`${dueLabel(d.kind)} ${day(d.dueDate)}`] : [])].join("  ·  "), { fontSize: 8, color: c.muted, noWrap: true, margin: [0, 3, 0, 0] }),
+              ...paid.map((x) => ({ ...x, margin: [0, 3, 0, 0] })),
+            ],
+          },
+        ],
+        columnGap: 16,
+        margin: [0, 0, 0, state.length ? 12 : 26],
+      },
+      ...(state.length ? [{ columns: state.map((x) => ({ width: "auto", ...x })), columnGap: 6, margin: [0, 0, 0, 14] }] : []),
+      { text: opening.title, ...pdfBold(c, size, 1.15), color: c.ink },
+      ...(opening.subtitle.length ? [{ text: opening.subtitle.map((r) => ({ text: r.text, color: r.accent ? c.figure : c.ink })), ...(c.fonts ? { font: "Poppins", lineHeight: 0.85 } : {}), fontSize: size > 20 ? 16.5 : 14, margin: [0, 5, 0, 0] }] : []),
+      { text: "", margin: [0, 0, 0, 9] },
+      ...(opening.meta.length ? documentTextPdf(["::" + ":meta", ...opening.meta.map((r) => `${r.label}: ${r.value.replace(/\s*\n\s*/g, ", ")}`), "::" + ":"].join("\n"), c, WIDTH, { panels }) : []),
+    );
+  } else content.push({
     columns: [
       {
         width: "*",
@@ -115,6 +155,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
           logo ? picture(logo, [180, 54], [0, 0, 0, 14]) : { text: business, fontSize: 14, bold: true, margin: [0, 0, 0, 12] },
           { columns: [{ width: "auto", ...badge(documentHeading(d), c.accent, c.onAccent) }, ...state.map((x) => ({ width: "auto", ...x }))], columnGap: 6 },
           ...(d.title ? [{ text: d.title, fontSize: 17, bold: true, lineHeight: 1.15, margin: [0, 9, 0, 0] }] : []),
+          ...(opening.subtitle.length ? [{ text: opening.subtitle.map((r) => ({ text: r.text, color: r.accent ? c.ink : MUTED })), fontSize: 12, margin: [0, 2, 0, 0] }] : []),
         ],
       },
       {
@@ -123,8 +164,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
           right(`${documentHeading(d)} no.`, { color: MUTED, fontSize: 8.5 }),
           right(d.number, { bold: true, fontSize: 13, margin: [0, 0, 0, 6] }),
           ...meta.map(([k, v]) => right("", { text: [{ text: `${k}  `, color: MUTED }, { text: v, bold: true }], fontSize: 9.5, margin: [0, 0, 0, 2] })),
-          ...(d.paidAt ? [right(`Paid ${DATE.format(new Date(d.paidAt))}${method}`, { color: GREEN, bold: true, fontSize: 9.5 })] : []),
-          ...(!d.paidAt && d.amountPaid > 0 && d.status !== "void" ? [right(`${money(d.total - d.amountPaid)} due`, { color: AMBER, bold: true, fontSize: 9.5 })] : []),
+          ...paid,
         ],
       },
     ],
@@ -136,7 +176,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
   const small = (k: string, v: string): Content => ({ text: [{ text: `${k}: `, color: MUTED }, v], fontSize: 9.5 });
   const present = (list: (Content | string | null | undefined | false)[]) => list.filter(Boolean).map((x) => (typeof x === "string" ? { text: x, fontSize: 9.5 } : x)) as Content[];
   const to = d.client;
-  content.push(
+  const parties = (margin: number[]) =>
     cards(
       [
         present([
@@ -159,11 +199,15 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
         ]),
       ],
       c.tint,
-      [0, 0, 0, 0],
-    ),
-  );
+      margin,
+    );
+  if (!editorial || opening.parties === "top") content.push(parties([0, 0, 0, 0]));
 
-  if (d.body) content.push({ stack: documentTextPdf(d.body, c, WIDTH), fontSize: 10.5, lineHeight: 1.35, margin: [0, 20, 0, 0] });
+  if (d.body) {
+    const base = editorial ? { fontSize: 10.3, lineHeight: c.fonts ? 1.26 : 1.3 } : { fontSize: 10.5, lineHeight: 1.35 };
+    content.push({ stack: documentTextPdf(d.body, c, WIDTH, { panels, base, lead: editorial && d.kind === "proposal" && hasLead(d.body) }), ...base, margin: [0, editorial ? (opening.parties === "top" ? 18 : opening.meta.length ? 6 : 0) : 20, 0, 0] });
+  }
+  if (editorial && opening.parties === "end") content.push(parties([0, 20, 0, 0]));
 
   // ── Lines and totals ──
   const hasLines = d.lines.length > 0;
@@ -195,7 +239,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
           ]),
         ],
       },
-      layout: rules,
+      layout: rules(editorial ? c.line : COOL_LINE),
       fontSize: 9.5,
     };
     content.push(d.kind === "invoice" ? { ...table, margin: [0, 20, 0, 0] } : section("Investment", [table]));
@@ -205,7 +249,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
     const totals: Content[][] = [
       row(gst ? "Taxable value" : "Subtotal", money(d.subtotal), quiet),
       ...(gst ? (d.igst === 0 ? [row("CGST", money(d.cgst), quiet), row("SGST", money(d.sgst), quiet)] : [row("IGST", money(d.igst), quiet)]) : []),
-      row("Total", money(d.total), { bold: true, fontSize: 12.5, color: c.ink }, c.tint),
+      row("Total", money(d.total), { bold: true, fontSize: 12.5, color: c.ink }, editorial ? c.soft : c.tint),
       ...(d.status === "void"
         ? []
         : d.paidAt
@@ -243,7 +287,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
               ...d.schedule.map((p, n) => [{ text: `${p.label || `Part ${n + 1}`} (${p.percent}%)` }, { text: day(p.dueDate) }, right(money(p.amount)), right(p.left === 0 ? "Paid" : p.left < p.amount ? `${money(p.left)} left` : "Due", { color: p.left === 0 ? GREEN : undefined })]),
             ],
           },
-          layout: rules,
+          layout: rules(editorial ? c.line : COOL_LINE),
           fontSize: 9.5,
         },
       ]),
@@ -259,7 +303,10 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
     content.push(cards([[label("Pay by bank transfer or UPI", { margin: [0, 0, 0, 7] }), ...rows, ...(b.note ? [{ text: b.note, color: MUTED, fontSize: 9.5 }] : [])]], undefined, [0, 20, 0, 0]));
   }
 
-  for (const [name, text] of [["Notes", d.notes], ["Terms", d.terms]] as const) if (text?.trim()) content.push(section(name, [{ stack: documentTextPdf(text, c, WIDTH), fontSize: 9.5, lineHeight: 1.3 }]));
+  for (const [name, text] of [["Notes", d.notes], ["Terms", d.terms]] as const) {
+    const base = { fontSize: 9.5, lineHeight: c.fonts ? 1.22 : 1.3 };
+    if (text?.trim()) content.push(section(name, [{ stack: documentTextPdf(text, c, WIDTH, { panels, base }), ...base }]));
+  }
 
   const answered = (d.fields ?? []).filter((f) => d.fieldValues?.[f.id] !== undefined);
   if (answered.length) {
@@ -281,7 +328,7 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
       return [
         label(b.label, { margin: [0, 0, 0, 6] }),
         marks.length ? { columns: marks.map((m) => ({ width: "auto", ...m })), columnGap: 10 } : { text: "", margin: [0, 0, 0, 52] },
-        { canvas: [{ type: "line", x1: 0, y1: 0, x2: 228, y2: 0, lineWidth: 0.75, lineColor: "#9ca3af", ...(marks.length ? {} : { dash: { length: 3 } }) }], margin: [0, 2, 0, 5] },
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: editorial ? 208 : 228, y2: 0, lineWidth: 0.75, lineColor: "#9ca3af", ...(marks.length ? {} : { dash: { length: 3 } }) }], margin: [0, 2, 0, 5] },
         ...(b.name ? [{ text: b.name, bold: true }] : b.waiting ? [{ text: b.waiting, color: MUTED }] : []),
         ...(b.role && b.role !== b.name ? [{ text: b.role, color: MUTED, fontSize: 9.5 }] : []),
         ...(b.at ? [{ text: `Date: ${DATE.format(new Date(b.at))}`, color: MUTED, fontSize: 9.5 }] : []),
@@ -294,24 +341,38 @@ export async function renderDocumentPdf(d: PublicDocument, deps: { download?: Do
   if (d.status === "declined") content.push({ text: `Declined${d.declineReason ? `: ${d.declineReason}` : ""}`, color: RED, bold: true, margin: [0, 20, 0, 0] });
   if (d.kind === "invoice" && gst) content.push({ text: "This is a computer-generated invoice and needs no signature. Tax payable on reverse charge: No.", color: MUTED, fontSize: 8.5, margin: [0, 18, 0, 0] });
 
+  return content;
+  };
+
   return renderPdf({
     info: { title: `${documentHeading(d)} ${d.number}`, author: d.business },
     pageSize: "A4",
-    pageMargins: [40, 44, 40, 48],
-    defaultStyle: { font: "Roboto", fontSize: 10, lineHeight: 1.2, color: "#1f2430" },
-    // The brand's bar along the top edge of the first page.
-    background: (page: number, size: { width: number }) => (page === 1 ? { canvas: [{ type: "rect", x: 0, y: 0, w: size.width, h: 7, color: c.accent }] } : null),
-    content: cleanPdfText(content),
-    pageBreakBefore: keepHeadings,
-    footer: (page: number, pages: number) => ({
-      margin: [40, 16, 40, 0],
-      columns: [
-        { text: pdfText(`${business} · ${d.number}`) },
-        { text: `Page ${page} of ${pages}`, alignment: "right", width: "auto" },
-      ],
-      color: MUTED,
-      fontSize: 8,
-    }),
+    pageMargins: editorial ? [56, 52, 56, 64] : [40, 44, 40, 48],
+    defaultStyle,
+    // Classic: the brand's bar along the top edge of the first page.
+    background: (page: number, size: { width: number }) => (page === 1 && !editorial ? { canvas: [{ type: "rect", x: 0, y: 0, w: size.width, h: 7, color: c.accent }] } : null),
+    content: cleanPdfText(await PdfPanels.build(build, defaultStyle)),
+    pageBreakBefore: (node: Parameters<typeof keepHeadings>[0]) => keepHeadings(node, editorial ? 64 : 48),
+    footer: (page: number, pages: number) =>
+      editorial
+        ? {
+            margin: [56, 24, 56, 0],
+            stack: [
+              { canvas: [{ type: "line", x1: 0, y1: 0, x2: WIDTH, y2: 0, lineWidth: 0.6, lineColor: c.line }], margin: [0, 0, 0, 5] },
+              { columns: [{ text: pdfText(opening.footer), noWrap: true, maxHeight: 12 }, { text: `Page ${page}`, alignment: "right", width: 50 }], columnGap: 12 },
+            ],
+            color: c.muted,
+            fontSize: 8,
+          }
+        : {
+            margin: [40, 16, 40, 0],
+            columns: [
+              { text: pdfText(`${business} · ${d.number}`) },
+              { text: `Page ${page} of ${pages}`, alignment: "right", width: "auto" },
+            ],
+            color: MUTED,
+            fontSize: 8,
+          },
   });
 }
 

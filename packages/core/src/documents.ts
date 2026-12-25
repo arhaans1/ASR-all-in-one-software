@@ -6,6 +6,8 @@ import { contactBilling } from "./billing-details";
 import { clientOriginsForRun, clientPublicOrigin } from "./client-origin";
 import { contactDisplayName } from "./contacts";
 import { decryptSecret } from "./ai";
+import { defaultDocumentStyle, DOCUMENT_STYLES, type DocumentStyle } from "./document-look";
+import { filledDocument } from "./document-merge";
 import { deliverDocumentMessage, type DocumentMailDeps } from "./document-pdf";
 import { deliverMessage, openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import {
@@ -90,7 +92,33 @@ const next = z.coerce.number().int().min(1, "Start from 1 or more").max(99_999_9
 
 const savedImage = optional(1000).refine((v) => !v || /^https:\/\//i.test(v), "The image must be an https:// address");
 
+/** What new proposals and contracts say under their title. */
+export const DEFAULT_SUBTITLE = "for {{contact.name}}";
+
+/** How a document looks (docs/DOCUMENTS.md "Styles"). Blank: the account's default, or the Brand Kit's colour there. */
+export const documentLookInput = {
+  style: z
+    .enum(["", ...DOCUMENT_STYLES], "Pick a style: editorial or classic")
+    .nullish()
+    .transform((v): DocumentStyle | null => v || null),
+  accentColor: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? `#${v.toLowerCase().replace(/^#/, "").replace(/^([0-9a-f])([0-9a-f])([0-9a-f])$/, "$1$1$2$2$3$3")}` : null))
+    .refine((v) => !v || /^#[0-9a-f]{6}$/.test(v), "A colour looks like #D45B43"),
+  subtitle: optional(200),
+  headerLocation: optional(100),
+};
+
 export const billingSettingsInput = z.object({
+  ...documentLookInput,
+  subtitle: z
+    .string()
+    .trim()
+    .max(200)
+    .nullish()
+    .transform((v) => (v === undefined ? DEFAULT_SUBTITLE : v || null)),
   bankAccountName: optional(200),
   bankAccountNumber: optional(40).refine((v) => !v || /^[0-9A-Za-z ]{4,40}$/.test(v), "Enter the account number"),
   bankIfsc: optional(11)
@@ -158,7 +186,7 @@ export async function getBillingSettings(tx: UserTx, subAccountId: string): Prom
   const [row] = await tx.select().from(billingSettings).where(eq(billingSettings.subAccountId, subAccountId));
   if (!row) return { ...billingSettingsInput.parse({}), saved: false };
   const { subAccountId: _s, agencyId: _a, createdAt: _c, updatedAt: _u, ...rest } = row;
-  return { ...rest, saved: true };
+  return { ...rest, style: rest.style as DocumentStyle | null, saved: true };
 }
 
 export async function saveBillingSettings(tx: UserTx, scope: Omit<Scope, "userId">, input: z.input<typeof billingSettingsInput>) {
@@ -293,6 +321,11 @@ export const documentFieldsInput = z
 
 export const documentInput = z.object({
   title: optional(200),
+  /** The line under the title ("for {{contact.name}}"), and how this document looks when it differs from the account's. */
+  subtitle: documentLookInput.subtitle.optional(),
+  style: documentLookInput.style.optional(),
+  accentColor: documentLookInput.accentColor.optional(),
+  headerLocation: documentLookInput.headerLocation.optional(),
   number: z.string().trim().max(30).optional(),
   client: clientInput.optional(),
   gstMode: z.enum(["gst", "non_gst"]).optional(),
@@ -387,10 +420,20 @@ export async function getDocument(tx: UserTx, subAccountId: string, id: string) 
           .orderBy(asc(billingDocumentReminders.sentAt))
       : [];
   const amountPaid = doc.paidAt ? (doc.paidAmount ?? doc.total) : payments.reduce((a, p) => a + p.amount, 0);
+  const [look] = await tx
+    .select({ style: billingSettings.style, accentColor: billingSettings.accentColor, headerLocation: billingSettings.headerLocation })
+    .from(billingSettings)
+    .where(eq(billingSettings.subAccountId, subAccountId));
+  const [brand] = await tx.select({ colors: brandKits.colors }).from(brandKits).where(eq(brandKits.subAccountId, subAccountId));
   return {
     ...doc,
     seller: await currentSeller(tx, doc),
-    accentColor: (await tx.select({ colors: brandKits.colors }).from(brandKits).where(eq(brandKits.subAccountId, subAccountId)))[0]?.colors[0] ?? null,
+    // As shown (app.document_json does the same for the client): the document's own, then the account's.
+    style: (doc.style ?? look?.style ?? defaultDocumentStyle(doc.kind as DocumentKind)) as DocumentStyle,
+    accentColor: doc.accentColor ?? look?.accentColor ?? brand?.colors[0] ?? null,
+    headerLocation: doc.headerLocation ?? look?.headerLocation ?? null,
+    /** What's set on this document itself; null follows Document settings. */
+    look: { style: doc.style as DocumentStyle | null, accentColor: doc.accentColor, headerLocation: doc.headerLocation },
     source: related.find((r) => r.id === doc.sourceDocumentId) ?? null,
     derived: related.filter((r) => r.sourceDocumentId === doc.id),
     payments,
@@ -486,6 +529,9 @@ export async function createDocument(
     const rate = (data.gstMode ?? "gst") === "gst" ? ((await tx.select({ rate: taxProfiles.gstRate }).from(taxProfiles).where(eq(taxProfiles.subAccountId, scope.subAccountId)))[0]?.rate ?? 18) : 0;
     lines.push({ name: deal.title.slice(0, 200), qty: 1, unitPrice: Math.round(Number(deal.value) * 100), rate });
   }
+  // A title that already names the client needs no "for …" under it.
+  const named = [client.name, client.companyName, "{{contact."].some((n) => n && data.title?.toLowerCase().includes(n.toLowerCase()));
+  const subtitle = data.subtitle !== undefined ? data.subtitle : (kind === "proposal" || kind === "contract") && !named ? settings.subtitle : null;
   try {
     const [row] = await tx
       .insert(billingDocuments)
@@ -495,6 +541,10 @@ export async function createDocument(
         kind,
         number: data.number ?? "",
         title: data.title ?? null,
+        subtitle,
+        style: data.style ?? null,
+        accentColor: data.accentColor ?? null,
+        headerLocation: data.headerLocation ?? null,
         contactId,
         companyId,
         dealId: deal?.id ?? null,
@@ -539,6 +589,10 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   const data = documentInput.parse(input);
   const set: Partial<typeof billingDocuments.$inferInsert> = {};
   if (data.title !== undefined) set.title = data.title;
+  if (data.subtitle !== undefined) set.subtitle = data.subtitle;
+  if (data.style !== undefined) set.style = data.style;
+  if (data.accentColor !== undefined) set.accentColor = data.accentColor;
+  if (data.headerLocation !== undefined) set.headerLocation = data.headerLocation;
   if (data.number !== undefined) {
     if (!data.number) throw new UserFacingError("Enter a number.");
     set.number = data.number;
@@ -577,8 +631,11 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
       .update(billingDocuments)
       .set(set)
       .where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)))
-      .returning({ id: billingDocuments.id });
+      .returning();
     if (!rows.length) throw new UserFacingError(NO_PERMISSION);
+    // The client has it already: merge fields typed now are filled now.
+    const filled = rows[0]!.status !== "draft" && (await filledDocument(tx, rows[0]!));
+    if (filled) await tx.update(billingDocuments).set(filled).where(eq(billingDocuments.id, id));
     // Without a signature there's nobody else to sign either.
     if (data.requiresSignature === false) await tx.delete(billingDocumentSigners).where(eq(billingDocumentSigners.documentId, id));
   } catch (error) {
@@ -618,6 +675,17 @@ function readyToSend(doc: DocumentRow) {
   }
 }
 
+/** What changes when a draft (or a declined document) goes to the client: its status, and its merge fields filled for good. */
+async function sending(tx: UserTx, doc: DocumentRow) {
+  const goes = doc.status === "draft" || doc.status === "declined";
+  return {
+    ...(goes ? await filledDocument(tx, doc) : null),
+    status: sentStatus(doc),
+    sentAt: new Date(),
+    ...(doc.status === "declined" ? { respondedAt: null, declineReason: null } : {}),
+  };
+}
+
 /** The status a document has once it's with the client. */
 function sentStatus(doc: DocumentRow): DocumentStatus {
   // A declined document that was changed goes back to the client as sent.
@@ -632,7 +700,7 @@ export async function publishDocument(tx: UserTx, subAccountId: string, id: stri
   if (doc.status === "draft" || doc.status === "declined") {
     await tx
       .update(billingDocuments)
-      .set({ status: sentStatus(doc), sentAt: new Date(), ...(doc.status === "declined" ? { respondedAt: null, declineReason: null } : {}) })
+      .set(await sending(tx, doc))
       .where(eq(billingDocuments.id, doc.id))
       .catch(friendly);
   }
@@ -682,7 +750,7 @@ export async function sendDocument(
   if (!queued) throw new UserFacingError("The message couldn't be sent. Copy the link instead.");
   await tx
     .update(billingDocuments)
-    .set({ status: sentStatus(doc), sentAt: new Date(), ...(doc.status === "declined" ? { respondedAt: null, declineReason: null } : {}) })
+    .set(await sending(tx, doc))
     .where(eq(billingDocuments.id, doc.id))
     .catch(friendly);
   return { link, queued };
@@ -814,6 +882,8 @@ export async function convertDocument(tx: UserTx, scope: Scope, id: string, to: 
         kind: to,
         number: "",
         title: doc.title,
+        // Its style, colour and city come along too (the billing_document_look trigger).
+        subtitle: to === "invoice" ? null : doc.subtitle,
         contactId: doc.contactId,
         companyId: doc.companyId,
         dealId: doc.dealId,
@@ -970,8 +1040,14 @@ export type PublicDocument = {
   /** Fields the client fills in, and their answers once they have. */
   fields: DocumentField[];
   fieldValues: DocumentFieldValues;
-  /** The account's first Brand Kit colour (null: none): documentPalette. */
+  /** The document's own colour, else Document settings', else the first Brand Kit colour (null: none): documentPalette. */
   accentColor?: string | null;
+  /** The document's own style, else Document settings', else the kind's (docs/DOCUMENTS.md "Styles"). */
+  style?: DocumentStyle;
+  /** Under the title, e.g. "for Asha Rao". */
+  subtitle?: string | null;
+  /** The city under the company name (editorial). */
+  headerLocation?: string | null;
   business: string;
   bank: { accountName: string | null; accountNumber: string | null; ifsc: string | null; bankName: string | null; branch: string | null; upiId: string | null; note: string | null } | null;
 };

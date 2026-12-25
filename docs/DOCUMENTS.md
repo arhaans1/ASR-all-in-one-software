@@ -357,7 +357,9 @@ countersigning.
 The web page (`apps/web/src/components/billing-doc/document-view.tsx`) and the PDF (`packages/core/src/document-pdf.ts`)
 show the same parts in the same order and colours; change both together. `document-look.ts` has what they share.
 
-- **Colour**: the Brand Kit's first colour (`accentColor`, always today's), else slate. `documentPalette` makes text in it
+There are two styles ("Styles"). In **classic**:
+
+- **Colour**: the accent colour ("Styles"), else slate. `documentPalette` makes text in it
   dark enough to read on white, whatever the colour, and picks black or white for text on it.
 - **Header**: bar along the top, logo (else the business's name), a pill with the kind (Proposal, Estimate, Agreement,
   Tax Invoice or Invoice) and Paid, and the number, issue date and due / valid-until / start date on the right.
@@ -367,6 +369,41 @@ show the same parts in the same order and colours; change both together. `docume
   Acceptance** when no signature is asked), empty until signed; once complete, empty boxes go. Other documents only show
   who accepted or signed.
 - Cards, table rows and signatures stay on one page, and a heading isn't left at the bottom of one.
+
+In **editorial** (`editorialOpening` in `document-look.ts` says what goes where):
+
+- **Header**: logo, the business's name in bold and its city on the left; the kind in small capitals, the long date, the
+  number and its due / valid-until date on the right. Then the title, large, with the subtitle under it and the client's
+  name in the accent colour. Fonts are Poppins and Fira Sans (OFL, `packages/core/fonts/documents`, made smaller by
+  `scripts/document-fonts.sh`): the page gets them with `next/font`, the PDF from `document-fonts.generated.ts`. Text in
+  letters they lack (Cyrillic, say) makes the PDF use its other font.
+- **Details**: a panel with who it's for, who prepared it, the number and the valid-until date, unless the text has its own
+  `:::meta` block. A proposal's or contract's From / For cards (addresses, GSTINs) come after the text, by the prices;
+  estimates and invoices keep them at the top.
+- Headings have a short accent bar under them. A proposal's opening paragraph is a little larger.
+- **PDF footer**: "Business · Title" on the left and "Page X" on the right.
+
+**Preview** on the team's editor (`[documentId]/preview`) and its PDF show the saved document as the client will see it, with
+merge fields filled (`apps/web/src/lib/team-document.ts`).
+
+## Styles
+
+| Setting | What it does | Not set |
+| --- | --- | --- |
+| `style` | `editorial` or `classic` | proposals and contracts editorial, estimates and invoices classic |
+| `accent_color` | headings' bars, figures, numbers, the client's name (hex) | the Brand Kit's first colour, else each style's own |
+| `subtitle` | the line under the title, e.g. `for {{contact.name}}`; `**…**` marks what's in the accent colour | see below |
+| `header_location` | the city under the business's name | left out |
+
+- Each can be set in **Document settings → Look** for the account, on a template, and on one document. A document follows
+  its own, then Document settings, then the default above (`getDocument` for the team, `app.document_json` for the client:
+  change both together). Changing Document settings changes documents that don't have their own, sent ones too: it's only
+  how they look.
+- The **subtitle** is text, so it's copied: a new proposal or contract starts with its template's, else Document settings'
+  (`for {{contact.name}}` to begin with), unless its title already names the client. Estimates and invoices start without one.
+- What a document is made into keeps its look, and so do invoices the database makes (a paid document's, a recurring
+  invoice's from its template): the `billing_document_look` trigger.
+- Accents that are hard to read are darkened for text (`documentPalette`); the bars keep the colour as picked.
 
 ## Formatting
 
@@ -379,6 +416,49 @@ numbered lists, checklists, `---` dividers, `>` callouts (also `> [!NOTE]`), lin
   links so that a document never loads one from elsewhere.
 - The PDF draws the same blocks (`document-text.ts`). Its font has no emoji, ticks or arrows: ticks and arrows are
   swapped for signs it has and emoji are left out. It has no Indian scripts either: print those from the page.
+
+## Visual blocks
+
+The text, notes and terms can have visual blocks: a line `:::name`, the items, and a line `:::`. The page
+(`document-blocks.tsx`) and the PDF (`document-text.ts`) draw the same ones in both styles; `document-blocks.ts` in core
+reads them.
+
+| Block | What it shows | An item |
+| --- | --- | --- |
+| `:::meta` | a stone panel of details | `Label: value`, one per line; a row without a value is left out |
+| `:::steps` | 2 to 4 numbered cards joined by arrows (stacked on phones) | `### Title`, then a line; `{highlight}` after the title makes it dark |
+| `:::stats` | 2 or 3 tinted cards with a big figure | `### 2x+ \| Label`, then an explanation |
+| `:::scope` | full-width rows numbered 01, 02… | `### Title`, then bullets; `:::scope start=6` carries on |
+| `:::cards` | two cards side by side | `### STAGE 1 \| Title`, then bullets |
+| `:::grid` | short points in two columns | `### Title`, then a line |
+| `:::callout` | a full-width tinted banner | `### 14 \| working days to launch`, then a line |
+
+```
+:::steps
+### Meta ads
+India only
+### High-ticket programme {highlight}
+Target 8%+ of buyers upgrade
+^ EARLY: 1-to-1 sales calls
+:::
+```
+
+- A line starting with `^ ` is a small note: under its card in steps, under the block elsewhere.
+- Items' text is Markdown too. Block names it doesn't know, and `:::` inside a code block, stay ordinary text. A block
+  that's never closed ends at the next `##` heading.
+- The editor has a button per block and a short explanation under the text (`DOCUMENT_BLOCK_SNIPPETS`). MCP tools and
+  **Write with AI** get `DOCUMENT_BLOCK_GUIDE`: change it with the syntax.
+
+## Merge fields
+
+`{{contact.*}}`, `{{location.*}}`, `{{custom_values.*}}`, `{{user.*}}` and `{{right_now.*}}` work in a document's title,
+subtitle, text, notes, terms and lines, blocks included (`document-merge.ts`).
+
+- A **draft** keeps them as typed, so it can be saved as a template; Preview and the PDF show them filled.
+- **Sending** (or "Mark sent and get the link") fills them for good, from the document's own client first, then its contact.
+  Changes to a document that's already out are filled when saved.
+- Making a document from a template fills everything but the subtitle right away, as before.
+- A subtitle whose field has nothing to say is left out rather than shown half empty.
 
 ## Saved signature and stamp
 
@@ -487,7 +567,9 @@ their **My account** page, like GoHighLevel's client portal billing tab:
   `document_order_paid` calls `app.document_charge_invoice` (once per charge: `billing_documents.order_id` is unique).
 - Signatures are stored as on forms: `signature:v1:` plus an SVG path (`@asr/core/form-signature`). The signer's name,
   time and IP are kept.
-- MCP connector: `list_documents`, `get_document`, `create_document` and `update_document` (with `payment_link`), `send_document` (email,
+- The look ("Styles") is `style`, `accent_color`, `subtitle` and `header_location` on `billing_settings`,
+  `billing_documents` and `billing_document_templates`, checked by the database (`*_look_check`).
+- MCP connector: `list_documents`, `get_document` (the look as shown, and `look` with the document's own), `create_document` and `update_document` (with `payment_link`, the look and visual blocks in `body`), `send_document` (email,
   WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `request_payment` (a one-line invoice for any amount, sent, with its link: docs/CONVERSATIONS.md "Request a payment"), `get_document_settings` and
   `update_document_settings`, and the template tools ("Templates" above). Amounts in results are in paise; prices passed in are in rupees.
 

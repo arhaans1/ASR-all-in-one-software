@@ -7,6 +7,7 @@
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { createAiClient, type AiClient, type AiCredential } from "./ai";
+import { DOCUMENT_BLOCK_GUIDE } from "./document-blocks";
 import { getDocument } from "./documents";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { prepareAiRequest, recordAiUsage, type BrandContext } from "./page-ai";
@@ -59,7 +60,9 @@ ${
     ? `- Parts, in order: who the agreement is between, the services (scope), what the client provides, fees and payment (refer to the lines and total; never invent amounts), timeline and term, revisions, confidentiality, ownership of work, ending the agreement (notice), limitation of liability, governing law (India, unless told otherwise).
 - Clear, fair, everyday English a client can follow. It is a starting draft the business will check, so write [add …] where a detail is needed but not given (notice period, start date, city for jurisdiction).`
     : `- Parts, in order: a short opening that shows you understand the client's goal, the plan (what you will do), what's included (from the lines), timeline, why us (only from the business details), next steps (accept this proposal).
-- Warm, confident and specific. Speak to the client as "you" and the business as "we". No hype words.`
+- Warm, confident and specific. Speak to the client as "you" and the business as "we". No hype words.
+- Use a few visual blocks where they make the plan easier to take in: ":::steps" for how it works, ":::scope" for what's included, ":::callout" for the timeline. Use ":::stats" only for figures you were given. Don't use more than four blocks, and keep ordinary paragraphs between them. How the text and blocks are written:
+${DOCUMENT_BLOCK_GUIDE}`
 }
 - Never invent prices, discounts, dates, results, statistics, testimonials, names, addresses, phone numbers or links. Where one is needed but missing, write a placeholder in square brackets, e.g. "[add the start date]".
 - Write in the language of the request. Use ₹ for prices unless told otherwise.
