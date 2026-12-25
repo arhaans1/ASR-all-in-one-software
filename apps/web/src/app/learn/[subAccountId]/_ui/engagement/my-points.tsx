@@ -1,6 +1,7 @@
 "use client";
 
 import type { StudentEngagement, StudentPointsLogEntry } from "@asr/core";
+import { inkOf } from "../ink";
 import { levelLabel, type LevelLook } from "@asr/core/level-badges";
 import { ArrowRight, CalendarCheck, ChevronDown, EyeOff, Flame, History } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -95,11 +96,11 @@ export function MyPoints({
   if (!earns)
     return (
       <section aria-labelledby="my-points" data-my-points data-team-points className={`${eCard} p-5`}>
-        <h2 id="my-points" className="text-[15px] font-semibold">My progress</h2>
+        <h2 id="my-points" className="text-lg font-bold tracking-tight">My progress</h2>
         <p data-my-rank className={`mt-2 text-sm ${eMuted}`}>Team accounts don't earn points, so they aren't on the leaderboard. To see this page as a member does, use Preview as member at the top.</p>
         {e.team ? (
           <div className="mt-4 flex flex-wrap gap-1.5">
-            <span className={eChip} style={e.team.color ? { color: e.team.color } : undefined}>
+            <span className={eChip} style={e.team.color ? { color: inkOf(e.team.color) } : undefined}>
               Team {e.team.name}
             </span>
           </div>
@@ -138,7 +139,7 @@ export function MyPoints({
       {next && !(next.kind === "checkin" && checked) ? (
         <div data-next-step className="mt-5 flex flex-col gap-3 rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="min-w-0 text-sm break-words">
-            <span className="block text-xs font-semibold text-[var(--primary)]">Do this next</span>
+            <span className="block text-[13px] font-semibold text-[var(--primary-ink)]">Do this next</span>
             <span className="font-medium">{next.text}</span>
           </p>
           {next.kind === "checkin" ? (
@@ -167,7 +168,7 @@ export function MyPoints({
         ) : null}
         <span className={eChip}>+{e.this_week} this week</span>
         {e.team ? (
-          <span className={eChip} style={e.team.color ? { color: e.team.color } : undefined}>
+          <span className={eChip} style={e.team.color ? { color: inkOf(e.team.color) } : undefined}>
             Team {e.team.name}
           </span>
         ) : null}
@@ -197,7 +198,7 @@ export function MyPoints({
                 <li key={l.id} className="flex items-center gap-3 py-2 text-sm">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{l.note || l.label}</span>
-                    <span className={`block text-xs ${eMuted}`}>
+                    <span className={`block text-[13px] ${eMuted}`}>
                       {day.format(new Date(l.at))} · {time.format(new Date(l.at))}
                     </span>
                   </span>

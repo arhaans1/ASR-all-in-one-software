@@ -84,11 +84,37 @@ old `asr_pt_<sub>` cookies are ignored. Publishing a theme keeps `brand_color` =
 `--primary-fg`, `--primary-soft`, `--secondary`, `--secondary-fg`, `--link`, `--border`, `--success`, `--warning`,
 `--danger`, `--medal-*`, `--radius-card`, `--radius-control`, `--font-portal`, the background (`--portal-canvas`,
 `--pattern*`) and Tailwind's `--color-white` (cards) and `--color-black` (text), so the portal's existing `bg-white` /
-`text-black/60` classes follow the theme. `data-portal-dark` is set when the cards are dark (`isDarkTheme`): it switches
+`text-black` classes follow the theme. `data-portal-dark` is set when the cards are dark (`isDarkTheme`): it switches
 `color-scheme` and shows `logo_dark_url` instead of the logo.
 
 Type: body line height 1.6, headings 1.3; Noto Sans Devanagari loads after the theme's font for Hindi and Marathi text.
 Transitions are 150–250 ms and stop with reduced motion.
+
+## The content canvas
+
+Every page in the portal's shell puts its content in `PortalCanvas` (`_ui/ui.tsx`): a rounded, bordered sheet in
+`--sheet` (white at 88% on a light theme; the theme's own page and card colours at 92% on a dark one) over a 12px blur,
+so titles, counts, date headings and toolbars never sit on the wallpaper, which stays visible in the margins. The footer
+and the sign-in pages' legal links use the same `.portal-sheet` class; Messages draws its panes in the same colour. The
+blur is on `.portal-sheet::before`: `backdrop-filter` on the sheet itself would trap `position: fixed` dialogs inside it.
+
+Text uses the theme's reading colours, worked out by `portalInks(theme)`. A colour the team picked that is already
+readable stays as it is; one that isn't is moved darker (lighter on a dark theme) only as far as needed, on cards, tints
+and the canvas over any background:
+
+| Variable | For | At least |
+| --- | --- | --- |
+| `--text` | headings, body | 7:1 |
+| `--text-soft` | descriptions, sublines | 6:1 |
+| `--muted` | notes, counts, times | 4.5:1 |
+| `--link`, `--primary-ink`, `--success`, `--warning`, `--danger` | links and coloured text | 4.5:1 |
+
+`--primary` stays the brand colour for fills (with `--primary-fg` on it); as text use `--primary-ink`. Colours the team
+picks for tiers, badges and tags go through `inkOf()` (`_ui/ink.ts`) when drawn as text. Never use `text-black/<n>`.
+
+Sizes: page titles 24–28px (`PageTitle`), section headings 18px (`sectionTitle`), body 15px, notes and counts 13px or
+more; 12px only for bold badges and counts. `apps/web/test/portal-readability.test.ts` keeps to these, and
+`apps/e2e/tests/335-portal-readability.spec.ts` measures contrast, sizes and overflow on every page.
 
 ## Contrast
 

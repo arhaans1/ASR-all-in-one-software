@@ -5423,8 +5423,15 @@
     {
       "idx": 776,
       "version": "7",
-      "when": 1798192949384,
-      "tag": "1521_notify_team_whatsapp",
+      "when": 1798193256263,
+      "tag": "1520_lead_check_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 778,
+      "version": "7",
+      "when": 1798198050362,
+      "tag": "1522_notify_team_whatsapp",
       "breakpoints": true
     }
   ]

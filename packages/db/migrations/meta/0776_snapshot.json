@@ -1,5 +1,5 @@
 {
-  "id": "007200a2-5588-42c5-b90e-1c6b4bc8254f",
+  "id": "548961cc-ccff-40c9-b435-d11c8ffbcfc0",
   "prevId": "03ccf862-9992-4192-9d48-041b32855ce4",
   "version": "7",
   "dialect": "postgresql",
@@ -5450,6 +5450,13 @@
           "notNull": true,
           "default": false
         },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'selected'"
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -5515,6 +5522,10 @@
         "agency_mailbox_checkers_provider_check": {
           "name": "agency_mailbox_checkers_provider_check",
           "value": "\"agency_mailbox_checkers\".\"provider\" in ('zerobounce', 'neverbounce')"
+        },
+        "agency_mailbox_checkers_scope_check": {
+          "name": "agency_mailbox_checkers_scope_check",
+          "value": "\"agency_mailbox_checkers\".\"scope\" in ('selected', 'all')"
         }
       },
       "isRLSEnabled": false
@@ -5573,6 +5584,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'selected'"
         },
         "block_non_fixed_voip": {
           "name": "block_non_fixed_voip",
@@ -5660,6 +5678,10 @@
         "agency_phone_checkers_provider_check": {
           "name": "agency_phone_checkers_provider_check",
           "value": "\"agency_phone_checkers\".\"provider\" in ('twilio')"
+        },
+        "agency_phone_checkers_scope_check": {
+          "name": "agency_phone_checkers_scope_check",
+          "value": "\"agency_phone_checkers\".\"scope\" in ('selected', 'all')"
         }
       },
       "isRLSEnabled": false
@@ -8136,6 +8158,104 @@
           "value": "length(\"site_redirects\".\"target\") <= 2000 and (\"site_redirects\".\"target\" ~ '^https?://[^[:space:]/?#][^[:space:]]*$' or \"site_redirects\".\"target\" ~ '^/[^[:space:]]*$') and \"site_redirects\".\"target\" !~ '^//'"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.sub_account_lead_checks": {
+      "name": "sub_account_lead_checks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone": {
+          "name": "phone",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sub_account_lead_checks_agency_idx": {
+          "name": "sub_account_lead_checks_agency_idx",
+          "columns": [
+            {
+              "expression": "agency_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sub_account_lead_checks_sub_account_fk": {
+          "name": "sub_account_lead_checks_sub_account_fk",
+          "tableFrom": "sub_account_lead_checks",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sub_account_lead_checks_sub_account_key": {
+          "name": "sub_account_lead_checks_sub_account_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sub_account_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.websites": {
@@ -15103,236 +15223,6 @@
         "manual_actions_note_check": {
           "name": "manual_actions_note_check",
           "value": "char_length(\"manual_actions\".\"note\") <= 2000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.team_whatsapp_sends": {
-      "name": "team_whatsapp_sends",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workflow_id": {
-          "name": "workflow_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "enrollment_id": {
-          "name": "enrollment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step_index": {
-          "name": "step_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recipient": {
-          "name": "recipient",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "messaging_channel_id": {
-          "name": "messaging_channel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "template": {
-          "name": "template",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_message_id": {
-          "name": "provider_message_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_inbound_at": {
-          "name": "last_inbound_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "team_whatsapp_sends_provider_unique": {
-          "name": "team_whatsapp_sends_provider_unique",
-          "columns": [
-            {
-              "expression": "channel",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "team_whatsapp_sends_phone_idx": {
-          "name": "team_whatsapp_sends_phone_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "phone",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "team_whatsapp_sends_user_idx": {
-          "name": "team_whatsapp_sends_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "team_whatsapp_sends_user_id_profiles_id_fk": {
-          "name": "team_whatsapp_sends_user_id_profiles_id_fk",
-          "tableFrom": "team_whatsapp_sends",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "team_whatsapp_sends_sub_account_fk": {
-          "name": "team_whatsapp_sends_sub_account_fk",
-          "tableFrom": "team_whatsapp_sends",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "team_whatsapp_sends_channel_check": {
-          "name": "team_whatsapp_sends_channel_check",
-          "value": "\"team_whatsapp_sends\".\"channel\" in ('whatsapp', 'whatsapp_qr')"
-        },
-        "team_whatsapp_sends_status_check": {
-          "name": "team_whatsapp_sends_status_check",
-          "value": "\"team_whatsapp_sends\".\"status\" in ('sent', 'delivered', 'read', 'failed', 'skipped')"
-        },
-        "team_whatsapp_sends_phone_check": {
-          "name": "team_whatsapp_sends_phone_check",
-          "value": "\"team_whatsapp_sends\".\"phone\" ~ '^\\+[0-9]{6,15}$'"
         }
       },
       "isRLSEnabled": false

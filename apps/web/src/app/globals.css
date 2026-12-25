@@ -658,6 +658,10 @@ main[aria-busy="true"] {
 [data-portal-theme] [style*="background-color"] {
   --color-white: var(--primary-fg, #ffffff);
 }
+[data-portal-theme] ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 [data-portal-theme] img[data-portal-logo="dark"] {
   display: none;
 }
@@ -680,6 +684,32 @@ main[aria-busy="true"] {
   background-image: var(--pattern, none);
   background-size: var(--pattern-size, auto);
   background-repeat: var(--pattern-repeat, repeat);
+}
+/*
+ * The frosted canvas a portal page's content sits on (PortalCanvas in _ui/ui.tsx, docs/PORTAL-THEME.md "The content
+ * canvas"), so no heading, date or toolbar is ever drawn straight on the background. The blur is on a layer of its own:
+ * backdrop-filter on the canvas itself would hold the full-screen dialogs opened inside it to the canvas.
+ */
+.portal-sheet {
+  position: relative;
+  color: var(--text);
+}
+.portal-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  background-color: var(--sheet, rgb(255 255 255 / 0.88));
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+}
+/* Above that layer. In the base layer, so a child that is sticky or absolute (a utility class) stays so. */
+@layer base {
+  .portal-sheet > * {
+    position: relative;
+  }
 }
 /*
  * The portal's left and top menus (docs/PORTAL-THEME.md "Menu styling"): every colour, size and font comes from the

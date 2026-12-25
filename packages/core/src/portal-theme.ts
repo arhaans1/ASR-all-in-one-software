@@ -6,11 +6,11 @@
  * There is one theme per portal and no light/dark switch: a dark theme is simply a theme with dark colours.
  */
 import { fontStack, googleFontHref } from "./fonts";
-import { contrastRatio, HEX, isDarkColor, isHex, mix, nudgeForContrast, readableOn, rgba } from "./portal-colors";
+import { contrastRatio, HEX, isDarkColor, isHex, mix, nudgeForContrast, readableFill, readableOn, rgba } from "./portal-colors";
 import { PORTAL_FONTS, type PortalFont } from "./portal-look";
 import { menuCssVars, mergeMenus, resolveMenus, type ThemeMenus } from "./portal-menus";
 
-export { contrastRatio, isDarkColor, isHex, luminance, mix, nudgeForContrast, readableOn } from "./portal-colors";
+export { contrastRatio, isDarkColor, isHex, luminance, mix, nudgeForContrast, readableFill, readableOn } from "./portal-colors";
 export * from "./portal-menus";
 
 export const PORTAL_THEME_PRESETS = ["warm-beige", "soft-blush", "crisp-white", "futuristic-dark"] as const;
@@ -281,6 +281,63 @@ export function themeFontHrefs(theme: PortalThemeSpec): string[] {
   return [...new Set([theme.font, m.left.font, m.top.font].flatMap(portalFontHrefs))];
 }
 
+/** How much of the frosted content canvas is its own colour; the rest is the page's background showing through. */
+const SHEET_ALPHA = { light: 0.88, dark: 0.92 };
+
+/**
+ * The frosted canvas every portal page's content sits on (docs/PORTAL-THEME.md "The content canvas"): white on a theme
+ * with light cards, a dark one from the theme's own page and card colours on a dark theme.
+ */
+export function portalSheet({ colors: c }: Pick<PortalThemeSpec, "colors">): { color: string; alpha: number } {
+  if (!isDarkColor(c.surface)) return { color: "#ffffff", alpha: SHEET_ALPHA.light };
+  return { color: isDarkColor(c.bg) ? mix(c.bg, c.surface, 0.5) : c.surface, alpha: SHEET_ALPHA.dark };
+}
+
+/**
+ * What portal text can end up on, as solid colours: cards, their tints, and the canvas over whatever the background may
+ * be (its colour, a gradient's ends, a pattern; black and white under a picture, whose colours we don't know).
+ */
+function textGrounds(theme: PortalThemeSpec): string[] {
+  const { colors: c, background: b } = theme;
+  const behind =
+    b.type === "image" ? ["#000000", "#ffffff"]
+    : b.type === "gradient" && b.gradient ? [b.gradient.from, b.gradient.to]
+    : b.type === "pattern" && b.pattern ? [c.bg, mix(c.bg, b.pattern.color, b.pattern.opacity)]
+    : [c.bg];
+  const sheet = portalSheet(theme);
+  const dark = isDarkColor(c.surface);
+  // A tint on the other side of light and dark (a pale tint on a dark card) can't share one text colour with the rest.
+  return [c.surface, ...[c.surfaceAlt, c.primarySoft, mix(c.surface, c.text, 0.07), ...behind.map((x) => mix(x, sheet.color, sheet.alpha))].filter((x) => isDarkColor(x) === dark)];
+}
+
+/**
+ * The theme's text colours, moved darker (lighter on a dark theme) only as far as they need to be read everywhere portal
+ * text sits: 7:1 for headings and body, 6:1 for descriptions, 4.5:1 for notes, links and coloured text (also on a soft
+ * tint of itself). Colours that already pass stay exactly as the team picked them.
+ */
+export function portalInks(theme: PortalThemeSpec) {
+  const c = theme.colors;
+  const grounds = textGrounds(theme);
+  const toward = isDarkColor(c.surface) ? "#ffffff" : "#000000";
+  const ink = (hex: string, min: number, tint = 0) => {
+    const reads = (x: string) => grounds.every((g) => contrastRatio(x, g) >= min) && (!tint || contrastRatio(x, mix(c.surface, x, tint)) >= min);
+    let x = hex;
+    for (let i = 1; i <= 25 && !reads(x); i++) x = mix(hex, toward, i * 0.04);
+    return x;
+  };
+  const text = ink(c.text, 7);
+  return {
+    text,
+    textSoft: ink(mix(text, c.surface, 0.22), 6),
+    muted: ink(c.muted, 4.5),
+    link: ink(c.link, 4.5, 0.16),
+    primaryInk: ink(c.primary, 4.5, 0.16),
+    success: ink(c.success, 4.5, 0.16),
+    warning: ink(c.warning, 4.5, 0.16),
+    danger: ink(c.danger, 4.5, 0.16),
+  };
+}
+
 /**
  * The CSS variables the portal is drawn with (the wrapper's style): the theme's own (--bg, --surface, … --pattern), the
  * names older portal code reads (--portal-canvas, --portal-ink, --brand), and Tailwind's white and black, which every
@@ -308,11 +365,20 @@ export function themeCssVars(theme: PortalThemeSpec): Record<string, string> {
           : "none";
   vars["--pattern-size"] = bg.type === "pattern" && bg.pattern ? patternCss(bg.pattern).size : bg.type === "image" && bg.tile ? "auto" : "cover";
   vars["--pattern-repeat"] = bg.type === "image" && !bg.tile ? "no-repeat" : "repeat";
+  const inks = portalInks(theme);
+  for (const [k, v] of Object.entries(inks)) vars[`--${kebab(k)}`] = v;
+  const sheet = portalSheet(theme);
+  vars["--sheet"] = rgba(sheet.color, sheet.alpha);
+  // Colours the team picks for tiers, tags and teams are drawn as text within this lightness range (_ui/ink.ts).
+  const dark = isDarkColor(c.surface);
+  vars["--ink-l-min"] = dark ? "0.78" : "0";
+  vars["--ink-l-max"] = dark ? "1" : "0.46";
   vars["--portal-canvas"] = c.bg;
-  vars["--portal-ink"] = c.text;
-  vars["--brand"] = c.primary;
+  vars["--portal-ink"] = inks.text;
+  vars["--primary"] = vars["--brand"] = readableFill(c.primary, c.primaryFg);
+  vars["--on-brand"] = c.primaryFg;
   vars["--color-white"] = c.surface;
-  vars["--color-black"] = c.text;
+  vars["--color-black"] = inks.text;
   Object.assign(vars, portalScrollbarVars(theme));
   Object.assign(vars, menuCssVars(theme, portalFontStack));
   return vars;

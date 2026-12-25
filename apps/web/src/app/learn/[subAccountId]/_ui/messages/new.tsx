@@ -128,7 +128,7 @@ function NewGroup({ sub, base, preview }: { sub: string; base: string; preview: 
       data-new-group
     >
       <div className="flex items-center gap-3">
-        <button type="button" onClick={() => input.current?.click()} aria-label={photo ? "Change group photo" : "Add a group photo"} className="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
+        <button type="button" onClick={() => input.current?.click()} aria-label={photo ? "Change group photo" : "Add a group photo"} className="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--primary-soft)] text-[var(--primary-ink)]">
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element -- a local preview of the picked photo
             <img src={photo.url} alt="" className="size-full object-cover" />

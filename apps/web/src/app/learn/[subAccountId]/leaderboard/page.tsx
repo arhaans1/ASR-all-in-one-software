@@ -19,7 +19,7 @@ import { NameBadges } from "../_ui/member-badges";
 import { nameBadgesFor } from "../_ui/name-badges";
 import { PortalShell } from "../_ui/shell";
 import { TierBadge } from "../_ui/tier-badge";
-import { PageTitle } from "../_ui/ui";
+import { PageTitle, PortalCanvas } from "../_ui/ui";
 import { MemberSearch } from "../members/search";
 
 export const dynamic = "force-dynamic";
@@ -110,7 +110,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
 
   return (
     <PortalShell sub={sub} tab="leaderboard" home={home}>
-      <div className="mx-auto max-w-5xl space-y-6 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-5xl" className="space-y-6">
         <PageTitle title="Leaderboard" sub="Your progress, every level and badge, and where everyone stands" />
 
         {engagement ? (
@@ -135,7 +135,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 id="everyone" className="text-lg font-bold tracking-tight">Members</h2>
-              <p className={`mt-0.5 text-sm ${eMuted}`}>{board ? `${num(board.members)} ${board.members === 1 ? "member" : "members"}${filter ? ` · ${current}` : ""}` : "Nobody here yet"}</p>
+              <p className={`mt-0.5 text-[15px] ${eMuted}`}>{board ? `${num(board.members)} ${board.members === 1 ? "member" : "members"}${filter ? ` · ${current}` : ""}` : "Nobody here yet"}</p>
             </div>
             <nav aria-label="Period" className={`${eSegments} grid grid-cols-3 sm:flex`}>
               {PERIODS.map((x) => (
@@ -156,7 +156,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                 <div className="mt-3 flex flex-wrap gap-2">
                   {easy.map((r) => (
                     <Link key={r.key} href={ruleHref(r.key, base)!} className={eSecondary}>
-                      {r.label} <span className="text-[var(--primary)] tabular-nums">+{r.points}</span>
+                      {r.label} <span className="text-[var(--primary-ink)] tabular-nums">+{r.points}</span>
                     </Link>
                   ))}
                 </div>
@@ -174,7 +174,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                     <ul className={`${eCard} absolute right-0 z-20 mt-1 max-h-80 w-64 max-w-[calc(100vw-32px)] overflow-y-auto p-1 shadow-sm`}>
                       {[{ key: "", label: "Everyone" }, ...options].map((o) => (
                         <li key={o.key || "all"}>
-                          <Link href={href({ f: o.key || null })} scroll={false} aria-current={(o.key || null) === (filter ? `${filter}:${fid}` : null) ? "true" : undefined} className="flex min-h-11 items-center rounded-[var(--radius-control,12px)] px-3 text-sm hover:bg-[var(--surface-alt)] aria-[current]:font-semibold aria-[current]:text-[var(--primary)]">
+                          <Link href={href({ f: o.key || null })} scroll={false} aria-current={(o.key || null) === (filter ? `${filter}:${fid}` : null) ? "true" : undefined} className="flex min-h-11 items-center rounded-[var(--radius-control,12px)] px-3 text-sm hover:bg-[var(--surface-alt)] aria-[current]:font-semibold aria-[current]:text-[var(--primary-ink)]">
                             {o.label}
                           </Link>
                         </li>
@@ -201,9 +201,9 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                           <span className="max-w-full truncate font-medium">{r.name}</span>
                           <NameBadges all={earned} id={r.contact_id} />
                           {r.contact_id ? <TierBadge badge={tiers[r.contact_id]} /> : null}
-                          {r.me ? <span className={`text-xs ${eMuted}`}>(you)</span> : null}
+                          {r.me ? <span className={`text-[13px] ${eMuted}`}>(you)</span> : null}
                         </span>
-                        <span className={`block truncate text-xs ${eMuted}`}>{levelLabel(r.level, nameOf.get(r.level))}</span>
+                        <span className={`block truncate text-[13px] ${eMuted}`}>{levelLabel(r.level, nameOf.get(r.level))}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
                         {r.points ? `+${num(r.points)}` : "0"} <Coin />
@@ -222,11 +222,11 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold">You</span>
                     {me.in_board && myPage ? (
-                      <Link href={href({ page: myPage })} className="text-xs text-[var(--link)] hover:underline">
+                      <Link href={href({ page: myPage })} className="text-[13px] text-[var(--link)] hover:underline">
                         Show me in the list
                       </Link>
                     ) : filter && !me.in_board ? (
-                      <span className={`text-xs ${eMuted}`}>Not in this list</span>
+                      <span className={`text-[13px] ${eMuted}`}>Not in this list</span>
                     ) : null}
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5 font-semibold tabular-nums">
@@ -260,10 +260,10 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
 
         {engagement ? <HowToEarn rules={engagement.rules} base={base} /> : null}
         <Link href={`${base}/challenges`} className={`${eCard} flex min-h-14 items-center gap-3 p-4 text-sm font-semibold hover:bg-[var(--surface-alt)]`}>
-          <Flag className="size-5 text-[var(--primary)]" aria-hidden="true" /> Challenges
-          <span className={`ml-auto text-xs font-normal ${eMuted}`}>Earn more points</span>
+          <Flag className="size-5 text-[var(--primary-ink)]" aria-hidden="true" /> Challenges
+          <span className={`ml-auto text-[13px] font-normal ${eMuted}`}>Earn more points</span>
         </Link>
-      </div>
+      </PortalCanvas>
       <EngagementPulse sub={sub} shareUrl={`${base}/leaderboard`} />
     </PortalShell>
   );

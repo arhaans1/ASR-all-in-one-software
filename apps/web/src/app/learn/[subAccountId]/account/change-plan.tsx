@@ -36,13 +36,13 @@ export function ChangePlan({ subAccountId, subscriptionId, plans, renews, color 
         ))}
       </select>
       {picked ? (
-        <p className="mt-2 text-black/70">
+        <p className="mt-2 text-[var(--text-soft)]">
           {picked.now
             ? "Your new plan starts now. You're charged the difference for the rest of this billing period."
             : `Your new plan starts at your next renewal${renews ? ` on ${renews}` : ""}. Until then nothing changes.`}
         </p>
       ) : null}
-      {error ? <p role="alert" className="mt-2 text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-[var(--danger)]">{error}</p> : null}
       <div className="mt-3 flex gap-2">
         <button
           type="button"
@@ -60,7 +60,7 @@ export function ChangePlan({ subAccountId, subscriptionId, plans, renews, color 
         >
           {pending ? "Changing…" : "Confirm"}
         </button>
-        <button type="button" onClick={() => setOpen(false)} className="rounded-xl px-4 py-2 text-black/60 hover:text-black">
+        <button type="button" onClick={() => setOpen(false)} className="rounded-xl px-4 py-2 text-[var(--muted)] hover:text-black">
           Back
         </button>
       </div>

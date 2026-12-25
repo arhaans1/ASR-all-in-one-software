@@ -19,7 +19,7 @@ export function MemberBadges({ badges, className = "", most = SHOWN }: { badges:
         </span>
       ))}
       {more > 0 ? (
-        <span title={badges.slice(most).map((b) => b.name).join(", ")} className="px-0.5 text-[11px] leading-none font-semibold text-[var(--muted)]">
+        <span title={badges.slice(most).map((b) => b.name).join(", ")} className="px-0.5 text-[13px] leading-none font-semibold text-[var(--muted)]">
           +{more}
         </span>
       ) : null}

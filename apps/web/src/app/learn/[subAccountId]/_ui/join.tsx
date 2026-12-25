@@ -11,24 +11,24 @@ export function JoinGroup({ sub, communityId, info, words }: { sub: string; comm
   return (
     <div data-join-group className="rounded-2xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-black/5">
-        <Users className="size-5 text-black/60" aria-hidden="true" />
+        <Users className="size-5 text-[var(--muted)]" aria-hidden="true" />
       </span>
       {info.pending ? (
         <div className="mt-4 text-center">
           <p className="text-[15px] font-semibold">Request sent</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">You&apos;ll get in once the {words.team} {words.teamPlural ? "approve" : "approves"} it.</p>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--muted)]">You&apos;ll get in once the {words.team} {words.teamPlural ? "approve" : "approves"} it.</p>
           <form action={cancelJoinAction.bind(null, sub, communityId)} className="mt-4">
-            <button className="text-sm text-black/50 underline hover:text-black">Cancel my request</button>
+            <button className="text-sm text-[var(--muted)] underline hover:text-black">Cancel my request</button>
           </form>
         </div>
       ) : info.mode === "open" ? (
         <ActionForm action={joinGroupAction.bind(null, sub, communityId)} className="mt-4 text-center">
-          <p className="mx-auto max-w-sm text-[15px] text-black/75">Anyone in the community can join this group.</p>
+          <p className="mx-auto max-w-sm text-[15px] text-[var(--text-soft)]">Anyone in the community can join this group.</p>
           <SubmitButton className="mt-4">Join group</SubmitButton>
         </ActionForm>
       ) : (
         <ActionForm action={joinGroupAction.bind(null, sub, communityId)} className="mx-auto mt-4 max-w-md space-y-3">
-          <p className="text-center text-[15px] text-black/75">Ask to join. The {words.team} {words.teamPlural ? "look" : "looks"} at each request.</p>
+          <p className="text-center text-[15px] text-[var(--text-soft)]">Ask to join. The {words.team} {words.teamPlural ? "look" : "looks"} at each request.</p>
           {info.questions.map((q, i) => (
             <label key={i} className="block text-sm">
               <span className="font-medium">{q}</span>

@@ -199,9 +199,9 @@ export function Composer({
     <form onSubmit={submit} data-composer className="border-t border-[var(--border)] bg-[var(--surface)] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3 lg:pb-3">
       {reply || editing ? (
         <div className="mb-2 flex items-center gap-2 rounded-[var(--radius-control,12px)] bg-[var(--surface-alt)] py-1.5 pr-1 pl-3 text-sm">
-          {editing ? <Pencil className="size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> : <Reply className="size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" />}
+          {editing ? <Pencil className="size-4 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" /> : <Reply className="size-4 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" />}
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-[var(--primary)]">{editing ? "Editing message" : `Replying to ${reply!.mine ? "yourself" : (replyName ?? "message")}`}</p>
+            <p className="text-[13px] font-semibold text-[var(--primary-ink)]">{editing ? "Editing message" : `Replying to ${reply!.mine ? "yourself" : (replyName ?? "message")}`}</p>
             <p className="truncate text-[var(--muted)]">{(editing ?? reply)!.body || (editing ?? reply)!.files[0]?.name || "Attachment"}</p>
           </div>
           <button type="button" onClick={() => (editing ? (setText(""), onCancelEdit?.()) : onCancelReply?.())} aria-label={editing ? "Cancel editing" : "Cancel reply"} className={iconBtn}>
@@ -217,11 +217,11 @@ export function Composer({
                 // eslint-disable-next-line @next/next/no-img-element -- a local preview of the picked photo
                 <img src={p.preview} alt="" className="size-12 rounded-lg object-cover" />
               ) : p.voice ? (
-                <Mic className="mx-1.5 size-5 text-[var(--primary)]" aria-hidden="true" />
+                <Mic className="mx-1.5 size-5 text-[var(--primary-ink)]" aria-hidden="true" />
               ) : (
-                <FileText className="mx-1.5 size-5 text-[var(--primary)]" aria-hidden="true" />
+                <FileText className="mx-1.5 size-5 text-[var(--primary-ink)]" aria-hidden="true" />
               )}
-              <span className="max-w-[10rem] text-xs">
+              <span className="max-w-[10rem] text-[13px]">
                 <span className="block truncate font-medium">{p.voice ? "Voice message" : p.file.name}</span>
                 <span className="text-[var(--muted)]">{p.voice ? duration(p.durationMs) : fileSize(p.file.size)}</span>
               </span>

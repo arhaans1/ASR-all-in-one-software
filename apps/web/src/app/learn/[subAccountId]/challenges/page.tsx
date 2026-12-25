@@ -7,7 +7,7 @@ import { EngagementPulse } from "../_ui/engagement/pulse";
 import { eCard, eChip, eMuted, ePrimary } from "../_ui/engagement/styles";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
-import { PageTitle } from "../_ui/ui";
+import { PageTitle, PortalCanvas, sectionTitle } from "../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Challenges", robots: { index: false } };
@@ -34,15 +34,15 @@ export default async function Challenges({ params }: { params: Promise<{ subAcco
   ];
   return (
     <PortalShell sub={sub} tab="challenges" home={home}>
-      <div className="mx-auto max-w-4xl space-y-5 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-4xl" className="space-y-6">
         <PageTitle title="Challenges" sub="Do a little every day with everyone else, and earn points as you go." />
         {list.length === 0 ? (
           <div data-empty-state="challenges" className={`${eCard} px-6 py-10 text-center`}>
             <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-[var(--primary-soft)]">
-              <Flag className="size-6 text-[var(--primary)]" aria-hidden="true" />
+              <Flag className="size-6 text-[var(--primary-ink)]" aria-hidden="true" />
             </span>
-            <p className="mt-4 font-semibold">No challenges yet</p>
-            <p className={`mx-auto mt-1 max-w-xs text-sm ${eMuted}`}>When the team starts one, it shows here. Meanwhile, see where you stand.</p>
+            <p className="mt-4 text-lg font-semibold">No challenges yet</p>
+            <p className={`mx-auto mt-1 max-w-sm text-[15px] ${eMuted}`}>When the team starts one, it shows here. Meanwhile, see where you stand.</p>
             <Link href={`${base}/leaderboard`} className={`${ePrimary} mt-5`}>
               Open the leaderboard
             </Link>
@@ -52,7 +52,7 @@ export default async function Challenges({ params }: { params: Promise<{ subAcco
             .filter(([, items]) => items.length)
             .map(([label, items]) => (
               <section key={label} aria-label={label} className="space-y-2.5">
-                <h2 className={`text-sm font-semibold ${eMuted}`}>{label}</h2>
+                <h2 className={sectionTitle}>{label}</h2>
                 <ul className="grid gap-3 sm:grid-cols-2">
                   {items.map((c) => (
                     <li key={c.id}>
@@ -62,7 +62,7 @@ export default async function Challenges({ params }: { params: Promise<{ subAcco
                           <img src={c.cover_url} alt="" className="aspect-[16/6] w-full object-cover" />
                         ) : null}
                         <div className="space-y-2 p-4">
-                          <p className="leading-snug font-semibold">{c.title}</p>
+                          <p className="text-[17px] leading-snug font-semibold">{c.title}</p>
                           <div className="flex flex-wrap gap-1.5">
                             <span className={eChip}>
                               <CalendarDays className="size-3.5" aria-hidden="true" /> {onDay(c.starts_on)} – {onDay(c.ends_on)}
@@ -81,12 +81,12 @@ export default async function Challenges({ params }: { params: Promise<{ subAcco
                               <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-alt)]" role="progressbar" aria-valuemin={0} aria-valuemax={c.tasks} aria-valuenow={c.done} aria-label="Your progress">
                                 <div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${Math.round((c.done / c.tasks) * 100)}%` }} />
                               </div>
-                              <p className={`mt-1 text-xs ${eMuted}`}>
+                              <p className={`mt-1 text-[13px] ${eMuted}`}>
                                 {c.done} of {c.tasks} tasks done
                               </p>
                             </div>
                           ) : c.state === "active" ? (
-                            <p className={`text-xs ${eMuted}`}>Day {c.today} of {c.days}</p>
+                            <p className={`text-[13px] ${eMuted}`}>Day {c.today} of {c.days}</p>
                           ) : null}
                         </div>
                       </Link>
@@ -96,7 +96,7 @@ export default async function Challenges({ params }: { params: Promise<{ subAcco
               </section>
             ))
         )}
-      </div>
+      </PortalCanvas>
       <EngagementPulse sub={sub} shareUrl={`${base}/leaderboard`} />
     </PortalShell>
   );

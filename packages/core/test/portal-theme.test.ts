@@ -9,10 +9,49 @@ import {
   PORTAL_PRESETS,
   PORTAL_THEME_PRESETS,
   recolor,
+  portalInks,
   portalPageCss,
+  portalSheet,
+  type PortalThemeSpec,
+  mix,
   portalScrollbarVars,
   themeCssVars,
 } from "../src/portal-theme";
+
+/** A cream wallpaper portal, dark ones, and brands whose own colours are too pale (or too dark) to be read as text. */
+const THEMES: Record<string, PortalThemeSpec> = {
+  ...PORTAL_PRESETS,
+  "cream wallpaper": { ...PORTAL_PRESETS["warm-beige"], preset: "custom", colors: { ...PORTAL_PRESETS["warm-beige"].colors, bg: "#f5ecdc" }, background: { type: "image", imageUrl: "https://example.com/floral.webp", tile: true } },
+  "pale yellow brand": { ...PORTAL_PRESETS["crisp-white"], preset: "custom", colors: { ...PORTAL_PRESETS["crisp-white"].colors, primary: "#facc15", primaryFg: "#1c1917", muted: "#a3a3a3", link: "#fde047", text: "#737373" } },
+  "gradient": { ...PORTAL_PRESETS["soft-blush"], preset: "custom", background: { type: "gradient", gradient: { from: "#4c1d95", to: "#fbcfe8", angle: 160 } } },
+  "dark, navy brand": { ...PORTAL_PRESETS["futuristic-dark"], preset: "custom", colors: { ...PORTAL_PRESETS["futuristic-dark"].colors, primary: "#1e3a8a", muted: "#475569" }, background: { type: "image", imageUrl: "https://example.com/night.webp" } },
+};
+
+describe("readable text on every portal theme", () => {
+  for (const [name, theme] of Object.entries(THEMES)) {
+    it(name, () => {
+      const { surface } = theme.colors;
+      const sheet = portalSheet(theme);
+      const behind = theme.background.type === "image" ? ["#000000", "#ffffff"] : theme.background.gradient && theme.background.type === "gradient" ? [theme.background.gradient.from, theme.background.gradient.to] : [theme.colors.bg];
+      const inks = portalInks(theme);
+      for (const ground of [surface, ...behind.map((b) => mix(b, sheet.color, sheet.alpha))]) {
+        expect(contrastRatio(inks.text, ground), `text on ${ground}`).toBeGreaterThanOrEqual(7);
+        expect(contrastRatio(inks.textSoft, ground), `textSoft on ${ground}`).toBeGreaterThanOrEqual(6);
+        for (const k of ["muted", "link", "primaryInk", "success", "warning", "danger"] as const) expect(contrastRatio(inks[k], ground), `${k} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // The variables the portal is drawn with are these.
+      const vars = themeCssVars(theme);
+      expect(vars).toMatchObject({ "--text": inks.text, "--text-soft": inks.textSoft, "--muted": inks.muted, "--primary-ink": inks.primaryInk, "--color-black": inks.text });
+      expect(vars["--sheet"]).toMatch(/^rgba?\(/);
+      expect(sheet.alpha).toBeGreaterThanOrEqual(0.88);
+    });
+  }
+
+  it("leaves colours that already read alone", () => {
+    const t = PORTAL_PRESETS["warm-beige"];
+    expect(portalInks(t).text).toBe(t.colors.text);
+  });
+});
 
 describe("portal theme", () => {
   it("every preset passes the contrast check", () => {
@@ -62,7 +101,11 @@ describe("portal theme", () => {
 
   it("draws CSS variables, including the older names and Tailwind's white and black", () => {
     const vars = themeCssVars(PORTAL_PRESETS["futuristic-dark"]);
-    expect(vars).toMatchObject({ "--bg": "#08090d", "--surface-alt": "#171a22", "--primary-fg": "#ffffff", "--color-white": "#111319", "--color-black": "#f1f3f8", "--brand": "#7c5cff", "--radius-card": "14px" });
+    expect(vars).toMatchObject({ "--bg": "#08090d", "--surface-alt": "#171a22", "--primary-fg": "#ffffff", "--color-white": "#111319", "--color-black": "#f1f3f8", "--radius-card": "14px" });
+    // Its violet is a shade deeper as a button, so the white label reads at 4.5:1.
+    expect(contrastRatio(vars["--brand"]!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(vars["--primary"]).toBe(vars["--brand"]);
+    expect(contrastRatio(vars["--brand"]!, "#7c5cff")).toBeLessThan(1.1);
     expect(vars["--pattern"]).toMatch(/linear-gradient/);
     expect(vars["--font-portal"]).toMatch(/"Inter", "Noto Sans Devanagari", sans-serif/);
   });

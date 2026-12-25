@@ -12,10 +12,10 @@ export const eGhost = `${control} text-[var(--link)] hover:bg-[var(--surface-alt
 /** A segmented control's option (periods, tabs). */
 export const eSegment = (on: boolean) =>
   `flex min-h-11 items-center justify-center rounded-[var(--radius-control,12px)] px-3.5 text-sm whitespace-nowrap transition duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
-    on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
+    on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary-ink)]" : "font-medium text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"
   }`;
 export const eSegments = "flex gap-1 overflow-x-auto rounded-[calc(var(--radius-control,12px)+4px)] border border-[var(--border)] bg-[var(--surface)] p-1";
-export const eChip = "inline-flex items-center gap-1 rounded-full bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--muted)]";
+export const eChip = "inline-flex items-center gap-1 rounded-full bg-[var(--surface-alt)] px-2.5 py-1 text-[13px] font-medium text-[var(--text-soft)]";
 export const eInput =
   "min-h-11 w-full rounded-[var(--radius-control,12px)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--primary)]";
 export const MEDALS = ["var(--medal-gold, #d4a017)", "var(--medal-silver, #9ca3af)", "var(--medal-bronze, #b45309)"] as const;

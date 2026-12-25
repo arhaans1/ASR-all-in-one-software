@@ -30,8 +30,8 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
       <div className="min-w-0 space-y-5">
         <section className="overflow-hidden rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8">
           {header}
-          {about.text ? <p data-testid="about-text" className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-black/75">{about.text}</p> : null}
-          <p data-testid="about-members" className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-3 py-1 text-sm font-medium text-black/70">
+          {about.text ? <p data-testid="about-text" className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-[var(--text-soft)]">{about.text}</p> : null}
+          <p data-testid="about-members" className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-3 py-1 text-sm font-medium text-[var(--text-soft)]">
             <Users className="size-4" aria-hidden="true" /> {about.members.toLocaleString("en-IN")} {about.members === 1 ? words.member : words.members}
           </p>
           {/* On phones the join and sign-in boxes come after everything else: these jump to them. */}
@@ -59,15 +59,15 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
                       <img src={c.coverUrl} alt="" className="aspect-video w-full object-cover" />
                     ) : (
                       <div className="flex aspect-video w-full items-center justify-center" style={{ backgroundColor: `${color}14` }}>
-                        <BookOpen className="size-8" style={{ color }} aria-hidden="true" />
+                        <BookOpen className="size-8" style={{ color: "var(--primary-ink)" }} aria-hidden="true" />
                       </div>
                     )}
                     <div className="p-4">
                       <h3 className="font-semibold">{c.title}</h3>
-                      {c.description ? <p className="mt-1 line-clamp-2 text-sm text-black/60">{c.description}</p> : null}
-                      <p className="mt-2 text-sm text-black/50">
+                      {c.description ? <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">{c.description}</p> : null}
+                      <p className="mt-2 text-sm text-[var(--muted)]">
                         {c.lessons} {c.lessons === 1 ? "lesson" : "lessons"}
-                        {price ? <span className="ml-2 font-semibold" style={{ color }}>{price}</span> : null}
+                        {price ? <span className="ml-2 font-semibold" style={{ color: "var(--primary-ink)" }}>{price}</span> : null}
                       </p>
                     </div>
                   </article>
@@ -87,12 +87,12 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
                     <img src={g.iconUrl} alt="" className="size-10 shrink-0 rounded-xl object-cover" />
                   ) : (
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: `${color}14` }}>
-                      <Users className="size-5" style={{ color }} aria-hidden="true" />
+                      <Users className="size-5" style={{ color: "var(--primary-ink)" }} aria-hidden="true" />
                     </span>
                   )}
                   <div className="min-w-0">
                     <p className="font-medium">{g.name}</p>
-                    {g.description ? <p className="mt-0.5 line-clamp-2 text-sm text-black/60">{g.description}</p> : null}
+                    {g.description ? <p className="mt-0.5 line-clamp-2 text-sm text-[var(--muted)]">{g.description}</p> : null}
                   </div>
                 </li>
               ))}
@@ -105,10 +105,10 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
             <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               {about.events.map((e) => (
                 <li key={`${e.title}-${e.startsAt}`} data-about-event={e.title} className="flex items-center gap-3 p-4">
-                  <CalendarDays className="size-5 shrink-0 text-black/40" aria-hidden="true" />
+                  <CalendarDays className="size-5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="font-medium">{e.title}</p>
-                    <p className="text-sm text-black/55">
+                    <p className="text-sm text-[var(--muted)]">
                       {when.format(new Date(e.startsAt))}
                       {e.repeat ? <span data-about-repeat> · {REPEAT_SHORT[e.repeat]}</span> : null}
                     </p>
@@ -123,7 +123,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
         {about.joinMode !== "closed" ? (
           <section id="about-join" data-testid="about-join" className="scroll-mt-4 rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             <h2 className="text-lg font-bold tracking-tight">{about.joinMode === "open" ? `Join ${brand.businessName}` : `Ask to join ${brand.businessName}`}</h2>
-            <p className="mt-1 text-sm text-black/55">
+            <p className="mt-1 text-sm text-[var(--muted)]">
               {about.joinMode === "open" ? "Free to join. We'll email you a link to sign in." : `The ${words.team} ${words.teamPlural ? "look" : "looks"} at each request. Once you're approved, we'll email you a link to sign in.`}
             </p>
             <ActionForm action={joinCommunityAction.bind(null, sub)} className="mt-4 space-y-3">

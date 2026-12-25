@@ -201,6 +201,8 @@ export const AGENCY_TOOLS_UNGATED = new Set([
   "get_phone_checker",
   "set_phone_checker",
   "test_phone_checker",
+  "get_lead_check_accounts",
+  "set_lead_check_accounts",
   "get_agency_alert_emails",
   "set_agency_alert_emails",
   "get_agency_email_settings",

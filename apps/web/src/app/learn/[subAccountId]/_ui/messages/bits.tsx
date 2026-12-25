@@ -48,7 +48,7 @@ export function duration(ms: number | null | undefined) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-const SIZES = { sm: "size-8 text-[11px]", md: "size-11 text-sm", lg: "size-14 text-base", xl: "size-20 text-2xl" } as const;
+const SIZES = { sm: "size-8 text-[13px]", md: "size-11 text-sm", lg: "size-14 text-base", xl: "size-20 text-2xl" } as const;
 type Size = keyof typeof SIZES;
 
 /** A member's photo, or their initials on their own colour, with a green dot while they're online. */
@@ -106,7 +106,7 @@ export function ThreadFace({
     );
   }
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)] ${SIZES[size]}`} aria-hidden="true">
+    <span className={`inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary-ink)] ${SIZES[size]}`} aria-hidden="true">
       <Users className="size-1/2" />
     </span>
   );

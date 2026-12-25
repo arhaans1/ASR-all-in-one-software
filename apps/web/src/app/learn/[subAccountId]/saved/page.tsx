@@ -3,7 +3,7 @@ import { Bookmark, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { levelLooksFor, requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
-import { EmptyState } from "../_ui/ui";
+import { EmptyState, PortalCanvas } from "../_ui/ui";
 import { MemberLevel } from "../_ui/level-badge";
 import { NameBadges } from "../_ui/member-badges";
 import { nameBadgesFor } from "../_ui/name-badges";
@@ -42,14 +42,14 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
   const btn = "inline-flex h-11 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--muted)] hover:text-[var(--text)]";
   return (
     <PortalShell sub={sub} tab="saved" home={home} rail>
-      <div className="mx-auto max-w-[760px] space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6" data-saved-page>
+      <PortalCanvas width="max-w-[760px]" className="space-y-4" data-saved-page>
         <header className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary)]">
+          <span className="flex size-10 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary-ink)]">
             <Bookmark className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-[var(--text)]">Saved</h1>
-            <p className="text-sm text-[var(--muted)]">Posts you bookmarked. Only you can see this list.</p>
+            <h1 className="text-2xl leading-tight font-bold tracking-tight sm:text-[28px] text-[var(--text)]">Saved</h1>
+            <p className="mt-0.5 text-[15px] text-[var(--text-soft)]">Posts you bookmarked. Only you can see this list.</p>
           </div>
         </header>
         {posts.length === 0 ? (
@@ -96,7 +96,7 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
             ) : (
               <span />
             )}
-            <span className="text-xs text-[var(--muted)]">Page {page}</span>
+            <span className="text-[13px] text-[var(--muted)]">Page {page}</span>
             {saved?.has_more ? (
               <Link href={nav(page + 1)} className={btn}>
                 Older <ChevronRight className="size-4" aria-hidden="true" />
@@ -106,7 +106,7 @@ export default async function SavedPage({ params, searchParams }: { params: Prom
             )}
           </nav>
         ) : null}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }

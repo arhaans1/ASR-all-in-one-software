@@ -27,11 +27,12 @@
  *   starting with a thinking block (empty text and a signature) that must come back unchanged in later requests.
  *
  * - Microsoft Clarity's Data Export API (www.clarity.ms): one day of UX numbers for the e2e token, 401 for any other.
+ * - NeverBounce and Twilio Lookup (lead validation's paid checks): always a real mailbox and a mobile number.
  *
  * - Checkout pop-ups (docs/PAYMENTS.md "Checkout pop-ups"): Razorpay orders, Cashfree orders, Stripe's embedded checkout
  *   sessions, Instamojo payment requests and PayU transactions; the stand-in windows (tests/gateway-windows.ts) pay one
  *   with POST /__mock/window-pay { gateway, ref } and get back what the real window would tell the page.
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai|clarity.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai|clarity|neverbounce|twilio.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -666,6 +667,10 @@ export function startMocks(port: number) {
         const path = svc[2] ?? "/";
         const service = host === "www.clarity.ms"
           ? "clarity"
+          : host === "api.neverbounce.com"
+          ? "neverbounce"
+          : host === "lookups.twilio.com"
+          ? "twilio"
           : host === "93.184.216.34" && path.startsWith("/hooks/")
           ? "hooks"
           : host === "fcm.googleapis.com"
@@ -720,6 +725,9 @@ export function startMocks(port: number) {
         // The WhatsApp (QR) worker (apps/wa-worker): sends are taken, everything else is an empty answer.
         if (host === "wa-worker") return json(res, 200, path.endsWith("/send") ? { id: `3EB0${randomBytes(8).toString("hex").toUpperCase()}` } : {});
         if (host === "93.184.216.34") return prospectSite(res, path);
+        // Lead validation's paid checks: every mailbox exists, every number is a mobile.
+        if (service === "neverbounce") return json(res, 200, { status: "success", result: "valid" });
+        if (service === "twilio") return json(res, 200, { valid: true, line_type_intelligence: { type: "mobile", carrier_name: "E2E", error_code: null } });
         if (service === "clarity") return clarity(req, res, path);
         // Grok's speech to text (call recordings, tests/329-call-recordings.spec.ts): the same words for any sound.
         if (service === "xai" && path === "/v1/stt") {

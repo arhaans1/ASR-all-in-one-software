@@ -23,9 +23,9 @@ export async function Locked({ sub, message, offers, from, color, business }: { 
   return (
     <div className="rounded-2xl bg-white p-6 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-black/5">
-        <Lock className="size-5 text-black/60" aria-hidden="true" />
+        <Lock className="size-5 text-[var(--muted)]" aria-hidden="true" />
       </span>
-      <p className="mx-auto mt-4 max-w-sm text-[15px] text-black/75">{message}</p>
+      <p className="mx-auto mt-4 max-w-sm text-[15px] text-[var(--text-soft)]">{message}</p>
       {offers.length ? (
         <div className="mx-auto mt-5 flex max-w-sm flex-col gap-2">
           {offers.map((o) => (
@@ -36,12 +36,12 @@ export async function Locked({ sub, message, offers, from, color, business }: { 
               style={{ backgroundColor: color }}
             >
               Pay {offerLabel(o)}
-              {offers.length > 1 ? <span className="block text-xs font-normal text-white/80">{o.name}</span> : null}
+              {offers.length > 1 ? <span className="block text-[13px] font-normal text-white">{o.name}</span> : null}
             </Link>
           ))}
         </div>
       ) : (
-        <p className="mt-4 text-sm text-black/50">It isn&apos;t on sale here right now. Contact {business} to join.</p>
+        <p className="mt-4 text-sm text-[var(--muted)]">It isn&apos;t on sale here right now. Contact {business} to join.</p>
       )}
     </div>
   );

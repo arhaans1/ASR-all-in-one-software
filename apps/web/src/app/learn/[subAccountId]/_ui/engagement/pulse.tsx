@@ -167,16 +167,16 @@ export function EngagementPulse({ sub, shareUrl }: { sub: string; shareUrl: stri
               <h2 id="celebration-title" className="mt-4 text-xl font-bold leading-snug">
                 {celebration.level ? "You levelled up!" : "You earned a badge!"}
               </h2>
-              <p className="mt-1 font-semibold text-[var(--primary)]">{title}</p>
+              <p className="mt-1 font-semibold text-[var(--primary-ink)]">{title}</p>
               {celebration.level?.reward ? (
                 <p className="mx-auto mt-3 flex w-fit max-w-full items-start gap-2 rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] px-3 py-2 text-left text-sm font-medium">
-                  <Gift className="mt-0.5 size-4 shrink-0 text-[var(--primary)]" aria-hidden="true" /> <span className="min-w-0 break-words">You unlocked: {celebration.level.reward}</span>
+                  <Gift className="mt-0.5 size-4 shrink-0 text-[var(--primary-ink)]" aria-hidden="true" /> <span className="min-w-0 break-words">You unlocked: {celebration.level.reward}</span>
                 </p>
               ) : null}
               {celebration.badges.length > (celebration.level ? 0 : 1) ? (
                 <ul aria-label={celebration.level ? "New badges" : "More new badges"} className="mt-3 flex max-h-44 flex-wrap justify-center gap-2 overflow-y-auto">
                   {celebration.badges.slice(celebration.level ? 0 : 1).map((b) => (
-                    <li key={b.id} className="inline-flex max-w-full items-center gap-2 rounded-full bg-[var(--surface-alt)] py-1 pr-3 pl-1.5 text-xs font-medium">
+                    <li key={b.id} className="inline-flex max-w-full items-center gap-2 rounded-full bg-[var(--surface-alt)] py-1 pr-3 pl-1.5 text-[13px] font-medium">
                       <BadgePicture badge={b} size={32} /> <span className="min-w-0 break-words">{b.name}</span>
                     </li>
                   ))}

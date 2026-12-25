@@ -20,6 +20,7 @@ import {
   pipelines,
   profiles,
   subAccountMembers,
+  subAccountLeadChecks,
   subAccounts,
   contactFiles,
   mediaAssets,
@@ -3872,6 +3873,7 @@ describe("lead validation", () => {
     expect(await as(ids.ownerA, (tx) => tx.update(agencyMailboxCheckers).set({ enabled: false }).returning({ id: agencyMailboxCheckers.id })).catch(() => "denied")).toBe("denied");
 
     const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Lead check" }).returning());
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_lead_check_accounts(${ids.agencyA}, 'all', null, null)`));
     const viaService = await withService(t.admin, (tx) => tx.execute<{ provider: string; encrypted_key: string }>(sql`select * from app.form_mailbox_checker(${form!.id})`));
     expect(viaService).toEqual([{ provider: "zerobounce", encrypted_key: "v1.sealed" }]);
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`)))).toBe("42501");
@@ -3879,6 +3881,73 @@ describe("lead validation", () => {
     // Switched off: the server gets nothing.
     await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', null, null, false)`));
     expect(await withService(t.admin, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`))).toEqual([]);
+  });
+
+  it("which subaccounts use the paid checks: clients off and the agency's workspace on until a team manager chooses, only through the function", async () => {
+    const forOf = async (sub: string) => (await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: sub, name: "Scope" }).returning()))[0]!.id;
+    const [f1, f2] = [await forOf(ids.subA1), await forOf(ids.subA2)];
+    await t.admin.execute(sql`delete from public.agency_mailbox_checkers`);
+    await t.admin.execute(sql`delete from public.agency_phone_checkers`);
+    await t.admin.execute(sql`delete from public.sub_account_lead_checks`);
+    // Nothing to scope before a key is saved.
+    for (const scopes of [sql`'all', null`, sql`null, 'all'`]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.save_lead_check_accounts(${ids.agencyA}, ${scopes}, null)`)))).toBe("22023");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'neverbounce', 'v1.sealed', 'abcd', true)`));
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_phone_checker(${ids.agencyA}, 'twilio', 'v1.sid', 'aaaa', 'v1.token', 'bbbb', true, true, false, false)`));
+    const save = (agency: string, email: string | null, phone: string | null, changes: unknown[]) => (tx: Parameters<Parameters<typeof withAnon>[1]>[0]) =>
+      tx.execute(sql`select app.save_lead_check_accounts(${agency}, ${email}, ${phone}, ${JSON.stringify(changes)}::jsonb)`);
+    /** [email, phone]: does the submit endpoint get the paid checker for this form? */
+    const paid = (form: string) =>
+      withService(t.admin, async (tx) => [
+        (await tx.execute(sql`select * from app.form_mailbox_checker(${form})`)).length === 1,
+        (await tx.execute(sql`select * from app.form_phone_checker(${form})`)).length === 1,
+      ]);
+
+    // No choice made: clients are off, the agency's own workspace is on.
+    expect([await paid(f1), await paid(f2)]).toEqual([[false, false], [false, false]]);
+    await t.admin.execute(sql`update public.sub_accounts set kind = 'internal' where id = ${ids.subA2}`);
+    expect([await paid(f1), await paid(f2)]).toEqual([[false, false], [true, true]]);
+    await t.admin.execute(sql`update public.sub_accounts set kind = 'client' where id = ${ids.subA2}`);
+
+    // Only team managers of this agency, only its own subaccounts, and all or nothing.
+    const on = [{ id: ids.subA1, email: true }];
+    for (const who of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await pgError(as(who, save(ids.agencyA, null, null, on)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, save(ids.agencyA, null, null, on)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, save(ids.agencyA, null, null, [...on, { id: ids.subB1, email: true }])))).toBe("22023");
+    expect(await pgError(as(ids.ownerA, save(ids.agencyA, "some", null, [])))).toBe("22023");
+    expect(await paid(f1)).toEqual([false, false]);
+
+    // Each check on its own; one left out stays as it is.
+    await as(ids.ownerA, save(ids.agencyA, null, null, on));
+    expect([await paid(f1), await paid(f2)]).toEqual([[true, false], [false, false]]);
+    await as(ids.ownerA, save(ids.agencyA, null, null, [{ id: ids.subA1, phone: true }]));
+    expect(await paid(f1)).toEqual([true, true]);
+    await as(ids.ownerA, save(ids.agencyA, null, "all", [{ id: ids.subA1, email: false, phone: false }]));
+    expect([await paid(f1), await paid(f2)]).toEqual([[false, true], [false, true]]);
+
+    // The table: read by team managers, written by nobody directly.
+    const c = subAccountLeadChecks;
+    expect(await as(ids.ownerA, (tx) => tx.select({ sub: c.subAccountId, email: c.email, phone: c.phone }).from(c))).toEqual([{ sub: ids.subA1, email: false, phone: false }]);
+    for (const who of [ids.ownerB, ids.clientAdmin, ids.clientUser]) expect(await as(who, (tx) => tx.select().from(c))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(c)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(c).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, email: true })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(c).set({ email: true })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(c)))).toBe("42501");
+
+    // The form builder's note: people who can edit the account's forms, nobody else; the inner check isn't callable.
+    const status = (who: string) => as(who, (tx) => tx.execute(sql`select * from app.lead_check_status(${ids.subA1})`));
+    expect(await status(ids.ownerA)).toEqual([{ email: "account_off", phone: "on", can_manage: true }]);
+    expect(await status(ids.clientAdmin)).toEqual([{ email: "account_off", phone: "on", can_manage: false }]);
+    for (const who of [ids.ownerB, ids.clientUser]) expect(await status(who)).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.lead_check_state(${ids.subA1}, 'email')`)))).toBe("42501");
+
+    // The agency's master switch wins over everything.
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_phone_checker(${ids.agencyA}, 'twilio', null, null, null, null, false, true, false, false)`));
+    expect(await paid(f1)).toEqual([false, false]);
+    expect(await status(ids.ownerA)).toEqual([{ email: "account_off", phone: "agency_off", can_manage: true }]);
+
+    await t.admin.execute(sql`delete from public.sub_account_lead_checks`);
+    await t.admin.execute(sql`delete from public.agency_mailbox_checkers`);
+    await t.admin.execute(sql`delete from public.agency_phone_checkers`);
   });
 
   it("an agency's phone checker: team managers save it through the function, nobody reads the account, only the server fetches it", async () => {
@@ -3899,6 +3968,7 @@ describe("lead validation", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.delete(agencyPhoneCheckers)))).toBe("42501");
 
     const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Phone check" }).returning());
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_lead_check_accounts(${ids.agencyA}, null, 'all', null)`));
     const forForm = sql`select * from app.form_phone_checker(${form!.id})`;
     const forAgency = sql`select * from app.agency_phone_checker(${ids.agencyA})`;
     const row = { encrypted_sid: "v1.sid", encrypted_token: "v1.token", block_non_fixed_voip: true, block_fixed_voip: false, block_landline: false };
@@ -9281,7 +9351,7 @@ describe("google ads", () => {
   });
 });
 
-describe("Notify team on WhatsApp (team_whatsapp_sends, team phone numbers; 1521)", () => {
+describe("Notify team on WhatsApp (team_whatsapp_sends, team phone numbers; 1522)", () => {
   const phones = (who: string, sub: string | null, agency = ids.agencyA) =>
     as(who, async (tx) => [...(await tx.execute<{ user_id: string; has_phone: boolean; phone: string | null; can_edit: boolean }>(sql`select user_id, has_phone, phone, can_edit from app.team_member_phones(${agency}::uuid, ${sub}::uuid)`))]);
   const setPhone = (who: string, sub: string | null, user: string, phone: string) => as(who, (tx) => tx.execute(sql`select app.set_team_member_phone(${ids.agencyA}::uuid, ${sub}::uuid, ${user}::uuid, ${phone})`));

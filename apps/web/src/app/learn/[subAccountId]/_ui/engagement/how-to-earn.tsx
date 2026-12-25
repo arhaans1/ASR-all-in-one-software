@@ -25,7 +25,7 @@ export function HowToEarn({ rules, base }: { rules: StudentEngagement["rules"]; 
   return (
     <section aria-labelledby="how-to-earn" data-how-to-earn className={`${eCard} p-5`}>
       <h2 id="how-to-earn" className="flex items-center gap-2 text-lg font-bold tracking-tight">
-        <Sparkles className="size-5 text-[var(--primary)]" aria-hidden="true" /> How to earn points
+        <Sparkles className="size-5 text-[var(--primary-ink)]" aria-hidden="true" /> How to earn points
       </h2>
       {rules.length ? (
         <ul className="mt-3 grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -34,14 +34,14 @@ export function HowToEarn({ rules, base }: { rules: StudentEngagement["rules"]; 
             const href = ruleHref(r.key, base);
             const row = (
               <>
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary)]">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary-ink)]">
                   <Icon className="size-4" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1 leading-snug">
                   <span className="block">{r.label}</span>
-                  {r.daily_cap ? <span className={`block text-xs ${eMuted}`}>Up to {r.daily_cap} a day</span> : null}
+                  {r.daily_cap ? <span className={`block text-[13px] ${eMuted}`}>Up to {r.daily_cap} a day</span> : null}
                 </span>
-                <span className="shrink-0 font-semibold text-[var(--primary)] tabular-nums">+{r.points}</span>
+                <span className="shrink-0 font-semibold text-[var(--primary-ink)] tabular-nums">+{r.points}</span>
               </>
             );
             const cls = "-mx-2 flex min-h-14 items-center gap-3 rounded-[var(--radius-control,12px)] px-2 text-sm";

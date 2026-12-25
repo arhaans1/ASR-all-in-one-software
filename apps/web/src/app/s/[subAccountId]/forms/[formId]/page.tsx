@@ -1,4 +1,4 @@
-import { getForm, idleFormAutomations, listCustomFields, listHostCandidates, oneByOne } from "@asr/core";
+import { getForm, idleFormAutomations, listCustomFields, leadCheckStatus, listHostCandidates, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -20,12 +20,13 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         () => listHostCandidates(tx, subAccountId).catch(() => []),
         // Automations this form starts that aren't on (its submissions would go nowhere).
         () => (/^[0-9a-f-]{36}$/i.test(formId) ? idleFormAutomations(tx, subAccountId, [formId]).catch(() => []) : Promise.resolve([])),
+        () => leadCheckStatus(tx, subAccountId).catch(() => null),
       ),
     ),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
-  const [form, defs, team, idle] = await loaded();
+  const [form, defs, team, idle, paidChecks] = await loaded();
   if (!form) notFound();
   return (
     <>
@@ -42,6 +43,8 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         embedOrigin={await requestOrigin()}
         brandColor={(ctx.agency.branding.primaryColor as string | undefined) ?? "#4f46e5"}
         team={team}
+        paidChecks={paidChecks}
+        agencyId={ctx.agency.id}
       />
     </>
   );

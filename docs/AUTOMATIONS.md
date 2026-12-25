@@ -7,7 +7,7 @@ The step catalog for AI tools is docs/AUTOMATIONS-MCP.md; the help article is `p
 The "Notify team" step (`notify_team`) sends by email, WhatsApp or both. The code: the step's schema in
 `packages/core/src/workflow-schema.ts`, the runner in `automations.ts`, the WhatsApp part in `team-whatsapp.ts`, team phone
 numbers in `team-phones.ts`, the screen in `notify-whatsapp.tsx` next to the workflow builder, the database in migration
-1521.
+1522.
 
 | Field | Meaning |
 |---|---|

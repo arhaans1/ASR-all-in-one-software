@@ -49,7 +49,7 @@ function PickButton({ onPick, label, color }: { onPick: () => void; label: strin
       disabled={pending}
       data-photo-button
       className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ring-1 ring-black/15 hover:bg-black/[0.03] disabled:opacity-60"
-      style={{ color }}
+      style={{ color: "var(--primary-ink)" }}
     >
       {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Camera className="size-4" aria-hidden="true" />}
       {pending ? "Saving…" : label}

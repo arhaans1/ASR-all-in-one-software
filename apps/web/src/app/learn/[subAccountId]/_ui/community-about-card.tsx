@@ -38,24 +38,24 @@ export function CommunityAboutCard({
         <div data-testid="about-cover-fallback" className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
       )}
       <div className="p-4">
-        <Heading data-testid="about-heading" className="text-[13px] font-semibold tracking-wide text-black/50 uppercase">
+        <Heading data-testid="about-heading" className="text-[13px] font-semibold tracking-wide text-[var(--text-soft)] uppercase">
           About this community
         </Heading>
         <p data-testid="about-title" className="mt-1 text-lg leading-snug font-bold">
           {name}
         </p>
         {address ? (
-          <p data-testid="about-address" className="truncate text-[13px] text-black/50">
+          <p data-testid="about-address" className="truncate text-[13px] text-[var(--muted)]">
             {address}
           </p>
         ) : null}
-        {community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{community.description}</p> : null}
+        {community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-[var(--muted)]">{community.description}</p> : null}
         <dl className="mt-4 grid divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
           {stats.map((s) => (
             <div key={s.label} data-testid={s.testId}>
               <dt className="sr-only">{s.label}</dt>
               <dd className="text-base font-bold tabular-nums">{compact(s.n)}</dd>
-              <dd className="text-[11px] text-black/50">{s.label}</dd>
+              <dd className="text-[13px] text-[var(--muted)]">{s.label}</dd>
             </div>
           ))}
         </dl>

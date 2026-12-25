@@ -7,7 +7,7 @@ import { eCard, eChip, eMuted, eSegment, eSegments } from "../_ui/engagement/sty
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { AddToCalendar } from "../_ui/add-to-calendar";
-import { EmptyState, PageTitle } from "../_ui/ui";
+import { EmptyState, PageTitle, PortalCanvas, sectionTitle } from "../_ui/ui";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { LinkedText } from "@/components/linked-text";
@@ -61,7 +61,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
   }
   return (
     <PortalShell sub={sub} tab="calendar" home={home}>
-      <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+      <PortalCanvas width="max-w-3xl" className="space-y-6">
         <PageTitle title="Calendar" sub={`Live calls and meet-ups · times in ${zone}`}>
           <nav aria-label="Events" className={`${eSegments} grid grid-cols-2 sm:flex`}>
             <Link href={`${base}/calendar`} aria-current={completed ? undefined : "page"} className={eSegment(!completed)}>
@@ -84,8 +84,8 @@ export default async function Calendar({ params, searchParams }: { params: Promi
           </EmptyState>
         ) : null}
         {days.map((d) => (
-          <section key={d.label} className="space-y-2">
-            <h2 className="px-1 text-[13px] font-semibold text-black/50">{d.label}</h2>
+          <section key={d.label} className="space-y-3">
+            <h2 className={sectionTitle}>{d.label}</h2>
             {d.items.map((e) => {
               const start = new Date(e.starts_at);
               const end = new Date(start.getTime() + e.duration_minutes * 60_000);
@@ -112,32 +112,32 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                     <img src={x.cover_url} alt="" loading="lazy" className="aspect-[16/6] w-full object-cover" />
                   ) : null}
                   <div className="flex items-start gap-3.5 p-4 sm:p-5">
-                    <div aria-hidden="true" data-date-tile className="flex w-12 shrink-0 flex-col items-center rounded-xl py-1.5 leading-none" style={{ backgroundColor: `${color}14` }}>
-                      <span className="text-[11px] font-semibold uppercase" style={{ color }}>{month.format(start)}</span>
+                    <div aria-hidden="true" data-date-tile className="flex w-14 shrink-0 flex-col items-center rounded-xl py-1.5 leading-none" style={{ backgroundColor: `${color}14` }}>
+                      <span className="text-[13px] font-semibold uppercase" style={{ color: "var(--primary-ink)" }}>{month.format(start)}</span>
                       <span data-day className="mt-1 text-lg font-bold">{date.format(start)}</span>
-                      <span data-weekday className="mt-0.5 text-[10px] font-medium text-black/60">{weekday.format(start)}</span>
+                      <span data-weekday className="mt-1 text-[13px] font-medium text-[var(--text-soft)]">{weekday.format(start)}</span>
                     </div>
                     <div className="min-w-0 flex-1">
-                      {x?.series_label ? <p className="mb-0.5 text-xs font-semibold tracking-wide text-[var(--primary)] uppercase">{x.series_label}</p> : null}
-                      <p className="leading-snug font-semibold">
+                      {x?.series_label ? <p className="mb-0.5 text-[13px] font-semibold tracking-wide text-[var(--primary-ink)] uppercase">{x.series_label}</p> : null}
+                      <p className="text-[17px] leading-snug font-semibold">
                         <RowLink href={eventHref(e.id, e.starts_at)} data-event-link className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]">
                           {e.title}
                         </RowLink>
-                        {live ? <span className="ml-2 inline-block rounded-full bg-red-500 px-2 py-0.5 align-middle text-[11px] font-semibold text-white">Live now</span> : null}
+                        {live ? <span className="ml-2 inline-block rounded-full bg-red-700 px-2 py-0.5 align-middle text-[13px] font-semibold text-[#fff]">Live now</span> : null}
                       </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-black/55">
-                        <span data-time className="font-medium text-black/75">{time.format(start)}–{time.format(end)}</span>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-[var(--muted)]">
+                        <span data-time className="font-semibold text-[var(--text)]">{time.format(start)}–{time.format(end)}</span>
                         <span aria-hidden="true">·</span>
                         <span>{e.kind === "general" ? "Community" : e.community_name}</span>
                       </p>
                       {repeats ? (
-                        <p data-repeats className="mt-1 flex items-center gap-1.5 text-[13px] text-black/55">
-                          <Repeat className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />
+                        <p data-repeats className="mt-1 flex items-center gap-1.5 text-sm text-[var(--muted)]">
+                          <Repeat className="size-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
                           {repeats}
                         </p>
                       ) : null}
-                      {e.description ? <LinkedText text={e.description} className="mt-2 text-sm whitespace-pre-wrap break-words text-black/70" /> : null}
-                      {e.location && !link ? <p className="mt-2 flex items-start gap-1.5 text-sm text-black/70"><MapPin className="mt-0.5 size-4 shrink-0 text-black/45" aria-hidden="true" />{e.location}</p> : null}
+                      {e.description ? <LinkedText text={e.description} className="mt-2 text-[15px] whitespace-pre-wrap break-words text-[var(--text-soft)]" /> : null}
+                      {e.location && !link ? <p className="mt-2 flex items-start gap-1.5 text-sm text-[var(--text-soft)]"><MapPin className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />{e.location}</p> : null}
                       {x?.rsvp_enabled ? (
                         <p className="mt-2 flex flex-wrap gap-1.5">
                           <span className={eChip}>
@@ -152,12 +152,12 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                       ) : null}
                       <div className="mt-3 grid gap-2 text-sm sm:flex sm:flex-wrap sm:items-center">
                         {room || x?.rsvp_enabled ? (
-                          <Link href={eventHref(e.id, e.starts_at)} className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-3.5 font-semibold ${live || soon ? "text-white shadow-sm" : "ring-1 ring-black/10 hover:bg-black/[0.03]"}`} style={live || soon ? { backgroundColor: color } : { color }}>
+                          <Link href={eventHref(e.id, e.starts_at)} className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-3.5 font-semibold ${live || soon ? "text-white shadow-sm" : "ring-1 ring-black/10 hover:bg-black/[0.03]"}`} style={live || soon ? { backgroundColor: color } : { color: "var(--primary-ink)" }}>
                             {room ? <Radio className="size-4" aria-hidden="true" /> : <Users className="size-4" aria-hidden="true" />} {room ? (live || soon ? "Join the live room" : "Live room") : x?.going ? "Change RSVP" : "RSVP"}
                           </Link>
                         ) : null}
                         {link ? (
-                          <a href={`${base}/calendar/${e.id}/join`} target="_blank" rel="noopener noreferrer" className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-3.5 font-semibold ${live || soon ? "text-white shadow-sm" : "ring-1 ring-black/10 hover:bg-black/[0.03]"}`} style={live || soon ? { backgroundColor: color } : { color }}>
+                          <a href={`${base}/calendar/${e.id}/join`} target="_blank" rel="noopener noreferrer" className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-3.5 font-semibold ${live || soon ? "text-white shadow-sm" : "ring-1 ring-black/10 hover:bg-black/[0.03]"}`} style={live || soon ? { backgroundColor: color } : { color: "var(--primary-ink)" }}>
                             <Video className="size-4" aria-hidden="true" /> {live || soon ? "Join now" : "Meeting link"}
                           </a>
                         ) : null}
@@ -170,7 +170,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
             })}
           </section>
         ))}
-      </div>
+      </PortalCanvas>
     </PortalShell>
   );
 }
@@ -193,11 +193,11 @@ function Completed({ cards, base, color, timezone, eventHref }: { cards: EventCa
             <img src={c.cover_url} alt="" loading="lazy" className="aspect-video w-full object-cover" />
           ) : null}
           <div className="p-4">
-            {c.series_label ? <p className="mb-0.5 text-xs font-semibold tracking-wide text-[var(--primary)] uppercase">{c.series_label}</p> : null}
-            <RowLink href={eventHref(c.id, c.starts_at)} className="leading-snug font-semibold hover:underline">
+            {c.series_label ? <p className="mb-0.5 text-[13px] font-semibold tracking-wide text-[var(--primary-ink)] uppercase">{c.series_label}</p> : null}
+            <RowLink href={eventHref(c.id, c.starts_at)} className="text-base leading-snug font-semibold hover:underline">
               {c.title}
             </RowLink>
-            <p className={`mt-1 text-[13px] ${eMuted}`}>
+            <p className={`mt-1 text-sm ${eMuted}`}>
               {when.format(new Date(c.starts_at))} · {c.community_name}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
