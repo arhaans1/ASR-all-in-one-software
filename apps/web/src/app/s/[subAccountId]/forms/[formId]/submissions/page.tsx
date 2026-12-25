@@ -2,6 +2,7 @@ import { answerText, canManage, cleanSubmissionFilter, FILTER_DATE_OPTIONS, find
 import { FormTabs } from "../form-tabs";
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Inbox, Paperclip, Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { notFound } from "next/navigation";
 import { DateRangeInput } from "@/components/date-range-picker";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
@@ -137,14 +138,14 @@ export default async function SubmissionsPage({ params, searchParams }: { params
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className={table.row}>
+                <tr data-click-row="" key={r.id} className={table.row}>
                   {admin ? (
                     <td className={`${table.td} w-10`}>
                       <input type="checkbox" data-sub-check value={r.id} aria-label={`Select the response from ${zoneTime(r.createdAt, ctx.subAccount.timezone)}`} className="size-4 accent-[var(--color-brand)]" />
                     </td>
                   ) : null}
                   <td className={`${table.td} whitespace-nowrap text-muted`}>
-                    <Link href={`${here}/${r.id}`} className="font-medium text-ink hover:underline">{zoneTime(r.createdAt, ctx.subAccount.timezone)}</Link>
+                    <RowLink href={`${here}/${r.id}`} className="font-medium text-ink hover:underline">{zoneTime(r.createdAt, ctx.subAccount.timezone)}</RowLink>
                     {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
                   </td>
                   {labels.map((l) => {

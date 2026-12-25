@@ -2,6 +2,7 @@ import { dateRangeValue, documentContactChoices, documentProductChoices, FILTER_
 import { DOCUMENT_KINDS, KIND_PLURAL, type DocumentKind, isOverdue } from "@asr/core/document-math";
 import { ArrowLeft, FileText, LayoutTemplate, Repeat, Search, Settings } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -113,11 +114,11 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
             </thead>
             <tbody>
               {rows.map((d) => (
-                <tr key={d.id} className={table.row}>
+                <tr data-click-row="" key={d.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/${d.id}`} className="font-medium text-ink hover:text-brand hover:underline">
+                    <RowLink href={`${base}/${d.id}`} className="font-medium text-ink hover:text-brand hover:underline">
                       {d.number}
-                    </Link>
+                    </RowLink>
                     <p className="text-xs text-muted">
                       {d.kind.charAt(0).toUpperCase() + d.kind.slice(1)}
                       {d.gstMode === "non_gst" ? " · non-GST" : ""}

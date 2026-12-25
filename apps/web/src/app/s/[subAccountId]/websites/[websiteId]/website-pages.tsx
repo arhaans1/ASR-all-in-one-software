@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, ChevronRight, Copy, CopyPlus, EyeOff, ExternalLink, Eye, FileText, Folder, FolderPlus, Globe, Home, Loader2, MoreHorizontal, Pencil, Plus, Rocket, Search, Settings2, SquarePen, Trash2, Unlink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -325,7 +326,7 @@ export function WebsitePages({
               </thead>
               <tbody className="divide-y divide-line">
                 {shown.map((p) => (
-                  <tr
+                  <tr data-click-row=""
                     key={p.id}
                     data-site-page={p.title}
                     draggable={edit && slugFor !== p.id}
@@ -344,9 +345,9 @@ export function WebsitePages({
                     ) : null}
                     <td className="w-full max-w-0 px-3 py-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <Link href={`/s/${subAccountId}/pages/${p.id}`} className="truncate font-medium text-ink hover:underline" draggable={false}>
+                        <RowLink href={`/s/${subAccountId}/pages/${p.id}`} className="truncate font-medium text-ink hover:underline">
                           {p.title}
-                        </Link>
+                        </RowLink>
                         {p.isHome ? (
                           <Badge tone="brand">
                             <Home className="size-3" /> Home

@@ -36,6 +36,7 @@ import { Flag, Inbox, Trophy, Users } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, LinkTabs, Select, SelectField, Textarea, table } from "@/components/ui";
 import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../access";
@@ -835,11 +836,11 @@ function ChallengesTab({
         <Card>
           <ul className="divide-y divide-line" data-testid="challenges">
             {list.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <li data-click-row="" key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <Flag className="size-4 text-brand" aria-hidden="true" />
-                <Link href={`${base}?tab=challenges&c=${c.id}`} className="min-w-0 flex-1 font-medium text-ink hover:text-brand hover:underline">
+                <RowLink href={`${base}?tab=challenges&c=${c.id}`} className="min-w-0 flex-1 font-medium text-ink hover:text-brand hover:underline">
                   {c.title}
-                </Link>
+                </RowLink>
                 <Badge tone={c.status === "published" ? "success" : "neutral"}>{c.status}</Badge>
                 <span className="text-xs text-muted">
                   {c.startsOn} · {c.days} days · {c.tasks} tasks · {c.participants} joined · {c.completed} completed

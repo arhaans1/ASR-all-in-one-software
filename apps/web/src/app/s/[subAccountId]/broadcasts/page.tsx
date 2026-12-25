@@ -1,6 +1,6 @@
 import { canManage, listBroadcasts } from "@asr/core";
 import { Megaphone } from "lucide-react";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -52,8 +52,8 @@ export default async function BroadcastsPage({ params }: { params: Promise<{ sub
                 const [tone, label] = STATUS[b.status as "draft"] ?? STATUS.draft;
                 const when = b.status === "scheduled" ? b.scheduledAt : (b.startedAt ?? b.createdAt);
                 return (
-                  <tr key={b.id} className={table.row}>
-                    <td className={table.td}><Link href={`/s/${subAccountId}/broadcasts/${b.id}`} className="font-medium text-ink hover:underline">{b.name}</Link></td>
+                  <tr data-click-row="" key={b.id} className={table.row}>
+                    <td className={table.td}><RowLink href={`/s/${subAccountId}/broadcasts/${b.id}`} className="font-medium text-ink hover:underline">{b.name}</RowLink></td>
                     <td className={table.td}><Badge tone={tone}>{label}</Badge></td>
                     <td className={table.td}>{b.recipients || "—"}</td>
                     <td className={table.td}>{b.status === "draft" ? "—" : `${b.sentCount}${b.failedCount ? ` (${b.failedCount} failed)` : ""}`}</td>

@@ -1,6 +1,7 @@
 import { canManage, formatCustomValue, getCustomObject, listObjectRecords, objectFieldDefs } from "@asr/core";
 import { ArrowLeft, Boxes, Download, Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { notFound } from "next/navigation";
 import { CustomFieldInput } from "@/components/custom-field-input";
 import { FormDialog } from "@/components/form-dialog";
@@ -120,11 +121,11 @@ export default async function ObjectPage({
             </thead>
             <tbody>
               {records.map((r) => (
-                <tr key={r.id} className={table.row}>
+                <tr data-click-row="" key={r.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/${o.id}/${r.id}`} className="font-medium text-ink hover:text-brand hover:underline">
+                    <RowLink href={`${base}/${o.id}/${r.id}`} className="font-medium text-ink hover:text-brand hover:underline">
                       {r.name}
-                    </Link>
+                    </RowLink>
                   </td>
                   {columns.map((c) => (
                     <td key={c.key} className={`${table.td} text-muted`}>

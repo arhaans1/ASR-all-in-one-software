@@ -1,5 +1,6 @@
 import { describeReport, listCustomReports } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { buttonClass } from "@/components/ui/button";
 import { Card, EmptyState, PageHeader, formatDate, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -34,9 +35,9 @@ export default async function CustomReportsPage({ params }: { params: Promise<{ 
             </thead>
             <tbody>
               {reports.map((r) => (
-                <tr key={r.id} className={table.row}>
+                <tr data-click-row="" key={r.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/${r.id}`} className="font-medium text-ink hover:underline">{r.name}</Link>
+                    <RowLink href={`${base}/${r.id}`} className="font-medium text-ink hover:underline">{r.name}</RowLink>
                   </td>
                   <td className={`${table.td} text-muted`}>{describeReport(r.definition)}</td>
                   <td className={`${table.td} text-muted`}>{formatDate(r.updatedAt)}</td>

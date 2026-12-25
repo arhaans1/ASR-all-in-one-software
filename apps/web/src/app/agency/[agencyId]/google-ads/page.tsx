@@ -14,7 +14,7 @@ import { MousePointerClick } from "lucide-react";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConnectButton } from "@/components/connect-button";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Badge, Card, CardBody, CardHeader, cn, EmptyState, PageHeader, Select, table } from "@/components/ui";
 import { asUser, requireAgencySection, startLoading } from "@/lib/session";
 import { disconnectAgencyGoogleAdsAction, setManagerAction, unlinkGoogleAdsAccountAction } from "./actions";
@@ -132,11 +132,11 @@ export default async function AgencyGoogleAdsPage({ params, searchParams }: { pa
                 </thead>
                 <tbody>
                   {linked.map((a) => (
-                    <tr key={a.id} className={table.row}>
+                    <tr data-click-row="" key={a.id} className={table.row}>
                       <td className={table.td}>
-                        <Link href={`/s/${a.subAccountId}/google-ads`} className="font-medium text-ink hover:text-brand">
+                        <RowLink href={`/s/${a.subAccountId}/google-ads`} className="font-medium text-ink hover:text-brand">
                           {a.subAccountName}
-                        </Link>
+                        </RowLink>
                       </td>
                       <td className={table.td}>
                         {a.accountName ?? formatCustomerId(a.customerId)}

@@ -12,6 +12,7 @@ import {
 import { AppWindow } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Select, Textarea, table } from "@/components/ui";
 import { AppPreview } from "./app-preview";
 import { appAction, appStatusAction, deleteAppAction } from "./apps-actions";
@@ -179,11 +180,11 @@ export function AppsTab({
         <Card>
           <ul className="divide-y divide-line" data-testid="mini-apps">
             {list.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <li data-click-row="" key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <AppWindow className="size-4 text-brand" aria-hidden="true" />
-                <Link href={`${base}?tab=apps&app=${a.id}`} className="min-w-0 flex-1 font-medium text-ink hover:text-brand hover:underline">
+                <RowLink href={`${base}?tab=apps&app=${a.id}`} className="min-w-0 flex-1 font-medium text-ink hover:text-brand hover:underline">
                   {a.name}
-                </Link>
+                </RowLink>
                 <Badge tone={a.status === "published" ? "success" : "neutral"}>{a.status}</Badge>
                 <span className="text-xs text-muted">
                   /apps/{a.slug} · {a.placements.length ? a.placements.join(" & ") : "link only"} · {a.tierIds.length ? `${a.tierIds.length} ${a.tierIds.length === 1 ? "tier" : "tiers"}` : "everyone"} · {a.members} {a.members === 1 ? "member" : "members"} · {a.events} events

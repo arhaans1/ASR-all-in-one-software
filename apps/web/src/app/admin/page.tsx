@@ -1,6 +1,7 @@
 import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
@@ -126,10 +127,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </div>
           <ul className="divide-y divide-line">
             {paused.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
-                <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
+              <li data-click-row="" key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
+                <RowLink href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
                   {a.name}
-                </Link>
+                </RowLink>
                 <span className="text-xs text-muted">
                   {planOf(a.plan).label} plan · since {zoneTime(a.billingPausedAt!, DEFAULT_TIME_ZONE, SHORT_TIME)}
                 </span>
@@ -186,12 +187,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </thead>
           <tbody>
             {shown.map((a) => (
-              <tr key={a.id} className={table.row}>
+              <tr data-click-row="" key={a.id} className={table.row}>
                 <td className={table.td} data-main="">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
+                    <RowLink href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
                       {a.name}
-                    </Link>
+                    </RowLink>
                     {a.billingPausedAt ? <Badge tone="danger">Payment failed</Badge> : null}
                     {owner && !openNow.has(a.id) ? (
                       <ActionForm action={ownerOpenAction.bind(null, a.id)}>

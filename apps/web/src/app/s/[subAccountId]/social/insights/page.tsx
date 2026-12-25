@@ -1,6 +1,7 @@
 import { pickedDates, SOCIAL_PLATFORM_LABELS, socialInsightsOverview } from "@asr/core";
 import { ExternalLink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { reportDates, type DateSearch } from "@/lib/report-dates";
@@ -98,11 +99,11 @@ export default async function SocialInsightsPage({ params, searchParams }: { par
                 </thead>
                 <tbody>
                   {data.posts.map((p) => (
-                    <tr key={p.targetId} className={table.row}>
+                    <tr data-click-row="" key={p.targetId} className={table.row}>
                       <td className={`${table.td} max-w-xs`}>
-                        <Link href={`${base}/${p.postId}`} className="line-clamp-2 text-ink hover:underline">
+                        <RowLink href={`${base}/${p.postId}`} className="line-clamp-2 text-ink hover:underline">
                           {p.body.trim() || "(no text)"}
-                        </Link>
+                        </RowLink>
                         <span className="text-xs text-muted">
                           {p.postedAt ? fmt.format(new Date(p.postedAt)) : ""}
                           {p.permalink ? (

@@ -2,6 +2,7 @@
 
 import { ExternalLink, EyeOff, Filter, Globe, Rocket, Search, Trash2, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -196,16 +197,16 @@ export function AllPages({
             </thead>
             <tbody>
               {g.pages.map((p) => (
-                <tr key={p.id} className={table.row} data-page-row={p.title}>
+                <tr data-click-row="" key={p.id} className={table.row} data-page-row={p.title}>
                   {edit ? (
                     <td className={`${table.td} w-8`}>
                       <input type="checkbox" className="size-4 accent-brand" aria-label={`Select ${p.title}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
                     </td>
                   ) : null}
                   <td className={table.td}>
-                    <Link href={`/s/${subAccountId}/pages/${p.id}`} className="font-medium text-ink hover:underline">
+                    <RowLink href={`/s/${subAccountId}/pages/${p.id}`} className="font-medium text-ink hover:underline">
                       {p.title}
-                    </Link>
+                    </RowLink>
                     <div className="text-xs text-muted">
                       /{p.slug}
                       {p.isHtml ? " · HTML" : ""}

@@ -13,6 +13,7 @@ import {
 } from "@asr/core";
 import { Megaphone, Plus, Target } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Suspense } from "react";
 import { Badge, ButtonLink, cn, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -124,11 +125,11 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
               </thead>
               <tbody>
                 {launches.map((l) => (
-                  <tr key={l.id} className={table.row}>
+                  <tr data-click-row="" key={l.id} className={table.row}>
                     <td className={table.td}>
-                      <Link href={`${base}/launch/${l.id}`} className="font-medium text-ink hover:text-brand">
+                      <RowLink href={`${base}/launch/${l.id}`} className="font-medium text-ink hover:text-brand">
                         {l.name}
-                      </Link>
+                      </RowLink>
                       {l.error ? <span className="block max-w-md truncate text-xs text-danger">{l.error}</span> : null}
                     </td>
                     <td className={table.td}>

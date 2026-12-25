@@ -1,6 +1,6 @@
 import { listEmailTemplates, STARTER_EMAIL_TEMPLATES } from "@asr/core";
 import { LayoutTemplate } from "lucide-react";
-import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { ButtonLink, Card, CardBody, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser } from "@/lib/session";
 import { requireEmailSender } from "./access";
@@ -39,9 +39,9 @@ export default async function EmailTemplatesPage({ params }: { params: Promise<{
             </thead>
             <tbody>
               {list.map((t) => (
-                <tr key={t.id} className={table.row}>
+                <tr data-click-row="" key={t.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`${base}/${t.id}`} className="font-medium text-ink hover:text-brand">{t.name}</Link>
+                    <RowLink href={`${base}/${t.id}`} className="font-medium text-ink hover:text-brand">{t.name}</RowLink>
                   </td>
                   <td className={`${table.td} max-w-xs truncate text-muted`}>{t.subject || "—"}</td>
                   <td className={`${table.td} tabular-nums`}>{"html" in t.design ? "HTML" : t.design.blocks.length}</td>

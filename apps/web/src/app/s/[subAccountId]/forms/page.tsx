@@ -1,6 +1,7 @@
 import { listForms } from "@asr/core";
 import { ClipboardList } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, formatDate, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -49,11 +50,11 @@ export default async function FormsPage({ params }: { params: Promise<{ subAccou
             </thead>
             <tbody>
               {list.map((f) => (
-                <tr key={f.id} className={table.row}>
+                <tr data-click-row="" key={f.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`/s/${subAccountId}/forms/${f.id}`} className="font-medium text-ink hover:underline">
+                    <RowLink href={`/s/${subAccountId}/forms/${f.id}`} className="font-medium text-ink hover:underline">
                       {f.name}
-                    </Link>
+                    </RowLink>
                   </td>
                   <td className={table.td}>{f.status === "active" ? <Badge tone="success">Accepting</Badge> : <Badge>Paused</Badge>}</td>
                   <td className={table.td}>

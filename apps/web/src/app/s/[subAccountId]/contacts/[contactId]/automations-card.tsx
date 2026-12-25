@@ -2,6 +2,7 @@ import type { ContactAutomationRun } from "@asr/core";
 import { Workflow } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { Badge, SelectField } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
 import { addToAutomationAction } from "./automation-actions";
@@ -84,12 +85,12 @@ export function AutomationsCard({
             const s = STATUS[r.status];
             const paused = r.status === "active" && r.workflowStatus !== "active";
             return (
-              <li key={r.id} className="px-4 py-2.5 text-sm" data-run={r.status}>
+              <li data-click-row="" key={r.id} className="px-4 py-2.5 text-sm" data-run={r.status}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <Link href={`/s/${subAccountId}/automations/${r.workflowId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
+                    <RowLink href={`/s/${subAccountId}/automations/${r.workflowId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">
                       {r.name}
-                    </Link>
+                    </RowLink>
                     {r.status === "active" && r.next ? (
                       <p className="text-xs text-muted">
                         {r.stepOf ? `Step ${r.stepOf.step} of ${r.stepOf.total}: ` : "Next: "}

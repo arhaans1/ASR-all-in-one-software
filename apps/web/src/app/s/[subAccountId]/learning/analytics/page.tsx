@@ -1,6 +1,7 @@
 import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, engagementAnalytics, learningOverviewStats, lessonRetention, pickedDates, POINTS_RULES, upgradeFunnelAnalytics, type DateRange } from "@asr/core";
 import { Download } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { DailyBars, Heatmap, RankedBars, StatTile } from "@/components/charts";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { buttonClass, Card, CardBody, CardHeader, table } from "@/components/ui";
@@ -125,9 +126,9 @@ async function Courses({ subAccountId, base, courseId, lessonId }: { subAccountI
           </thead>
           <tbody>
             {list.map((c) => (
-              <tr key={c.id} className={cn(table.row, c.id === selected.id && "bg-brand/5")}>
+              <tr data-click-row="" key={c.id} className={cn(table.row, c.id === selected.id && "bg-brand/5")}>
                 <td className={table.td}>
-                  <Link href={`${base}?view=courses&course=${c.id}`} className="font-medium text-ink hover:underline">{c.title}</Link>
+                  <RowLink href={`${base}?view=courses&course=${c.id}`} className="font-medium text-ink hover:underline">{c.title}</RowLink>
                   {c.status !== "published" ? <span className="ml-2 text-xs text-muted">Draft</span> : null}
                 </td>
                 <td className={`${table.td} text-right tabular-nums`}>{num(c.enrolled)}</td>
@@ -202,10 +203,10 @@ async function Courses({ subAccountId, base, courseId, lessonId }: { subAccountI
           </thead>
           <tbody>
             {report.lessons.map((l) => (
-              <tr key={l.id} className={cn(table.row, retention?.lesson.id === l.id && "bg-brand/5")}>
+              <tr data-click-row={l.viewers > 0 ? "" : undefined} key={l.id} className={cn(table.row, retention?.lesson.id === l.id && "bg-brand/5")}>
                 <td className={table.td}>
                   {l.viewers > 0 ? (
-                    <Link href={`${base}?view=courses&course=${selected.id}&lesson=${l.id}`} className="font-medium text-ink hover:underline">{l.title}</Link>
+                    <RowLink href={`${base}?view=courses&course=${selected.id}&lesson=${l.id}`} className="font-medium text-ink hover:underline">{l.title}</RowLink>
                   ) : (
                     <span className="font-medium text-ink">{l.title}</span>
                   )}

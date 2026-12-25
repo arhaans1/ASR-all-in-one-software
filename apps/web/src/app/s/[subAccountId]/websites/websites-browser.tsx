@@ -4,6 +4,7 @@ import { keepDates, type DateRangeValue } from "@asr/core/date-range";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { CopyPlus, ExternalLink, Rocket, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -385,7 +386,7 @@ export function WebsitesBrowser({
               </thead>
               <tbody className="divide-y divide-line">
                 {shown.map((w) => (
-                  <tr
+                  <tr data-click-row=""
                     key={w.id}
                     data-website-row={w.name}
                     draggable={edit}
@@ -408,9 +409,9 @@ export function WebsitesBrowser({
                           <Globe className="size-4" />
                         </span>
                         <div className="min-w-0">
-                          <Link href={`${base}/${w.id}`} className="block truncate font-medium text-ink hover:underline" draggable={false}>
+                          <RowLink href={`${base}/${w.id}`} className="block truncate font-medium text-ink hover:underline">
                             {w.name}
-                          </Link>
+                          </RowLink>
                           <span className="block truncate text-xs text-muted">
                             {w.domain ?? "No domain yet"}
                             {w.folderId ? ` · ${folderName.get(w.folderId) ?? "Folder"}` : ""}

@@ -1,6 +1,7 @@
 import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActivity, recentNewOwners } from "@asr/core";
 import { BookOpen, Globe, Hash, MessageSquare, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field } from "@/components/ui";
@@ -92,17 +93,17 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
           <CardHeader title="Recent activity" description="The latest posts and comments in every space. Open one to reply, or delete anything that doesn't belong." />
           <ul className="divide-y divide-line">
             {activity.map((a) => (
-              <li key={`${a.kind}-${a.id}`} className="flex items-start gap-3 px-5 py-3">
+              <li data-click-row="" key={`${a.kind}-${a.id}`} className="flex items-start gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-muted">
                     <span className="font-medium text-ink">{a.author}</span>
                     {a.team ? <Badge tone="brand" className="mx-1">Team</Badge> : null}
                     {a.kind === "post" ? " posted" : " commented"} in {a.community} · {zoneTime(a.createdAt, ctx.subAccount.timezone, SHORT_TIME)}
                   </p>
-                  <Link href={`/s/${subAccountId}/learning/community/${a.communityId}/p/${a.postId}`} className="mt-0.5 line-clamp-2 block text-sm text-ink hover:underline">
+                  <RowLink href={`/s/${subAccountId}/learning/community/${a.communityId}/p/${a.postId}`} className="mt-0.5 line-clamp-2 block text-sm text-ink hover:underline">
                     {a.title ? <span className="font-medium">{a.title}: </span> : null}
                     {a.body}
-                  </Link>
+                  </RowLink>
                 </div>
                 {moderator ? (
                   <ActionForm action={moderateAction.bind(null, subAccountId, a.kind, a.id)}>

@@ -1,5 +1,6 @@
 import { formatMoney, getPlatformTaxProfile, isPlatformOwner, listAllAgencyInvoices, stateName } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
@@ -72,9 +73,9 @@ export default async function PlatformGstPage() {
               </tr>
             ) : (
               invoices.map((i) => (
-                <tr key={i.id} className={table.row}>
+                <tr data-click-row="" key={i.id} className={table.row}>
                   <td className={table.td}>
-                    <Link href={`/admin/gst/${i.id}`} className="font-medium text-ink hover:underline">{i.number}</Link>
+                    <RowLink href={`/admin/gst/${i.id}`} className="font-medium text-ink hover:underline">{i.number}</RowLink>
                   </td>
                   <td className={`${table.td} text-muted`}>{formatDate(i.issuedAt)}</td>
                   <td className={table.td}>{i.buyer.name ?? i.agencyName}</td>

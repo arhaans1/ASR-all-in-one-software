@@ -1,5 +1,6 @@
 import { agencyReport, formatMoney, parseRevenueRange, rangeQuery, REVENUE_DATE_OPTIONS } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
+import { RowLink } from "@/components/row-link";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { StatTile } from "@/components/charts";
 import { PageHeader, table } from "@/components/ui";
@@ -64,8 +65,8 @@ export default async function AgencyReports({ params, searchParams }: { params: 
           </thead>
           <tbody>
             {sorted.map((r) => (
-              <tr key={r.subAccountId} className={table.row}>
-                <td className={table.td} data-main=""><Link href={`/s/${r.subAccountId}/reporting`} className="font-medium text-ink hover:underline">{r.name}</Link></td>
+              <tr data-click-row="" key={r.subAccountId} className={table.row}>
+                <td className={table.td} data-main=""><RowLink href={`/s/${r.subAccountId}/reporting`} className="font-medium text-ink hover:underline">{r.name}</RowLink></td>
                 <td className={`${table.td} tabular-nums`} data-label="New leads">{num(r.newContacts)}</td>
                 <td className={`${table.td} tabular-nums`} data-label="Appointments">{num(r.appointments)}</td>
                 <td className={`${table.td} tabular-nums`} data-label="Sales">{num(r.ordersPaid)}</td>

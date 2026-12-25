@@ -62,6 +62,25 @@ above the keyboard (`useChatViewport` follows `visualViewport`, because an iPhon
 Don't add heights like `calc(100dvh - 3.5rem)` or a `min-h` on phones: the top bar is taller under a notch, and the page
 then scrolls past the message box. Mark the message box `data-chat-composer`.
 
+## Rows you can click anywhere
+
+In a list, table or card grid whose items open something, the whole row opens it, not only the title's words
+(`apps/web/src/components/row-link.tsx`):
+
+```tsx
+<tr data-click-row="" className={table.row}>
+  <td className={table.td}><RowLink href={`${base}/${f.id}`} className="font-medium text-ink hover:underline">{f.name}</RowLink></td>
+```
+
+- **The title stays a real link** (`RowLink`), so Ctrl / Cmd + click, middle click and "Open in new tab" work. On a card or
+  list item it's stretched over the whole box; in a table over its own cell only, because Safari doesn't keep a
+  stretched link inside a `<tr>`. Clicks on a table row's other cells are passed on to the link (a right click there
+  isn't), and text in them can still be selected.
+- **A row that selects or opens in place**: `data-row-link` on its button, and `useRowClicks()` in the component.
+- **Other controls** in the row (buttons, checkboxes, links, menus, anything with a `title`) sit above the link by
+  themselves and never open the row. For a handle that isn't a button, add `data-row-ignore`.
+- When only some rows open, set `data-click-row` to `undefined` on the others.
+
 ## Bottom tabs on phones
 
 Below `md` (768px) the agency and client account frames have a tab bar at the bottom
