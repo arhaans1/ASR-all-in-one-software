@@ -22,6 +22,7 @@ import {
   getAgencySubscription,
   getAgencySupportSettings,
   getMailboxChecker,
+  getPhoneChecker,
   getRouting,
   getSkill,
   getSpend,
@@ -61,6 +62,7 @@ import {
   saveAgencyBillingProfile,
   saveAgencySupportSettings,
   saveMailboxChecker,
+  savePhoneChecker,
   saveSystemRole,
   sendPlatformEmail,
   setAgencyAiModel,
@@ -79,6 +81,7 @@ import {
   setRolePermission,
   setRouting,
   setSubAccountAgencyAi,
+  testPhoneChecker,
   NO_AGENCY_SECTION,
   UserFacingError,
   listMetaAdAccounts,
@@ -91,11 +94,11 @@ import { iso, type McpCtx, type ToolFn } from "./context";
 /**
  * Agency pages the connector didn't reach yet (docs/MCP-TOOLS.md "Agency pages"): AI settings, spend and skills; selling
  * client accounts (grace days, pausing); Plan & usage (email limits per client account, the agency's billing details
- * and ASR plan); the white-label app domain and the form mailbox checker; agency roles and staff access; agency
+ * and ASR plan); the white-label app domain and the form mailbox and phone checkers; agency roles and staff access; agency
  * invitations; linking clients' Meta ad accounts with the agency's connection; and the agency's client support
  * settings. Each mirrors the app's server action: the same @asr/core function, as the person under RLS, with the
  * database's own permission checks (and the page's owner checks where the action has them). Secrets (AI and mailbox
- * checker keys, Meta tokens) are never taken or returned.
+ * checker keys, the Twilio account, Meta tokens) are never taken or returned.
  */
 export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
   const member = async (agencyId: string): Promise<AgencyAccess> => {
@@ -548,6 +551,53 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => saveMailboxChecker(tx, agency_id, { provider: p, enabled }));
       const c = await ctx.as((tx) => getMailboxChecker(tx, agency_id));
       return { checker: c ? { provider: c.provider, keySaved: !!c.keyHint, enabled: c.enabled } : null };
+    },
+  );
+
+  const phoneChecker = async (agencyId: string) => {
+    const c = await ctx.as((tx) => getPhoneChecker(tx, agencyId));
+    return c
+      ? { provider: c.provider, accountSaved: true, enabled: c.enabled, blockNonFixedVoip: c.blockNonFixedVoip, blockFixedVoip: c.blockFixedVoip, blockLandline: c.blockLandline }
+      : null;
+  };
+
+  tool(
+    "get_phone_checker",
+    "The agency's paid phone checker for form leads (Twilio Lookup line type): whether a Twilio account is saved (never the Account SID or Auth Token), whether it's on, and which numbers it blocks. Agency owners and admins; null when nothing is saved.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await member(agency_id);
+      return { checker: await phoneChecker(agency_id), url: page(agency_id, "settings") };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_phone_checker",
+    "Switch the Twilio Lookup phone checker on or off, and choose which numbers forms with lead validation refuse: virtual / burner VoIP (block_non_fixed_voip), fixed VoIP and landlines. Rules left out stay as they are. The Twilio account itself is saved in the app (Agency → Settings) first. Agency owners and admins.",
+    { agency_id: z.uuid(), enabled: z.boolean(), block_non_fixed_voip: z.boolean().optional(), block_fixed_voip: z.boolean().optional(), block_landline: z.boolean().optional() },
+    async ({ agency_id, enabled, ...rules }) => {
+      await member(agency_id);
+      const now = await phoneChecker(agency_id);
+      await ctx.as((tx) =>
+        savePhoneChecker(tx, agency_id, {
+          enabled,
+          blockNonFixedVoip: rules.block_non_fixed_voip ?? now?.blockNonFixedVoip,
+          blockFixedVoip: rules.block_fixed_voip ?? now?.blockFixedVoip,
+          blockLandline: rules.block_landline ?? now?.blockLandline,
+        }),
+      );
+      return { checker: await phoneChecker(agency_id) };
+    },
+  );
+
+  tool(
+    "test_phone_checker",
+    "Look one phone number up with the agency's saved Twilio account (billed to it: one lookup): valid or not, line type, carrier, and whether forms would accept it with the saved rules. Add the country code for numbers outside India. Agency owners and admins.",
+    { agency_id: z.uuid(), phone: z.string().min(3).max(40) },
+    async ({ agency_id, phone }) => {
+      await member(agency_id);
+      return testPhoneChecker((fn) => ctx.as(fn), (fn) => ctx.service(fn), agency_id, phone);
     },
   );
 

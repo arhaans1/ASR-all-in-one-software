@@ -61,6 +61,31 @@ test("agency settings: name and colour, client onboarding details, logo checks, 
   await checker.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await db`select enabled, key_hint from agency_mailbox_checkers where agency_id = ${agencyId}`)[0]).toMatchObject({ enabled: false, key_hint: "1234" });
 
+  // Phone verification (Twilio Lookup): the same, with an Account SID and an Auth Token, and which numbers to block.
+  const phone = page.locator("form").filter({ has: page.getByLabel("Twilio Account SID") });
+  await expect(phone.getByLabel("Block virtual / burner VoIP numbers")).toBeChecked();
+  await expect(phone.getByLabel("Block fixed VoIP numbers")).not.toBeChecked();
+  await expect(phone.getByLabel("Block landlines")).not.toBeChecked();
+  await expect(page.getByLabel("Test a number")).toHaveCount(0);
+  await phone.getByLabel("Check phone numbers when forms are submitted").check();
+  await phone.getByRole("button", { name: "Save" }).click();
+  await expect(phone.getByText("Add the Account SID and Auth Token first.")).toBeVisible();
+  await phone.getByLabel("Twilio Account SID").fill(`AC${"0123456789abcdef".repeat(2)}`);
+  await phone.getByLabel("Twilio Auth Token").fill("e2e-twilio-token-secret-5678");
+  await phone.getByLabel("Block landlines").check();
+  await phone.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db`select 1 from agency_phone_checkers where agency_id = ${agencyId}`).length).toBe(1);
+  const [pc] = await db`select * from agency_phone_checkers where agency_id = ${agencyId}`;
+  expect(pc).toMatchObject({ provider: "twilio", enabled: true, sid_hint: "cdef", token_hint: "5678", block_non_fixed_voip: true, block_fixed_voip: false, block_landline: true });
+  expect(`${pc!.encrypted_sid}${pc!.encrypted_token}`).not.toMatch(/0123456789abcdef/);
+  await page.reload();
+  await expect(phone.getByLabel("Twilio Account SID")).toHaveAttribute("placeholder", "Saved, ending cdef");
+  await expect(phone.getByLabel("Twilio Auth Token")).toHaveAttribute("placeholder", "Saved, ending 5678");
+  // A number the free check refuses is answered without asking Twilio.
+  await page.getByLabel("Test a number").fill("99999 99999");
+  await page.getByRole("button", { name: "Test number" }).click();
+  await expect(page.getByText(/Twilio wasn't asked/)).toBeVisible();
+
   // Custom app domain: connect shows the DNS record; removing asks first.
   const host = `app.${unique("brand")}.in`;
   const domainForm = page.locator("form").filter({ has: page.getByLabel("Domain", { exact: true }) });

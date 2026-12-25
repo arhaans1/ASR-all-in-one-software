@@ -87,7 +87,7 @@ Every form saves each question's answer in its own contact custom field, so the 
 - **Validate emails and phone numbers** (on by default): stops fake and mistyped emails and phone numbers. Emails must be real addresses on domains that receive mail; throwaway domains are blocked; common typos get a fix ("Did you mean name@gmail.com?" with a one-tap **Use ...** button). Phones must be valid for their country (Indian numbers must be mobiles), and junk like 9999999999 or 1234567890 is refused. Valid answers show "Verified email" or "Valid number".
 - **Save the lead after the first step**: for multi-step forms. When the visitor clicks Next on step 1, the contact is saved straight away and "Started a form (first step saved)" automations start. Put name, phone and email on step 1. Pair it with the automation goal "They submit a form" so follow-ups stop once they finish. "Form submitted" automations, tags and notifications still wait for the real submit.
 
-Your agency can also turn on a paid mailbox checker (ZeroBounce or NeverBounce) for stricter email checks on submit.
+Your agency can also turn on a paid mailbox checker (ZeroBounce or NeverBounce) for stricter email checks on submit, and Twilio Lookup to turn away virtual (VoIP) phone numbers.
 
 ### Disqualify leads
 

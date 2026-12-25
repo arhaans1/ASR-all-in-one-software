@@ -1,4 +1,4 @@
-import { formMailboxChecker, HeadlessValidationError, knownVisitor, metaFormEvent, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
+import { formMailboxChecker, formPhoneChecker, HeadlessValidationError, knownVisitor, metaFormEvent, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
 import { linkForRequest, requestHost } from "@/lib/hosts";
 import { frameRedirect } from "@/lib/pages-frame";
 import { isPagesHost } from "@/lib/pages-origin";
@@ -93,10 +93,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
   if (tooMany(`${formId}:${ip}`)) return reply(429, { error: "Too many submissions. Please try again later." });
 
   try {
-    const mailbox = await withService(getDatabase(), (tx) => formMailboxChecker(tx, formId)).catch(() => null);
+    const [mailbox, phone] = await Promise.all([
+      withService(getDatabase(), (tx) => formMailboxChecker(tx, formId)).catch(() => null),
+      withService(getDatabase(), (tx) => formPhoneChecker(tx, formId)).catch(() => null),
+    ]);
     // The visitor's cookies (same-site only), gaps from what the page sent, IP and browser from the headers.
     const t = requestTracking(request, tracking);
-    const { contactId, subAccountId, ...result } = await withAnon(getDatabase(), (tx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox }, t));
+    const { contactId, subAccountId, ...result } = await withAnon(getDatabase(), (tx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox, phone }, t));
     if (result.redirectUrl) result.redirectUrl = withCheckoutHandoff(await linkForRequest(result.redirectUrl, request.headers), contactId);
     // am / ak: for asrTracking.identify(am, ak), the page's Pixel advanced matching (hashes only; docs/FUNNELS.md "Meta events").
     const known = await knownVisitor((fn) => withService(getDatabase(), fn), contactId, subAccountId).catch(() => null);

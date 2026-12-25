@@ -11,6 +11,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     formMailboxChecker: async () => null,
+    formPhoneChecker: async () => null,
     submitHeadlessForm: async (_tx: unknown, _id: string, fields: Record<string, unknown>, meta: Record<string, string>, _o: unknown, tracking: Record<string, string>) => {
       calls.push({ fields, meta, tracking });
       if (fields.email === "bad") throw new real.HeadlessValidationError({ email: "Enter a valid email." });

@@ -1165,7 +1165,7 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 
 The rest of the agency pages, each mirroring the app's action as the person (the database checks the agency
 permission: AI settings, AI skills, client plans, team, white-label). Secrets are never taken or returned: AI and
-mailbox checker keys and the agency's Meta token are added in the app, and subscribing to an ASR plan (the checkout)
+mailbox checker keys, the Twilio account and the agency's Meta token are added in the app, and subscribing to an ASR plan (the checkout)
 is done there too.
 
 | Tool | What it does |
@@ -1195,6 +1195,8 @@ is done there too.
 | `cancel_agency_plan` | Agency owners cancel the ASR plan; it stays until the end of the paid period. |
 | `set_app_domain` / `check_app_domain` / `remove_app_domain` | Agency owners run the app on their own domain: set it (returns the DNS records), check it with the host, or remove it. |
 | `get_mailbox_checker` / `set_mailbox_checker` | The paid mailbox checker for form leads: provider, whether a key is saved, on or off. |
+| `get_phone_checker` / `set_phone_checker` | The Twilio Lookup phone checker for form leads: whether an account is saved, on or off, and which line types it blocks. |
+| `test_phone_checker` | One live lookup with the saved Twilio account (billed to it): valid, line type, carrier, accepted or blocked. |
 | `list_agency_roles` | System and custom roles at agency and client-account level, with keys, holders and `pushDefault`; a system role the agency changed has `edited`, `defaultPermissions` and `newDefaults`. |
 | `create_agency_role` | A custom role cloned from another. |
 | `update_agency_role` | Renames a custom role and / or sets its full permission list. On a system role it saves the agency's own version (`dismiss_new` marks new built-in keys as seen). |

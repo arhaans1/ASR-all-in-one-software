@@ -1,10 +1,11 @@
 /**
  * Lead validation, server side (docs/FORMS.md "Lead validation"): the syntax check again, the
  * disposable-domain blocklist, a DNS MX lookup (the domain must receive mail), and, when the agency
- * set one up, a paid mailbox checker. Phone numbers: libphonenumber-js plus the junk check.
+ * set one up, a paid mailbox checker. Phone numbers: libphonenumber-js plus the junk check, then the
+ * agency's paid line type check (Twilio Lookup), if any.
  */
 import { resolveMx as dnsResolveMx } from "node:dns/promises";
-import { agencyMailboxCheckers, type UserTx } from "@asr/db";
+import { agencyMailboxCheckers, agencyPhoneCheckers, type UserTx } from "@asr/db";
 import { isDisposableEmailDomain } from "disposable-email-domains-js";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -154,6 +155,166 @@ export async function formMailboxChecker(serviceTx: UserTx, formId: string): Pro
     console.error("mailbox checker key unreadable", (error as Error).message);
     return null;
   }
+}
+
+// ── Paid phone checker: Twilio Lookup v2, Line Type Intelligence (off unless the agency adds its account) ──
+export type PhoneRules = { blockNonFixedVoip: boolean; blockFixedVoip: boolean; blockLandline: boolean };
+/** What Twilio said about a number. lineType is Twilio's own word (mobile, nonFixedVoip…), null when it couldn't tell. */
+export type PhoneLookup = { valid: boolean | null; lineType: string | null; carrier: string | null; errorCode: number | null };
+export type PhoneVerdict = { ok: true } | { ok: false; error: string };
+/** A paid phone checker, given the number as E.164. Never throws: when the service can't answer, the number is accepted. */
+export type PhoneChecker = (e164: string) => Promise<PhoneVerdict>;
+
+const PHONE_INVALID = "Please enter a valid mobile phone number.";
+const PHONE_VOIP = "Please use a real mobile number, not a virtual or VoIP number.";
+/** Lines no person signs up with: refused whatever the rules say. */
+const NON_PERSON_LINES = new Set(["tollFree", "premium", "pager", "voicemail"]);
+
+class TwilioLookupError extends Error {
+  constructor(public status: number) {
+    super(`Twilio Lookup answered ${status}`);
+  }
+}
+
+/** One Lookup v2 request (billed to the account). Throws on timeouts, network errors and any answer but 2xx. */
+export async function twilioLineType(accountSid: string, authToken: string, e164: string, timeoutMs = 4000): Promise<PhoneLookup> {
+  const res = await fetch(`https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(e164)}?Fields=line_type_intelligence`, {
+    headers: { authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new TwilioLookupError(res.status);
+  const r = (await res.json()) as { valid?: unknown; line_type_intelligence?: { type?: unknown; carrier_name?: unknown; error_code?: unknown } | null } | null;
+  const line = r?.line_type_intelligence;
+  return {
+    valid: typeof r?.valid === "boolean" ? r.valid : null,
+    lineType: typeof line?.type === "string" && line.type ? line.type : null,
+    carrier: typeof line?.carrier_name === "string" && line.carrier_name ? line.carrier_name : null,
+    errorCode: line?.error_code ? Number(line.error_code) : null,
+  };
+}
+
+/** Would these rules take the number? A line type Twilio couldn't tell (e.g. error 60601, Canada) is accepted. */
+export function phoneVerdict(r: PhoneLookup, rules: PhoneRules): PhoneVerdict {
+  if (r.valid === false) return { ok: false, error: PHONE_INVALID };
+  if (r.errorCode || !r.lineType) return { ok: true };
+  if ((r.lineType === "nonFixedVoip" && rules.blockNonFixedVoip) || (r.lineType === "fixedVoip" && rules.blockFixedVoip)) return { ok: false, error: PHONE_VOIP };
+  if ((r.lineType === "landline" && rules.blockLandline) || NON_PERSON_LINES.has(r.lineType)) return { ok: false, error: PHONE_INVALID };
+  return { ok: true };
+}
+
+/** Twilio Lookup v2 as a form's phone checker. Fails open, so a Twilio hiccup never loses a real lead. */
+export function twilioLineTypeChecker(accountSid: string, authToken: string, rules: PhoneRules, timeoutMs = 4000): PhoneChecker {
+  return async (e164) => {
+    try {
+      const r = await twilioLineType(accountSid, authToken, e164, timeoutMs);
+      if (r.valid !== false && r.errorCode) console.warn("phone check: no line type; accepting", r.errorCode);
+      return phoneVerdict(r, rules);
+    } catch (error) {
+      console.warn("phone check failed; accepting", (error as Error).message);
+      return { ok: true };
+    }
+  };
+}
+
+export const phoneCheckerInput = z.object({
+  accountSid: z.string().trim().max(100).optional(),
+  authToken: z.string().trim().max(200).optional(),
+  enabled: z.boolean(),
+  blockNonFixedVoip: z.boolean().default(true),
+  blockFixedVoip: z.boolean().default(false),
+  blockLandline: z.boolean().default(false),
+});
+
+/** Agency owners and admins: save the Twilio account (blank keeps what's saved), the rules, and switch it on or off. */
+export async function savePhoneChecker(tx: UserTx, agencyId: string, input: z.input<typeof phoneCheckerInput>) {
+  const d = phoneCheckerInput.parse(input);
+  const sid = d.accountSid || null;
+  const token = d.authToken || null;
+  if (sid && !/^AC[0-9a-f]{32}$/i.test(sid)) throw new UserFacingError("Paste the full Account SID. It starts with AC and has 34 characters.");
+  if (token && !/^[\x21-\x7e]{20,}$/.test(token)) throw new UserFacingError("Paste the full Auth Token.");
+  await guarded(() =>
+    tx.execute(
+      sql`select app.save_phone_checker(${agencyId}::uuid, 'twilio', ${sid ? encryptSecret(sid) : null}, ${sid ? sid.slice(-4) : null}, ${token ? encryptSecret(token) : null}, ${token ? token.slice(-4) : null}, ${d.enabled}, ${d.blockNonFixedVoip}, ${d.blockFixedVoip}, ${d.blockLandline})`,
+    ),
+  );
+}
+
+/** The agency's phone checker as its settings page shows it (never the Account SID or Auth Token). RLS: team.manage. */
+export async function getPhoneChecker(tx: UserTx, agencyId: string) {
+  const c = agencyPhoneCheckers;
+  const [row] = await tx
+    .select({
+      provider: c.provider,
+      sidHint: c.sidHint,
+      tokenHint: c.tokenHint,
+      enabled: c.enabled,
+      blockNonFixedVoip: c.blockNonFixedVoip,
+      blockFixedVoip: c.blockFixedVoip,
+      blockLandline: c.blockLandline,
+      updatedAt: c.updatedAt,
+    })
+    .from(c)
+    .where(eq(c.agencyId, agencyId));
+  return row ?? null;
+}
+
+type PhoneCheckerRow = { encrypted_sid: string; encrypted_token: string; block_non_fixed_voip: boolean; block_fixed_voip: boolean; block_landline: boolean };
+const openPhoneChecker = (row: PhoneCheckerRow) => ({
+  sid: decryptSecret(row.encrypted_sid),
+  token: decryptSecret(row.encrypted_token),
+  rules: { blockNonFixedVoip: row.block_non_fixed_voip, blockFixedVoip: row.block_fixed_voip, blockLandline: row.block_landline } satisfies PhoneRules,
+});
+
+/** For the form submit endpoints (withService): the phone checker of the form's agency, when it's switched on. */
+export async function formPhoneChecker(serviceTx: UserTx, formId: string): Promise<PhoneChecker | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(formId)) return null;
+  const [row] = await serviceTx.execute<PhoneCheckerRow>(sql`select * from app.form_phone_checker(${formId}::uuid)`);
+  if (!row) return null;
+  try {
+    const c = openPhoneChecker(row);
+    return twilioLineTypeChecker(c.sid, c.token, c.rules);
+  } catch (error) {
+    console.error("phone checker credentials unreadable", (error as Error).message);
+    return null;
+  }
+}
+
+export type PhoneTestResult = PhoneLookup & { e164: string; accepted: boolean; reason: string | null };
+
+/**
+ * "Test a number" on the settings page: one live lookup with the saved account and rules, switched on or not.
+ * asPerson runs as the signed-in person: only someone who can read the setting (RLS: team.manage) gets past it.
+ * A number the free check refuses is answered without a lookup, as on a form.
+ */
+export async function testPhoneChecker(
+  asPerson: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  agencyId: string,
+  raw: string,
+): Promise<PhoneTestResult> {
+  if (!(await asPerson((tx) => getPhoneChecker(tx, agencyId)))) throw new UserFacingError("Save your Twilio Account SID and Auth Token first.");
+  const local = checkLeadPhoneInput(raw, null);
+  if (!local.ok) throw new UserFacingError(`Forms refuse this number with the free check, so Twilio wasn't asked: ${local.error}`);
+  const [row] = await service((tx) => tx.execute<PhoneCheckerRow>(sql`select * from app.agency_phone_checker(${agencyId}::uuid)`));
+  if (!row) throw new UserFacingError("Save your Twilio Account SID and Auth Token first.");
+  let c: ReturnType<typeof openPhoneChecker>;
+  try {
+    c = openPhoneChecker(row);
+  } catch (error) {
+    console.error("phone checker credentials unreadable", (error as Error).message);
+    throw new UserFacingError("The saved Twilio details can't be read. Paste the Account SID and Auth Token again.");
+  }
+  let r: PhoneLookup;
+  try {
+    r = await twilioLineType(c.sid, c.token, local.e164, 8000);
+  } catch (error) {
+    const status = error instanceof TwilioLookupError ? error.status : 0;
+    if (status === 401 || status === 403) throw new UserFacingError("Twilio refused the Account SID or Auth Token. Check them in the Twilio Console and save them again.");
+    if (status === 429) throw new UserFacingError("Twilio is getting too many requests from this account. Try again in a minute.");
+    throw new UserFacingError(status ? `Twilio answered with an error (${status}). Try again in a minute.` : "Twilio didn't answer. Try again in a minute.");
+  }
+  const v = phoneVerdict(r, c.rules);
+  return { ...r, e164: local.e164, accepted: v.ok, reason: v.ok ? null : v.error };
 }
 
 // ── Phone OTP hook (off by default) ───────────────────────────────────────────────────────

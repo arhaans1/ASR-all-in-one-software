@@ -516,6 +516,35 @@ export const agencyMailboxCheckers = pgTable(
 );
 
 /**
+ * Lead validation (docs/FORMS.md): an agency's optional paid phone checker (Twilio Lookup v2, Line Type
+ * Intelligence), used on its client accounts' public forms. Off until the credentials are added and it's
+ * switched on. Both credentials are encrypted by the app; their columns aren't readable through the API roles.
+ */
+export const agencyPhoneCheckers = pgTable(
+  "agency_phone_checkers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .unique()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull().default("twilio"),
+    encryptedSid: text("encrypted_sid").notNull(),
+    sidHint: text("sid_hint").notNull(),
+    encryptedToken: text("encrypted_token").notNull(),
+    tokenHint: text("token_hint").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    blockNonFixedVoip: boolean("block_non_fixed_voip").notNull().default(true),
+    blockFixedVoip: boolean("block_fixed_voip").notNull().default(false),
+    blockLandline: boolean("block_landline").notNull().default(false),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("agency_phone_checkers_provider_check", sql`${t.provider} in ('twilio')`)],
+);
+
+/**
  * Folders that organise the Funnels and Websites lists and the pages inside a website (docs/FUNNELS.md "Folders"),
  * like GHL's funnel and website folders. kind 'funnel' and 'website' hold funnels.folder_id / websites.folder_id;
  * kind 'page' belongs to one website (website_id) and holds pages.site_folder_id. Deleting a folder keeps what's in

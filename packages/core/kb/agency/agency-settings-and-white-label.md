@@ -130,6 +130,23 @@ account.
 
 If the service is down or out of credits, submissions still go through with the free checks. See [Forms](/help/forms).
 
+## Phone verification on forms (optional)
+
+Forms with lead validation already refuse mistyped and junk phone numbers, for free. Twilio Lookup also says what kind
+of line a number is, so virtual and burner numbers can be turned away. Each lookup is billed to your own Twilio account.
+
+1. Under **Phone verification (Twilio Lookup v2)**, paste your **Twilio Account SID** and **Twilio Auth Token** (both are
+   on the home page of the Twilio Console). Once saved, each field shows "Saved, ending <last 4 characters>"; leave it
+   empty to keep the saved one.
+2. Tick **Check phone numbers when forms are submitted**.
+3. Choose which numbers to block: **Block virtual / burner VoIP numbers** (on by default), **Block fixed VoIP numbers** and
+   **Block landlines**. Toll-free, premium-rate, pager and voicemail numbers are always blocked.
+4. Click **Save**.
+5. Under **Test a number**, type a number and click **Test number** to see its line type, its carrier and whether your
+   forms would accept it. Each test costs one lookup.
+
+If Twilio is down, out of credit or can't tell the line type, submissions still go through with the free checks.
+
 ## How it connects
 
 - [Email sending](/help/agency-email-sending): send clients' emails from your own domain.
@@ -150,6 +167,8 @@ If the service is down or out of credits, submissions still go through with the 
   it. Agency owners only.
 - `get_mailbox_checker`, `set_mailbox_checker`: the mailbox checker for form leads (provider, on or off). The API key is
   added in the app only.
+- `get_phone_checker`, `set_phone_checker`, `test_phone_checker`: Twilio phone verification for form leads (on or off,
+  which numbers to block, and testing one number, which costs a lookup). The Twilio account is added in the app only.
 
 ## Troubleshooting
 

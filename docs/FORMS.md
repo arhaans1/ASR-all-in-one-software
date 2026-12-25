@@ -335,6 +335,7 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
   - Saved as E.164.
 - **Junk check:** all-same digits (9999999999) and runs up or down (1234567890, 9876543210) are
   rejected.
+- **Optional, off by default: a paid line type check with Twilio Lookup** (see "Paid phone checker" below).
 - **Optional, off by default: a one-time code over WhatsApp or SMS.**
   - Turn it on per form with `settings.verifyPhoneOtp`, and register a provider with
     `setPhoneOtpHook({ send, verify })`.
@@ -359,6 +360,37 @@ Agency settings → **Email checking on forms**:
 - **Runs only on submit,** not on blur, so each lead costs at most one check.
 - The provider endpoints (`api.zerobounce.net/v2/validate`, `api.neverbounce.com/v4/single/check`)
   follow the providers' public docs. They haven't been tried against a live account.
+
+### Paid phone checker: Twilio Lookup v2 (per agency, optional)
+Agency settings → **Phone verification (Twilio Lookup v2)**, right below Email checking. It asks Twilio what kind of
+line a number is (Line Type Intelligence; Line Status isn't used):
+- **Who:** agency owners and admins (`team.manage`).
+- **What they set:** their Twilio Account SID and Auth Token, an on/off switch, and what to block: virtual / burner VoIP
+  (`nonFixedVoip`, on by default), fixed VoIP (`fixedVoip`, off) and landlines (`landline`, off). Each lookup is
+  billed to the agency's own Twilio account.
+- **How the account is stored:** both values are encrypted with `APP_ENCRYPTION_KEY` in `agency_phone_checkers`
+  (`encrypted_sid`, `encrypted_token`), saved through `app.save_phone_checker`. No API role can select those columns;
+  the page gets only the last 4 characters of each. A field left empty keeps what's saved.
+- **How it's read:** the submit endpoints (`/submit` and `/headless`) call `app.form_phone_checker(form_id)` through
+  `withService`, which returns the account only when the checker is on.
+- **Order, so nothing wastes a credit:** the free number and junk checks run first, then the email checks (and the
+  one-time code, if any). Twilio is asked last, once, on submit only (never on blur), and only if everything else
+  passed and the form has lead validation on.
+- **The request:** `GET https://lookups.twilio.com/v2/PhoneNumbers/<E.164>?Fields=line_type_intelligence` with Basic
+  auth, 4 s at most (`twilioLineTypeChecker` in `lead-check-server.ts`).
+- **What gets rejected** (422 on the phone field):
+  - `valid: false`, and landlines when blocked: "Please enter a valid mobile phone number."
+  - `nonFixedVoip` / `fixedVoip` when blocked: "Please use a real mobile number, not a virtual or VoIP number."
+  - `tollFree`, `premium`, `pager` and `voicemail` always, whatever is ticked: no person signs up with those.
+  - Everything else is accepted (`mobile`, `personal`, `sharedCost`, `uan`, `unknown`).
+- **It fails open:** a timeout, a network or HTTP error, a refused account, or a carrier error code (such as 60601: Canada
+  needs Twilio's approval) logs a warning, without the number, and the lead is accepted.
+- **Test a number** runs one live lookup with the saved account and rules, whether or not the checker is on, and shows
+  valid or not, the line type, the carrier and whether a form would accept it. It reads the account with
+  `app.agency_phone_checker(agency_id)` (`withService`) only after the person's own read of the setting passed RLS. A
+  number the free check refuses is never sent to Twilio.
+- Not covered, like the mailbox checker: website (HTML) page forms, bookings, webinars and checkout.
+- It follows Twilio's public docs and hasn't been tried against a live account.
 
 ## Find and delete submissions
 
