@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createClientAccount, db, newWorkspace, signUp, unique } from "./helpers";
 
 // docs/COMM-HUB.md "Projects in the Client Hub": projects moved into the Client Hub. The old Projects page redirects;
-// My clients has the stage chips (each a filter) and warning counts, each client row its project's status, and the
+// Clients has the stage chips (each a filter) and warning counts, each client row its project's status, and the
 // client header the stage pill and "+ New project" from a template.
 test("projects in the Client Hub: stage chips filter the clients, the header shows the stage, + New project", async ({ page }) => {
   const { agencyId, subAccountId: first } = await newWorkspace(page, "Split");
@@ -20,7 +20,7 @@ test("projects in the Client Hub: stage chips filter the clients, the header sho
   await page.waitForURL(new RegExp(`/agency/${agencyId}/chat$`));
   await expect(page.getByRole("navigation").getByRole("link", { name: "Projects", exact: true })).toHaveCount(0);
   const rail = page.getByRole("navigation", { name: "Chats" });
-  await expect(rail.getByRole("tab", { name: /My clients/ })).toHaveAttribute("aria-selected", "true");
+  await expect(rail.getByRole("tab", { name: /Clients/ })).toHaveAttribute("aria-selected", "true");
   const chip = (key: string) => rail.locator(`[data-stage-chip="${key}"]`);
   await expect(chip("active")).toHaveText("Active 1");
   await expect(chip("launched")).toHaveText("Launched 1");
