@@ -28,7 +28,7 @@ export function Unread({ n }: { n: number }) {
 
 /**
  * The Client Hub's left rail (docs/COMM-HUB.md "Rail"): search (clients, team and messages), then two tabs. Team:
- * Internal Team, Groups, and everyone on the team (DMs). My clients: the stage chips (Active, Launched, Paused, Closed)
+ * Internal Team, Groups, and everyone on the team (DMs). Clients: the stage chips (Active, Launched, Paused, Closed)
  * and warning counts (In onboarding, Pending client approval, Overdue), each a filter, the client DMs, and every client
  * account they work with, newest message first (WhatsApp-style), with its project's stage. The agency's team assigned
  * to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it; opening
@@ -175,7 +175,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
             {(["team", "clients"] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-rail-tab={v}
                 className={cn("flex items-center justify-center gap-1.5 rounded-md px-3 py-1", view === v ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>
-                {v === "team" ? "Team" : "My clients"}
+                {v === "team" ? "Team" : "Clients"}
                 <Unread n={v === "team" ? teamUnread : clientsUnread} />
               </button>
             ))}

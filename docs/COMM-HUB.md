@@ -67,7 +67,7 @@ Projects moved from their own agency page into the Hub. `/agency/<id>/projects` 
 client's Projects & Tasks with the project, anything else the Hub; the menu item is gone (the `projects` section
 permission still lets a role use the project actions).
 
-- **Rail → My clients**: stage chips with counts (Active: onboarding, in progress, pending approval, ready to launch;
+- **Rail → Clients**: stage chips with counts (Active: onboarding, in progress, pending approval, ready to launch;
   Launched; Paused: on hold; Closed), each a filter (tap again to clear), and under them three warning counts, also
   filters: In onboarding, Pending client approval and Overdue (a phase is past its due date), counted over Active and
   Launched projects like the old page's tiles. Each client row shows its project's status, and **Overdue** in red.
@@ -214,7 +214,7 @@ computer: a client's name has a line to itself, the time is beside the message p
 
 - **Team**: Internal Team, **Groups** (+ for the owner), a faint divider, then **Team**: everyone on the agency's team
   by name, for DMs. Opening a team chat switches to this tab.
-- **My clients**: the stage chips and warning counts ("Projects in the Client Hub"), Unread, the open client DMs
+- **Clients**: the stage chips and warning counts ("Projects in the Client Hub"), Unread, the open client DMs
   (**Client messages**) and the clients the person works with.
 
 Search (`app.comm_search`) covers client names, teammates and message text the person can read.

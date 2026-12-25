@@ -88,12 +88,12 @@ The left side has two tabs, each with its unread count.
 
 - **Team**: **Internal Team**, your **Groups**, then **Team**: everyone on your agency team. Click a name to message
   them.
-- **My clients**: every client you work with, newest message first. Each row shows its project's status, and
+- **Clients**: every client you work with, newest message first. Each row shows its project's status, and
   **Overdue** in red when a phase is past its due date.
 
 ### Find clients by stage
 
-At the top of **My clients**:
+At the top of **Clients**:
 
 - **Active**, **Launched**, **Paused** and **Closed**, each with how many clients are at that stage. Tap one to show just
   those clients; tap it again to show everyone. Active covers Onboarding, In progress, Pending approval and Ready to

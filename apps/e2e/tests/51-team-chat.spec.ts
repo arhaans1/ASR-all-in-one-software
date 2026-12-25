@@ -59,7 +59,7 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
 
   // Team notes about a client: beside its tasks, also from its chat's ⋯ menu (agency-only).
   const clientRow = (p: Page) => p.getByRole("region", { name: "Client accounts" }).getByRole("link", { name: /Huddle Clinic/ });
-  await page.getByRole("tab", { name: /^My clients/ }).click();
+  await page.getByRole("tab", { name: /^Clients/ }).click();
   await clientRow(page).click();
   await expect(page.getByRole("heading", { name: "Huddle Clinic" })).toBeVisible();
   await page.getByRole("button", { name: "More" }).click();

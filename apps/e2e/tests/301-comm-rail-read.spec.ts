@@ -42,7 +42,7 @@ test("on a phone, opening a client's chat clears its unread badge at once, and B
 
   await page.setViewportSize({ width: 390, height: 844 });
   const row = page.getByTestId("comm-client-row").filter({ hasText: client!.name });
-  const clientsTab = page.getByRole("tab", { name: /^My clients/ });
+  const clientsTab = page.getByRole("tab", { name: /^Clients/ });
   // Well inside the list's own refresh (every 8 s here, without Realtime): the badge must already be gone.
   const AT_ONCE = { timeout: 1_500 };
 
