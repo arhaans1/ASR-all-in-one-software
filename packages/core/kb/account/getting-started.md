@@ -17,7 +17,7 @@ The app may show your agency's own name, logo and colour. Everything below works
 
 ## The sidebar
 
-The sidebar sits on the left on a computer. On a phone or small screen, tap the menu button (three lines) at the top left to slide it open, and tap a menu item or the X to close it.
+The sidebar sits on the left on a computer. On a phone or small screen, tap the menu button (three lines) at the top left to slide it open, and tap a menu item or the X to close it. On a phone there are also tabs at the bottom of the screen: **Inbox** (Conversations), **Opportunities**, **Reporting**, **Chat** (Team Chat) and **More**, which opens the whole menu. You see only the tabs you can open, and they step aside in an open chat and while you type.
 
 The sidebar has up to four sections. You only see the sections and items you have access to.
 

@@ -228,6 +228,16 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
     .limit(100);
 }
 
+/** How many conversations have something unread: the ones the inbox's Unread filter lists (blocked contacts' left out). */
+export async function countUnreadConversations(tx: UserTx, subAccountId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(conversations)
+    .innerJoin(contacts, eq(contacts.id, conversations.contactId))
+    .where(and(eq(conversations.subAccountId, subAccountId), isNull(contacts.messagesBlockedAt), sql`${conversations.unreadCount} > 0`));
+  return row?.n ?? 0;
+}
+
 export async function getConversation(tx: UserTx, subAccountId: string, conversationId: string) {
   const [conv] = await tx
     .select({

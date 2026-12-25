@@ -343,7 +343,7 @@ export function IntakeForm({
         <IntakeUploads subAccountId={subAccountId} initial={uploads} actions={files} onChange={setUploads} onTicked={announce} kinds={uploadKinds} />
       )}
 
-      <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface/95 p-3 shadow-sm backdrop-blur">
+      <div className="sticky bottom-[var(--bottom-tabs,0px)] z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface/95 p-3 shadow-sm backdrop-blur">
         <Button type="button" variant="ghost" disabled={index === 0} onClick={() => go(steps[index - 1]!.key)}>
           <ArrowLeft className="size-4" /> Back
         </Button>

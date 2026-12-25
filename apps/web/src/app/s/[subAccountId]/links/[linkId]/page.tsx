@@ -14,7 +14,7 @@ export default async function MenuLinkPage({ params }: { params: Promise<{ subAc
   if (!link) notFound();
   const url = menuLinkUrl(link.url, ctx.subAccount);
   return (
-    <div data-wide="" className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] flex-col sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+    <div data-wide="" className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem-var(--bottom-tabs-room,0px))] flex-col sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
       <div className="flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2">
         <h1 className="min-w-0 truncate text-sm font-semibold text-ink">{link.label}</h1>
         <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted hover:text-ink">

@@ -63,7 +63,7 @@ export function UploadTray({ me }: { me: string }) {
     <section
       aria-label="Uploads"
       data-testid="upload-tray"
-      className="fixed inset-x-2 bottom-2 z-40 overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-lg sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-96"
+      className="fixed inset-x-2 bottom-[calc(0.5rem+var(--bottom-tabs,0px))] z-40 overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-lg sm:inset-x-auto sm:right-4 sm:bottom-[calc(1rem+var(--bottom-tabs,0px))] sm:w-96"
     >
       <header className="flex items-center gap-2 border-b border-line px-3 py-2">
         {busy || s.checking ? <Loader2 className="size-4 shrink-0 animate-spin text-brand" aria-hidden /> : s.failed || choose ? <AlertCircle className="size-4 shrink-0 text-warning" aria-hidden /> : <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />}

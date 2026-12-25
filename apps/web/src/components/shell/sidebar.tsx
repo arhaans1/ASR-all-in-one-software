@@ -4,31 +4,22 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ExternalLink, Loader2, Lock, Menu, X } from "lucide-react";
 import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { IntentLink } from "../intent-link";
 import { useNavPending } from "../nav-feedback";
 import { useRouteWarmup } from "../route-warm";
 import { cn } from "../ui/cn";
 import { HELP_CHAT_EVENT } from "../support/help-chat-event";
-import { NAV_ICONS, type NavItem, type NavSection } from "./icons";
+import { BottomTabs } from "./bottom-tabs";
+import type { BottomTab } from "./bottom-tabs-model";
+import { NAV_ICONS, type NavSection } from "./icons";
+import { activeNavHref } from "./nav-active";
 
 function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
   const pathname = usePathname();
   // The clicked item lights up at once, before the (server-rendered) page arrives.
   const { pendingHref } = useNavPending();
-  const pendingPath = pendingHref?.split("?")[0] ?? null;
-  // How specifically an item matches a path (the length of the matching link or `also` path), or -1.
-  const under = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
-  const score = (it: NavItem, path: string) =>
-    it.external || it.locked ? -1 : it.exact ? (path === it.href ? it.href.length : -1) : Math.max(-1, ...[it.href, ...(it.also ?? [])].map((h) => (under(path, h) ? h.length : -1)));
-  // While a page is loading, the item being opened is lit (if the link is one of the menu's).
-  const at = pendingPath && sections.some((sec) => sec.items.some((it) => score(it, pendingPath) >= 0)) ? pendingPath : pathname;
-  // Only the most specific match is lit: on /admin/support, "Support inbox" and not also "Super admin" (/admin).
-  const activeHref = sections
-    .flatMap((sec) => sec.items)
-    .map((it) => ({ href: it.href, s: score(it, at) }))
-    .filter((x) => x.s >= 0)
-    .reduce<{ href: string; s: number } | null>((best, x) => (best === null || x.s > best.s ? x : best), null)?.href ?? null;
+  const activeHref = activeNavHref(sections, pathname, pendingHref?.split("?")[0] ?? null);
   return (
     <nav className="flex flex-col gap-4 px-3">
       {sections.map((section, i) => (
@@ -90,9 +81,14 @@ function ItemPending() {
   return pending ? <Loader2 className="size-3.5 shrink-0 animate-spin text-brand" aria-hidden /> : null;
 }
 
-/** Desktop sidebar plus a slide-out version for phones. `top` and `bottom` are server-rendered slots. */
-export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top: ReactNode; bottom: ReactNode }) {
+/**
+ * Desktop sidebar plus a slide-out version for phones, which the top bar's menu button and the bottom tabs' "More" both
+ * open. `top` and `bottom` are server-rendered slots; `tabs` are the phone's bottom tabs (none: no tab bar).
+ */
+export function Sidebar({ sections, top, bottom, tabs = [] }: { sections: NavSection[]; top: ReactNode; bottom: ReactNode; tabs?: BottomTab[] }) {
   const [open, setOpen] = useState(false);
+  // "More" opened the menu: closing it gives the focus back to "More", not to the top bar's button.
+  const more = useRef<HTMLElement | null>(null);
   const pathname = usePathname();
   const deskNav = useRef<HTMLDivElement>(null);
   const phoneNav = useRef<HTMLDivElement>(null);
@@ -138,14 +134,22 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
 
       <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
         <div data-safe-area="topbar" className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur lg:hidden print:hidden">
-          <DialogPrimitive.Trigger className="-ml-1 rounded-lg p-1.5 text-muted hover:bg-surface-muted" aria-label="Open menu">
+          <DialogPrimitive.Trigger onClick={() => (more.current = null)} className="-ml-1 rounded-lg p-1.5 text-muted hover:bg-surface-muted" aria-label="Open menu">
             <Menu className="size-5" />
           </DialogPrimitive.Trigger>
           <div className="min-w-0 flex-1">{top}</div>
         </div>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 animate-in lg:hidden" />
-          <DialogPrimitive.Content data-safe-area="side" className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-line bg-surface shadow-lg lg:hidden">
+          <DialogPrimitive.Content
+            data-safe-area="side"
+            onCloseAutoFocus={(e) => {
+              if (!more.current?.isConnected) return;
+              e.preventDefault();
+              more.current.focus({ preventScroll: true });
+            }}
+            className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-line bg-surface shadow-lg lg:hidden"
+          >
             <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">Navigation</DialogPrimitive.Description>
             <DialogPrimitive.Close className="absolute top-3 right-3 rounded-md p-1 text-muted hover:bg-surface-muted" aria-label="Close menu">
@@ -155,6 +159,19 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
+      {tabs.length ? (
+        <Suspense fallback={null}>
+          <BottomTabs
+            tabs={tabs}
+            sections={sections}
+            menuOpen={open}
+            onMore={(button) => {
+              more.current = button;
+              setOpen(true);
+            }}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

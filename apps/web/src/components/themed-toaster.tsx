@@ -16,5 +16,6 @@ export function ThemedToaster() {
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => obs.disconnect();
   }, []);
-  return <Toaster position="bottom-right" richColors closeButton theme={theme} />;
+  // Above the phone's bottom tabs where they show (globals.css).
+  return <Toaster position="bottom-right" richColors closeButton theme={theme} offset={{ bottom: "calc(24px + var(--bottom-tabs, 0px))" }} mobileOffset={{ bottom: "calc(16px + var(--bottom-tabs, 0px))" }} />;
 }
