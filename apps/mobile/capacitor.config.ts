@@ -26,6 +26,9 @@ const config: CapacitorConfig = {
     // While the app is open the web app shows its own notice (native-bridge.tsx), so the system banner stays away.
     PushNotifications: { presentationOptions: [] },
     SplashScreen: { launchAutoHide: true, launchShowDuration: 1500, launchFadeOutDuration: 200, backgroundColor: "#111111", showSpinner: false, androidScaleType: "CENTER_CROP" },
+    // Android: gives the page the real size of the phone's bars as --safe-area-inset-* (globals.css reads them), because
+    // env(safe-area-inset-*) can be 0 in a WebView. Capacitor 8's default, written down because the bottom tabs need it.
+    SystemBars: { insetsHandling: "css" },
     StatusBar: { overlaysWebView: false, style: "DEFAULT" },
   },
 };

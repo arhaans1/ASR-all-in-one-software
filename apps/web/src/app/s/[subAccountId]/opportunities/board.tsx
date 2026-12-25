@@ -725,7 +725,7 @@ export function Board({
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">{toolbar}</div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant={filterCount ? "primary" : "secondary"} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters || filterCount > 0}>
             <Filter /> {filterCount ? `Filters (${filterCount})` : "Filters"}
           </Button>

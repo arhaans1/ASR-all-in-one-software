@@ -121,7 +121,8 @@ function useUnread(scope: string | null, page: string): Unread {
 /**
  * The phone's bottom tabs (docs/UI.md "Bottom tabs on phones"): up to four of the menu's items and "More", which opens
  * the whole menu. Below md only. Gone in an open chat and in full-screen editors, and while someone types. globals.css
- * ([data-bottom-tabs]) keeps the page's end clear of it.
+ * ([data-bottom-tabs]) keeps the page's end clear of it, and
+ * --safe-bottom there keeps its labels above Android's navigation bar and the iPhone's home indicator.
  */
 export function BottomTabs({ tabs, sections, menuOpen, onMore }: { tabs: BottomTab[]; sections: NavSection[]; menuOpen: boolean; onMore: (button: HTMLElement) => void }) {
   const pathname = usePathname();
@@ -149,7 +150,7 @@ export function BottomTabs({ tabs, sections, menuOpen, onMore }: { tabs: BottomT
       aria-label="Tabs"
       data-bottom-tabs=""
       hidden={typing}
-      className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-line bg-surface/95 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-md md:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-line bg-surface/95 pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) backdrop-blur-md md:hidden print:hidden"
     >
       {tabs.map((t) => {
         const Icon = NAV_ICONS[t.icon];

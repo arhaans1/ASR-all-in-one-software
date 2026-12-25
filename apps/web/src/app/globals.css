@@ -251,24 +251,35 @@ body {
 }
 
 /*
- * The installed team app (viewport-fit=cover, lib/pwa.ts appViewport): keep the shell clear of the notch, the status
- * bar and the home indicator. env() is 0 in a normal browser tab, so this only changes anything where it's needed.
- * Unlayered, so it wins over the utility classes on the same elements.
+ * What the phone's own bars cover of the page (viewport-fit=cover, lib/pwa.ts appViewport), 0 in most browser tabs:
+ * - env(safe-area-inset-*): the iPhone's notch and home indicator, Android's bars.
+ * - env(safe-area-max-inset-bottom): Chrome on Android changes safe-area-inset-bottom while the page scrolls (0 at the
+ *   top); this is its largest value and stays put, so what's pinned to the bottom never ends up under Android's bar.
+ * - --safe-area-inset-*: set on <html> by the Android app (Capacitor's SystemBars, apps/mobile/capacitor.config.ts),
+ *   because env() can be 0 in a WebView that does reach under the bars. 0 when the app keeps the page clear itself.
  */
+:root {
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), env(safe-area-max-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+}
+
+/* The team app's shell stays clear of them. Unlayered, so it wins over the utility classes on the same elements. */
 [data-safe-area="topbar"] {
-  height: calc(3.5rem + env(safe-area-inset-top));
-  padding-top: env(safe-area-inset-top);
-  padding-left: max(1rem, env(safe-area-inset-left));
-  padding-right: max(1rem, env(safe-area-inset-right));
+  height: calc(3.5rem + var(--safe-top));
+  padding-top: var(--safe-top);
+  padding-left: max(1rem, var(--safe-left));
+  padding-right: max(1rem, var(--safe-right));
 }
 [data-safe-area="side"] {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-left: env(safe-area-inset-left);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left);
 }
 @media (display-mode: standalone) {
   [data-safe-area="main"] {
-    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(1.5rem + var(--safe-bottom));
   }
   /* An app, not a web page: no pull-to-refresh bounce, no grey flash on tap, no long-press callouts on the shell. */
   html,
@@ -291,7 +302,7 @@ body {
  */
 @media screen and (width < 48rem) {
   :root:has([data-bottom-tabs]) {
-    --bottom-tabs-room: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+    --bottom-tabs-room: calc(3.5rem + 1px + var(--safe-bottom));
   }
   :root:has([data-bottom-tabs]:not([hidden])) {
     --bottom-tabs: var(--bottom-tabs-room);
