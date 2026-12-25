@@ -5,6 +5,8 @@ import {
   funnelTypeChoices,
   funnelTypeName,
   getCommConversation,
+  getWorkspaceTeam,
+  listWorkspaceCalls,
   getClientHubRail,
   getCallRecordingSettings,
   getCommThread,
@@ -34,6 +36,7 @@ import { redirect } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
 import { AutoRecord } from "@/components/comm-calls/call-recordings";
+import { MyTeamMenu, WorkspaceCallLog } from "@/components/comm-calls/workspace-team";
 import { CallStatusPicker, HubCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
@@ -155,11 +158,13 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       const calls = conversation.kind === "client" || conversation.kind === "client_dm"
         ? { callbacks: await listCallbacks(tx, conversation.id), mine: (await listCallSettings(tx, agencyId)).find((x) => x.userId === ctx.userId) ?? null }
         : null;
-      return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group, calls, cards: await listCommCards(tx, conversation.id) };
+      const team = conversation.internal && conversation.subAccountId ? { list: await getWorkspaceTeam(tx, conversation.subAccountId), main: await ensureCommClientConversation(tx, conversation.subAccountId) } : null;
+      return { team, conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group, calls, cards: await listCommCards(tx, conversation.id) };
     });
     if (data) {
       const conv = data.conversation;
       const subtitle =
+        conv.kind === "client" && conv.internal ? "Your own workspace: everyone on its team sees these topics and messages." :
         conv.kind === "client" ? "Shared with the client: they see these topics and messages." :
         conv.kind === "internal_team" ? "Your whole agency team. Clients never see this." :
         conv.kind === "internal_group" ? `Private group · ${conv.people.filter((p) => p.current).length} members${conv.archived ? " · archived" : ""}` :
@@ -175,6 +180,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           title={conv.name}
           subtitle={subtitle}
           back={back}
+          team={data.team?.list && conv.subAccountId ? <MyTeamMenu hub agencyId={agencyId} subAccountId={conv.subAccountId} conversationId={data.team.main} me={ctx.userId} initial={data.team.list} /> : undefined}
           tabs={conv.kind === "client" && client ? <ClientTabs base={base} client={client} tab="chat" /> : undefined}
           actions={conv.kind === "client" && client ? <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} /> : undefined}
           menu={
@@ -195,7 +201,11 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       main = (
         <>
         {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
-        {data.calls ? (
+        {conv.internal && conv.subAccountId ? (
+          <InternalCallExtensions key={conv.id} workspace agencyId={agencyId} subAccountId={conv.subAccountId} conversationId={conv.id} kind={conv.kind} title={conv.kind === "client" ? "Team Chat" : conv.name} me={ctx.userId} otherUserId={data.team?.list?.people.some((p) => p.id === conv.otherUserId) ? conv.otherUserId : null} archived={!data.team?.list?.on}>
+            {pane}
+          </InternalCallExtensions>
+        ) : data.calls ? (
           <HubCallExtensions key={conv.id} agencyId={agencyId} subAccountId={conv.subAccountId ?? client ?? ""} conversationId={conv.id} me={ctx.userId} teamCalls={rail.agency_wide} callsEnabled={!!data.calls.mine?.enabled} initialStatus={data.calls.mine?.status ?? "online"} initialCallbacks={data.calls.callbacks}>
             {pane}
           </HubCallExtensions>
@@ -248,6 +258,28 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
 /** Every call with this client, newest first, with Call back (docs/COMM-HUB.md "Calls, callbacks and voice notes"). */
 async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string; client: string; me: string; all: boolean; base: string }) {
   // Each call's recordings (docs/COMM-HUB.md "Call recordings"), read as the person: RLS gives them to the agency's team only.
+  const own = await asUser(async (tx) => {
+    const team = await getWorkspaceTeam(tx, client);
+    if (!team) return null;
+    // The team's calls aren't recorded; recordings from when it was used like a client account stay reachable.
+    const old = await listCallLog(tx, client, 200);
+    const recordings = old.length ? await listCallRecordings(tx, { agencyId, subAccountId: client, callIds: old.map((c) => c.id), limit: 500 }) : [];
+    return { team, calls: await listWorkspaceCalls(tx, client, all ? 200 : 50), recordings, recorded: old.filter((c) => recordings.some((r) => r.callId === c.id)) };
+  });
+  if (own) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-3">
+        <WorkspaceCallLog entries={own.calls} me={me} subAccountId={client} team={own.team} />
+        {!all && own.calls.length >= 50 ? <Link href={`${base}&calls=all`} className="block text-center text-sm font-medium text-brand hover:underline">Show older calls</Link> : null}
+        {own.recorded.length ? (
+          <>
+            <h3 className="pt-3 text-sm font-semibold text-ink">Recorded calls</h3>
+            <CallLog entries={own.recorded} me={me} subAccountId={client} side="agency" recordings={own.recordings} callable={false} />
+          </>
+        ) : null}
+      </div>
+    );
+  }
   const { entries, recordings, settings } = await asUser(async (tx) => {
     const entries = await listCallLog(tx, client, all ? 200 : 50);
     return {

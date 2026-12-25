@@ -19,7 +19,7 @@ import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, modelOrDefault, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
-import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, notifyRecipients, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
+import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, notifyRecipients, parseNotifyPhones, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
 import { findStep, replaceStep } from "./workflow-check";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
@@ -38,6 +38,7 @@ import { descNullsLast } from "./sql-order";
 import { workflowRecipe } from "./workflow-recipes";
 import { formatMoney } from "./payments";
 import { documentLink } from "./documents";
+import { recipientFields, sendTeamWhatsApps, type TeamWhatsAppOutcome, type TeamWhatsAppPerson } from "./team-whatsapp";
 import { formatValue } from "./formatter";
 import { pushAppointment } from "./calendar-sync";
 
@@ -62,7 +63,20 @@ export const workflowInput = z
         if (!who.length) ctx.addIssue({ code: "custom", message: "Choose who the “Notify team” step tells", path: ["steps"] });
         if (who.includes("emails") && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
         if (who.includes("members") && !s.userIds.length) ctx.addIssue({ code: "custom", message: "Choose the team members to notify", path: ["steps"] });
-        if (s.channel === "whatsapp" && who.length === 1 && who[0] === "emails") ctx.addIssue({ code: "custom", message: "WhatsApp needs team members, not typed email addresses", path: ["steps"] });
+        if (s.channel === "whatsapp" && who.length === 1 && who[0] === "emails") ctx.addIssue({ code: "custom", message: "WhatsApp needs team members or WhatsApp numbers, not typed email addresses", path: ["steps"] });
+        if (s.channel === "email" && who.length === 1 && who[0] === "phones") ctx.addIssue({ code: "custom", message: "Typed WhatsApp numbers need “Send by” WhatsApp, or Email and WhatsApp", path: ["steps"] });
+        if (s.channel !== "email") {
+          if (who.includes("phones")) {
+            const phones = parseNotifyPhones(s.phones);
+            if (phones.invalid.length) ctx.addIssue({ code: "custom", message: `Check the WhatsApp numbers to notify (up to 10, with the country code, separated by commas): ${phones.invalid.slice(0, 3).join(", ")}`, path: ["steps"] });
+            else if (!phones.valid.length) ctx.addIssue({ code: "custom", message: "Add the WhatsApp numbers to notify", path: ["steps"] });
+          }
+          if (s.whatsappBackup === s.whatsappVia) ctx.addIssue({ code: "custom", message: "The WhatsApp backup must be the other kind of WhatsApp, or none", path: ["steps"] });
+          if (s.template && (s.whatsappVia === "api" || s.whatsappBackup === "api")) {
+            if (!/^[a-z0-9_]{1,512}$/.test(s.template)) ctx.addIssue({ code: "custom", message: "Template names are lowercase with underscores, as approved in Meta", path: ["steps"] });
+            if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(s.language)) ctx.addIssue({ code: "custom", message: "Template language: a code like en or en_US", path: ["steps"] });
+          }
+        }
       }
       if (s.type === "if_else") {
         const conditions = [s, ...(s.branches ?? [])];
@@ -1244,22 +1258,24 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           if (about?.appointment) about.appointment.timezone = notifyTimeZone([about.appointment.host_time_zone, about.appointment.timezone, timeZone]);
           const fields = notifyMergeFields(about);
           const local = { ...ctx, ...(fields.appointment ? { appointment: { ...((ctx as Record<string, unknown>).appointment as object | undefined), ...fields.appointment } } : {}), form: fields.form };
-          const say = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), local);
           const lead = step.includeLead ? leadDetails(ctx.contact as Record<string, string>, about) : "";
           const app = appOrigin();
-          const link = app ? `\n\nOpen the contact: ${app}/s/${e.sub_account_id}/contacts/${e.contact_id}` : "";
-          const subject = say(step.subject);
-          const text = `${say(step.body)}${lead ? `\n\n${lead}` : ""}${link}`;
+          const contactLink = app ? `${app}/s/${e.sub_account_id}/contacts/${e.contact_id}` : "";
+          const more = { lead: { details: leadDetails(ctx.contact as Record<string, string>, about), link: contactLink } };
+          // Written for each person: {{recipient.first_name}} is theirs (empty for a typed address or number).
+          const sayTo = (to: { name: string; email?: string | null; phone?: string | null } | null) => (t: string) =>
+            renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), { ...local, ...more, recipient: recipientFields(to) });
+          const textFor = (say: (t: string) => string) => `${say(step.body)}${lead ? `\n\n${lead}` : ""}${contactLink ? `\n\nOpen the contact: ${contactLink}` : ""}`;
 
           // One message per person: named people first, then typed addresses nobody already has.
-          const emailTo = new Map<string, string>();
+          const wantEmail = step.channel !== "whatsapp";
+          const emailTo = new Map<string, { to: string; person: NotifyPerson | null }>();
           const skipped: string[] = [];
           for (const p of people) {
-            if (p.email) emailTo.set(p.email.toLowerCase(), p.email);
-            else skipped.push(`${p.name} (no email)`);
+            if (p.email) emailTo.set(p.email.toLowerCase(), { to: p.email, person: p });
+            else if (wantEmail) skipped.push(`${p.name} (no email)`);
           }
-          for (const t of typed) if (!emailTo.has(t.toLowerCase())) emailTo.set(t.toLowerCase(), t);
-          const wantEmail = step.channel !== "whatsapp";
+          for (const t of typed) if (!emailTo.has(t.toLowerCase())) emailTo.set(t.toLowerCase(), { to: t, person: null });
           let sent = 0;
           if (wantEmail) {
             // In the client account's agency look (name, logo, colour); ASR Media Pro's if the lookup fails.
@@ -1268,9 +1284,10 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
                   .then((m) => m.get(e.sub_account_id) ?? null)
                   .catch(() => null)
               : null;
-            for (const to of emailTo.values()) {
+            for (const { to, person } of emailTo.values()) {
               try {
-                await (deps.notify ?? sendPlatformEmail)({ to, subject, text, brand });
+                const say = sayTo(person);
+                await (deps.notify ?? sendPlatformEmail)({ to, subject: say(step.subject), text: textFor(say), brand });
                 sent += 1;
               } catch (error) {
                 console.error("notify team failed", error);
@@ -1278,11 +1295,26 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             }
           }
           const notes: string[] = [];
-          if (step.channel !== "email") notes.push("WhatsApp to team members isn't available yet");
           if (skipped.length) notes.push(`skipped ${skipped.join(", ")}`);
           const tried = wantEmail ? emailTo.size : 0;
-          if (!tried || !sent) kind = "send_failed";
-          detail = `${describeStep(step)}: ${sent ? `emailed ${sent}` : tried ? "couldn't send" : "nobody to notify"}${notes.length ? `; ${notes.join("; ")}` : ""}`;
+          if (tried && sent && sent < tried) notes.push(`couldn't email ${tried - sent}`);
+          // WhatsApp: straight to their phones, never through the contact's conversation. Nothing here stops the run.
+          let wa: TeamWhatsAppOutcome | null = null;
+          if (step.channel !== "email") {
+            const team: TeamWhatsAppPerson[] = [
+              ...people.map((p) => ({ userId: p.user_id, name: p.name, phone: p.phone, say: sayTo(p) })),
+              ...(who.includes("phones") ? parseNotifyPhones(step.phones).valid.map((phone) => ({ userId: null, name: phone, phone, say: sayTo({ name: "", phone }) })) : []),
+            ];
+            wa = await sendTeamWhatsApps(run, { enrollmentId: e.id, subAccountId: e.sub_account_id, stepIndex: i, timeZone, settings: step, people: team, text: textFor }, { fetch: deps.fetch, now: deps.now }).catch((error) => {
+              console.error("notify team WhatsApp failed", error);
+              return { sent: 0, failed: 1, notes: ["WhatsApp couldn't be sent: something went wrong on our side"] };
+            });
+            notes.push(...wa.notes);
+            if (!wantEmail && typed.length) notes.push("typed email addresses got nothing: this step sends by WhatsApp only");
+          }
+          const done = [sent ? `emailed ${sent}` : "", wa?.sent ? `WhatsApp sent to ${wa.sent}` : ""].filter(Boolean).join(", ");
+          if (!done || wa?.failed) kind = "send_failed";
+          detail = `${describeStep(step)}: ${done || (tried || wa?.failed ? "couldn't send" : "nobody to notify")}${notes.length ? `; ${notes.join("; ")}` : ""}`;
           break;
         }
         case "add_tag":

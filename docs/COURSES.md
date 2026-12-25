@@ -130,6 +130,8 @@ letsencrypt.org, and DNS can take up to 24 hours. Statuses and www. work as in d
   from every other request, so a visitor can't send it). `/learn/<account>/…` on the portal domain (sign-in links, Google
   sign-in coming back) is told the same. The pages build their links from `portalBase(sub)` (`apps/web/src/lib/portal-base.ts`:
   `""` there, else `/learn/<account>`), so members see clean paths. `/api/…` and `/_next/…` stay with the app.
+- Old addresses: a path that isn't one of the portal's own follows the domain's saved redirect first (Pages & websites →
+  Domains → **Redirects**; docs/FUNNELS.md "Sitemap, robots.txt and redirects"), e.g. links in emails from before a move here.
 - The session cookie: signing in on the portal domain sets `asr_learn` for the whole domain (path `/`) and lands on `/`;
   sign-out removes it there. A visit carrying `asr_learn` goes through the proxy (`NEEDS_PROXY` in next.config.ts and the
   proxy's matcher, kept equal by `test/edge-routes.test.ts`); without it, the CDN's rewrite for clients' domains sends

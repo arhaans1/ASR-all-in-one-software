@@ -3,11 +3,30 @@ import { emailDesignSchema } from "./email-design";
 import { DATE_FORMATS, FORMATTER_ACTIONS, type FormatterAction } from "./formatter";
 
 /** Who "Notify team" can tell (any mix). */
-export const NOTIFY_RECIPIENTS = ["admins", "host", "owner", "members", "emails"] as const;
+export const NOTIFY_RECIPIENTS = ["admins", "host", "owner", "members", "emails", "phones"] as const;
 export type NotifyRecipient = (typeof NOTIFY_RECIPIENTS)[number];
+/** The WhatsApp fields of a new "Notify team" step. */
+export const NOTIFY_WHATSAPP_DEFAULTS = {
+  phones: "",
+  whatsappVia: "qr" as "qr" | "api",
+  whatsappNumber: "default",
+  whatsappBackup: "none" as "none" | "qr" | "api",
+  template: "",
+  language: "en",
+  params: [] as string[],
+  header: "",
+  urlButtons: [] as { index: number; param: string }[],
+};
 /** The step's recipients: the new list (empty while nobody is ticked), else the older single choice. */
 export function notifyRecipients(s: { to: "admins" | "emails"; recipients?: NotifyRecipient[] }): NotifyRecipient[] {
   return s.recipients ? [...new Set(s.recipients)] : [s.to];
+}
+
+/** Numbers typed in a "Notify team" step (commas, semicolons or new lines between them; at most 10), and what isn't a number. */
+export function parseNotifyPhones(raw: string): { valid: string[]; invalid: string[] } {
+  const parts = [...new Set((raw ?? "").split(/[,;\n]+/).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  const ok = (v: string) => /^\+?[0-9 ().-]{8,24}$/.test(v) && /^\d{8,15}$/.test(v.replace(/\D/g, ""));
+  return { valid: parts.filter(ok).slice(0, 10), invalid: [...parts.filter((v) => !ok(v)), ...parts.filter(ok).slice(10)] };
 }
 
 export { DATE_FORMATS, FORMATTER_ACTIONS, type DateFormat, type FormatterAction } from "./formatter";
@@ -752,6 +771,21 @@ const simpleSteps = [
     includeLead: z.boolean().default(false),
     subject: z.string().trim().min(1, "Add a subject").max(200),
     body: z.string().trim().min(1, "Write the message").max(5000),
+    // WhatsApp (docs/AUTOMATIONS.md "Notify team on WhatsApp"), for channel whatsapp or both.
+    /** Typed WhatsApp numbers (recipients: phones), separated by commas. */
+    phones: z.string().trim().max(500).default(""),
+    /** Sent from a number linked by QR code ("qr": normal messages) or the official WhatsApp API ("api"). Never switched on its own. */
+    whatsappVia: z.enum(["qr", "api"]).default("qr"),
+    /** QR: the account's default number, or one number's id. The official API has one number per account. */
+    whatsappNumber: z.union([z.literal("default"), z.uuid()]).default("default"),
+    /** Used only when picked here: the other way, when whatsappVia isn't connected or couldn't send. */
+    whatsappBackup: z.enum(["none", "qr", "api"]).default("none"),
+    /** API: an approved template (any time) and its variables; "" sends the message itself (only within 24 hours of their last message). */
+    template: z.string().trim().max(512).default(""),
+    language: z.string().trim().max(10).default("en"),
+    params: z.array(z.string().max(500)).max(10).default([]),
+    header: z.string().max(500).default(""),
+    urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().max(500) })).max(2).default([]),
   }),
   z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
@@ -1074,7 +1108,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "manual_action":
       return { id: stepId, type, kind: "call", title: "Call {{contact.first_name | the lead}}", instructions: "", assignTo: "owner", userId: "" };
     case "notify_team":
-      return { id: stepId, type, to: "admins", recipients: ["admins"], userIds: [], emails: "", channel: "email", includeLead: false, subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
+      return { id: stepId, type, to: "admins", recipients: ["admins"], userIds: [], emails: "", channel: "email", ...NOTIFY_WHATSAPP_DEFAULTS, includeLead: false, subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
     case "grant_course":
       return { id: stepId, type, courseId: "" };
     case "grant_community":

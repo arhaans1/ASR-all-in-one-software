@@ -1,4 +1,4 @@
-import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, listTeams, listAccountPeople, MODULES, myRoleRank, oneByOne, type AccountTeam } from "@asr/core";
+import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, listTeams, listAccountPeople, MODULES, myRoleRank, oneByOne, teamPhones, type AccountTeam } from "@asr/core";
 import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
 import { KeyRound, Users, UsersRound } from "lucide-react";
@@ -8,6 +8,7 @@ import { InviteRoleFields } from "@/components/permissions/invite-role-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
+import { TeamPhone } from "@/components/team-phone";
 import { Avatar, Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { AccountSettingsTabs } from "../account-settings-tabs";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
@@ -35,7 +36,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
     return <ReadOnlyTeam subAccountId={subAccountId} name={ctx.subAccount.name} agencyName={ctx.agency.name} me={ctx.userId} />;
   }
 
-  const [[team, access, platformOwner, teams], [invites, accountRoles, agencyRoles, superadmin, rank, accountPeople]] = await Promise.all([
+  const [[team, access, platformOwner, teams], [invites, accountRoles, agencyRoles, superadmin, rank, accountPeople, phones]] = await Promise.all([
     own(),
     asUser((tx) =>
       oneByOne(
@@ -47,6 +48,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
         () => listAgencySuperadminKeys(tx, ctx.agency.id),
         () => myRoleRank(tx, ctx.agency.id, subAccountId, ctx.userId),
         () => listAccountPeople(tx, ctx.agency.id, subAccountId),
+        () => teamPhones(tx, ctx.agency.id, subAccountId),
       ),
     ),
   ]);
@@ -122,6 +124,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
                     <div className="min-w-0">
                       <p className="truncate font-medium text-ink">{m.name ?? m.email}</p>
                       <p className="truncate text-xs text-muted">{m.email}</p>
+                      <TeamPhone agencyId={ctx.agency.id} subAccountId={subAccountId} userId={m.userId} name={m.name ?? m.email ?? "This person"} info={phones.get(m.userId)} />
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -161,6 +164,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
                   <div className="min-w-0">
                     <p className="truncate font-medium text-ink">{a.name}</p>
                     <p className="truncate text-xs text-muted">{a.email}</p>
+                    <TeamPhone agencyId={ctx.agency.id} subAccountId={subAccountId} userId={a.userId} name={a.name} info={phones.get(a.userId)} />
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

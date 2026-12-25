@@ -289,6 +289,7 @@ Good to know:
 - If your domain has **CAA** records, add one that allows **letsencrypt.org**, or the secure (https) certificate can't be issued.
 - DNS changes usually show up in minutes, but can take up to 24 hours.
 - The old portal link keeps working, and sign-in links in emails go to your domain once it's connected.
+- Moved your community from another app? Old links on the same domain can keep working: open **All pages → Domains**, click **Redirects** on the domain and send each old address to `/` (your community's home) or any other page.
 - **Remove** disconnects it: the portal goes back to its usual link. The domain also shows in **All pages → Domains**, marked for the portal.
 
 ## Open the portal as yourself

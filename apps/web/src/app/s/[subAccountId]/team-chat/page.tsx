@@ -1,9 +1,10 @@
-import { commClientUnread, ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, getMyTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, openCommClientDm, openMyTeamDm, pickCommTopic, UserFacingError } from "@asr/core";
+import { commClientUnread, ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, getMyTeam, getWorkspaceTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, listWorkspaceCalls, openCommClientDm, openMyTeamDm, pickCommTopic, UserFacingError } from "@asr/core";
 import { myTeamHref } from "@asr/core/comm-hub-client";
 import { ArrowLeft, Lock, MessagesSquare } from "lucide-react";
 import { notFound } from "next/navigation";
 import { CallLog } from "@/components/comm-calls/call-log";
 import { ClientCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
+import { MyTeamMenu, WorkspaceCallLog } from "@/components/comm-calls/workspace-team";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { ClientDmList } from "@/components/comm-hub/client-dms";
 import { ChannelSettings, MyTeamRail, TeamChatTabs } from "@/components/comm-hub/my-team";
@@ -27,13 +28,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * The account's own people have two tabs on top: Agency (everything above, at the addresses it always had, so it's what
  * opens by default) and My team (`?tab=team`, their own private chats; docs/COMM-HUB.md "My team"). The agency's team
  * sees no tabs, and `?tab=team` is a 404 for them: the database gives them nothing of My team. The same goes for everyone
- * on an internal workspace (`sub_accounts.kind = 'internal'`), the agency's own: just the one Team Chat.
+ * on an internal workspace (`sub_accounts.kind = 'internal'`), the agency's own: just the one Team Chat (`Workspace`).
  */
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string; tab?: string; channel?: string; with?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}/team-chat`;
+  if (sp.tab !== "team" && ctx.subAccount.kind === "internal") return <Workspace subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} agencyTeam={!!ctx.agencyTeam} sp={sp} />;
   if (sp.tab === "team") return <MyTeam subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} sp={sp} />;
   // The two tabs, for a client account's own people only (not on an internal workspace).
   const own = ctx.agencyTeam ? null : await asUser(async (tx) => ((await getMyTeam(tx, subAccountId)) ? await commClientUnread(tx, subAccountId) : null));
@@ -140,6 +142,93 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
       />
       </CommHubExtras>
       </ClientCallExtensions>
+    </ChatScreen>
+  );
+}
+
+/**
+ * An internal workspace's Team Chat (docs/COMM-HUB.md "Internal workspaces"): the same Chat, Messages and Calls, for the
+ * people added to the workspace. "My Team" in the header lists them; there's no Account Manager, no agency / client
+ * split, and calls are between the team: 1:1, group calls and huddles.
+ */
+async function Workspace({ subAccountId, agencyId, me, agencyTeam, sp }: { subAccountId: string; agencyId: string; me: string; agencyTeam: boolean; sp: { topic?: string; thread?: string; view?: string; dm?: string } }) {
+  const base = `/s/${subAccountId}/team-chat`;
+  const view = sp.view === "calls" || sp.view === "messages" ? sp.view : null;
+  const dm = !view && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
+  const data = await asUser(async (tx) => {
+    const main = await ensureCommClientConversation(tx, subAccountId);
+    const team = await getWorkspaceTeam(tx, subAccountId);
+    const people = await listCommClientDms(tx, subAccountId);
+    if (view) return { main, team, people, calls: view === "calls" ? await listWorkspaceCalls(tx, subAccountId) : [], chat: null };
+    const found = await getCommConversation(tx, dm ? await openCommClientDm(tx, subAccountId, dm) : main);
+    if (!found) return null;
+    const conversation = { ...found, isOperator: false, canManageTopics: false };
+    const topic = pickCommTopic(conversation, sp.topic)!;
+    const viewer = { isOperator: false };
+    const page = await listCommMessages(tx, topic.id, viewer);
+    const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
+    const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
+    return { main, team, people, calls: [], chat: { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, cards: await listCommCards(tx, conversation.id, { clientView: true }) } };
+  }).catch((error) => {
+    // Not someone they can message: no such chat.
+    if (dm && error instanceof UserFacingError) return null;
+    throw error;
+  });
+  if (!data) notFound();
+  const { team, people, chat } = data;
+  const menu = team ? <MyTeamMenu agencyId={agencyId} subAccountId={subAccountId} conversationId={data.main} me={me} initial={team} /> : null;
+  const tabs = <ChatTabs base={base} tab={view ?? "chat"} dmUnread={unreadOf(people)} />;
+  if (!chat) {
+    return (
+      <ChatScreen wide className={SCREEN}>
+        <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-semibold text-ink">Team Chat</h2>
+            <p className="truncate text-xs text-muted">{view === "calls" ? "Your calls and huddles with the team" : "Private messages: only you and the person you message see them."}</p>
+          </div>
+          {menu}
+        </header>
+        {tabs}
+        <div className={cn("min-h-0 flex-1 overflow-y-auto", view === "calls" && "p-3 sm:p-4")}>
+          {view === "calls" ? <WorkspaceCallLog entries={data.calls} me={me} subAccountId={subAccountId} team={team} /> : <ClientDmList base={base} me={me} people={people} />}
+        </div>
+      </ChatScreen>
+    );
+  }
+  const conv = chat.conversation;
+  // Someone who isn't on the team (any more) can be written back to, not called.
+  const callable = conv.otherUserId && team?.on && team.people.some((p) => p.id === conv.otherUserId) ? conv.otherUserId : null;
+  return (
+    <ChatScreen wide className={SCREEN}>
+      <InternalCallExtensions key={conv.id} workspace agencyId={agencyId} subAccountId={subAccountId} conversationId={conv.id} kind={conv.kind} title={dm ? conv.name : "Team Chat"} me={me} otherUserId={callable} archived={!team?.on}>
+        <CommHubExtras>
+          <ChatPane
+            key={conv.id}
+            agencyId={agencyId}
+            me={me}
+            initial={{ ...chat, now: new Date(Date.now() - 5_000).toISOString() }}
+            clientView
+            title={dm ? conv.name : "Team Chat"}
+            subtitle={dm ? "Only the two of you see this" : "Everyone on your team"}
+            team={menu}
+            tabs={dm ? undefined : tabs}
+            back={
+              dm ? (
+                <Link href={`${base}?view=messages`} className="-ml-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="All messages">
+                  <ArrowLeft className="size-4" />
+                </Link>
+              ) : undefined
+            }
+            menu={
+              agencyTeam && !dm ? (
+                <DropdownItem asChild>
+                  <Link href={`/agency/${agencyId}/chat?c=${subAccountId}`}><MessagesSquare /> Open in Client Hub</Link>
+                </DropdownItem>
+              ) : null
+            }
+          />
+        </CommHubExtras>
+      </InternalCallExtensions>
     </ChatScreen>
   );
 }

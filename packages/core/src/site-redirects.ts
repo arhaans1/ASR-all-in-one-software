@@ -2,6 +2,9 @@ import { domains, pages, siteRedirects, type UserTx } from "@asr/db";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { cleanPopupImage } from "./popup-header";
+import { isPortalPath } from "./portal-paths";
+
+export { isPortalPath };
 
 /**
  * Client domains' sitemap, robots.txt and URL redirects (docs/FUNNELS.md "Sitemap, robots.txt and redirects"). The
@@ -60,13 +63,18 @@ function friendly(error: unknown): never {
   throw error;
 }
 
-/** A domain's redirects, by address, with whether a live page at the same address takes precedence. */
+/**
+ * A domain's redirects, by address, with whether a live page at the same address takes precedence: one of the account's
+ * published pages, or on a member portal's domain one of the portal's own pages.
+ */
 export async function listRedirects(tx: UserTx, subAccountId: string, domainId: string) {
   const rows = await tx
     .select({ id: siteRedirects.id, path: siteRedirects.path, target: siteRedirects.target, permanent: siteRedirects.permanent, updatedAt: siteRedirects.updatedAt })
     .from(siteRedirects)
     .where(and(eq(siteRedirects.subAccountId, subAccountId), eq(siteRedirects.domainId, domainId)))
     .orderBy(asc(siteRedirects.path));
+  const [d] = await tx.select({ purpose: domains.purpose }).from(domains).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+  if (d?.purpose === "portal") return rows.map((r) => ({ ...r, hiddenByPage: isPortalPath(r.path) }));
   const live = new Set(
     (await tx.select({ slug: pages.slug }).from(pages).where(and(eq(pages.subAccountId, subAccountId), isNotNull(pages.publishedContent)))).map((p) => `/${p.slug}`),
   );
@@ -79,7 +87,10 @@ async function domainOf(tx: UserTx, subAccountId: string, domainId: string) {
   return d;
 }
 
-/** Adds a redirect, or changes the one already at that address (same domain). */
+/**
+ * Adds a redirect, or changes the one already at that address (same domain). Without `permanent`, a new one is permanent
+ * and an existing one keeps its type.
+ */
 export async function saveRedirect(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
@@ -101,7 +112,7 @@ export async function saveRedirect(
     const [row] = await tx
       .insert(siteRedirects)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, domainId: d.id, path, target, permanent: input.permanent ?? true, createdBy: scope.userId })
-      .onConflictDoUpdate({ target: [siteRedirects.domainId, siteRedirects.path], set: { target, permanent: input.permanent ?? true } })
+      .onConflictDoUpdate({ target: [siteRedirects.domainId, siteRedirects.path], set: { target, ...(input.permanent === undefined ? {} : { permanent: input.permanent }) } })
       .returning({ id: siteRedirects.id, path: siteRedirects.path, target: siteRedirects.target, permanent: siteRedirects.permanent });
     return row!;
   } catch (error) {

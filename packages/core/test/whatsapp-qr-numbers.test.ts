@@ -28,7 +28,6 @@ import {
   runDueWorkflows,
   runTeamAlerts,
   saveWorkflow,
-  sendTeamWhatsApp,
   setContactOwner,
   setDefaultWhatsAppQr,
   setWhatsAppQrCountry,
@@ -403,35 +402,6 @@ describe("several WhatsApp (QR) numbers", () => {
       ["+919800000031", samQr],
       ["+919800000032", samQr],
     ]);
-  });
-
-  it("WhatsApps a team member's own phone from the default line, with no message stored", async () => {
-    const messageCount = async () => (await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.messages`))[0]!.n;
-    const before = await messageCount();
-    const ok = await run((tx) => sendTeamWhatsApp(tx, { subAccountId, phone: "+91 98111 12222", text: "  New booking: Kiran at 4pm  " }, { fetch: worker }));
-    expect(ok).toMatchObject({ status: "sent", channelId: shared });
-    expect(lastSend()).toEqual({ channel: shared, to: "+919811112222", text: "New booking: Kiran at 4pm" });
-    expect(await messageCount()).toBe(before);
-
-    // Skipped (nothing sent): no number on the profile, a non-number, an empty text.
-    const count = sends.length;
-    for (const phone of [null, "", "  ", "abc", "12345", "1203630@g.us"]) {
-      expect(await run((tx) => sendTeamWhatsApp(tx, { subAccountId, phone, text: "Hi" }, { fetch: worker }))).toMatchObject({ status: "skipped", reason: "no_number" });
-    }
-    expect(await run((tx) => sendTeamWhatsApp(tx, { subAccountId, phone: "+919811112222", text: " " }, { fetch: worker }))).toMatchObject({ status: "skipped", reason: "empty" });
-    expect(await run((tx) => sendTeamWhatsApp(tx, { subAccountId, phone: "+919811112222", text: "Hi" }, { fetch: worker, env: {} }))).toMatchObject({ status: "skipped", reason: "not_configured" });
-    // An account with no WhatsApp (QR) line, and one whose default isn't linked.
-    const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Other Clinic" }));
-    expect(await run((tx) => sendTeamWhatsApp(tx, { subAccountId: other, phone: "+919811112222", text: "Hi" }, { fetch: worker }))).toMatchObject({ status: "skipped", reason: "no_line" });
-    await t.admin.execute(sql`insert into public.messaging_channels (agency_id, sub_account_id, kind, address, settings, encrypted_secret) values (${agencyId}::uuid, ${other}::uuid, 'whatsapp_qr', 'Not linked yet', '{"status":"disconnected"}', 'x')`);
-    expect(await run((tx) => sendTeamWhatsApp(tx, { subAccountId: other, phone: "+919811112222", text: "Hi" }, { fetch: worker }))).toMatchObject({ status: "skipped", reason: "line_down" });
-    expect(sends.length).toBe(count);
-
-    // The worker can't send: failed, no other number tried.
-    down.add(shared);
-    expect(await run((tx) => sendTeamWhatsApp(tx, { subAccountId, phone: "+919811112222", text: "Hi" }, { fetch: worker }))).toMatchObject({ status: "failed", channelId: shared, error: "Not connected" });
-    down.delete(shared);
-    expect(sends.length).toBe(count);
   });
 
   it("caps an account at 5 numbers", async () => {

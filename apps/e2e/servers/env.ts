@@ -94,6 +94,9 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     SES_INBOUND_DOMAIN: INBOUND_DOMAIN,
     AWS_SES_INBOUND_TOPIC_ARN: INBOUND_TOPIC,
     RESEND_API_KEY: "re_e2e",
+    // WhatsApp (QR): the worker is the mock's (servers/mocks.ts), which takes every message.
+    WHATSAPP_WORKER_URL: `http://127.0.0.1:${MOCK_PORT}/svc/wa-worker`,
+    WHATSAPP_WORKER_SECRET: "e2e-whatsapp-worker-secret-0123456789",
     COMPOSIO_API_KEY: "ak_e2e",
     // The notifications gate stays off except on the tests that set its cookie (apps/web/src/lib/notifications-gate.ts).
     NOTIFICATIONS_GATE: "e2e",

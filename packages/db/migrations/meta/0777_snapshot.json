@@ -1,5 +1,5 @@
 {
-  "id": "ff6f424e-cdbc-483f-97a6-5d072a14ae26",
+  "id": "65c56e17-6a71-4597-b1ba-b53dc58b2896",
   "prevId": "548961cc-ccff-40c9-b435-d11c8ffbcfc0",
   "version": "7",
   "dialect": "postgresql",
@@ -37270,30 +37270,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "style": {
-          "name": "style",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "accent_color": {
-          "name": "accent_color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "subtitle": {
-          "name": "subtitle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "header_location": {
-          "name": "header_location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "gst_mode": {
           "name": "gst_mode",
           "type": "text",
@@ -37444,10 +37420,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "billing_document_templates_look_check": {
-          "name": "billing_document_templates_look_check",
-          "value": "(\"billing_document_templates\".\"style\" is null or \"billing_document_templates\".\"style\" in ('editorial', 'classic')) and (\"billing_document_templates\".\"accent_color\" is null or \"billing_document_templates\".\"accent_color\" ~ '^#[0-9a-f]{6}$') and length(\"billing_document_templates\".\"subtitle\") <= 200 and length(\"billing_document_templates\".\"header_location\") <= 100"
-        },
         "billing_document_templates_kind_check": {
           "name": "billing_document_templates_kind_check",
           "value": "\"billing_document_templates\".\"kind\" in ('proposal', 'estimate', 'contract', 'invoice')"
@@ -37521,30 +37493,6 @@
         },
         "title": {
           "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "style": {
-          "name": "style",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "accent_color": {
-          "name": "accent_color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "subtitle": {
-          "name": "subtitle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "header_location": {
-          "name": "header_location",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -38050,10 +37998,6 @@
       },
       "policies": {},
       "checkConstraints": {
-        "billing_documents_look_check": {
-          "name": "billing_documents_look_check",
-          "value": "(\"billing_documents\".\"style\" is null or \"billing_documents\".\"style\" in ('editorial', 'classic')) and (\"billing_documents\".\"accent_color\" is null or \"billing_documents\".\"accent_color\" ~ '^#[0-9a-f]{6}$') and length(\"billing_documents\".\"subtitle\") <= 200 and length(\"billing_documents\".\"header_location\") <= 100"
-        },
         "billing_documents_kind_check": {
           "name": "billing_documents_kind_check",
           "value": "\"billing_documents\".\"kind\" in ('proposal', 'estimate', 'contract', 'invoice')"
@@ -38561,31 +38505,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "style": {
-          "name": "style",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "accent_color": {
-          "name": "accent_color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "subtitle": {
-          "name": "subtitle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "'for {{contact.name}}'"
-        },
-        "header_location": {
-          "name": "header_location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -38623,10 +38542,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "billing_settings_look_check": {
-          "name": "billing_settings_look_check",
-          "value": "(\"billing_settings\".\"style\" is null or \"billing_settings\".\"style\" in ('editorial', 'classic')) and (\"billing_settings\".\"accent_color\" is null or \"billing_settings\".\"accent_color\" ~ '^#[0-9a-f]{6}$') and length(\"billing_settings\".\"subtitle\") <= 200 and length(\"billing_settings\".\"header_location\") <= 100"
-        },
         "billing_settings_prefix_check": {
           "name": "billing_settings_prefix_check",
           "value": "\"billing_settings\".\"proposal_prefix\" ~ '^[A-Za-z0-9/-]{0,10}$' and \"billing_settings\".\"estimate_prefix\" ~ '^[A-Za-z0-9/-]{0,10}$' and \"billing_settings\".\"contract_prefix\" ~ '^[A-Za-z0-9/-]{0,10}$' and \"billing_settings\".\"invoice_prefix\" ~ '^[A-Za-z0-9/-]{0,10}$' and \"billing_settings\".\"non_gst_prefix\" ~ '^[A-Za-z0-9/-]{0,10}$'"
@@ -58730,11 +58645,11 @@
       "checkConstraints": {
         "comm_call_rooms_kind_check": {
           "name": "comm_call_rooms_kind_check",
-          "value": "\"comm_call_rooms\".\"kind\" in ('direct', 'huddle', 'conference')"
+          "value": "\"comm_call_rooms\".\"kind\" in ('direct', 'huddle', 'conference', 'group')"
         },
         "comm_call_rooms_client_check": {
           "name": "comm_call_rooms_client_check",
-          "value": "(\"comm_call_rooms\".\"kind\" <> 'conference' or \"comm_call_rooms\".\"sub_account_id\" is not null) and (\"comm_call_rooms\".\"kind\" = 'conference') = (\"comm_call_rooms\".\"call_id\" is not null)"
+          "value": "(\"comm_call_rooms\".\"kind\" not in ('conference', 'group') or \"comm_call_rooms\".\"sub_account_id\" is not null) and (\"comm_call_rooms\".\"kind\" = 'conference') = (\"comm_call_rooms\".\"call_id\" is not null)"
         }
       },
       "isRLSEnabled": false

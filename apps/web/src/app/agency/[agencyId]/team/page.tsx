@@ -1,9 +1,10 @@
-import { listAgencyStaffAccess, listAgencyTeam, listCallSettings, listPendingInvitations, listRoles, listSubAccounts } from "@asr/core";
+import { listAgencyStaffAccess, listAgencyTeam, listCallSettings, listPendingInvitations, listRoles, listSubAccounts, teamPhones } from "@asr/core";
 import { CallSettingsButton } from "@/components/comm-calls/call-settings";
 import { StaffAccess } from "@/components/permissions/staff-access";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
+import { TeamPhone } from "@/components/team-phone";
 import { Avatar, Badge, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyMemberNameAction, setAgencyRoleAction } from "../../../team-actions";
@@ -21,12 +22,13 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
       roles: (await listRoles(tx, agencyId)).filter((r) => r.level === "agency"),
       subs: await listSubAccounts(tx, agencyId),
       calls: await listCallSettings(tx, agencyId),
+      phones: await teamPhones(tx, agencyId),
     })),
   );
   const ctx = await requireAgencySection(agencyId, "team");
   const isOwner = ctx.role !== "staff";
   const canManageTeam = ctx.role === "platform_admin" || ctx.permissions.includes("team.manage");
-  const { team, invites, staff, roles, subs, calls } = await data();
+  const { team, invites, staff, roles, subs, calls, phones } = await data();
   const callsOf = (userId: string) => calls.find((c) => c.userId === userId) ?? null;
   const accessOf = (userId: string) => staff.find((p) => p.userId === userId);
   // The agency always keeps an owner (the database refuses too): its only owner can't be demoted or removed.
@@ -93,6 +95,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                         {m.userId === ctx.userId ? <span className="font-normal text-muted"> (you)</span> : null}
                       </p>
                       <p className="truncate text-xs text-muted">{m.email}</p>
+                      <TeamPhone agencyId={agencyId} subAccountId={null} userId={m.userId} name={m.name ?? m.email ?? "This person"} info={phones.get(m.userId)} />
                     </div>
                     {isOwner ? (
                       <FormDialog

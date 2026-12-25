@@ -92,8 +92,10 @@ import {
   attachmentFileIds,
   describeLessonDownloads,
   lessonFileInfo,
+  setTeamMemberPhone, teamPhones,
 } from "@asr/core";
 import { z } from "zod";
+import { phoneOut } from "./team-phone";
 import { emailPortalLink } from "@/lib/portal-link";
 import { argDates, rangeArgs } from "./date-args";
 import { requireModuleAccess } from "./access";
@@ -409,10 +411,22 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("list_team", "The client account's team members and their access.", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_team", "The client account's team members, their access and whether they have a phone number saved (set_team_member_phone).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as((tx) => listSubAccountTeam(tx, a.scope.subAccountId));
+    const [team, phones] = await ctx.as(async (tx) => [await listSubAccountTeam(tx, a.scope.subAccountId), await teamPhones(tx, a.scope.agencyId, a.scope.subAccountId)] as const);
+    return team.map((m) => ({ ...m, ...phoneOut(phones.get(m.userId)) }));
   }, { readOnly: true });
+
+  tool(
+    "set_team_member_phone",
+    "Add, change or remove (empty) the phone number of someone who works in this client account: the one on their My profile, where notify_team automations send WhatsApp. Admins only, and only for people who don't also work outside your team (they set it themselves on My profile). Ask the user for the number; never guess it.",
+    { ...subArg, user_id: z.uuid().describe("From list_account_people or list_team"), phone: z.string().max(30).describe("With the country code, e.g. +91 98765 43210; empty removes it") },
+    async ({ sub_account_id, user_id, phone }) => {
+      const a = await ctx.account(sub_account_id);
+      const saved = await ctx.as((tx) => setTeamMemberPhone(tx, a.scope, user_id, phone));
+      return { user_id, phone: saved || null };
+    },
+  );
 
   // ── Staff roles (Team → Roles) ──
   tool(

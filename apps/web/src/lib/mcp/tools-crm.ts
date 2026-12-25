@@ -95,10 +95,12 @@ import {
   unlinkRecordFrom,
   importObjectRecords,
   OBJECT_IMPORT_MAX_ROWS,
+  teamPhones,
 } from "@asr/core";
 import { touchSummary } from "@asr/core/tracking-fields";
 import { CUSTOM_FIELD_TYPE_KEYS } from "@asr/core/field-types";
 import { z } from "zod";
+import { phoneOut } from "./team-phone";
 import { rangeArgs } from "./date-args";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -719,10 +721,10 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     .describe('How often it repeats: "<every>:<unit>" with unit days, weeks, months or years (e.g. "1:weeks", "3:months"), "" or null for never. Needs a due time; marking it done adds the next one, due that much later.');
   const whoId = (v: string | null | undefined) => (v === undefined ? undefined : v === "me" ? ctx.userId : v || null);
 
-  tool("list_account_people", "The people who can open this client account (ids for task assignees and contact owners).", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_account_people", "The people who can open this client account (ids for task assignees, contact owners and notify_team steps), and whether each has a phone number saved, which team WhatsApp notifications go to (the number itself only when you may change it; set_team_member_phone).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    const rows = await ctx.as((tx) => listAccountPeople(tx, a.scope.agencyId, a.scope.subAccountId));
-    return rows.map((p) => ({ id: p.userId, name: p.name, is_me: p.userId === ctx.userId }));
+    const [rows, phones] = await ctx.as(async (tx) => [await listAccountPeople(tx, a.scope.agencyId, a.scope.subAccountId), await teamPhones(tx, a.scope.agencyId, a.scope.subAccountId)] as const);
+    return rows.map((p) => ({ id: p.userId, name: p.name, is_me: p.userId === ctx.userId, ...phoneOut(phones.get(p.userId)) }));
   }, { readOnly: true });
 
   tool(

@@ -143,7 +143,7 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 - **Send email**: plain text, a designed email (**Design email…**), an email template or custom HTML, with a preview line. Sent with the account's email service; your postal address and an unsubscribe link are added. **Insert field** adds a merge field where you were typing (in the email, the subject or a block of the designer): first name, email, phone, the booking's date and time, its Meet / Zoom link, your business name, custom fields and custom values.
 - **Send WhatsApp message**: through a QR-linked number (free text, any time) or the WhatsApp API (an approved template any time, or free text within 24 hours of the contact's last message). With several QR numbers you can choose which one sends.
 - **Send WhatsApp template**: the older form of the API template step.
-- **Notify team**: tells your team about the contact, with a link to the contact page. Under **Send to**, tick any mix of: the account's admins, the appointment's host (the assigned closer, round robin included), the contact's owner, chosen team members, and typed email addresses. Each person gets one message, even if they fit more than one box. **Include the lead's details** adds the lead's name, email, phone, the appointment and their form answers. In the subject and message you can use `{{appointment.date}}`, `{{appointment.time}}`, `{{appointment.calendar_name}}`, `{{appointment.host_name}}`, `{{appointment.meeting_link}}`, `{{appointment.cancel_reason}}`, `{{form.name}}` and `{{form.answers}}`. Appointment times are shown in the host's own time zone (set under **My profile**), else the calendar's, else the account's. Anyone without an email address is skipped and named in the run log. **Send by** WhatsApp isn't available for team members yet: email still goes out and the run log says so.
+- **Notify team**: tells your team about the contact, with a link to the contact page. Under **Send to**, tick any mix of: the account's admins, the appointment's host (the assigned closer, round robin included), the contact's owner, chosen team members, typed email addresses and typed WhatsApp numbers. **Send by** is Email, WhatsApp or both. Each person gets one message, even if they fit more than one box. **Include the lead's details** adds the lead's name, email, phone, the appointment and their form answers. In the subject and message you can use `{{recipient.first_name}}` (the team member it goes to, so "Hi {{recipient.first_name}}," greets each person by name), `{{lead.details}}`, `{{lead.link}}`, `{{appointment.date}}`, `{{appointment.time}}`, `{{appointment.calendar_name}}`, `{{appointment.host_name}}`, `{{appointment.meeting_link}}`, `{{appointment.cancel_reason}}`, `{{form.name}}` and `{{form.answers}}`. Appointment times are shown in the host's own time zone (set under **My profile**), else the calendar's, else the account's. Anyone without an email address (or, for WhatsApp, a phone number) is skipped and named in the run log. See [Notify your team on WhatsApp](#notify-your-team-on-whatsapp).
 - **Ask for a review**: sends a review request by email or WhatsApp.
 - **Reply to the comment**, **Private reply to the commenter (DM)**, **Send a Facebook / Instagram DM**: for social triggers.
 
@@ -186,6 +186,24 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 ### Merge fields
 
 Use merge fields in messages and step fields, for example `{{contact.first_name | there}}` (with a fallback), `{{location.name}}`, `{{custom_values.phone}}`, `{{appointment.start_time}}` and `{{appointment.meeting_location}}` (the contact's next booked appointment; in "Appointment cancelled", "no-show" and "completed" workflows, the appointment that started the run, with `{{appointment.cancel_reason}}`) and `{{trigger_link.<name>}}`. Depending on the trigger you can also use `{{order.*}}`, `{{invoice.*}}`, `{{task.*}}`, `{{quiz.*}}`, `{{record.*}}`, `{{webhook.*}}` and, for funnel workflows, `{{funnel.*}}`.
+
+## Notify your team on WhatsApp
+
+In a **Notify team** step, set **Send by** to **WhatsApp** or **Email and WhatsApp**. Each person gets the message on the phone number saved on their **My profile**. With **The appointment's host** ticked, each closer only hears about their own calls.
+
+1. **Send through**: pick which WhatsApp it goes from.
+   - **WhatsApp linked by QR code**: a normal message, no template needed. With more than one linked number, **Send from** picks which one (or the account's default).
+   - **Official WhatsApp API**: goes from the account's API number. WhatsApp only delivers a message you write yourself within 24 hours of that person's last message to your number. Team members rarely write to it, so pick an **Approved template** and fill in its variables, for example `{{recipient.first_name}}`, `{{contact.name}}`, `{{appointment.start_time}}` or `{{lead.details}}` (all the lead's details in one line). A template goes out any time. Make one under **Conversations → Templates** (see [WhatsApp](/help/whatsapp)).
+2. **If that can't send**: a backup, off by default. Without one, nothing is ever sent another way: if the WhatsApp you picked isn't connected, the step warns you, no WhatsApp goes out and the run log says why. With one, the other kind of WhatsApp is used when the first isn't connected or a send fails.
+3. **These WhatsApp numbers**: type up to 10 numbers with their country code, separated by commas, for people who aren't on the team.
+
+Good to know:
+
+- **Missing phone numbers:** the step shows **No phone number** next to people who have none. Admins can click **Add number** there, or on the **Team** page. See [Team](/help/account-team).
+- **One message per phone:** if two people (or a person and a typed number) have the same number, it gets one message.
+- **A number can't ring itself:** if someone's phone is the same number the step sends from, the step warns you, because their phone may not ring. Pick another number to send from.
+- **It never stops the automation:** someone without a number, or a failed send, is skipped, the next steps carry on, and the run log names the person and the reason. If WhatsApp refuses a message later, that's added to the log too.
+- **It stays inside your team:** these messages don't show in **Conversations** and never create a contact, also when a team member replies.
 
 ## Stop early when… (exit goals and re-entry)
 

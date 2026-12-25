@@ -200,7 +200,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_redirects",
-    "A connected domain's URL redirects (old address → new page or link), its robots.txt, sitemap link, 404 page and favicon. hiddenByPage marks a redirect that a published page at the same address overrides.",
+    "A connected domain's URL redirects (old address → new page or link), its robots.txt, sitemap link, 404 page and favicon. Works for every connected domain: website and funnel domains (purpose site) and community / member portal domains (purpose portal, e.g. community.example.com; redirects only, no sitemap or robots.txt of their own). hiddenByPage marks a redirect that never runs because a published page, or one of the portal's own pages, is at the same address.",
     { ...subArg, ...domainRef },
     async ({ sub_account_id, domain_id, hostname }) => {
       const a = await admin(sub_account_id);
@@ -212,10 +212,12 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
         return {
           domainId: d.id,
           hostname: d.hostname,
+          purpose: d.purpose,
           redirects: await listRedirects(tx, sub, d.id),
           robotsTxt: own,
-          robotsTxtServed: robotsTxt({ robots: own }, d.hostname),
-          sitemapUrl: `https://${d.hostname}/sitemap.xml`,
+          // A portal's domain has no sitemap or robots.txt of its own.
+          robotsTxtServed: d.purpose === "portal" ? null : robotsTxt({ robots: own }, d.hostname),
+          sitemapUrl: d.purpose === "portal" ? null : `https://${d.hostname}/sitemap.xml`,
           notFoundPageId: settings?.notFoundPageId ?? null,
           faviconUrl: settings?.faviconUrl ?? null,
         };
@@ -226,13 +228,13 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "add_redirect",
-    "Redirect an old address on a connected domain (e.g. /old-offer) to a new path on the same domain (/new-offer) or any https link. Permanent (301) by default; permanent: false makes it temporary (302). The visitor's query string is kept when the target has none. Saving the same address again changes its target.",
+    "Add or update a URL redirect on any connected domain: a website or funnel domain, or a community / member portal domain (e.g. community.example.com). Sends an old address (/old-offer, or a deep one like /communities/groups/my-group/home) to a path on the same domain (/new-offer, or / for its home page or the community's home) or any https link. New redirects are permanent (301) unless permanent is false (temporary, 302). Capitals and a trailing slash in the visited address don't matter, and the visitor's query string is kept when the target has none. To update one, save the same address again: its target changes, and its type only if permanent is passed. To change the old address itself, add the new one and remove_redirect the old one. hiddenByPage: true in the reply means a live page at that address wins, so the redirect never runs. Starts working within about 5 minutes.",
     {
       ...subArg,
       ...domainRef,
-      path: z.string().min(1).max(600).describe("The old address, e.g. /old-offer"),
-      target: z.string().min(1).max(2000).describe("A path on this domain (/new-offer) or a full https link"),
-      permanent: z.boolean().optional(),
+      path: z.string().min(1).max(600).describe("The old address on this domain, e.g. /old-offer or /communities/groups/my-group/home; a full link is cut to its path. Not the domain's root"),
+      target: z.string().min(1).max(2000).describe("A path on this domain (/new-offer, or / for its home) or a full https link"),
+      permanent: z.boolean().optional().describe("true: 301, the default for a new redirect. false: 302. Left out on an existing redirect: its type stays"),
     },
     async ({ sub_account_id, domain_id, hostname, path, target, permanent }) => {
       const a = await admin(sub_account_id);
@@ -240,14 +242,15 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const d = await find(tx, sub, { domain_id, hostname });
         const r = await saveRedirect(tx, a.scope, { domainId: d.id, path, target, permanent });
-        return { ...r, from: `https://${d.hostname}${r.path}` };
+        const hiddenByPage = (await listRedirects(tx, sub, d.id)).some((x) => x.id === r.id && x.hiddenByPage);
+        return { ...r, from: `https://${d.hostname}${r.path}`, hiddenByPage };
       });
     },
   );
 
   tool(
     "remove_redirect",
-    "Remove a URL redirect (its id from list_redirects).",
+    "Remove a URL redirect from a website, funnel or community / member portal domain (its id from list_redirects).",
     { ...subArg, redirect_id: z.uuid() },
     async ({ sub_account_id, redirect_id }) => {
       const a = await admin(sub_account_id);

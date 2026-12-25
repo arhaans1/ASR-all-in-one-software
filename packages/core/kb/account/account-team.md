@@ -89,7 +89,18 @@ Open **Team Chat** and click **My team**. It's private to the people on your acc
 - **Threads and reactions:** point at a message (or tap it on a phone) and click **Reply in thread** or **Add a reaction**.
 - **Huddles:** click **Huddle** in a channel to start a live call its members can join, up to 6 at a time.
 
-Calls and huddles in My team are never recorded. The **Agency** tab is your chat with the agency, as before. An agency's own internal workspace doesn't have these two tabs: Team Chat is one chat there.
+Calls and huddles in My team are never recorded. The **Agency** tab is your chat with the agency, as before.
+
+### On an agency's own workspace
+
+An agency's own internal workspace has one Team Chat for the people added to it, without the two tabs and without **Call Account Manager**.
+
+1. Click **My Team** at the top right. It lists everyone added to this workspace on its **Team** page. Agency team members who weren't added aren't on it.
+2. Next to a person, click the message, phone or video icon to message or call just them.
+3. For several people, click **Group call**, tick who to ring and click **Call**. Or click **Start huddle**: it rings nobody, and anyone in the chat can click **Join**.
+4. During a call, click **+ Add people** to ring someone else in. Up to 6 people can be on a call.
+
+**Messages** has your private chats, and **Calls** lists the calls and huddles you were on or missed, with a button to call back.
 
 ## Change someone's access
 
@@ -117,6 +128,12 @@ Rules you'll notice:
 ### Agency staff assigned to this account
 
 If your agency has assigned some of its staff to this account, they're listed under **Agency staff assigned to this account**. Their role is set on the agency's Team page, but you can fine-tune their access here with **Permissions**.
+
+## Phone numbers
+
+Under each person on **Team** you see their phone number, or **No phone number**. Automations' **Notify team** step sends WhatsApp to it. Admins can click **Add number** or **Change**, type the number with its country code and click **Save number** (empty removes it). It's the same phone as on the person's own **My profile**.
+
+If someone also works outside your team, you only see whether they have a number, and they set it themselves on **My profile**. The numbers of the agency's own staff are changed on the agency's Team page.
 
 ## Remove someone
 
@@ -172,7 +189,8 @@ The session ends by itself after one hour. Every change you make while logged in
 
 ## Use it from AI apps (MCP)
 
-- `list_team`: the account's team members and their access.
+- `list_team`: the account's team members, their access and whether they have a phone number.
+- `set_team_member_phone`: add, change or remove a team member's phone number (admins).
 - `list_roles`: roles you can give in this account (built in, agency and this account's own).
 - `create_role`: create a role template for this account (admins).
 - `invite_team_member`: invite someone with a role (admins).

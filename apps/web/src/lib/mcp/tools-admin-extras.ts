@@ -18,6 +18,7 @@ import {
   setAgencyMemberName,
   setAgencyMemberAgencyRole, setAgencyMemberRole,
   UserFacingError,
+  setTeamMemberPhone,
 } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -64,6 +65,13 @@ export function adminExtraTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => setAgencyMemberName(tx, agency_id, user_id, name));
       return (await ownerTeam(agency_id)).find((x) => x.userId === user_id) ?? { userId: user_id, name };
     },
+  );
+
+  tool(
+    "set_agency_member_phone",
+    "Add, change or remove (empty) the phone number of someone on the agency's team: the one on their My profile, where notify_team automations send WhatsApp. Needs 'Manage the team' at the agency; only an owner changes an owner's, and people who also work at another agency set their own. Ask the user for the number; never guess it.",
+    { agency_id: z.uuid(), user_id: z.uuid(), phone: z.string().max(30).describe("With the country code, e.g. +91 98765 43210; empty removes it") },
+    async ({ agency_id, user_id, phone }) => ({ user_id, phone: (await ctx.as((tx) => setTeamMemberPhone(tx, { agencyId: agency_id }, user_id, phone))) || null }),
   );
 
   tool(
