@@ -117,7 +117,7 @@ never reach webhooks, the Client Hub's rail or search, the MCP tools, or call re
 **Internal workspaces** (`sub_accounts.kind = 'internal'`, the agency's own) have no My team for anyone, account-only
 members included (migration `1517_internal_no_my_team`, in `app.comm_account_member`): one Team Chat without the two
 tabs, and the same 404s and refusals as above. Switching a client account to internal hides its My team chats without
-deleting them; switching it back shows them again.
+deleting them; switching it back shows them again. What Team Chat looks like there: "Internal workspaces" below.
 
 One limit: who is on the account is decided on its Team page, which the agency can also manage. Someone the agency adds
 there with a separate login that isn't on the agency's team counts as the account's own person (as an admin they could
@@ -144,6 +144,37 @@ agency calls them.
 
 Tests: `packages/db/test/comm-my-team.test.ts` (isolation, table by table), `packages/core/test/comm-my-team.test.ts`,
 `apps/e2e/tests/331-my-team.spec.ts`.
+
+## Internal workspaces
+
+Team Chat on the agency's own accounts (`sub_accounts.kind = 'internal'`; migration `1520_internal_team_chat`). It's the
+same shared chat (`client` conversation), Messages and Calls, but between one team, with no client side:
+
+- **Who is on it**: the people added to that account itself, `app.comm_workspace_member`: an active `memberships` row with
+  its `sub_account_id`, whatever the role (closers with an account role, agency staff assigned to it). The agency-wide
+  team, the owner included, isn't listed until they're added (an invitation from the workspace's Team page works for them too). That list (side `account`, one flat list) is what
+  `app.comm_participant_ids` and `app.comm_people` give, so the count, @mentions, pushes, meeting guests and the MCP tools
+  follow it. Agency people who wrote there without being on it keep their name on their messages.
+- **Who can open it** hasn't changed: agency-wide people still read and write it, here or in the Client Hub, and can
+  message and call its team (`app.comm_workspace_on`). Not being on the list, they get no pushes or mentions from the
+  shared chat and can't be picked. A support grant or owner visit reads the shared chat but can't call or join.
+- **"My Team"** (`MyTeamMenu`, `[data-my-team-menu]`, top right on every tab and in the Client Hub, in place of the people
+  list): everyone on the team with Message, Call and Video, **Start huddle** and **Group call** (tick up to 5 people).
+  From `app.comm_workspace_team`, read again each time it opens.
+- **Messages**: `client_dm` conversations between any two people on the team; also whoever already wrote to you.
+- **No Account Manager**: `app.comm_call_start`, `comm_call_client` and `comm_request_callback` refuse, and
+  `comm_call_availability` and `comm_call_people` give nothing.
+- **Calls** are the rooms below, side `account` (with cameras): `app.comm_workspace_call(sub, people, session)` rings one
+  person (`direct`; its line goes in their direct messages) or several (`group`), and the shared chat has a `huddle`.
+  Anyone on a call has **+ Add people** (`[data-call-add]`; a 1:1 call only once it was answered), which lists the rest of
+  the team; adding someone to a 1:1 call makes it a `group`. A group call goes on when whoever started it leaves, and ends
+  when one person is left and nobody is ringing. Someone already on a call is marked missed, not rung. Never recorded.
+- **Calls tab**: `app.comm_workspace_calls`, the calls and huddles this person was on or was rung for, with Call back (a
+  group: everyone still on the team). The Client Hub's Calls tab shows the viewer's own too, and any recordings from when
+  the account was used as a client.
+- Client accounts are untouched: Call Account Manager, Agency team and Client. Tests:
+  `packages/db/test/comm-workspace.test.ts`, `packages/core/test/comm-workspace.test.ts`,
+  `apps/e2e/tests/335-internal-team-chat.spec.ts`.
 
 ## Topics, threads and moves
 
@@ -527,7 +558,8 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
 
 - **Rooms** (`comm_call_rooms`; `comm_call_room_members`: who is ringing, joined, left, declined or missed;
   `comm_call_room_signals`: the pages' connection messages, removed once handled). Kinds: `direct` (two teammates),
-  `huddle` (one live per internal chat) and `conference` (a client call someone was added to). Nobody writes these
+  `huddle` (one live per internal chat), `conference` (a client call someone was added to) and `group` (several of an
+  internal workspace's team; "Internal workspaces" above). Nobody writes these
   tables directly: every step is an `app.comm_room_*` function that checks the person.
 - **Team calls**: the direct message's **Call** button (`[data-call-teammate]`), or Call on a teammate's card
   (`app.comm_room_start_direct`). Both people must be on the agency's agency-wide team. It rings like a client call

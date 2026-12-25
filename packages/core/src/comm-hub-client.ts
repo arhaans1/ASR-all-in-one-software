@@ -93,7 +93,10 @@ export function commStageCounts(clients: CommRail["clients"], projects: CommRail
 }
 
 /** A client's "Messages" list: everyone on the agency's team they can message, with the DM once there is one. */
-export type CommClientDm = CommSummary & { user_id: string; name: string; manager: boolean; online: boolean };
+export type CommClientDm = CommSummary & { user_id: string; name: string; manager: boolean; online: boolean; /** On an internal workspace: their role there (null: not on its team). */ role?: string | null };
+
+/** An internal workspace's "My Team" (docs/COMM-HUB.md "Internal workspaces"): the people added to it. `on`: this person can message and call them. */
+export type WorkspaceTeam = { on: boolean; people: { id: string; name: string; role: string; online: boolean; busy: boolean }[] };
 
 export type CommRailFilter = "all" | "mine" | "unread" | CommStage | CommWarning;
 
@@ -157,12 +160,14 @@ export function commRailRead(rail: CommRail, conversationId: string, left: numbe
 }
 
 export type CommTopic = { id: string; name: string; isDefault: boolean; archived: boolean; position: number; unread: number; lastAt: string | null };
-export type CommPerson = { id: string; name: string; /** `account`: the client account's own people in My team. */ side: "agency" | "client" | "account" | "former"; current: boolean; manager: boolean; label: string | null; online: boolean };
+export type CommPerson = { id: string; name: string; /** `account`: the account's own people, in My team and on an internal workspace. */ side: "agency" | "client" | "account" | "former"; current: boolean; manager: boolean; label: string | null; online: boolean; /** On an internal workspace: also on the agency's team (tickets can go to them). */ team?: boolean };
 export type CommConversation = {
   id: string;
   kind: CommKind;
   agencyId: string;
   subAccountId: string | null;
+  /** The agency's own workspace (`sub_accounts.kind` internal): one team, no client side. */
+  internal: boolean;
   name: string;
   /** The client account's time zone (Asia/Kolkata for the team's own chats): times on cards and in dialogs use it. */
   timeZone: string;

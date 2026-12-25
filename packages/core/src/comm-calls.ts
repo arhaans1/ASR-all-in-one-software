@@ -44,6 +44,7 @@ import {
   type CallStatus,
   type CallView,
   type IceServer,
+  type WorkspaceCall,
 } from "./comm-calls-client";
 import { call, friendly, pgHint, pgMessage, sentence } from "./comm-rpc";
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
@@ -281,7 +282,22 @@ export const startTeamCall = (tx: UserTx, agencyId: string, userId: string, sess
 /** Rings someone on your own client account (My team). Both must be the account's own people. */
 export const startMyTeamCall = (tx: UserTx, subAccountId: string, userId: string, session: string) =>
   ringing(tx, sql`select app.comm_my_team_call(${subAccountId}::uuid, ${userId}::uuid, ${session}::uuid) as v`);
-/** Your camera on or off on a My team call, for the others' screens. */
+
+/** What ringing several people came to: the room and each ring (to push), or why it couldn't start. */
+export type GroupRingResult = { ok: true; room: string; invites: string[] } | { ok: false; message: string };
+/** Rings people on an internal workspace's team: one is a 1:1 call, several a group call (up to 6 people with you). */
+export async function startWorkspaceCall(tx: UserTx, subAccountId: string, userIds: string[], session: string): Promise<GroupRingResult> {
+  const r = await starting(tx, sql`select app.comm_workspace_call(${subAccountId}::uuid, ${`{${userIds.join(",")}}`}::uuid[], ${session}::uuid) as v`);
+  return r.ok ? { ok: true, ...(r.id as unknown as { room: string; invites: string[] }) } : { ok: false, message: r.message };
+}
+/** An internal workspace's Calls tab: the calls and huddles this person was on or was rung for, newest first. */
+export async function listWorkspaceCalls(tx: UserTx, subAccountId: string, limit = 50): Promise<WorkspaceCall[]> {
+  type Row = { id: string; kind: WorkspaceCall["kind"]; started_by: string | null; created_at: string; ended_at: string | null; mine: string; duration_s: number | null; people: WorkspaceCall["people"] };
+  const rows = await call<Row[]>(tx, sql`select app.comm_workspace_calls(${subAccountId}::uuid, ${limit}::int) as v`);
+  return rows.map((c) => ({ id: c.id, kind: c.kind, startedBy: c.started_by, createdAt: c.created_at, endedAt: c.ended_at, mine: c.mine, durationS: c.duration_s, people: c.people }));
+}
+
+/** Your camera on or off on a My team or internal workspace call, for the others' screens. */
 export const setRoomCamera = (tx: UserTx, roomId: string, session: string, on: boolean) => call<null>(tx, sql`select app.comm_room_camera(${roomId}::uuid, ${session}::uuid, ${on}) as v`);
 
 /** Starts an internal chat's huddle, or joins the one that's on. Returns the room. */
@@ -295,9 +311,9 @@ export async function getHuddle(tx: UserTx, conversationId: string): Promise<Hud
 
 /** Which live call: a client call (`callId`), or the conference it became. */
 export type AddTo = { callId: string | null; roomId: string | null };
-/** Whom the agency's side of a live client call can add: teammates (Client calls on or off), then the client's others. */
+/** Whom the agency's side of a live client call can add: teammates (Client calls on or off), then the client's others. On an internal workspace's call: its team. */
 export const listInvitees = (tx: UserTx, to: AddTo) => call<CallInvitee[]>(tx, sql`select app.comm_room_invitees(${to.callId}::uuid, ${to.roomId}::uuid) as v`);
-/** Rings someone into a live client call. Only the agency's side of it can. */
+/** Rings someone into a live client call (only the agency's side of it can), or an internal workspace's call (anyone on it can). */
 export const addToCall = (tx: UserTx, to: AddTo, userId: string) => ringing(tx, sql`select app.comm_room_invite(${to.callId}::uuid, ${to.roomId}::uuid, ${userId}::uuid) as v`);
 
 /** Rings into team calls and conferences for the signed-in person now (newest first). */
@@ -523,7 +539,7 @@ export function nativeCallPayload(row: { tag: string; title: string; link: strin
   return { v: 1, callId: row.tag.replace(/^call-/, ""), callerName: callerOf(row.title), url: row.link, expiresAt: new Date(now + Math.max(0, ringLeftMs)).toISOString(), ...(state ? { state } : {}) };
 }
 /** Who a ring's title is about: "Asha is calling" → "Asha"; "Asha is adding you to a call with Acme" → "Asha · Acme". */
-const callerOf = (title: string) => title.replace(/ is calling( you back)?$/, "").replace(" is adding you to a call with ", " · ");
+const callerOf = (title: string) => title.replace(/ is (calling( you back)?|inviting you to a (group call|huddle))$/, "").replace(" is adding you to a call with ", " · ");
 
 /**
  * Pushes an incoming call ("<Client> is calling"; `room`: a ring into a team call or conference), a callback request or a voice note to its one person's devices.

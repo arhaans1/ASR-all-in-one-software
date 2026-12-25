@@ -16,7 +16,7 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "
  * calls they were on, and call back the person it was with (or their Account Manager, when that one doesn't take calls).
  * On the agency's side each recorded call also has its recording and transcript; the client's page never reads them.
  */
-export function CallLog({ entries, me, subAccountId, side, people = [], recordings = [] }: {
+export function CallLog({ entries, me, subAccountId, side, people = [], recordings = [], callable = true }: {
   entries: CallLogEntry[];
   me: string;
   subAccountId: string;
@@ -25,6 +25,8 @@ export function CallLog({ entries, me, subAccountId, side, people = [], recordin
   people?: CallablePerson[];
   /** The agency's side only (RLS gives nobody else any): these calls' recordings, newest first. */
   recordings?: CallRecordingEntry[];
+  /** false: only a list, no Call back. */
+  callable?: boolean;
 }) {
   const calls = useCalls();
   useRecordingUpdates(recordings);
@@ -37,7 +39,7 @@ export function CallLog({ entries, me, subAccountId, side, people = [], recordin
   }
   const otherOf = (c: CallLogEntry) => (c.caller.id === me ? c.callee : c.caller);
   const callBack = (c: CallLogEntry) => {
-    if (!calls) return null;
+    if (!calls || !callable) return null;
     if (side === "agency") {
       const p = clientSideOf(c);
       return () => void calls.callClient(subAccountId, p.id, { name: p.name });

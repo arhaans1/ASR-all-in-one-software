@@ -2,6 +2,7 @@
 
 import {
   acceptInvite,
+  CALL_MAX_PEOPLE,
   addCallCandidates,
   addToCall,
   answerCall,
@@ -16,6 +17,7 @@ import {
   getCall,
   getCallAvailability,
   getCallRecording,
+  getWorkspaceTeam,
   joinHuddle,
   joinRoom,
   listCallbacks,
@@ -33,6 +35,7 @@ import {
   setRoomCamera,
   startMyTeamCall,
   startTeamCall,
+  startWorkspaceCall,
   updateCallback,
   UserFacingError,
   voiceNoteFileInput,
@@ -50,7 +53,9 @@ import {
   type CallView,
   type ChatUpload,
   type IceServer,
+  type GroupRingResult,
   type RingResult,
+  type WorkspaceTeam,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -209,7 +214,20 @@ export async function startMyTeamCallAction(subAccountId: string, userId: string
     return r;
   }, "startMyTeamCall");
 }
-/** Your camera is on or off on a My team call. */
+/** Rings one or several people on an internal workspace's team (the database refuses anyone else). */
+export async function startWorkspaceCallAction(subAccountId: string, userIds: string[], session: string): Promise<DataResult<GroupRingResult>> {
+  return runDataAction(async () => {
+    const people = (Array.isArray(userIds) ? userIds : []).slice(0, CALL_MAX_PEOPLE).map((u) => id(u, "that person"));
+    const r = await asUser((tx) => startWorkspaceCall(tx, id(subAccountId, "that account"), people, id(session, "that call")));
+    if (r.ok) for (const invite of r.invites) alert("room", invite);
+    return r;
+  }, "startWorkspaceCall");
+}
+/** An internal workspace's team as it is now (who's online, who's on a call), for the open My Team menu. */
+export async function workspaceTeamAction(subAccountId: string): Promise<DataResult<WorkspaceTeam | null>> {
+  return runDataAction(() => asUser((tx) => getWorkspaceTeam(tx, id(subAccountId, "that account"))), "workspaceTeam");
+}
+/** Your camera is on or off on a My team or internal workspace call. */
 export async function roomCameraAction(roomId: string, session: string, on: boolean): Promise<DataResult<null>> {
   return runDataAction(async () => (await asUser((tx) => setRoomCamera(tx, id(roomId, "that call"), id(session, "that call"), !!on)), null), "roomCamera");
 }
@@ -224,7 +242,7 @@ export async function callInviteesAction(callId: string | null, roomId: string |
   return runDataAction(() => asUser((tx) => listInvitees(tx, { callId: callId ? id(callId, "that call") : null, roomId: roomId ? id(roomId, "that call") : null })), "callInvitees");
 }
 
-/** "+ Add teammate": rings them into the live client call (the database lets only the agency's side do this). */
+/** "+ Add teammate" / "+ Add people": rings them into the live call (the database decides who may: the agency's side of a client call, anyone on an internal workspace's). */
 export async function addToCallAction(callId: string | null, roomId: string | null, userId: string): Promise<DataResult<RingResult>> {
   return runDataAction(async () => {
     const r = await asUser((tx) => addToCall(tx, { callId: callId ? id(callId, "that call") : null, roomId: roomId ? id(roomId, "that call") : null }, id(userId, "that person")));

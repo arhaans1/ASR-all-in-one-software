@@ -95,6 +95,8 @@ describe("calls without a database", () => {
     expect(namesOf(["Asha Rao", "Ravi K", "Mira S", "Zoe"])).toBe("Asha, Ravi and 2 more");
     expect(inviteLabel({ kind: "direct", with: null })).toBe("is calling");
     expect(inviteLabel({ kind: "conference", with: "Acme" })).toBe("is adding you to a call with Acme");
+    expect(inviteLabel({ kind: "group", with: null })).toBe("is inviting you to a group call");
+    expect(inviteLabel({ kind: "huddle", with: null })).toBe("is inviting you to a huddle");
     // Exactly one of any two, the one who joined later.
     for (const [a, b] of [[{ id: "a", seq: 1 }, { id: "b", seq: 2 }], [{ id: "a", seq: 3 }, { id: "b", seq: 3 }]] as const) expect(makesOffer(a, b)).toBe(!makesOffer(b, a));
     expect(makesOffer({ id: "a", seq: 2 }, { id: "b", seq: 1 })).toBe(true);

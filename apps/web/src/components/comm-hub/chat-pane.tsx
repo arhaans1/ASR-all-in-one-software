@@ -65,7 +65,7 @@ function flash(el: Element) {
  * `clientView` (the client's Team Chat page) shows the client's view to everyone, the agency's team included: no move
  * notes, no "Moved from", no topic or move controls (those are in the Client Hub).
  */
-export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, menu, actions, clientView = false }: {
+export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, menu, actions, team, clientView = false }: {
   agencyId: string;
   me: string;
   initial: ChatPaneInitial;
@@ -77,6 +77,8 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   menu?: ReactNode;
   /** Server-rendered header buttons (a client's project stage and "+ New project"). */
   actions?: ReactNode;
+  /** An internal workspace's My Team menu, in place of the list of people. */
+  team?: ReactNode;
   clientView?: boolean;
 }) {
   const feed = useCommFeed(initial, { clientView, me });
@@ -283,7 +285,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
           {actions}
           {ext.headerActions}
         </div>
-        <PeopleButton people={people} me={me} online={online} />
+        {team ?? <PeopleButton people={people} me={me} online={online} />}
         <DropdownMenu trigger={<button type="button" className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="More"><MoreHorizontal className="size-4" /></button>}>
           <DropdownItem onSelect={() => void run(setCommMutedAction(conv.id, !conv.muted))}>
             {conv.muted ? <Bell /> : <BellOff />} {conv.muted ? "Unmute notifications" : "Mute notifications"}

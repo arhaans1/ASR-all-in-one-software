@@ -96,7 +96,8 @@ const firstLine = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 80);
 function TicketDialog({ m, onClose }: { m: CommMessage; onClose: () => void }) {
   const pane = useCommPane()!;
   const conv = pane.conversation;
-  const team = conv.people.filter((p) => p.side === "agency" && p.current);
+  // On an internal workspace: those on its team who are on the agency's team too (a ticket goes on their My board).
+  const team = conv.people.filter((p) => (conv.internal ? p.team : p.side === "agency") && p.current);
   const [projects, setProjects] = useState<{ id: string; name: string }[] | null>(null);
   const [title, setTitle] = useState(firstLine(m.body) || (m.files[0]?.name ?? ""));
   const [projectId, setProjectId] = useState("");
@@ -172,7 +173,7 @@ function TicketDialog({ m, onClose }: { m: CommMessage; onClose: () => void }) {
           </label>
         </div>
         <div className="space-y-2">
-          <Checkbox label="Post the ticket status on the message so the client can follow it" checked={showToClient} onChange={(e) => setShowToClient(e.target.checked)} />
+          <Checkbox label={conv.internal ? "Post the ticket status on the message so everyone in the chat can follow it" : "Post the ticket status on the message so the client can follow it"} checked={showToClient} onChange={(e) => setShowToClient(e.target.checked)} />
           <Checkbox label="Attach the message's files and thread" checked={includeContext} onChange={(e) => setIncludeContext(e.target.checked)} />
         </div>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
@@ -218,7 +219,7 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
   const conv = pane.conversation;
   // The account's clock, like every time in the chat (not the device's: a team member abroad books in the client's time).
   const zone = conv.timeZone;
-  const agency = conv.people.filter((p) => p.side === "agency" && p.current);
+  const agency = conv.people.filter((p) => p.side === (conv.internal ? "account" : "agency") && p.current);
   const client = conv.kind === "client" ? conv.people.filter((p) => p.side === "client" && p.current) : [];
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(() => ymd(new Date(Date.now() + 86_400_000), zone));
@@ -272,8 +273,8 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
           </label>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <GuestList label="Agency team" people={agency} picked={agencyGuests} onChange={setAgencyGuests} me={pane.me} />
-          <GuestList label="Client team" people={client} picked={clientGuests} onChange={setClientGuests} me={pane.me} />
+          <GuestList label={conv.internal ? "Guests" : "Agency team"} people={agency} picked={agencyGuests} onChange={setAgencyGuests} me={pane.me} />
+          {conv.internal ? null : <GuestList label="Client team" people={client} picked={clientGuests} onChange={setClientGuests} me={pane.me} />}
         </div>
         <Checkbox label="Auto-generate Google Meet link" checked={wantMeet} onChange={(e) => setWantMeet(e.target.checked)} />
         <label className="block text-sm font-medium text-ink">

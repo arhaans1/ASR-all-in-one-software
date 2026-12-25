@@ -9,7 +9,7 @@ import { useCommChannel, usePoll } from "./use-comm-feed";
 
 /**
  * The client's Messages list in Team Chat (docs/COMM-HUB.md "Direct messages with clients"): everyone on the agency's
- * team, newest conversation first, the Account Manager marked. Each row opens a DM only the two people see. Live: a
+ * team (on an internal workspace: everyone on its own team), newest conversation first, the Account Manager marked. Each row opens a DM only the two people see. Live: a
  * ping on `comm-user-<me>` (sent for every message in the person's client DMs) refreshes the page.
  */
 export function ClientDmList({ base, me, people }: { base: string; me: string; people: CommClientDm[] }) {
@@ -31,6 +31,7 @@ export function ClientDmList({ base, me, people }: { base: string; me: string; p
                 <span className={cn("truncate text-sm", p.unread ? "font-semibold text-ink" : "font-medium text-ink")}>
                   {p.name}
                   {p.manager ? <span className="ml-2 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">Account Manager</span> : null}
+                  {p.role ? <span className="ml-2 text-xs font-normal text-muted">{p.role}</span> : null}
                 </span>
                 <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(p.last_message_at)}</span>
               </span>
