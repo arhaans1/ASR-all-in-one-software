@@ -18,6 +18,8 @@ test("iPad portrait: a client's main tabs have nothing squeezed, overlapping or 
     ["Meenakshi", "Sundaram-Venkataraman", "meenakshi.sundaram.venkataraman@example.com", "+919812345670", ["webinar lead", "hot", "smile makeover", "returning"]],
     ["Arjun", "Rao", "arjun.rao@example.com", "+919812345671", ["facebook ads", "consultation booked"]],
     ["Priya", "Nair", "priya.nair@example.com", "+919812345672", ["new lead"]],
+    ["Kavya", "Krishnamurthy", "kavya.krishnamurthy.test@smile-makeover-clinic.example.com", "+919812345673", ["e2e-booked", "fn-pvsl-booked", "e2e-form-automation"]],
+    ["Ramakrishnan", "Subramaniam", "a@example.com", "+919812345674", ["one_tag_that_has_no_place_to_break_at_all"]],
   ] as const;
   const contacts: string[] = [];
   let thread = "";

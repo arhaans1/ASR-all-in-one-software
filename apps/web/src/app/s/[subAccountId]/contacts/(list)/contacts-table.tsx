@@ -340,10 +340,17 @@ export function ContactsTable({
   canBroadcast?: boolean;
 }) {
   const router = useRouter();
-  // With the usual columns, a narrow table (an iPad held upright, with the menu open) leaves out "Added" and shortens the
-  // email so the rest fits. Columns someone picked themselves all stay; the table scrolls.
+  // With the usual columns, a narrow table (an iPad held upright, with the menu open) leaves out "Added" and gives
+  // the rest set widths, so it fits whatever is in it: long emails and tags are shortened. Columns someone picked
+  // themselves all stay; the table scrolls.
   const usual = columns.length === DEFAULT_CONTACT_COLUMNS.length && columns.every((c, i) => c.key === DEFAULT_CONTACT_COLUMNS[i]);
-  const narrow = (key: string) => (!usual ? "" : key === "added" ? "sm:@max-[54rem]:hidden" : key === "email" ? "sm:@max-[54rem]:max-w-48" : "");
+  const NARROW: Record<string, string> = {
+    added: "sm:@max-[54rem]:hidden",
+    email: "sm:@max-[54rem]:w-[24%] sm:@max-[54rem]:px-3",
+    phone: "sm:@max-[54rem]:w-36 sm:@max-[54rem]:px-3",
+    tags: "sm:@max-[54rem]:w-[24%] sm:@max-[54rem]:px-3",
+  };
+  const narrow = (key: string) => (usual ? NARROW[key] : "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
   const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | "pipeline" | "dnd" | "field" | "broadcast" | null>(null);
@@ -515,7 +522,7 @@ export function ContactsTable({
       ) : null}
 
       <div className={cn(table.wrap, "@container scroll-cue")}>
-        <table className={`${table.table} ${table.stack}`}>
+        <table className={cn(table.table, table.stack, usual && "sm:@max-[54rem]:table-fixed")}>
           <thead className={table.head}>
             <tr>
               <th className="w-10 pl-4">
@@ -552,7 +559,7 @@ export function ContactsTable({
                     className="size-4 accent-[var(--brand)]"
                   />
                 </td>
-                <td className={table.td} data-main="">
+                <td className={cn(table.td, usual && "sm:@max-[54rem]:pr-2 sm:@max-[54rem]:wrap-anywhere")} data-main="">
                   <div className="flex items-center gap-3">
                     <Avatar name={c.name} />
                     <div className="min-w-0">
@@ -566,18 +573,20 @@ export function ContactsTable({
                 {columns.map((col) => {
                   const v = c.cells[col.key];
                   return Array.isArray(v) ? (
-                    <td key={col.key} className={table.td} data-label={col.label}>
+                    <td key={col.key} className={cn(table.td, "max-w-52", narrow(col.key))} data-label={col.label}>
                       {v.length ? (
-                        <div className="inline-flex flex-wrap gap-1">
+                        <div className="inline-flex max-w-full flex-wrap gap-1">
                           {v.slice(0, 3).map((tag) => (
-                            <Badge key={tag}>{tag}</Badge>
+                            <Badge key={tag} className="max-w-full">
+                              <span className="truncate" title={tag}>{tag}</span>
+                            </Badge>
                           ))}
                           {v.length > 3 ? <Badge>+{v.length - 3}</Badge> : null}
                         </div>
                       ) : null}
                     </td>
                   ) : (
-                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted", narrow(col.key))} title={v && v.length > 40 ? v : undefined} data-label={col.label}>
+                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted", narrow(col.key))} title={v && v.length > 18 ? v : undefined} data-label={col.label}>
                       {v}
                     </td>
                   );

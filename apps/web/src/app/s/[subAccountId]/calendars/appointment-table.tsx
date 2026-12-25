@@ -158,7 +158,7 @@ export function AppointmentTable({
                       {time.format(a.startsAt)} – {time.format(a.endsAt)}
                     </span>
                   </td>
-                  <td className={cn(table.td, "wrap-anywhere sm:min-w-44")}>
+                  <td className={cn(table.td, "wrap-anywhere max-sm:w-full max-sm:max-w-0 sm:max-w-72 sm:min-w-44 sm:@max-[54rem]:max-w-44")}>
                     {a.contactId ? (
                       <Link href={`/s/${subAccountId}/contacts/${a.contactId}`} onClick={(e) => e.stopPropagation()} className="font-medium text-ink hover:underline">
                         {a.contactName ?? a.contactEmail ?? a.contactPhone ?? "Contact"}
@@ -166,7 +166,7 @@ export function AppointmentTable({
                     ) : (
                       <span className="text-muted">No contact</span>
                     )}
-                    {a.contactName && (a.contactEmail || a.contactPhone) ? <span className="block text-xs text-muted">{a.contactEmail ?? a.contactPhone}</span> : null}
+                    {a.contactName && (a.contactEmail || a.contactPhone) ? <span className="block truncate text-xs text-muted" title={a.contactEmail ?? a.contactPhone ?? undefined}>{a.contactEmail ?? a.contactPhone}</span> : null}
                   </td>
                   <td className={cn(table.td, PHONE_HIDDEN)}>{a.calendarName}</td>
                   <td className={cn(table.td, PHONE_HIDDEN)}>{a.assignedName ?? <span className="text-muted">—</span>}</td>
