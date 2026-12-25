@@ -81,6 +81,28 @@ In a list, table or card grid whose items open something, the whole row opens it
   themselves and never open the row. For a handle that isn't a button, add `data-row-ignore`.
 - When only some rows open, set `data-click-row` to `undefined` on the others.
 
+## Bottom tabs on phones
+
+Below `md` (768px) the agency and client account frames have a tab bar at the bottom
+(`apps/web/src/components/shell/bottom-tabs.tsx`), in the browser and in the phone app. Never from 768px up (iPads).
+
+| Agency | Client account |
+|---|---|
+| Hub (Client Hub), Board, Clients, Meta Ads, More | Inbox (Conversations), Opportunities, Reporting, Chat (Team Chat), More |
+
+- **Access**: the tabs are picked from the sidebar's own items (`bottomTabs` in `bottom-tabs-model.ts`), so a tab shows
+  exactly when that menu item does. A locked item (onboarding) has no tab. Paused accounts and pages outside one agency
+  or account have no bar.
+- **More** opens the menu (the top bar's button still does too) and is lit on every page that isn't one of the tabs.
+- **Hidden** in an open chat (Conversations, Team Chat, Client Hub) and in full-screen editors (`hidesBottomTabs`), and
+  while someone types in a text box. A new full-screen editor goes in that list. Team Chat's Agency tab opens straight
+  on its chat, so the bar is gone there too; its lists (Messages, Calls, My team) have it.
+- **Unread** (`GET /api/nav-unread`): read only on a phone while the bar shows, after each move and every minute.
+  Hub and Chat count messages, Inbox counts conversations.
+- **Room**: the page's end is kept clear of the bar by `globals.css`. Anything else fixed or sticky at the bottom adds
+  `var(--bottom-tabs, 0px)` to its `bottom` (0 when there's no bar); a full-height box subtracts
+  `var(--bottom-tabs-room, 0px)`.
+
 ## Scrollbars
 
 Every scrollbar in the app and the member portal, up-down and sideways, is 6px, rounded and on a clear track, from

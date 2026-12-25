@@ -309,6 +309,24 @@ body {
 }
 
 /*
+ * The phone's bottom tabs (components/shell/bottom-tabs.tsx, docs/UI.md "Bottom tabs on phones"). --bottom-tabs is how
+ * much of the screen they cover now (0 while someone types), for anything else pinned to the bottom;
+ * --bottom-tabs-room is the room kept at the end of the page, which stays while typing so nothing jumps.
+ */
+@media screen and (width < 48rem) {
+  :root:has([data-bottom-tabs]) {
+    --bottom-tabs-room: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+  }
+  :root:has([data-bottom-tabs]:not([hidden])) {
+    --bottom-tabs: var(--bottom-tabs-room);
+    scroll-padding-bottom: var(--bottom-tabs-room);
+  }
+  :root:has([data-bottom-tabs]) [data-safe-area="main"] {
+    padding-bottom: calc(1.5rem + var(--bottom-tabs-room));
+  }
+}
+
+/*
  * A chat that fills the screen on a phone or tablet (components/shell/chat-screen.tsx, docs/UI.md "Chat screens"): the
  * frame is exactly as tall as what's visible, and only the message list scrolls. --chat-height and --chat-top follow the
  * keyboard (lib/chat-viewport.ts); the chat takes what the top bar and any notices leave. Unlayered, like the above.
@@ -327,6 +345,8 @@ body {
     flex-direction: column;
     height: var(--chat-height, 100dvh);
     min-height: 0;
+    /* A chat list shows the bottom tabs under it; an open chat has none. */
+    padding-bottom: var(--bottom-tabs, 0px);
     overflow: hidden;
     overscroll-behavior: none;
   }
@@ -339,7 +359,7 @@ body {
     min-height: 0;
   }
   /* The chat's own -my-6 takes back exactly this; the home bar's room is in the message box. */
-  [data-app-content]:has([data-chat-screen]) > main {
+  :root [data-app-content]:has([data-chat-screen]) > main {
     padding-bottom: 1.5rem;
   }
   body:has([data-chat-screen]) [data-safe-area="topbar"] {
