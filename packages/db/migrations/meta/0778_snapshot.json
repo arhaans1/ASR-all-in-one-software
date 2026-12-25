@@ -1,6 +1,6 @@
 {
-  "id": "f9b3297c-e996-4e97-8188-3f4a6b6af4e1",
-  "prevId": "548961cc-ccff-40c9-b435-d11c8ffbcfc0",
+  "id": "3e42ae1f-139f-4e29-9fc3-2d7ba878feed",
+  "prevId": "65c56e17-6a71-4597-b1ba-b53dc58b2896",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -58875,11 +58875,11 @@
       "checkConstraints": {
         "comm_call_rooms_kind_check": {
           "name": "comm_call_rooms_kind_check",
-          "value": "\"comm_call_rooms\".\"kind\" in ('direct', 'huddle', 'conference')"
+          "value": "\"comm_call_rooms\".\"kind\" in ('direct', 'huddle', 'conference', 'group')"
         },
         "comm_call_rooms_client_check": {
           "name": "comm_call_rooms_client_check",
-          "value": "(\"comm_call_rooms\".\"kind\" <> 'conference' or \"comm_call_rooms\".\"sub_account_id\" is not null) and (\"comm_call_rooms\".\"kind\" = 'conference') = (\"comm_call_rooms\".\"call_id\" is not null)"
+          "value": "(\"comm_call_rooms\".\"kind\" not in ('conference', 'group') or \"comm_call_rooms\".\"sub_account_id\" is not null) and (\"comm_call_rooms\".\"kind\" = 'conference') = (\"comm_call_rooms\".\"call_id\" is not null)"
         }
       },
       "isRLSEnabled": false

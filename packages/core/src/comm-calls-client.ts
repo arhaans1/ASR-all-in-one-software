@@ -120,9 +120,9 @@ export function formatCue(seconds: number): string {
 
 /** Most people on one call: everyone's browser sends its sound to everyone else's (a WebRTC mesh). */
 export const CALL_MAX_PEOPLE = 6;
-/** direct: two teammates (the agency's, or a client account's own in My team). huddle: a team chat's open call. conference: a client call someone was added to. */
-export type CallRoomKind = "direct" | "huddle" | "conference";
-/** `account`: a client account's own people on a My team call, which the agency can't see, join or record. */
+/** direct: two teammates (the agency's, a client account's own in My team, or an internal workspace's). huddle: a team chat's open call. conference: a client call someone was added to. group: an internal workspace's call with several of its team. */
+export type CallRoomKind = "direct" | "huddle" | "conference" | "group";
+/** `account`: an account's own people calling each other: a My team call, which the agency can't see, join or record, or an internal workspace's team. */
 export type CallRoomSide = "agency" | "client" | "account";
 export type CallRoomPerson = {
   id: string;
@@ -135,7 +135,7 @@ export type CallRoomPerson = {
   /** Of two people, the one who joined later (the higher number) makes the offer. */
   seq: number;
   muted: boolean;
-  /** Their camera is on (My team calls). */
+  /** Their camera is on (side `account`). */
   camera: boolean;
   /** You two talk over the client call's own connection. */
   onCall: boolean;
@@ -158,7 +158,7 @@ export type CallRoomView = {
   /** The huddle's chat, or the client's name. */
   title: string | null;
   side: CallRoomSide;
-  /** Whether this person can add others (the agency's side of a client call). */
+  /** Whether this person can add others (the agency's side of a client call; anyone on an internal workspace's call). */
   canAdd: boolean;
   people: CallRoomPerson[];
   /** A conference's recording (null: a team call or huddle, which are never recorded). */
@@ -168,22 +168,62 @@ export type CallRoomView = {
 export type CallRoomSync =
   | { on: true; room: CallRoomView; signals: CallRoomSignal[] }
   | { on: false; moved: boolean; /** What the other person of a 1:1 team call did. */ answer: string | null };
-/** A ring into a call: a teammate calling, or someone adding you to a client call. */
+/** A ring into a call: a teammate calling (you alone, or a group), or someone adding you to a call. */
 export type CallInvite = {
   id: string;
   roomId: string;
-  kind: "direct" | "conference";
+  kind: CallRoomKind;
   side: CallRoomSide;
   createdAt: string;
   from: { id: string; name: string };
   /** Who the call is with (the client's name for the team, their person for the client's people). */
   with: string | null;
 };
-export type CallInvitee = { id: string; name: string; side: "agency" | "client"; online: boolean; busy: boolean };
+export type CallInvitee = { id: string; name: string; side: CallRoomSide; online: boolean; busy: boolean };
 export type Huddle = { id: string; startedAt: string; people: { id: string; name: string }[]; mine: boolean };
 
-/** "is calling", or "is adding you to a call with Acme". */
-export const inviteLabel = (i: Pick<CallInvite, "kind" | "with">) => (i.kind === "direct" ? "is calling" : `is adding you to a call with ${i.with ?? "a client"}`);
+/** "is calling", "is inviting you to a group call", or "is adding you to a call with Acme". */
+export const inviteLabel = (i: Pick<CallInvite, "kind" | "with">) =>
+  i.kind === "direct" ? "is calling" : i.kind === "group" ? "is inviting you to a group call" : i.kind === "huddle" ? "is inviting you to a huddle" : `is adding you to a call with ${i.with ?? "a client"}`;
+
+/** One line of an internal workspace's Calls tab: a 1:1 call, a group call or a huddle this person was on or was rung for. */
+export type WorkspaceCall = {
+  id: string;
+  kind: "direct" | "huddle" | "group";
+  startedBy: string | null;
+  createdAt: string;
+  endedAt: string | null;
+  /** What this person did: joined (it's still on), left (they were on it), declined, missed, cancelled or ringing. */
+  mine: string;
+  /** From the second person joining to the end; null when nobody else joined, or it's still on. */
+  durationS: number | null;
+  /** The one who started it first. `joined`: they were on it. */
+  people: { id: string; name: string; state: string; joined: boolean }[];
+};
+/** How a workspace call reads for one person on the Calls tab. */
+export function describeWorkspaceCall(c: WorkspaceCall, me: string): { title: string; detail: string; missed: boolean; outgoing: boolean } {
+  const outgoing = c.startedBy === me;
+  const others = c.people.filter((p) => p.id !== me);
+  const starter = c.people.find((p) => p.id === c.startedBy)?.name.split(" ")[0] ?? "Someone";
+  const mineJoined = c.people.find((p) => p.id === me)?.joined ?? false;
+  const missed = !mineJoined && c.mine !== "declined" && c.mine !== "ringing";
+  const joined = others.filter((p) => p.joined).map((p) => p.name);
+  const title =
+    c.kind === "huddle" ? (missed ? `Missed huddle invite from ${starter}` : joined.length ? `Huddle with ${namesOf(joined)}` : "Huddle")
+    : c.kind === "group" ? (missed ? `Missed group call from ${starter}` : `Group call with ${namesOf(joined.length ? joined : others.map((p) => p.name))}`)
+    : outgoing ? `You called ${others[0]?.name.split(" ")[0] ?? "someone"}`
+    : missed ? `Missed call from ${starter}` : `${starter} called you`;
+  const answer = c.kind === "direct" ? others[0]?.state : null;
+  const detail =
+    c.mine === "ringing" ? "Ringing"
+    : missed ? "Missed"
+    : c.mine === "declined" ? "Declined"
+    : !c.endedAt ? "On now"
+    : c.durationS != null ? formatCallDuration(c.durationS * 1000)
+    : c.kind === "huddle" ? "Nobody joined"
+    : answer === "declined" ? "Declined" : "No answer";
+  return { title, detail, missed, outgoing };
+}
 
 /** Whether this page makes the offer to that person (so the two never both do). */
 export const makesOffer = (me: { id: string; seq: number }, them: { id: string; seq: number }) => (me.seq === them.seq ? me.id > them.id : me.seq > them.seq);

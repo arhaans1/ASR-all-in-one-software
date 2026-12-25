@@ -166,6 +166,7 @@ export function DropdownItem({
   asChild,
   disabled,
   keepOpen,
+  className,
 }: {
   children: ReactNode;
   onSelect?: () => void;
@@ -174,6 +175,7 @@ export function DropdownItem({
   disabled?: boolean;
   /** Choosing it leaves the menu open (it changes what the menu shows). */
   keepOpen?: boolean;
+  className?: string;
 }) {
   return (
     <Menu.Item
@@ -186,6 +188,7 @@ export function DropdownItem({
       className={cn(
         "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-default data-[disabled]:opacity-50 data-[highlighted]:bg-surface-muted [&_svg]:size-4 [&_svg]:text-muted",
         danger ? "text-danger" : "text-ink",
+        className,
       )}
     >
       {children}

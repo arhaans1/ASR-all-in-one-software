@@ -114,6 +114,23 @@ describe("site redirects: database", () => {
     expect(await as((tx) => listRedirects(tx, subAccountId, domainId))).toHaveLength(1);
   });
 
+  it("work on a community's domain too: hidden only by the portal's own pages; an update keeps the type unless it's passed", async () => {
+    const portal = (await as((tx) => addDomain(tx, { agencyId, subAccountId }, "community.example.com", null, "portal"))).id;
+    const path = "/communities/groups/private-unwind-learning/home";
+    await as((tx) => saveRedirect(tx, scope(), { domainId: portal, path: `https://community.example.com${path}/`, target: "https://community.example.com/", permanent: false }));
+    await as((tx) => saveRedirect(tx, scope(), { domainId: portal, path: "/calendar", target: "/groups" }));
+    // The account's page at /home isn't on this domain.
+    await as((tx) => saveRedirect(tx, scope(), { domainId: portal, path: "/home", target: "/" }));
+    expect(await as((tx) => saveRedirect(tx, scope(), { domainId: portal, path, target: "/" }))).toMatchObject({ target: "/", permanent: false });
+    expect((await as((tx) => listRedirects(tx, subAccountId, portal))).map((x) => [x.path, x.permanent, x.hiddenByPage])).toEqual([
+      ["/calendar", true, true],
+      [path, false, false],
+      ["/home", true, false],
+    ]);
+    expect(await anon((tx) => domainRedirect(tx, "community.example.com", `${path.toUpperCase()}/`))).toEqual({ target: "/", permanent: false });
+    expect(await anon((tx) => domainRedirect(tx, "offers.example.com", path))).toBeNull();
+  });
+
   it("robots.txt and the sitemap's pages", async () => {
     await as((tx) => setRobotsTxt(tx, subAccountId, domainId, "User-agent: *\r\nDisallow: /thanks\r\n"));
     expect(await as((tx) => getRobotsTxt(tx, subAccountId, domainId))).toBe("User-agent: *\nDisallow: /thanks");

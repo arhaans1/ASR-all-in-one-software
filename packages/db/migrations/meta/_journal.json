@@ -5428,6 +5428,13 @@
       "breakpoints": true
     },
     {
+      "idx": 777,
+      "version": "7",
+      "when": 1798197006376,
+      "tag": "1521_internal_team_chat",
+      "breakpoints": true
+    },
+    {
       "idx": 778,
       "version": "7",
       "when": 1798198050362,

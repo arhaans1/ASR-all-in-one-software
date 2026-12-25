@@ -15,7 +15,7 @@ import {
   type Huddle,
 } from "@asr/core/comm-calls-client";
 import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
-import { isMyTeamKind, type CommCallEvent, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import { isMyTeamKind, type CommCallEvent, type CommKind, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { useMyTeamChannel } from "@/components/comm-hub/my-team-live";
 import { CalendarClock, Check, ChevronDown, Headphones, Mic, Phone, PhoneCall, RotateCcw, Send, Square, Video, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -657,32 +657,37 @@ function useHuddle(conversationId: string, on: boolean, mine: string | null) {
  *
  * Also a client account's My team channel or direct message (`subAccountId`; docs/COMM-HUB.md "My team"), where the
  * people are the account's own, there's a video call button too, and the agency gets nothing of the calls.
+ *
+ * And an internal workspace's Team Chat (`workspace`; docs/COMM-HUB.md "Internal workspaces"), for everyone who opens
+ * it: a huddle in the shared chat, voice and video calls between the people on its team. No Account Manager here.
  */
-export function InternalCallExtensions({ agencyId, subAccountId = "", conversationId, kind, title, me, otherUserId, archived, children }: {
+export function InternalCallExtensions({ agencyId, subAccountId = "", conversationId, kind, title, me, otherUserId, archived, workspace = false, children }: {
   agencyId: string;
   subAccountId?: string;
   conversationId: string;
-  kind: "dm" | "internal_team" | "internal_group" | "account_group" | "account_dm";
+  kind: CommKind;
   title: string;
   me: string;
   /** A direct message's other person. */
   otherUserId: string | null;
   archived: boolean;
+  workspace?: boolean;
   children: ReactNode;
 }) {
   const calls = useCalls();
   const [error, setError] = useState<string | null>(null);
   const myTeam = isMyTeamKind(kind);
-  const isDm = kind === "dm" || kind === "account_dm";
+  const isDm = kind === "dm" || kind === "account_dm" || kind === "client_dm";
   const canHuddle = !isDm && !archived;
   const { huddle, load } = useHuddle(conversationId, canHuddle, myTeam ? me : null);
   const ring = useCallback(
     (id: string, name: string, video = false) => {
       setError(null);
-      if (myTeam) void calls?.callMember(subAccountId, id, { name, video, onError: setError });
+      if (workspace) void calls?.callWorkspace(subAccountId, [{ id, name }], { video, onError: setError });
+      else if (myTeam) void calls?.callMember(subAccountId, id, { name, video, onError: setError });
       else void calls?.callTeammate(agencyId, id, { name, onError: setError });
     },
-    [calls, agencyId, myTeam, subAccountId],
+    [calls, agencyId, myTeam, subAccountId, workspace],
   );
   const inIt = calls?.huddleIn === conversationId;
   const join = () => {
@@ -700,7 +705,7 @@ export function InternalCallExtensions({ agencyId, subAccountId = "", conversati
         <Button size="sm" variant="secondary" onClick={() => ring(otherUserId, title)} disabled={calls.busy} data-call-teammate={otherUserId} title={`Call ${title}`} aria-label={`Call ${title}`}>
           <Phone /> <span className="hidden sm:inline">Call</span>
         </Button>
-        {myTeam ? (
+        {myTeam || workspace ? (
           <Button size="sm" variant="secondary" onClick={() => ring(otherUserId, title, true)} disabled={calls.busy} data-video-call={otherUserId} title={`Video call ${title}`} aria-label={`Video call ${title}`}>
             <Video /> <span className="hidden sm:inline">Video</span>
           </Button>
@@ -708,7 +713,7 @@ export function InternalCallExtensions({ agencyId, subAccountId = "", conversati
       </>
     )
   ) : canHuddle && !huddle ? (
-    <Button size="sm" variant="secondary" onClick={join} disabled={calls.busy} data-huddle-start title={myTeam ? "Start a huddle with this channel" : "Start a voice huddle with this chat"}>
+    <Button size="sm" variant="secondary" onClick={join} disabled={calls.busy} data-huddle-start title={workspace ? "Start a huddle with your team" : myTeam ? "Start a huddle with this channel" : "Start a voice huddle with this chat"}>
       <Headphones /> <span className="hidden sm:inline">Huddle</span>
     </Button>
   ) : null;
@@ -738,7 +743,7 @@ export function InternalCallExtensions({ agencyId, subAccountId = "", conversati
       ) : null}
     </>
   );
-  const callPerson = useCallback((p: CommPerson) => (calls && p.side === (myTeam ? "account" : "agency") && p.id !== me ? () => ring(p.id, p.name) : null), [calls, me, myTeam, ring]);
+  const callPerson = useCallback((p: CommPerson) => (calls && p.side === (myTeam || workspace ? "account" : "agency") && p.id !== me ? () => ring(p.id, p.name) : null), [calls, me, myTeam, workspace, ring]);
   const callBack = useCallback(
     (e: CommCallEvent) => {
       if (!calls || (e.caller !== me && e.callee !== me)) return null;

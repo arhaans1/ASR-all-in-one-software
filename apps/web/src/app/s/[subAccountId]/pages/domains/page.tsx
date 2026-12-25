@@ -78,9 +78,9 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                           Portal domain settings
                         </Link>
                       ) : null}
-                      {d.purpose === "portal" ? null : <Link href={`/s/${subAccountId}/pages/domains/${d.id}`} className={buttonClass("secondary", "sm")} aria-label={`Redirects and SEO for ${d.hostname}`}>
-                        Redirects &amp; SEO
-                      </Link>}
+                      <Link href={`/s/${subAccountId}/pages/domains/${d.id}`} className={buttonClass("secondary", "sm")} aria-label={d.purpose === "portal" ? `Redirects for ${d.hostname}` : `Redirects and SEO for ${d.hostname}`}>
+                        {d.purpose === "portal" ? "Redirects" : <>Redirects &amp; SEO</>}
+                      </Link>
                       <ActionForm action={checkDomainAction.bind(null, subAccountId, d.id)}>
                         <SubmitButton size="sm" variant="secondary" aria-label={`Check ${d.hostname} now`}>Check now</SubmitButton>
                       </ActionForm>

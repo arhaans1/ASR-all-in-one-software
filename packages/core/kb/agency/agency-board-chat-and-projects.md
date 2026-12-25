@@ -91,6 +91,10 @@ The left side has two tabs, each with its unread count.
 - **Clients**: every client you work with, newest message first. Each row shows its project's status, and
   **Overdue** in red when a phase is past its due date.
 
+Your own internal workspace is on the list too. Its chat has **My Team** at the top right: only the people added to that
+workspace, to message, call or start a group call or huddle with. Someone who works in every client account (you too)
+isn't on it until you invite their email on that workspace's own **Team** page.
+
 ### Find clients by stage
 
 At the top of **Clients**:

@@ -37,6 +37,7 @@ import {
   declineWithMessageAction,
   startCallAction,
   startTeamCallAction,
+  startWorkspaceCallAction,
 } from "./actions";
 import { OPEN_EVENT } from "@/lib/native-bridge";
 import { callMicrophone, nativeCall, nativeCallInfo, nativeCalls, onNativeCall } from "@/lib/native-calls";
@@ -78,6 +79,8 @@ type CallsApi = {
   callTeammate: (agencyId: string, userId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
   /** Someone calls a person on their own client account (My team), with the camera on from the start or not. */
   callMember: (subAccountId: string, userId: string, opts: { name: string; video?: boolean; onError?: (message: string) => void }) => Promise<void>;
+  /** Someone on an internal workspace calls its team: one person (a 1:1 call) or several (a group call). */
+  callWorkspace: (subAccountId: string, people: { id: string; name: string }[], opts?: { video?: boolean; onError?: (message: string) => void }) => Promise<void>;
   /** Starts or joins an internal chat's huddle. */
   joinHuddle: (conversationId: string, opts: { title: string; onError?: (message: string) => void }) => Promise<void>;
   /** The chat whose huddle this page is in. */
@@ -383,7 +386,9 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
       clearTimeout(ringTimer.current);
       ringTimer.current = null;
     }
-    if (up || (!others.length && view.kind !== "direct")) {
+    // A group call nobody has picked up yet keeps ringing; a huddle, or a call the others left, just waits.
+    const ringing = view.kind === "direct" || (view.kind === "group" && phaseRef.current === "outgoing");
+    if (up || (!others.length && !ringing)) {
       if (phaseRef.current !== "connected") go("connected");
       setSince((s) => s ?? Date.now());
     } else if (others.length) {
@@ -928,6 +933,16 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
           },
           (m) => (opts.onError ? opts.onError(m) : setNotice(m)),
         ).then(() => (opts.video ? turnCameraRef.current(true) : undefined)),
+      callWorkspace: (subAccountId, people, opts) =>
+        startRoom(
+          namesOf(people.map((p) => p.name)),
+          true,
+          async (session) => {
+            const r = await startWorkspaceCallAction(subAccountId, people.map((p) => p.id), session);
+            return !r.ok ? { ok: false, error: r.error } : r.data.ok ? { ok: true, room: r.data.room } : { ok: false, error: r.data.message };
+          },
+          (m) => (opts?.onError ? opts.onError(m) : setNotice(m)),
+        ).then(() => (opts?.video ? turnCameraRef.current(true) : undefined)),
       joinHuddle: (conversationId, opts) =>
         startRoom(
           opts.title,
@@ -1197,7 +1212,7 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
       const who = room.kind === "huddle" ? (room.title ?? "Huddle") : namesOf(others) || peer.split(" · ")[0]!;
       return [who, room.kind === "huddle" ? "Huddle" : room.side === "agency" ? (room.title ?? "") : ""];
     }
-    if (invite) return [invite.from.name, invite.kind === "direct" ? "Team call" : ""];
+    if (invite) return [invite.from.name, invite.kind === "direct" ? "Team call" : invite.kind === "group" ? "Group call" : invite.kind === "huddle" ? "Huddle" : ""];
     const [n, sub] = peer.split(" · ");
     if (sub) return [n!, sub];
     // The client's people see their Account Manager; the team sees the client's name under the person's.
@@ -1234,9 +1249,9 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
           recording={recording}
           camera={room?.side === "account" ? { on: !!camera, busy: cameraBusy, error: cameraError, onToggle: () => void turnCamera(!camera) } : null}
           faces={room?.side === "account" && room.kind === "direct" ? { theirs: people?.find((p) => p.id !== me)?.video ?? null, mine: camera } : null}
-          kind={room?.kind ?? (invite?.kind === "conference" ? "conference" : null)}
+          kind={room?.kind ?? (invite?.kind === "conference" || invite?.kind === "group" ? invite.kind : null)}
           people={room && room.kind !== "direct" ? people : null}
-          add={canAdd ? { load: loadInvitees, add: addPerson } : null}
+          add={canAdd ? { label: room?.side === "account" ? "Add people" : "Add teammate", load: loadInvitees, add: addPerson } : null}
           onHangUp={hangUp}
           onToggleMute={toggleMute}
           speaker={phoneHasIt ? speaker : room ? !soundOff : null}

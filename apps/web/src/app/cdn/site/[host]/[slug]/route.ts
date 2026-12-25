@@ -16,7 +16,7 @@ import {
   type PublishedTracking,
 } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
-import { domainRedirect, domainSettings } from "@asr/core/site-redirects";
+import { domainRedirect, domainSettings, isPortalPath } from "@asr/core/site-redirects";
 import { getDatabase, withAnon } from "@asr/db";
 import { fetchCdn } from "@/lib/cdn-internal";
 import { isLightPage, litePageDocument } from "@/lib/page-lite-document";
@@ -54,7 +54,12 @@ async function find(host: string, asked: string): Promise<Found> {
   return withAnon(getDatabase(), async (tx): Promise<Found> => {
     const site = await resolveDomain(tx, host);
     if (!site) return { kind: "app" };
-    if (site.purpose === "portal") return { kind: "portal", subAccountId: site.subAccountId };
+    if (site.purpose === "portal") {
+      const path = asked === HOME_ROUTE_SLUG ? "/" : `/${asked}`;
+      const redirect = isPortalPath(path) ? null : await domainRedirect(tx, host, path);
+      if (redirect) return { kind: "moved", subAccountId: site.subAccountId, to: redirect.target, permanent: redirect.permanent };
+      return { kind: "portal", subAccountId: site.subAccountId };
+    }
     const slug = asked === HOME_ROUTE_SLUG ? site.homeSlug : asked;
     const page = slug ? await getPublishedPage(tx, site.subAccountId, slug) : null;
     if (page && slug) {
@@ -100,7 +105,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   }
 
   // The account's member portal domain (docs/COURSES.md "Portal domain"): signed-in members carry the portal's cookie, so
-  // their visits go through the proxy and never reach this copy; everyone else signs in first.
+  // their visits go through the proxy and never reach this copy; everyone else signs in first (an old
+  // address with a saved redirect went on above).
   if (found.kind === "portal") {
     await tagPublicRender(tags, 300);
     return new Response(null, { status: 307, headers: timing({ location: "/login" }) });

@@ -159,6 +159,7 @@ describe("MCP domain tools", () => {
     expect(await tool("list_redirects")({ hostname: "go.example.com" })).toEqual({
       domainId: "d1",
       hostname: "go.example.com",
+      purpose: "site",
       redirects: [{ id: "r1", path: "/old", target: "/new", permanent: true, hiddenByPage: false }],
       robotsTxt: null,
       robotsTxtServed: "User-agent: *\nAllow: /\nDisallow: /files/\n\nSitemap: https://go.example.com/sitemap.xml\n",
@@ -172,6 +173,7 @@ describe("MCP domain tools", () => {
       target: "https://shop.example.org/sale",
       permanent: false,
       from: "https://go.example.com/old-offer",
+      hiddenByPage: false,
     });
     expect(await tool("remove_redirect")({ redirect_id: "r2" })).toEqual({ removed: true });
     expect(await tool("set_robots_txt")({ hostname: "go.example.com", robots_txt: "User-agent: *\nDisallow: /thanks" })).toEqual({
@@ -183,6 +185,7 @@ describe("MCP domain tools", () => {
     expect(calls).toEqual([
       ["list_redirects", "d1"],
       ["save_redirect", "u", "d1", "Old-Offer/", "shop.example.org/sale", false],
+      ["list_redirects", "d1"],
       ["remove_redirect", "r2"],
       ["robots", "d1", "User-agent: *\nDisallow: /thanks"],
     ]);
@@ -201,6 +204,25 @@ describe("MCP domain tools", () => {
     await expect(tool("add_redirect")({ hostname: "other.example.com", path: "/a", target: "/b" })).rejects.toThrow("isn't connected");
     expect(calls).toEqual([]);
   });
+
+  it("redirects on a community's domain: found by hostname, deep addresses to its home, updated and removed", async () => {
+    domains = [{ id: "p1", hostname: "community.example.com", status: "active", statusDetail: null, verification: [], checkedAt: null, homePageId: null, homePageTitle: null, purpose: "portal" }];
+    calls.length = 0;
+    const tool = setup("admin");
+    const old = "/communities/groups/private-unwind-learning/home";
+    expect(await tool("list_redirects")({ hostname: "https://Community.example.com/" })).toMatchObject({ domainId: "p1", purpose: "portal", redirects: [{ id: "r1" }], sitemapUrl: null, robotsTxtServed: null });
+    expect(await tool("add_redirect")({ hostname: "community.example.com", path: `https://community.example.com${old}/`, target: "/", permanent: false })).toMatchObject({ path: old, target: "/", permanent: false, from: `https://community.example.com${old}`, hiddenByPage: false });
+    // An update without a type leaves it to saveRedirect, which keeps the saved one.
+    await tool("add_redirect")({ hostname: "community.example.com", path: old, target: "/groups" });
+    expect(await tool("remove_redirect")({ redirect_id: "r2" })).toEqual({ removed: true });
+    expect(calls.filter(([c]) => c !== "list_redirects")).toEqual([
+      ["save_redirect", "u", "p1", `https://community.example.com${old}/`, "/", false],
+      ["save_redirect", "u", "p1", old, "/groups", undefined],
+      ["remove_redirect", "r2"],
+    ]);
+    await expect(setup("user")("add_redirect")({ hostname: "community.example.com", path: old, target: "/" })).rejects.toThrow("Only admins can manage domains.");
+  });
+
   it("remove_domain disconnects by hostname, then releases it at the host; admin-only", async () => {
     domains = [{ id: "d9", hostname: "offers.example.com", status: "active", statusDetail: null, verification: [], checkedAt: null, homePageId: null, homePageTitle: null }];
     await expect(setup("user")("remove_domain")({ sub_account_id: SUB, hostname: "offers.example.com" })).rejects.toThrow(/Only admins/);

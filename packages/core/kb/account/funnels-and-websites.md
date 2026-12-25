@@ -318,7 +318,8 @@ A domain marked **Member portal** opens your courses and community instead of pa
 
 Click **Redirects & SEO** on a domain:
 
-- **Redirects**: send an old address (for example `/old-page`) to a path on the domain or another website. **Permanent (301)** by default, or tick **Temporary (302): search engines keep the old address**. Up to 1,000 per domain. A published page at the same address always shows instead ("A page is live here"). The domain's root can't be redirected (choose its home page instead).
+- **Redirects**: send an old address (for example `/old-page`) to a path on the domain or another website. **Permanent (301)** by default, or tick **Temporary (302): search engines keep the old address**. Up to 1,000 per domain. A published page at the same address always shows instead ("A page is live here"). The domain's root can't be redirected (choose its home page instead). A new or changed redirect can take up to 5 minutes to show.
+- **On a community's domain** (marked **Member portal**), click **Redirects**. They work the same way, so links in older emails keep working after you move your community here: for example, send `/communities/groups/my-group/home` to `/`, your community's home. Your community's own pages always show instead.
 - **Sitemap**: `https://<domain>/sitemap.xml` lists your published pages (except ones hidden from search engines) and updates by itself.
 - **robots.txt**: your own text, or leave it empty to allow everything. A sitemap line is added if you leave it out.
 - **Site settings**: a **404 page** (one of your pages, shown at addresses with nothing on them; visitors still get a 404 status) and a **Favicon** (a square PNG or ICO image link, at least 48 × 48).

@@ -27,13 +27,13 @@ export type ScreenPerson = {
   video: MediaStream | null;
   state: "connected" | "connecting" | "reconnecting" | "ringing" | "declined" | "missed";
 };
-/** "+ Add teammate": who can be added, and ringing one (null when it worked, else why not). */
-export type AddPeople = { load: () => Promise<CallInvitee[] | string>; add: (userId: string) => Promise<string | null> };
+/** "+ Add teammate" ("+ Add people" on an internal workspace's call, where there's one team): who can be added, and ringing one (null when it worked, else why not). */
+export type AddPeople = { label: string; load: () => Promise<CallInvitee[] | string>; add: (userId: string) => Promise<string | null> };
 
 /** The call's recording: the client only sees that it's on; the agency's side can start and stop it. */
 export type ScreenRecording = { on: boolean; can: boolean; busy: boolean; error: string | null; onToggle: () => void };
 
-/** The person's own camera, on My team calls. */
+/** The person's own camera, on calls between an account's own people. */
 export type ScreenCamera = { on: boolean; busy: boolean; error: string | null; onToggle: () => void };
 
 /** A camera's picture (its sound comes separately). Your own is mirrored, like a mirror. */
@@ -139,7 +139,7 @@ function PeopleGrid({ people }: { people: ScreenPerson[] }) {
   );
 }
 
-/** Whom the agency's side can add to a live client call: teammates first, then the client's other people. */
+/** Whom you can add to the call: on a client call teammates first, then the client's other people; else one list. */
 function AddPeoplePanel({ add, onClose }: { add: AddPeople; onClose: () => void }) {
   const [list, setList] = useState<CallInvitee[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,12 +165,12 @@ function AddPeoplePanel({ add, onClose }: { add: AddPeople; onClose: () => void 
     if (problem) setError(problem);
     else onClose();
   };
-  const group = (side: CallInvitee["side"], title: string) => {
+  const group = (side: CallInvitee["side"], title: string | null) => {
     const people = list?.filter((p) => p.side === side) ?? [];
     if (!people.length) return null;
     return (
       <div>
-        <p className="px-1 pb-1 text-xs font-medium text-white/50">{title}</p>
+        {title ? <p className="px-1 pb-1 text-xs font-medium text-white/50">{title}</p> : null}
         <ul className="space-y-1">
           {people.map((p) => (
             <li key={p.id}>
@@ -202,6 +202,7 @@ function AddPeoplePanel({ add, onClose }: { add: AddPeople; onClose: () => void 
         {list?.length === 0 ? <p className="text-sm text-white/60">There&apos;s nobody else to add.</p> : null}
         {group("agency", "Your team")}
         {group("client", "Client")}
+        {group("account", null)}
       </div>
       <p className="pt-2 text-xs text-white/50">Up to {CALL_MAX_PEOPLE} people on a call.</p>
     </div>
@@ -230,7 +231,7 @@ export function CallScreen(props: {
   kind: CallRoomKind | null;
   /** Who is on it, when there can be more than two. */
   people: ScreenPerson[] | null;
-  /** "+ Add teammate" (the agency's side of a live client call only). */
+  /** "+ Add teammate" (the agency's side of a live client call) or "+ Add people" (an internal workspace's call). */
   add: AddPeople | null;
   /** The loudspeaker in the phone app, or the others' sound in a browser (calls with more people); null: no switch. */
   speaker: boolean | null;
@@ -449,7 +450,7 @@ export function CallScreen(props: {
               <div className="mb-6 flex flex-wrap justify-center gap-2">
                 {props.add ? (
                   <button type="button" onClick={() => setAdding(true)} data-call-add className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm font-medium hover:bg-white/20">
-                    <UserPlus className="size-4" /> Add teammate
+                    <UserPlus className="size-4" /> {props.add.label}
                   </button>
                 ) : null}
                 {props.recording?.can ? (
