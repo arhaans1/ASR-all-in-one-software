@@ -32,7 +32,7 @@ import {
   type FormValues,
 } from "./form-schema";
 import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
-import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
+import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type PhoneChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
 import { formAnswerFiles, formFileMaxBytes, formFileMaxCount, formFileTypes, type FormFileAnswer } from "./form-file";
@@ -449,12 +449,14 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   return { contact, custom: { ...answerValues, ...parsed.set }, answers, uploads, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw, form.settings.layout) };
 }
 
-export type LeadCheckOptions = { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null };
+export type LeadCheckOptions = { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null; phone?: PhoneChecker | null };
 
 /**
  * Lead validation on the server, after the field checks (only when the form has it on): the email
  * must be deliverable (blocklist, mail servers, the agency's paid checker if any), and, when an
- * OTP provider is registered and the form asks for it, the phone's one-time code must match.
+ * OTP provider is registered and the form asks for it, the phone's one-time code must match. The
+ * agency's paid phone checker comes last, only when all else passed: each lookup costs a credit.
+ * (The free phone check ran in validateSubmission, so a malformed number never gets here.)
  */
 async function checkLeads(form: PublicForm, raw: FormValues, v: ReturnType<typeof validateSubmission>, opts: LeadCheckOptions) {
   const errors: Record<string, string> = {};
@@ -466,6 +468,10 @@ async function checkLeads(form: PublicForm, raw: FormValues, v: ReturnType<typeo
   if (form.settings.verifyPhoneOtp && otp && v.contact.phone && v.fieldIds.phone) {
     const code = String(raw[`${v.fieldIds.phone}__otp`] ?? "").trim();
     if (!code || !(await otp.verify(v.contact.phone, code))) errors[v.fieldIds.phone] = "Enter the code we sent to this number.";
+  }
+  if (form.settings.validateLeads && opts.phone && v.contact.phone && v.fieldIds.phone && !Object.keys(errors).length) {
+    const r = await opts.phone(v.contact.phone);
+    if (!r.ok) errors[v.fieldIds.phone] = r.error;
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
 }
@@ -694,7 +700,7 @@ export async function runFormConfirmations(run: <T>(fn: (tx: UserTx) => Promise<
 
 /**
  * The check behind a field's blur on a public form (no submission): one email or phone value,
- * with the form's lead validation. Paid mailbox checks run on submit only.
+ * with the form's lead validation. Paid mailbox and phone checks run on submit only.
  */
 export async function checkFormField(form: PublicForm, fieldId: string, value: string, country: unknown, opts: Pick<LeadCheckOptions, "resolveMx"> = {}): Promise<{ ok: true } | { ok: false; error: string }> {
   const f = form.fields.find((x) => x.id === fieldId);

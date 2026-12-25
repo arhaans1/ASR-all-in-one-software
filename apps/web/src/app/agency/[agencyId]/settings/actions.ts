@@ -12,18 +12,22 @@ import {
   removeAgencyAppDomain,
   removeDomainFromVercel,
   saveMailboxChecker,
+  savePhoneChecker,
   setAgencyAppDomain,
   setAgencyAppDomainStatus,
   setAgencyLogo,
+  testPhoneChecker,
   updateAgencySettings,
   updateMenuLink,
   updateOnboardingSettings,
   UserFacingError,
+  type PhoneTestResult,
 } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { purgeAppDomainBrands } from "@/lib/app-domain";
 import { randomUUID } from "node:crypto";
-import { formText, runAction, type ActionState } from "@/lib/actions";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, assertAgencySection } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -158,6 +162,38 @@ export async function saveMailboxCheckerAction(agencyId: string, _: ActionState,
     );
     revalidatePath(`/agency/${agencyId}/settings`);
     return { message: "Saved." };
+  });
+}
+
+/** Lead validation: the agency's optional paid phone checker (Twilio Lookup), its account and what it blocks. */
+export async function savePhoneCheckerAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await assertAgencySection(agencyId, "settings");
+    await asUser((tx) =>
+      savePhoneChecker(tx, agencyId, {
+        accountSid: formText(form, "accountSid") || undefined,
+        authToken: formText(form, "authToken") || undefined,
+        enabled: form.get("enabled") === "on",
+        blockNonFixedVoip: form.get("blockNonFixedVoip") === "on",
+        blockFixedVoip: form.get("blockFixedVoip") === "on",
+        blockLandline: form.get("blockLandline") === "on",
+      }),
+    );
+    revalidatePath(`/agency/${agencyId}/settings`);
+    return { message: "Saved." };
+  });
+}
+
+/** "Test a number": one live lookup with the saved account (owners and admins: the person's own read of it, RLS). */
+export async function testPhoneCheckerAction(agencyId: string, number: string): Promise<DataResult<PhoneTestResult>> {
+  return runDataAction(async () => {
+    await assertAgencySection(agencyId, "settings");
+    return testPhoneChecker(
+      (fn) => asUser((tx) => fn(tx)),
+      (fn) => withService(getDatabase(), fn),
+      agencyId,
+      String(number ?? "").slice(0, 40),
+    );
   });
 }
 
