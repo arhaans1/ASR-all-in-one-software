@@ -11,6 +11,7 @@ import {
   moveMenuLink,
   removeAgencyAppDomain,
   removeDomainFromVercel,
+  saveLeadCheckAccounts,
   saveMailboxChecker,
   savePhoneChecker,
   setAgencyAppDomain,
@@ -179,6 +180,18 @@ export async function savePhoneCheckerAction(agencyId: string, _: ActionState, f
         blockLandline: form.get("blockLandline") === "on",
       }),
     );
+    revalidatePath(`/agency/${agencyId}/settings`);
+    return { message: "Saved." };
+  });
+}
+
+/** Lead validation: which subaccounts use the paid mailbox and phone checks. `changes`: only the switches that moved. */
+export async function saveLeadCheckAccountsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await assertAgencySection(agencyId, "settings");
+    const scope = (name: string) => (formText(form, name) || undefined) as "selected" | "all" | undefined;
+    const accounts = JSON.parse(formText(form, "changes") || "[]");
+    await asUser((tx) => saveLeadCheckAccounts(tx, agencyId, { emailScope: scope("emailScope"), phoneScope: scope("phoneScope"), accounts }));
     revalidatePath(`/agency/${agencyId}/settings`);
     return { message: "Saved." };
   });

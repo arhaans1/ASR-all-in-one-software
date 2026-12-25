@@ -71,6 +71,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     getMailboxChecker: async () => ({ provider: "zerobounce", keyHint: "1234", enabled: true, updatedAt: new Date() }),
     savePhoneChecker: rec("phone"),
     getPhoneChecker: async () => ({ provider: "twilio", sidHint: "cdef", tokenHint: "3210", enabled: true, blockNonFixedVoip: true, blockFixedVoip: false, blockLandline: true, updatedAt: new Date() }),
+    saveLeadCheckAccounts: rec("leadCheckAccounts"),
+    getLeadCheckAccounts: async () => ({
+      email: { enabled: true, scope: "selected" },
+      phone: { enabled: false, scope: "all" },
+      accounts: [{ id: OWN, name: "Our workspace", kind: "internal", email: true, phone: true }, { id: SUB, name: "Smile Dental", kind: "client", email: false, phone: false }],
+    }),
     testPhoneChecker: async (_as: unknown, _service: unknown, ...args: unknown[]) => (calls.push(["phoneTest", ...args]), { accepted: true }),
     listRoles: async () => roles,
     createRole: async (_tx: unknown, ...args: unknown[]) => (calls.push(["createRole", ...args]), "r-new"),
@@ -230,6 +236,20 @@ describe("MCP agency extra tools", () => {
     const out = await setup()("set_mailbox_checker")({ agency_id: AG, provider: "neverbounce", enabled: false });
     expect(calls).toEqual([["mailbox", AG, { provider: "neverbounce", enabled: false }]]);
     expect(out).toEqual({ checker: { provider: "zerobounce", keySaved: true, enabled: true } });
+  });
+
+  it("shows and chooses which subaccounts use the paid checks, for agency owners and admins only", async () => {
+    const t = setup("owner", ["team.manage"]);
+    const accounts = [
+      { sub_account_id: OWN, name: "Our workspace", kind: "internal", selected: { email: true, phone: true }, runs: { email: true, phone: false } },
+      { sub_account_id: SUB, name: "Smile Dental", kind: "client", selected: { email: false, phone: false }, runs: { email: false, phone: false } },
+    ];
+    expect(await t("get_lead_check_accounts")({ agency_id: AG })).toMatchObject({ email: { enabled: true, scope: "selected" }, phone: { enabled: false, scope: "all" }, accounts });
+    expect(await t("set_lead_check_accounts")({ agency_id: AG, phone_scope: "selected", accounts: [{ sub_account_id: SUB, email: true }] })).toMatchObject({ accounts });
+    expect(calls).toContainEqual(["leadCheckAccounts", AG, { emailScope: undefined, phoneScope: "selected", accounts: [{ id: SUB, email: true }] }]);
+    calls.length = 0;
+    for (const name of ["get_lead_check_accounts", "set_lead_check_accounts"]) await expect(setup("staff", [])(name)({ agency_id: AG })).rejects.toThrow("Only agency owners and admins");
+    expect(calls).toEqual([]);
   });
 
   it("switches the phone checker keeping the rules left out, without ever taking or showing the Twilio account", async () => {

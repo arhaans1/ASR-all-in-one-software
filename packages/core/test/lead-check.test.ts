@@ -17,6 +17,7 @@ import {
   formMailboxChecker,
   formPhoneChecker,
   getForm,
+  getLeadCheckAccounts,
   getMailboxChecker,
   getPhoneChecker,
   getPublicForm,
@@ -24,6 +25,8 @@ import {
   listContacts,
   parseEmail,
   saveForm,
+  leadCheckStatus,
+  saveLeadCheckAccounts,
   saveMailboxChecker,
   savePhoneChecker,
   setPhoneOtpHook,
@@ -338,6 +341,9 @@ describe("lead validation on forms", () => {
     // Switch on without re-entering the key.
     await as(owner, (tx) => saveMailboxChecker(tx, agencyId, { provider: "neverbounce", enabled: true }));
     expect(await as(owner, (tx) => getMailboxChecker(tx, agencyId))).toMatchObject({ provider: "neverbounce", keyHint: "7890", enabled: true });
+    // On for the agency, but not for this client yet.
+    expect(await withService(t.admin, (tx) => formMailboxChecker(tx, formId))).toBeNull();
+    await as(owner, (tx) => saveLeadCheckAccounts(tx, agencyId, { accounts: [{ id: subAccountId, email: true }] }));
 
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
@@ -401,6 +407,8 @@ describe("lead validation on forms", () => {
       // Switched on without pasting the account again; a new token alone keeps the SID.
       await as(owner, (tx) => savePhoneChecker(tx, agencyId, { authToken: `${TOKEN}9999`, enabled: true, blockLandline: true }));
       expect(await as(owner, (tx) => getPhoneChecker(tx, agencyId))).toMatchObject({ sidHint: "cdef", tokenHint: "9999", enabled: true, blockNonFixedVoip: true, blockLandline: true });
+      expect(await service((tx) => formPhoneChecker(tx, formId))).toBeNull(); // not chosen for this client yet
+      await as(owner, (tx) => saveLeadCheckAccounts(tx, agencyId, { accounts: [{ id: subAccountId, phone: true }] }));
       const phone = await service((tx) => formPhoneChecker(tx, formId));
       const submit = (values: Record<string, string>) => visitor((tx) => submitForm(tx, formId, { f1: "Asha", f2: "asha@gmail.com", ...values }, {}, { phone, resolveMx: mx })).catch((e) => e);
       // Malformed and junk numbers, and submissions that fail another check, never cost a lookup.
@@ -428,6 +436,62 @@ describe("lead validation on forms", () => {
     for (const q of [sql`select * from app.form_phone_checker(${formId}::uuid)`, sql`select * from app.agency_phone_checker(${agencyId}::uuid)`]) {
       await denied(visitor((tx) => tx.execute(q)));
       await denied(as(owner, (tx) => tx.execute(q)));
+    }
+  });
+
+  it("paid checks run only in the subaccounts the agency chose; the free checks run in every one", async () => {
+    await as(owner, (tx) => saveMailboxChecker(tx, agencyId, { provider: "neverbounce", apiKey: "nb-key-1234567890", enabled: true }));
+    await as(owner, (tx) => savePhoneChecker(tx, agencyId, { accountSid: SID, authToken: TOKEN, enabled: true }));
+    const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Glow Spa" }));
+    const own = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "ASR workspace" }));
+    await t.admin.execute(sql`update public.sub_accounts set kind = 'internal' where id = ${own}`);
+    await as(owner, (tx) => saveLeadCheckAccounts(tx, agencyId, { accounts: [{ id: subAccountId, email: true, phone: false }] }));
+    const otherForm = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId: other, userId: owner }, "Spa"));
+    const ownForm = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId: own, userId: owner }, "Own"));
+
+    const list = await as(owner, (tx) => getLeadCheckAccounts(tx, agencyId));
+    expect(list).toEqual({
+      email: { enabled: true, scope: "selected" },
+      phone: { enabled: true, scope: "selected" },
+      accounts: [
+        { id: own, name: "ASR workspace", kind: "internal", email: true, phone: true },
+        { id: other, name: "Glow Spa", kind: "client", email: false, phone: false },
+        { id: subAccountId, name: "Smile Dental", kind: "client", email: true, phone: false },
+      ],
+    });
+    // A client's admin sees no settings and can't change them, only what their own forms use.
+    expect(await as(staff, (tx) => getLeadCheckAccounts(tx, agencyId))).toMatchObject({ email: null, phone: null });
+    await expect(as(staff, (tx) => saveLeadCheckAccounts(tx, agencyId, { accounts: [{ id: subAccountId, phone: true }] }))).rejects.toThrow("permission");
+    expect(await as(staff, (tx) => leadCheckStatus(tx, subAccountId))).toEqual({ email: "on", phone: "account_off", canManage: false });
+    expect(await as(staff, (tx) => leadCheckStatus(tx, other))).toBeNull();
+
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(new URL(url).hostname);
+      return url.includes("neverbounce") ? new Response(JSON.stringify({ status: "success", result: "valid" })) : lookup("mobile");
+    });
+    const service = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+    /** Submits as the endpoint does; returns the paid services asked. */
+    const submit = async (id: string, email: string, phone: string) => {
+      asked.length = 0;
+      const paid = { mailbox: await service((tx) => formMailboxChecker(tx, id)), phone: await service((tx) => formPhoneChecker(tx, id)) };
+      const result = await visitor((tx) => submitForm(tx, id, { f1: "Asha", f2: email, f3: phone }, {}, { ...paid, resolveMx: mx })).catch((e) => e);
+      return { asked: [...asked], errors: result.fieldErrors ?? null };
+    };
+    try {
+      expect(await submit(ownForm, "asha@gmail.com", "98450 22345")).toEqual({ asked: ["api.neverbounce.com", "lookups.twilio.com"], errors: null });
+      expect(await submit(formId, "asha@gmail.com", "98450 22345")).toEqual({ asked: ["api.neverbounce.com"], errors: null });
+      expect(await submit(otherForm, "asha@gmail.com", "98450 22345")).toEqual({ asked: [], errors: null });
+      // Off for this subaccount: throwaway addresses and junk numbers are still refused.
+      const bad = await submit(otherForm, "asha@mailinator.com", "98450 22345");
+      expect(bad).toEqual({ asked: [], errors: { f2: expect.stringContaining("temporary") } });
+      expect((await submit(otherForm, "asha@gmail.com", "99999 99999")).errors).toEqual({ f3: expect.stringContaining("real number") });
+      // "All subaccounts" covers it without touching its own switch.
+      await as(owner, (tx) => saveLeadCheckAccounts(tx, agencyId, { phoneScope: "all" }));
+      expect((await submit(otherForm, "asha@gmail.com", "98450 22345")).asked).toEqual(["lookups.twilio.com"]);
+      expect((await as(owner, (tx) => getLeadCheckAccounts(tx, agencyId))).accounts.find((a) => a.id === other)).toMatchObject({ phone: false });
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
