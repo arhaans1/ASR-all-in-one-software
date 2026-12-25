@@ -62,7 +62,7 @@ describe("Write with AI (documents)", () => {
     await as(owner)((tx) => saveAiCredential(tx, { ...scope(), userId: owner }, { provider: "anthropic", model: "claude-sonnet-5-5", apiKey: "sk-ant-test-1234567890" }));
     next = { text: "## YOUR GOAL\n\nYou want **more leads** in Q1.\n\nNEXT STEPS\n- Accept this proposal" };
     const out = await writeDocumentText(as(owner), scope(), proposalId, { instruction: "3-month retainer, start in January" }, { ai: fakeAi });
-    expect(out.text).toBe("YOUR GOAL\n\nYou want more leads in Q1.\n\nNEXT STEPS\n- Accept this proposal"); // markdown taken out
+    expect(out.text).toBe("## YOUR GOAL\n\nYou want **more leads** in Q1.\n\nNEXT STEPS\n- Accept this proposal"); // kept: the document shows Markdown
     const call = calls.at(-1)!;
     expect(call.name).toBe("document_text");
     expect(call.system).toContain("a business proposal for Growth Studio");

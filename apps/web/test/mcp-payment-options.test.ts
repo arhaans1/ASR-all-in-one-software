@@ -32,7 +32,7 @@ function setup(level = "admin", modules = ["payments"]) {
     audience: async () => ({ links: "https://crm.example.test", pages: null, app: "https://crm.example.test", own: false }),
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level, modules, features: {}, permissions: level === "user" ? [] : ["payments.manage", "settings.edit"], scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   paymentOptionTools(tool, ctx as never);
   return (name: string, args: Record<string, unknown>) => tools.get(name)!({ sub_account_id: SUB, ...args });
@@ -57,7 +57,7 @@ describe("MCP payment options", () => {
   it("removes them with an empty list, and refuses non-admins, a missing module and unknown products", async () => {
     expect(await setup()("set_payment_options", { product_id: "p1", options: [] })).toMatchObject({ saved: null, choices: [] });
     expect(calls).toEqual([["p1", null]]);
-    await expect(setup("user")("set_payment_options", { product_id: "p1", options: [] })).rejects.toThrow(/Only admins/);
+    await expect(setup("user")("set_payment_options", { product_id: "p1", options: [] })).rejects.toThrow("You need permission to manage payments");
     await expect(setup("admin", [])("get_payment_options", { product_id: "p1" })).rejects.toThrow(/isn't turned on/);
     await expect(setup()("get_payment_options", { product_id: "nope" })).rejects.toThrow(/No product/);
   });

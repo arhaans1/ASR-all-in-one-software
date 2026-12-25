@@ -1,11 +1,11 @@
 import "server-only";
-import { clientOrigins, createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateCoupon, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import { clientOrigins, createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, connectedGateways, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateCoupon, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-const ADMIN_ONLY = "Only admins can add or change products.";
+const NEEDS_MANAGE = "You need permission to manage payments to add or change products.";
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** What create_product and update_product can set; only what's passed changes. */
@@ -82,15 +82,16 @@ async function checked<T>(run: () => Promise<T>): Promise<T> {
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 /**
- * Products and their checkout links as tools: the Payments page's product form in one call. Admin-only like
- * the app (products_write is can_manage_sub_account); runs as the person, so RLS applies and the audit trigger
+ * Products and their checkout links as tools: the Payments page's product form in one call. For people
+ * who can manage payments, like the app (products_insert_manage / products_update_manage; deleting one, and products that
+ * sell a client plan, stay with admins: products_write); runs as the person, so RLS applies and the audit trigger
  * logs it. One product has one price: a second price (e.g. yearly next to monthly) is a second product, linked
  * with plan_group so subscribers can switch.
  */
 export function productTools(tool: ToolFn, ctx: McpCtx) {
-  async function admin(subAccountId?: string) {
+  async function manager(subAccountId?: string) {
     const a = await ctx.account(subAccountId);
-    requireModuleAccess(a, "payments", { admin: ADMIN_ONLY });
+    requireModuleAccess(a, "payments", { permission: { key: "payments.manage", message: NEEDS_MANAGE } });
     return a;
   }
 
@@ -148,11 +149,11 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     }));
   }
 
-  async function save(tx: UserTx, a: Awaited<ReturnType<typeof admin>>, productId: string | null, args: ProductArgs) {
+  async function save(tx: UserTx, a: Awaited<ReturnType<typeof manager>>, productId: string | null, args: ProductArgs) {
     const sub = a.scope.subAccountId;
     const p = productId ? await getProduct(tx, sub, productId) : null;
     if (productId && !p) throw new UserFacingError("No product with that id in this client account.");
-    const accounts = await listPaymentAccounts(tx, sub);
+    const accounts = await connectedGateways(tx, sub);
     const price = args.price ?? (p ? p.amount / 100 : undefined);
     if (price === undefined) throw new UserFacingError("Give the product a price.");
     const billing = args.billing ?? (p?.billing as ProductArgs["billing"]) ?? "one_time";
@@ -197,7 +198,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     "Create a product with its price (INR by default): one-time, subscription (weekly / monthly / yearly, optional free trial) or instalments, what buying it gives (a course and/or a community), where buyers go after paying, and its order bump, upsell and downsell (create those products first). Idempotent: a product with the same name is updated instead (created: false). Returns the id and the checkout link (/pay/<id>) to use on pages and in messages.",
     { ...subArg, name: z.string().trim().min(1).max(200), ...productShape },
     async ({ sub_account_id, ...args }) => {
-      const a = await admin(sub_account_id);
+      const a = await manager(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const existing = (await listProducts(tx, sub)).find((p) => same(p.name, args.name));
@@ -212,7 +213,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     "Change a product: name, price, billing, access, redirect, GST, order bump, upsell / downsell or status (archived stops new sales). Only what's passed changes; people who already bought keep what they have.",
     { ...subArg, product_id: z.uuid(), name: z.string().trim().min(1).max(200).optional(), ...productShape },
     async ({ sub_account_id, product_id, ...args }) => {
-      const a = await admin(sub_account_id);
+      const a = await manager(sub_account_id);
       return ctx.as(async (tx) => {
         await save(tx, a, product_id, args);
         return out(tx, a.scope.subAccountId, product_id);
@@ -225,7 +226,8 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     "Delete a product nobody has bought (a test product, a mistake). One with paid or refunded orders or a subscription can't be deleted: archive it with update_product status archived, which stops new sales and keeps its history. One that another product offers as its order bump, upsell or downsell has to be removed from that product first. Pages and links that showed it then show it as unavailable. Ask the user first.",
     { ...subArg, product_id: z.uuid() },
     async ({ sub_account_id, product_id }) => {
-      const a = await admin(sub_account_id);
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "payments", { admin: "Only admins can delete products." });
       const gone = await ctx.as((tx) => deleteProduct(tx, a.scope.subAccountId, product_id));
       return { deleted: true, ...gone };
     },
@@ -237,7 +239,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     "What buying a product gives: a course (which brings its group) and/or a community or group. null removes it; left out stays as is. Applies to new purchases.",
     { ...subArg, product_id: z.uuid(), course_id: z.uuid().nullable().optional(), community_id: z.uuid().nullable().optional() },
     async ({ sub_account_id, product_id, course_id, community_id }) => {
-      const a = await admin(sub_account_id);
+      const a = await manager(sub_account_id);
       return ctx.as(async (tx) => {
         await setProductAccess(tx, a.scope.subAccountId, product_id, { courseId: course_id, communityId: community_id });
         return out(tx, a.scope.subAccountId, product_id);

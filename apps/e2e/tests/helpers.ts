@@ -58,6 +58,16 @@ export async function sentTo(service: "ses" | "razorpay" | "stripe" | "resend" |
   return (await res.json()) as { method: string; path: string; body: Record<string, unknown>; at: number; urgency?: string; bytes?: string; headers?: Record<string, string>; raw?: string }[];
 }
 
+/** An email sent through SES as text to search: one with files goes out as a whole MIME message, in base64. */
+export function mailText(mail: { body: Record<string, unknown> }) {
+  const raw = (mail.body as { Content?: { Raw?: { Data?: string } } }).Content?.Raw?.Data;
+  if (!raw) return JSON.stringify(mail.body);
+  const mime = Buffer.from(raw, "base64").toString("utf8");
+  // Its parts are base64 too.
+  const parts = [...mime.matchAll(/Content-Transfer-Encoding: base64\r?\n(?:[^\r\n]+\r?\n)*\r?\n([A-Za-z0-9+/=\r\n]+)/gi)].map((m) => Buffer.from(m[1]!, "base64").toString("utf8"));
+  return [JSON.stringify(mail.body.Destination ?? null), mime, ...parts].join("\n");
+}
+
 export async function mock<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${MOCK_URL}${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return (await res.json()) as T;

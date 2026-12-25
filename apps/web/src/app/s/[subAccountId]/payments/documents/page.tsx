@@ -25,6 +25,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const documents = startLoading(dates.then((issued) => asUser((tx) => listDocuments(tx, subAccountId, { kind, q, issued }))));
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
+  const canEditSettings = ctx.level === "platform_admin" || ctx.permissions.includes("settings.edit");
   // The contact picker is checked row by row by RLS, so it gets its own transaction next to the list.
   const [rows, issued, contacts, products, templates] = await Promise.all([
     documents(),
@@ -67,7 +68,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
             <ButtonLink href={`${base}/recurring`} variant="secondary">
               <Repeat /> Recurring
             </ButtonLink>
-            {canManage ? (
+            {canEditSettings ? (
               <ButtonLink href={`${base}/settings`} variant="secondary">
                 <Settings /> Settings
               </ButtonLink>

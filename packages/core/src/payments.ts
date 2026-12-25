@@ -160,12 +160,21 @@ export async function listPaymentAccounts(tx: UserTx, subAccountId: string) {
     .where(eq(paymentAccounts.subAccountId, subAccountId));
 }
 
+/**
+ * The gateways the account has connected, without their keys: for people who add products or invoices but can't open the
+ * gateways themselves (settings.edit).
+ */
+export async function connectedGateways(tx: UserTx, subAccountId: string): Promise<{ provider: ProviderKey; testMode: boolean; hasWebhookSecret: boolean }[]> {
+  const rows = await tx.execute<{ provider: ProviderKey; test_mode: boolean; has_webhook_secret: boolean }>(sql`select * from app.connected_gateways(${subAccountId}::uuid)`);
+  return rows.map((r) => ({ provider: r.provider, testMode: r.test_mode, hasWebhookSecret: r.has_webhook_secret }));
+}
+
 /** The order a product made for the person (e.g. a funnel's own product) picks its gateway in: the first one connected. */
 export const DEFAULT_GATEWAY_ORDER = ["razorpay", "payu", "cashfree", "instamojo", "stripe"] as const satisfies readonly ProviderKey[];
 
 /** The gateway for a new one-time product the app makes: the first connected in DEFAULT_GATEWAY_ORDER, else Razorpay. */
 export async function defaultOneTimeGateway(tx: UserTx, subAccountId: string): Promise<ProviderKey> {
-  const connected = new Set((await listPaymentAccounts(tx, subAccountId).catch(() => [])).map((a) => a.provider));
+  const connected = new Set((await connectedGateways(tx, subAccountId)).map((a) => a.provider));
   return DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p)) ?? "razorpay";
 }
 
@@ -178,6 +187,9 @@ export async function saveStripePublishableKey(tx: UserTx, subAccountId: string,
   if (/_test_/.test(key) !== !!row.testMode) throw new UserFacingError("The publishable key and the secret key must both be test keys, or both live keys.");
   await tx.update(paymentAccounts).set({ publicKey: key }).where(and(eq(paymentAccounts.subAccountId, subAccountId), eq(paymentAccounts.provider, "stripe")));
 }
+
+/** Also how the intake knows the client can't connect it themselves, so the key goes to the team (client-intake.ts). */
+export const GATEWAY_ADMINS_ONLY = "Only admins (people who can change the account's settings) can connect payment gateways.";
 
 /** Checks the keys with the provider, then stores them encrypted (replacing any earlier ones). */
 export async function connectPaymentAccount(
@@ -214,7 +226,7 @@ export async function connectPaymentAccount(
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, provider: data.provider, createdBy: scope.userId, ...values })
       .onConflictDoUpdate({ target: [paymentAccounts.subAccountId, paymentAccounts.provider], set: values });
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect payment accounts.");
+    if (isPermissionDenied(error)) throw new UserFacingError(GATEWAY_ADMINS_ONLY);
     throw error;
   }
   await alignFunnelProductGateways(tx, scope.subAccountId);
@@ -232,7 +244,7 @@ export async function disconnectPaymentAccount(tx: UserTx, subAccountId: string,
  * funnel settings stays). Returns the products moved.
  */
 export async function alignFunnelProductGateways(tx: UserTx, subAccountId: string): Promise<{ productId: string; from: ProviderKey; to: ProviderKey }[]> {
-  const connected = new Set((await listPaymentAccounts(tx, subAccountId).catch(() => [])).map((a) => a.provider as ProviderKey));
+  const connected = new Set((await connectedGateways(tx, subAccountId)).map((a) => a.provider));
   const to = DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p));
   if (!to) return [];
   const rows = await tx
@@ -463,7 +475,7 @@ export async function createProduct(tx: UserTx, scope: { agencyId: string; subAc
     return row!.id;
     });
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can add products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to add products (one that sells a client plan needs an admin).");
     throw error;
   }
 }
@@ -545,10 +557,10 @@ export async function updateProductDetails(tx: UserTx, subAccountId: string, pro
         .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
         .returning({ id: products.id }),
     );
-    if (!rows.length) throw new UserFacingError("Only admins can change products.");
+    if (!rows.length) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
 }
@@ -591,10 +603,10 @@ export async function setProductAccess(tx: UserTx, subAccountId: string, product
   }
   try {
     const rows = await tx.update(products).set(set).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))).returning({ id: products.id });
-    if (!rows.length) throw new UserFacingError("Only admins can change products.");
+    if (!rows.length) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
 }
@@ -632,10 +644,10 @@ export async function setProductStock(tx: UserTx, subAccountId: string, productI
       .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
       .returning({ id: products.id });
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
-  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+  if (!rows.length) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
 }
 
 /** Quantity at checkout (docs/PAYMENTS.md "Quantity"): the most a buyer can choose (null: always 1). One-time products; admins only. */
@@ -649,11 +661,11 @@ export async function setProductQuantity(tx: UserTx, subAccountId: string, produ
       .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
       .returning({ id: products.id });
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     if (hasPgCode(error, "23514")) throw new UserFacingError("Buyers choose a quantity on one-time products only.");
     throw error;
   }
-  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+  if (!rows.length) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
 }
 
 /** Revenue reports: what part of the sales path a product is (null: worked out from how it's used). Admins only. */
@@ -663,10 +675,10 @@ export async function setProductSalesRole(tx: UserTx, subAccountId: string, prod
   try {
     rows = await tx.update(products).set({ salesRole }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))).returning({ id: products.id });
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
-  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+  if (!rows.length) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
 }
 
 export async function setProductGst(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productGstInput>) {
@@ -677,7 +689,7 @@ export async function setProductGst(tx: UserTx, subAccountId: string, productId:
   try {
     await tx.update(products).set(d).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
 }
@@ -693,7 +705,7 @@ export async function setOrderBump(tx: UserTx, subAccountId: string, productId: 
         .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))),
     );
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
 }
@@ -733,7 +745,7 @@ export async function setProductOffers(tx: UserTx, subAccountId: string, product
         .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))),
     );
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
 }

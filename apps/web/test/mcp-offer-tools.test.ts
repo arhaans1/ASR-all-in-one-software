@@ -18,7 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    listPaymentAccounts: async () => [{ provider: "razorpay" }],
+    connectedGateways: async () => [{ provider: "razorpay" }],
     listProducts: async () => [{ id: product.id, name: product.name }],
     getProduct: async () => product,
     updateProduct: async () => void calls.push(["update"]),
@@ -59,7 +59,7 @@ function setup(level: string, modules = ["payments"]) {
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level, modules, features: {}, subAccount: { timezone: "Asia/Kolkata" }, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level, modules, features: {}, permissions: level === "user" ? [] : ["payments.manage", "settings.edit"], subAccount: { timezone: "Asia/Kolkata" }, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   productTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
@@ -93,8 +93,8 @@ describe("MCP funnel offers and coupons", () => {
     await expect(setup("admin")("update_product")({ product_id: MAIN, order_bump: { product_id: BUMP } })).rejects.toThrow("The order bump must use the same currency and payment provider.");
   });
 
-  it("only admins set offers", async () => {
-    await expect(setup("user")("update_product")({ product_id: MAIN, order_bump: null })).rejects.toThrow("Only admins can add or change products.");
+  it("only people who manage payments set offers", async () => {
+    await expect(setup("user")("update_product")({ product_id: MAIN, order_bump: null })).rejects.toThrow("You need permission to manage payments to add or change products.");
   });
 
   it("creates a coupon once (idempotent by code), with the last day ending in the account's time zone, and archives it", async () => {

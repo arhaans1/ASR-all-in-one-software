@@ -189,7 +189,7 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
 
       {textKinds ? (
         <Card>
-          <CardHeader title={doc.kind === "contract" ? "Agreement" : "Proposal"} description="Plain text; line breaks are kept." />
+          <CardHeader title={doc.kind === "contract" ? "Agreement" : "Proposal"} description="Write plainly, or format it: ## heading, **bold**, - list, > highlight, --- divider, and Markdown tables. Notes and terms take the same." />
           <CardBody>
             {ai ? (
               <DocumentText subAccountId={ai.subAccountId} documentId={ai.documentId} kind={doc.kind === "contract" ? "contract" : "proposal"} initial={doc.body ?? ""} />

@@ -42,9 +42,16 @@ import { asUser, requireModule } from "@/lib/session";
 
 const path = (subAccountId: string) => `/s/${subAccountId}/payments`;
 
+/** Gateways are the account's settings (settings.edit), also when someone can manage payments; the database checks it too. */
+async function gatewayAdmin(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "payments");
+  if (ctx.level !== "platform_admin" && !ctx.permissions.includes("settings.edit")) throw new UserFacingError("Only people who can change the account's settings can connect or disconnect payment gateways.");
+  return ctx;
+}
+
 export async function connectAccountAction(subAccountId: string, provider: ProviderKey, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    const ctx = await requireModule(subAccountId, "payments");
+    const ctx = await gatewayAdmin(subAccountId);
     const secret = formText(form, "secret");
     const webhookSecret = formText(form, "webhookSecret") || undefined;
     const mode = formText(form, "mode") as "test" | "live";
@@ -71,7 +78,7 @@ export async function connectAccountAction(subAccountId: string, provider: Provi
 
 export async function disconnectAccountAction(subAccountId: string, provider: ProviderKey, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
-    await requireModule(subAccountId, "payments");
+    await gatewayAdmin(subAccountId);
     await asUser((tx) => disconnectPaymentAccount(tx, subAccountId, provider));
     revalidatePath(path(subAccountId));
     revalidatePath(`${path(subAccountId)}/gateways`);

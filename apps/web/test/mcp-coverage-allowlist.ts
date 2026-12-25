@@ -128,6 +128,7 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...because("A person's own dismissal of the onboarding video over their app; the team sets the video with set_onboarding_video", [
     "markOnboardingVideoSeen",
   ]),
+  ...because("A helper that runs reads one after another, not an action", ["oneByOne"]),
   ...because("Signing up: creating your own first agency happens in the app", ["createAgency"]),
   ...because("Accepting an invitation: done by the invited person, signed in with that email, in the app", ["acceptSuperAdminInvite"]),
   ...because("Opening a client account in the app adds it to the switcher's Recent list; list_account_switcher reads it", ["recordRecentAccount"]),
@@ -162,6 +163,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     setProductSalesRole: "update_product",
     setProductStock: "update_product",
     updateProductDetails: "update_product",
+    setDocumentImage: "update_document_settings (signature_image_url, stamp_image_url)",
     updateMedia: "rename_library_file / move_library_files",
     updateSubAccountMember: "set_team_member_access",
   }),

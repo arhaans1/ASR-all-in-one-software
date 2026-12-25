@@ -32,7 +32,7 @@ import {
 import type { PageContent } from "./page-schema";
 import { createPage, publishPage, unpublishPage, withIds } from "./pages";
 import type { ProviderKey } from "./payment-provider-base";
-import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
+import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, connectedGateways, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -683,7 +683,7 @@ export async function funnelGateway(tx: UserTx, subAccountId: string, productId:
   if (!productId) return null;
   const [p] = await tx.select({ provider: products.provider }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
   if (!p) return null;
-  const connected = await listPaymentAccounts(tx, subAccountId).catch(() => []);
+  const connected = await connectedGateways(tx, subAccountId);
   return { provider: p.provider as ProviderKey, connected: connected.map((a) => a.provider as ProviderKey) };
 }
 
@@ -753,7 +753,7 @@ export async function funnelListHealth(
         .from(products)
         .where(and(eq(products.subAccountId, subAccountId), inArray(products.id, productIds)))
     : [];
-  const connected = opts.gateways && productRows.length ? new Set((await listPaymentAccounts(tx, subAccountId)).map((a) => a.provider)) : null;
+  const connected = opts.gateways && productRows.length ? new Set<string>((await connectedGateways(tx, subAccountId)).map((a) => a.provider)) : null;
 
   const out: Record<string, string[]> = {};
   for (const f of live) {

@@ -3,9 +3,9 @@ import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Card, CardBody, CardHeader, Checkbox, Field, PageHeader, SelectField, Textarea, Label } from "@/components/ui";
+import { Card, CardBody, CardHeader, Checkbox, Field, FileDropzone, PageHeader, SelectField, Textarea, Label } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { saveBillingSettingsAction } from "../actions";
+import { removeDocumentImageAction, saveBillingSettingsAction, uploadDocumentImageAction } from "../actions";
 
 export const metadata = { title: "Document settings" };
 
@@ -17,11 +17,33 @@ const SERIES = [
   { key: "nonGst", label: "Non-GST invoices" },
 ] as const;
 
-/** Bank details for payment by transfer, number series, and the default terms and agreement text (docs/DOCUMENTS.md). */
+/** The saved signature or stamp: how it looks, a new one, or none. */
+function SavedImage({ subAccountId, which, title, url }: { subAccountId: string; which: "signature" | "stamp"; title: string; url: string | null }) {
+  return (
+    <div className="space-y-3" data-saved-image={which}>
+      <p className="text-sm font-medium text-ink">{title}</p>
+      <div className="grid h-28 place-items-center rounded-lg border border-line bg-white p-3">
+        {/* eslint-disable-next-line @next/next/no-img-element -- the account's own image, at its stored address */}
+        {url ? <img src={url} alt={title} className="max-h-20 max-w-full object-contain" /> : <span className="text-sm text-neutral-500">None yet</span>}
+      </div>
+      <ActionForm action={uploadDocumentImageAction.bind(null, subAccountId, which)} className="space-y-2" resetOnSuccess>
+        <FileDropzone name="image" accept="image/png,image/jpeg,image/webp" maxBytes={1024 * 1024} required label="Choose an image or drag it here" inputLabel={`${title} image`} hint="PNG, JPG or WebP, up to 1 MB" />
+        <SubmitButton variant="secondary" size="sm">{url ? `Replace ${title.toLowerCase()}` : `Upload ${title.toLowerCase()}`}</SubmitButton>
+      </ActionForm>
+      {url ? (
+        <ActionForm action={removeDocumentImageAction.bind(null, subAccountId, which)}>
+          <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">Remove {title.toLowerCase()}</SubmitButton>
+        </ActionForm>
+      ) : null}
+    </div>
+  );
+}
+
+/** Bank details for payment by transfer, the saved signature and stamp for contracts, number series, and the default terms and agreement text (docs/DOCUMENTS.md). */
 export default async function DocumentSettingsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "payments");
-  if (ctx.level !== "platform_admin" && !ctx.permissions.includes("payments.manage")) notFound();
+  if (ctx.level !== "platform_admin" && !ctx.permissions.includes("settings.edit")) notFound();
   const s = await asUser((tx) => getBillingSettings(tx, subAccountId));
   const base = `/s/${subAccountId}/payments/documents`;
   const example = (key: (typeof SERIES)[number]["key"]) =>
@@ -141,8 +163,24 @@ export default async function DocumentSettingsPage({ params }: { params: Promise
             </div>
           </CardBody>
         </Card>
+        <Card>
+          <CardHeader title="Authorised signatory" description="Who signs contracts and proposals for your business. Shown under the saved signature, and filled in when you countersign." />
+          <CardBody>
+            <Field label="Name" name="defaultSignerName" hint="optional" maxLength={120} placeholder="Priya Sharma, Director" defaultValue={s.defaultSignerName ?? ""} className="max-w-md" />
+          </CardBody>
+        </Card>
         <SubmitButton>Save settings</SubmitButton>
       </ActionForm>
+      <Card className="mt-6 max-w-3xl" data-saved-signature="">
+        <CardHeader
+          title="Signature and stamp"
+          description="Put on every contract and proposal you send, for your business. Ones someone here countersigns get them when that person signs. Ones already sent keep what they were sent with. A PNG with a clear background looks best."
+        />
+        <CardBody className="grid gap-6 sm:grid-cols-2">
+          <SavedImage subAccountId={subAccountId} which="signature" title="Signature" url={s.signatureImageUrl} />
+          <SavedImage subAccountId={subAccountId} which="stamp" title="Company stamp" url={s.stampImageUrl} />
+        </CardBody>
+      </Card>
     </>
   );
 }

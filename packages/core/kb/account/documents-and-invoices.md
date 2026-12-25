@@ -7,7 +7,7 @@ position: 170
 
 **Proposals & invoices** is where you bill clients the way many Indian agencies and service businesses do: a proposal, then an estimate and a contract to sign, then a GST or non-GST invoice once the client pays (often by bank transfer, or online with Razorpay). Each document converts into the next one with the same client and lines, so you never type things twice.
 
-Open it from **Payments**, then **Proposals & invoices** at the top of the page. You can also start one from a contact: the contact's page has a **Proposals & invoices** card with their documents and a **New** button.
+Open it from **Payments**, then **Proposals & invoices** at the top of the page. You can also start one from a contact: the contact's page has a **Proposals & invoices** card with their documents and a **New** button. Open a deal in **Opportunities** for the same: its **Proposals & invoices** section lists the deal's documents (and its contact's that aren't for any deal), and **New proposal** starts one with the client, the deal's name and its value filled in.
 
 The list has tabs for **All**, Proposals, Estimates, Contracts and Invoices, and a search box ("Search number, title or client"). At the top you'll find **Templates**, **Recurring**, **Settings** and **New document**.
 
@@ -15,7 +15,8 @@ The list has tabs for **All**, Proposals, Estimates, Contracts and Invoices, and
 
 - The account's plan must include the **Payments** module.
 - **Open payments** (payments.view) lets someone see documents, templates and recurring invoices.
-- **Products and payment settings** (payments.manage) is needed to create, edit, send, convert and void documents, record payments, manage signers, templates, recurring invoices and **Settings**.
+- **Products, proposals and invoices** (payments.manage) is needed to create, edit, send, convert and void documents, record payments, and manage signers, templates and recurring invoices. It suits a sales closer.
+- **Settings** (bank details, UPI ID, numbering, saved signature and stamp) also needs **Change settings, custom fields and values** (settings.edit), so only admins can change them.
 - Sending by email or WhatsApp also needs access to Conversations. Without it, use **Mark sent and get the link** and share the link yourself.
 
 ## The flow at a glance
@@ -24,7 +25,7 @@ The list has tabs for **All**, Proposals, Estimates, Contracts and Invoices, and
 2. **The client opens it** on their own link (no sign-in). Opening marks it **Viewed**. They **accept** or **decline** with a reason, and can be asked to draw a signature.
 3. **Next step**: **Make estimate**, **Make contract** or **Make invoice** copies the client, lines, GST setting, notes and terms into a new draft and links the two (shown under **Related**). You can skip steps, for example go straight from a proposal to an invoice.
 4. **Payment**: the client pays by bank transfer or UPI (with **Show our bank details** on) and you **Record a payment**, or they pay online with Razorpay.
-5. **Invoice**: numbered from your invoice series, shown as a "Tax invoice" (GST) or "Invoice" (non-GST). Once paid, the client's copy shows it's paid.
+5. **Invoice**: numbered from your invoice series, shown as a "Tax Invoice" (GST) or "Invoice" (non-GST). Once paid, the client's copy shows it's paid.
 
 Statuses: Draft, Sent, Viewed, then Accepted, Signed or Declined. Invoices go Sent, Part paid, Paid, and can show **Overdue**. Any sent document can be **Voided**: it keeps its number and the client sees it was cancelled. Only drafts can be deleted. A declined document can be changed and sent again.
 
@@ -59,6 +60,23 @@ Each line can be marked **Optional (the client can untick it)**, with **Ticked t
 
 Under a proposal's or contract's text, describe it in a line (for example "3-month Meta ads plan to get more patient enquiries") and click **Write with AI**, or **Improve with AI** when text is already there. It uses the account's own AI key and counts as one AI request from your plan. It reads the title, client, saved lines and your brand kit, and never invents prices, dates or results: missing facts come back as `[add ...]` for you to fill in. Nothing is saved until you click **Save**. An AI contract is a starting draft, not legal advice.
 
+### Format the text
+
+Proposal and agreement text, notes and terms can be plain text or formatted with simple signs:
+
+- `## Heading` and `### Smaller heading`
+- `**bold**` and `*italic*`
+- `- item` for bullets, `1. item` for numbered lists
+- `> text` for a highlighted box
+- `---` on its own line for a divider
+- Tables, with a row per line: `| Phase | Weeks |`, then `| --- | --- |`, then your rows
+
+Clients see the finished look, on the page and in the PDF. Text you wrote before reads as it did. The PDF leaves out emoji; for text in Hindi or another Indian script, use **Print** on the page instead of the PDF.
+
+### How it looks
+
+Documents use your logo and the first colour of your **Brand Kit** (a dark slate when there is none). Set the colour there and every document follows.
+
 ### Fields for the client
 
 A proposal, estimate or contract can ask the client for details when they accept or sign. Under **Fields for the client**, **Add a field** (up to 20). Each has a label, a type (short answer, long answer, date, number, initials, or a box to tick such as "I agree to the refund policy") and **Required**. The client fills them in under **Your details**, and the answers show on the document under **Filled in by the client**. Once the client has answered, the fields can't change.
@@ -70,7 +88,9 @@ A proposal, estimate or contract can ask the client for details when they accept
 3. Optionally write your own **Message** (use `{{link}}` to place the link; leave it empty for the standard message, up to 2,000 characters).
 4. Click **Send**. The message goes through the contact's conversation like any other.
 
-Or click **Mark sent and get the link** to share the link yourself. The **Client's link** card always shows the link with a copy button. The link doesn't expire, so the client can always open their copy, but proposals and estimates can't be accepted after their valid-until date. The client's page can be printed or saved as PDF.
+Or click **Mark sent and get the link** to share the link yourself. The **Client's link** card always shows the link with a copy button. The link doesn't expire, so the client can always open their copy, but proposals and estimates can't be accepted after their valid-until date. Both your page and the client's have **Download PDF**.
+
+An invoice sent by email has the PDF attached as well as the link. So do paid-invoice emails and recurring invoices. Other documents, and WhatsApp messages, carry the link.
 
 A GST document with lines needs your GSTIN on the business profile before it can be sent.
 
@@ -78,7 +98,9 @@ A GST document with lines needs your GSTIN on the business profile before it can
 
 - Tick **Ask the client to sign when they accept** to make the client draw a signature. Contracts always need one.
 - **Signers** card: **Add signer** picks another contact (up to 5, not the client). Each signer gets their own link with **Copy** and **Send** once the document is out.
-- **We sign it too (countersign)**: someone with payments.manage signs for the business in the app with **Countersign** (typed name and drawn signature). On proposals and estimates this needs the client's signature to be on.
+- **We sign it too (countersign)**: someone with payments.manage signs for the business in the app with **Countersign** (your name, and the saved signature and stamp or a drawn signature). On proposals and estimates this needs the client's signature to be on.
+
+- **Saved signature and stamp**: with these in Settings, every contract and proposal you send carries them, next to a box for the client's signature or acceptance, for your business, without anyone signing by hand. If **We sign it too** is on, they show once someone countersigns with them.
 
 Everyone signs in any order. The document stays Sent or Viewed until the last signature, then turns Signed (contracts) or Accepted, and the contact gets a note. If the client picks items or quantities, they answer first. Once anyone has signed, nothing can change. If any signer declines, the document is declined for everyone; you can then change it and send it again, which clears every signature.
 
@@ -133,12 +155,14 @@ Each invoice is made on its date (from 9 am in the account's time zone) from the
 **Proposals & invoices → Settings** (Document settings):
 
 - **Bank details**: **Account name**, **Account number**, **IFSC**, **Bank**, **Branch**, **UPI ID** and a **Note under the bank details**. Shown on documents with bank details turned on.
+- **Authorised signatory**: the name under your saved signature.
+- **Signature and stamp**: a **Signature** and a **Company stamp** image (PNG, JPG or WebP, up to 1 MB). They go on every contract and proposal sent from then on; ones already sent keep what they had.
 - **Numbering**: a **Prefix** and **Next number** for proposals (PRO-), estimates (EST-), contracts (AGR-), GST invoices (INV-) and non-GST invoices (BILL-), plus **Minimum digits**. To carry on from old invoices, set INV- and 33 and the next GST invoice is INV-33. GST invoice numbers can be at most 16 characters (letters, numbers, `-` and `/`).
 - **Default text**: **Terms** and the **Agreement (contracts)** text new documents start with.
 - **Payment reminders**: **Send payment reminders for unpaid invoices**, on the days you pick: 7, 3 or 1 days before, on the due date, and 1, 3, 7, 14 or 30 days after (default 3 days before, on the day, and 3 and 7 days after). Off until you turn them on.
 - **Reminders to sign**: **Send reminders to sign or accept**, **Every** 1 to 14 days (default 3), **Up to** 1 to 5 per person (default 3). Off until you turn them on.
 
-Your GSTIN, legal name and address come from the business profile in [Account settings](/help/account-settings).
+Your logo, GSTIN, legal name and address come from the business profile in [Account settings](/help/account-settings).
 
 ### How reminders work
 

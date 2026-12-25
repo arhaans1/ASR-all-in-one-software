@@ -482,7 +482,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
     },
     async ({ sub_account_id, page_id, product_id, product, bump, upsell, section_id, placement: where, heading, subheading, mode, popup_id, popup, buttons }) => {
       const a = await funnelsAccess(sub_account_id);
-      requireModuleAccess(a, "payments", { admin: "Only admins can add products." });
+      requireModuleAccess(a, "payments", { permission: { key: "payments.manage", message: "You need permission to manage payments to add products." } });
       const r = await ctx.as((tx) =>
         embedOrderForm(tx, a.scope, {
           pageId: page_id,

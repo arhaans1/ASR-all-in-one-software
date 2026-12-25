@@ -72,7 +72,7 @@ Click **Build with AI** (in the dialog "Plan a course with AI"), describe the co
 
 On the **Content** tab:
 
-1. Click **Add module**. Rename it with **Module name**, or **Delete module**. To give the module a header image in the portal, click the image button next to it (**Image for [module]**), then **Upload**, **Add from Library** or paste a link, and click **Save image** (**Remove image** takes it off).
+1. Click **Add module**. Rename it with **Module name**, or **Delete module**. To give the module a header image in the portal, click the image button next to it (**Image for [module]**), then **Upload**, **Add from Library** or paste a link, and click **Save image** (**Remove image** takes it off). Students can click the image to open the next lesson of that module.
 2. Choose **When [module] opens**: **Unlock after days** (days after the student enrols; 0 means straight away) or on a date (**opens on**). A date opens it at midnight in the account's time zone for everyone, which suits cohorts and launches. Students see "Opens on ..." with a lock until then.
 3. Click **Add lesson** inside the module and fill in:
    - **Title**

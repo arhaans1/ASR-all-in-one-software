@@ -1,4 +1,4 @@
-import { Marked, type Tokens } from "marked";
+import { Marked, type MarkedExtension, type Tokens } from "marked";
 import sanitizeHtml from "sanitize-html";
 import TurndownService from "turndown";
 import { docSnippet } from "./doc-text";
@@ -103,7 +103,7 @@ const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 // GitHub-flavoured Markdown; task lists become the editor's checklists.
 const md = new Marked({ gfm: true, breaks: false });
-md.use({
+const LISTS: MarkedExtension = {
   renderer: {
     list(this: { parser: { parse: (t: Tokens.Generic[]) => string; parseInline: (t: Tokens.Generic[]) => string } }, token: Tokens.List) {
       if (!token.items.some((i) => i.task)) return false;
@@ -130,7 +130,45 @@ md.use({
         .join("");
     },
   },
+};
+md.use(LISTS);
+
+/**
+ * Markdown for text people also type plainly (proposals, notes, terms: docs/DOCUMENTS.md "Formatting"): a line break is
+ * a line break, HTML is shown as typed, an indented line isn't code, a lone ~ isn't strikethrough, and a line of dashes
+ * under text is a divider, not a heading.
+ */
+const textMd = new Marked({ gfm: true, breaks: true });
+textMd.use(LISTS, {
+  tokenizer: {
+    code: () => undefined,
+    html: () => undefined,
+    lheading: () => undefined,
+    tag: (src: string) => {
+      const br = /^<br\s*\/?>/i.exec(src);
+      return br ? ({ type: "br", raw: br[0] } as unknown as Tokens.Tag) : undefined;
+    },
+    del: (src: string) => (src.startsWith("~~") ? false : undefined),
+  },
+  renderer: {
+    // Column alignment as the editor writes it, which is what's kept.
+    tablecell(this: { parser: { parseInline: (t: Tokens.Generic[]) => string } }, cell: Tokens.TableCell) {
+      const text = this.parser.parseInline(cell.tokens as Tokens.Generic[]);
+      const tag = cell.header ? "th" : "td";
+      return `<${tag}>${cell.align && cell.align !== "left" ? `<p style="text-align:${cell.align}">${text}</p>` : text}</${tag}>\n`;
+    },
+  },
 });
+
+/** Plain or Markdown text as safe HTML in the docs' tags. Pictures become links (a shown one would call other servers). */
+export function textMarkdownToHtml(text: string): string {
+  const source = (text ?? "")
+    .replace(/\r\n?/g, "\n")
+    // GitHub's callouts: "> [!NOTE]".
+    .replace(/^( {0,3}>\s*)\[!(note|tip|important|warning|caution)\][ \t]*$/gim, (_, start: string, kind: string) => `${start}**${kind[0]!.toUpperCase()}${kind.slice(1).toLowerCase()}**`);
+  const html = (textMd.parse(source, { async: false }) as string).replace(/>\n+</g, "><");
+  return sanitizeDocHtml(html.replace(/<img src="([^"]*)" alt="([^"]*)"[^>]*>/g, (_, src: string, alt: string) => `<a href="${src}">${alt || src}</a>`)).replace(/<a href=/g, '<a target="_blank" href=');
+}
 
 /** Markdown (GitHub style: tables, checklists, strikethrough) to the doc's HTML. */
 export function markdownToDocHtml(markdown: string): string {

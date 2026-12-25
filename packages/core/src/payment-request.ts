@@ -4,7 +4,7 @@ import { z } from "zod";
 import { GST_RATES } from "./document-math";
 import { createDocument, getDocument, publishDocument } from "./documents";
 import { UserFacingError } from "./errors";
-import { formatMoney, listPaymentAccounts } from "./payments";
+import { connectedGateways, formatMoney } from "./payments";
 
 /**
  * "Request payment" (docs/CONVERSATIONS.md "Request a payment"): GoHighLevel's Text2Pay. A one-line invoice for any
@@ -59,7 +59,7 @@ export async function createPaymentRequest(
 ): Promise<PaymentRequest> {
   const data = paymentRequestInput.parse(input);
   if (!z.uuid().safeParse(contactId).success) throw new UserFacingError("Contact not found.");
-  const online = (await listPaymentAccounts(tx, scope.subAccountId)).length > 0;
+  const online = (await connectedGateways(tx, scope.subAccountId)).length > 0;
   const id = await createDocument(tx, scope, {
     kind: "invoice",
     contactId,

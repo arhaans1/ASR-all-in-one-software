@@ -415,7 +415,9 @@ A module can have an optional image too (`course_modules.thumbnail_url`, 0947, t
 course editor each module row has an image button (**Image for [module]**) that opens a small dialog with **Image link**,
 **Upload** (Library "LMS banners" folder), **Add from Library**, **Save image** and **Remove image**; the row shows a small
 copy once set. In the portal the image is the module's header, between the module's title and its lessons
-(`app.student_course` returns each module's `thumbnail_url`, 0948). Duplicating a course copies it. MCP: a module's
+(`app.student_course` returns each module's `thumbnail_url`, 0948). Clicking it (or Enter / Space) opens the module's first
+open lesson that isn't completed, or its first open lesson once they all are (`firstLessonToOpen`); a module with no open
+lesson (not opened yet, or waiting on lessons in order or a points reward) shows it as a plain picture. Duplicating a course copies it. MCP: a module's
 `thumbnail_url` in `create_course` / `update_course` (`""` removes it); `get_course` returns it as `thumbnailUrl`.
 1280×720 (16:9) works best for both.
 

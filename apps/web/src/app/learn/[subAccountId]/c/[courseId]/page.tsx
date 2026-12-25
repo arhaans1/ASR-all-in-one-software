@@ -1,4 +1,4 @@
-import { formatCertificateCode, lessonFilesForPage, lessonVideoLink, portalWords, studentLessonFiles, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentApps, studentLevelUnlocks, studentLessonComments, studentMemberLevels, videoEmbed, videoEndTrackable } from "@asr/core";
+import { firstLessonToOpen, formatCertificateCode, lessonFilesForPage, lessonVideoLink, portalWords, studentLessonFiles, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentApps, studentLevelUnlocks, studentLessonComments, studentMemberLevels, videoEmbed, videoEndTrackable } from "@asr/core";
 import { isLibraryAttachment, shownAttachments, type LessonAttachment, type StudentLessonFile } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -15,6 +15,7 @@ import { LessonComments } from "./lesson-comments";
 import { AssignmentCard } from "./assignment-card";
 import { QuizCard } from "./quiz-card";
 import { LessonVideo, WatchToEnd } from "./lesson-video";
+import { ModuleBanner } from "./module-banner";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -105,7 +106,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const sp = await searchParams;
   const requested = sp.l;
   const groupOpen = !!info?.group_id && space.groups.some((g) => g.id === info.group_id && g.access);
-  const firstOpen = unlockedLessons.find((l) => !l.completed) ?? unlockedLessons[0];
+  const firstOpen = firstLessonToOpen(unlockedLessons);
   const lessonId = requested ?? firstOpen?.id;
   const lesson = lessonId ? await portalTx((tx) => studentLesson(tx, subAccountId, contactId, lessonId)) : null;
   // Only after the member's own read of the lesson: a Library video becomes a signed link to its private copy, one per
@@ -210,6 +211,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             <div className="max-h-[calc(100vh-16rem)] divide-y divide-black/5 overflow-y-auto">
               {course.modules.filter((m) => m.lessons.length > 0).map((m, mi) => {
                 const mDone = m.lessons.filter((l) => l.completed).length;
+                const start = firstLessonToOpen(m.lessons);
                 return (
                   <details key={m.id} open={course.modules.length <= 6 || !lessonModule || lessonModule.id === m.id} className="group/m">
                     <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden">
@@ -224,8 +226,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                       </span>
                     </summary>
                     {m.thumbnail_url?.startsWith("https://") ? (
-                      // The module's own image as its header (docs/COURSES.md "Module images").
-                      <span data-module-header aria-hidden="true" className="mx-4 mb-2 block aspect-[16/6] rounded-lg bg-black/[0.04] bg-cover bg-center ring-1 ring-black/5" style={{ backgroundImage: `url(${JSON.stringify(m.thumbnail_url)})` }} />
+                      // The module's own image as its header; it opens the module's next lesson (docs/COURSES.md "Module images").
+                      <ModuleBanner image={m.thumbnail_url} href={start ? `${base}/c/${courseId}?l=${start.id}` : null} label={start ? `Open ${m.title}: ${start.title}` : m.title} current={!!start && start.id === lesson?.id} />
                     ) : null}
                     <ul className="pb-2">
                       {m.lessons.map((l) => {
@@ -273,7 +275,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             </div>
           </div>
         </nav>
-        <section className="order-1 min-w-0 lg:order-2">
+        <section id="course-lesson" className="order-1 min-w-0 scroll-mt-28 lg:order-2">
           {/* Phones: the outline sits under the lesson, so the way back and the lesson count come first. */}
           <div className="mb-3 flex items-center justify-between gap-3 lg:hidden">
             <Link href={`${base}/learning`} className="-ml-1 inline-flex h-11 min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-[var(--muted)] hover:text-black">

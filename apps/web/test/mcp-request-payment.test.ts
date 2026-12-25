@@ -20,7 +20,7 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.sent = { id, input };
       return { link: "https://crm.example.test/doc/tok", queued: { id: "q1" } };
     },
-    deliverMessage: async (_tx: unknown, queued: unknown) => {
+    deliverDocumentMessage: async (_tx: unknown, _id: string, queued: unknown) => {
       calls.delivered = queued;
       return "sent";
     },

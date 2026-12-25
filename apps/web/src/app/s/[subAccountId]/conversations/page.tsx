@@ -1,4 +1,4 @@
-import { shareLinkUrl, canManage, canRequestPayment, listPaymentAccounts, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { shareLinkUrl, canManage, canRequestPayment, connectedGateways, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { Ban, Globe, Mail, MessageCircle, MessageSquareText, MessagesSquare, Search, Settings2, Share2, Star, TextQuote, type LucideIcon } from "lucide-react";
 import { Avatar } from "./avatar";
@@ -68,7 +68,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
       () => getEmailSignature(tx),
       () => canRequestPayment(tx, subAccountId),
       // Without a gateway the invoice can't be paid online (bank details only); "Request payment" says so.
-      async () => (await listPaymentAccounts(tx, subAccountId).catch(() => [])).length > 0,
+      async () => (await connectedGateways(tx, subAccountId)).length > 0,
     );
   const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], [], [], null, false, false] as unknown as Awaited<ReturnType<typeof loadThread>>));
   const ctx = await requireModule(subAccountId, "conversations");
