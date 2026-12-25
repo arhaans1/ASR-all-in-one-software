@@ -20,7 +20,7 @@ test("Notify team: any mix of recipients, one email per person, with the lead's 
   // The owner is an admin too, and typed again here: they still get one email.
   await page.getByLabel("Emails").fill(`sales-desk@e2e.test, ${ownerEmail.toUpperCase()}`);
   await page.getByLabel("Send by").selectOption("both");
-  await expect(page.getByText("WhatsApp to team members isn't available yet")).toBeVisible();
+  await expect(page.getByText("No WhatsApp number is linked by QR code yet.")).toBeVisible();
   await page.getByLabel("Send by").selectOption("email");
   await page.getByLabel("Subject").fill("Hot lead: {{contact.first_name}}");
   await page.getByRole("textbox", { name: "Message" }).fill("Call them today.");

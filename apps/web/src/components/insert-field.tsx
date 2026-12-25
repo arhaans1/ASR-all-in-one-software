@@ -59,6 +59,25 @@ export function automationMergeFields({ contactFields = [], customValues = [] }:
   ];
 }
 
+/** What only "Notify team" fills: the team member it goes to, and the lead in one go. */
+export const notifyTeamMergeFields: MergeFieldGroup[] = [
+  {
+    label: "Team member it goes to",
+    fields: [
+      { tag: "{{recipient.first_name | there}}", label: "Their first name" },
+      { tag: "{{recipient.name}}", label: "Their full name" },
+    ],
+  },
+  {
+    label: "The lead",
+    fields: [
+      { tag: "{{lead.details}}", label: "All their details" },
+      { tag: "{{lead.link}}", label: "Link to open the contact" },
+      { tag: "{{form.answers}}", label: "Their latest form answers" },
+    ],
+  },
+];
+
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
 /**

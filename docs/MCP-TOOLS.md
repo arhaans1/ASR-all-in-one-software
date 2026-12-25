@@ -1116,6 +1116,7 @@ Routine writes (`set_product_tier`, `set_member_tier`) apply at once. The older 
 
 | Tool | What it does |
 |---|---|
+| `set_team_member_phone` / `set_agency_member_phone` | Add, change or remove (empty) the phone number of someone on a client account's team (`user_id` from `list_account_people` / `list_team`; admins) or the agency's (`list_agency_team`; team managers). "Notify team" automations send WhatsApp to it. Only for people who don't also work outside that team; the three lists show `has_phone`, and `phone` when you may change it. |
 | `rename_agency_member` | Agency owners change a team member's name (their sign-in email is theirs to change). |
 | `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
 | `remove_agency_member` | Agency owners remove someone else from the agency team. |

@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomObjects, listCustomValues, listLeadForms, listMetaDatasets, listSocialAccounts, listSocialPostChoices, socialLeadsEnabled, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
+import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomObjects, listCustomValues, listLeadForms, listMetaDatasets, listSocialAccounts, listSocialPostChoices, socialLeadsEnabled, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne, teamPhones, teamPhone } from "@asr/core";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -60,7 +60,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
   );
   const ctx = await requireModule(subAccountId, "automations");
   if (!validId) notFound();
-  const [main, lists, people] = await Promise.all([workflow(), pickers(), asUser((tx) => listAccountPeople(tx, ctx.agency.id, subAccountId)).catch(() => [])]);
+  const [main, lists, [people, phones]] = await Promise.all([workflow(), pickers(), asUser(async (tx) => [await listAccountPeople(tx, ctx.agency.id, subAccountId), await teamPhones(tx, ctx.agency.id, subAccountId)] as const).catch(() => [[], new Map()] as [Awaited<ReturnType<typeof listAccountPeople>>, Awaited<ReturnType<typeof teamPhones>>])]);
   const [forms, calendars, products, courses, communities, webinars, pipelines, otherWorkflows, workflowEmails, emailTemplates, sitePages] = lists ?? [[], [], [], [], [], [], [], [], [], [], []];
   const data = main
     ? {
@@ -128,6 +128,23 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
           qrNumbers: data.channels
             .filter((c) => c.kind === "whatsapp_qr")
             .map((c) => ({ id: c.id, name: [data.people.find((p) => p.userId === c.ownerUserId)?.name ?? (c.ownerUserId ? "Team member" : "Shared line"), /\d/.test(c.address) ? c.address : null].filter(Boolean).join(" · ") })),
+          agencyId: ctx.agency.id,
+          teamPhones: Object.fromEntries(phones),
+          waLines: data.channels
+            .filter((c) => c.kind === "whatsapp_qr" || c.kind === "whatsapp")
+            .map((c) => {
+              const settings = (c.settings ?? {}) as Record<string, unknown>;
+              const own = /\d{6}/.test(c.address.replace(/\D/g, "")) ? c.address : null;
+              const who = c.kind === "whatsapp" ? null : (data.people.find((p) => p.userId === c.ownerUserId)?.name ?? (c.ownerUserId ? "Team member" : "Shared line"));
+              return {
+                id: c.id,
+                via: c.kind === "whatsapp" ? ("api" as const) : ("qr" as const),
+                name: [who, own].filter(Boolean).join(" · ") || "WhatsApp number",
+                phone: own ? teamPhone(`+${own.replace(/\D/g, "")}`) : null,
+                isDefault: c.isDefault,
+                up: c.kind === "whatsapp" ? settings.registration !== "pending" : settings.status === "connected",
+              };
+            }),
           pipelines: data.pipelines.map((p) => ({ id: p.id, name: p.name, stages: p.stages.map((s) => ({ id: s.id, name: s.name })) })),
           datasets: data.datasets.map((d) => ({ id: d.id, name: d.name, test: Boolean(d.testEventCode), enabled: d.enabled, hasToken: d.hasToken })),
           funnel: data.funnel,

@@ -16,6 +16,7 @@ import {
   saveTeam,
   sendPlatformEmail,
   setAgencyMemberName,
+  setTeamMemberPhone,
   setAgencyMemberAgencyRole,
   updateSubAccountMember,
   UserFacingError,
@@ -94,6 +95,25 @@ export async function setAgencyMemberNameAction(agencyId: string, userId: string
     await asUser((tx) => setAgencyMemberName(tx, agencyId, userId, formText(form, "name")));
     revalidatePath(`/agency/${agencyId}/team`);
     return { message: "Name saved." };
+  });
+}
+
+/**
+ * Adds or changes a team member's phone number ("Notify team" sends WhatsApp there): on a client account's team, or the
+ * agency's own with no `subAccountId`. The database checks who may (app.can_edit_member_phone).
+ */
+export async function setTeamPhoneAction(agencyId: string, subAccountId: string | null, userId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    if (subAccountId) {
+      const ctx = await requireSubAccountManager(subAccountId);
+      if (ctx.agency.id !== agencyId) throw new UserFacingError("That person isn't on this team.");
+    } else await assertAgencySection(agencyId, "team");
+    const saved = await asUser((tx) => setTeamMemberPhone(tx, { agencyId, subAccountId }, userId, formText(form, "phone")));
+    if (subAccountId) {
+      revalidatePath(`/s/${subAccountId}/team`);
+      revalidatePath("/s/[subAccountId]/automations/[workflowId]", "page");
+    } else revalidatePath(`/agency/${agencyId}/team`);
+    return { message: saved ? "Phone number saved." : "Phone number removed." };
   });
 }
 

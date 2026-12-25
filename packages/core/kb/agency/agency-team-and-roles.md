@@ -82,6 +82,13 @@ On **Team**, click **Rename** next to the person's name, type the new name and c
 name everywhere in the app. Their sign-in email isn't changed here: only they can change it, on **My profile** (see
 "Change your sign-in email" below).
 
+## Phone numbers
+
+Under each person on **Team** you see their phone number, or **No phone number**. Automations' **Notify team** step sends
+WhatsApp to it. Click **Add number** or **Change**, type it with its country code and click **Save number**. It's the same
+phone as on their own **My profile**. Only an owner can change an owner's, and people who also work at another agency set
+their own.
+
 ## Change someone's agency role
 
 On **Team**, click **Change** next to the person's role, pick **Owner**, **Admin** or another agency role and click
@@ -275,6 +282,7 @@ staff are listed as well. See [Account team](/help/account-team).
 - `list_agency_roles`, `create_agency_role`, `update_agency_role`, `delete_agency_role`: the agency's roles.
 - `set_agency_role_default`: copy a client-account role into every client account.
 - `list_agency_staff_access`, `set_staff_access`: which client accounts each team member works in.
+- `set_agency_member_phone`: add, change or remove someone's phone number.
 - `rename_agency_member`, `set_agency_member_role`, `remove_agency_member`: rename someone, make them an owner or
   admin (or give them another agency role with `role_id`), or remove them. Agency owners only; the agency always keeps
   an owner.

@@ -157,3 +157,15 @@ export function phoneCountry(raw: string | null | undefined): CountryCode | null
   const p = parsePhoneNumberFromString(`+${digits}`);
   return p?.isValid() && p.country ? p.country : null;
 }
+
+/** A saved or typed number in full (+919876543210), read with `country` when it has no country code; null when it can't be one. */
+export function teamPhone(raw: string | null | undefined, country: CountryCode = DEFAULT_COUNTRY): string | null {
+  const v = (raw ?? "").trim();
+  if (!v || !/^\+?[\d\s().-]+$/.test(v)) return null;
+  const first = normalizePhone(v, country);
+  if (first.ok) return first.e164;
+  const digits = v.replace(/\D/g, "");
+  if (!v.startsWith("+") && digits.length < 11) return null;
+  const full = normalizePhone(`+${digits}`, country);
+  return full.ok ? full.e164 : null;
+}

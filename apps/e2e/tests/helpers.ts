@@ -53,7 +53,7 @@ export async function tick() {
 }
 
 /** What the app sent to a mocked outside service. */
-export async function sentTo(service: "ses" | "razorpay" | "stripe" | "resend" | "graph" | "google" | "cashfree" | "instamojo" | "payu" | "fcm" | "openai" | "anthropic" | "xai" | "hooks" | "neverbounce" | "twilio") {
+export async function sentTo(service: "ses" | "razorpay" | "stripe" | "resend" | "graph" | "google" | "cashfree" | "instamojo" | "payu" | "fcm" | "openai" | "anthropic" | "xai" | "hooks" | "neverbounce" | "twilio" | "wa-worker") {
   const res = await fetch(`${MOCK_URL}/__mock/requests?service=${service}`);
   return (await res.json()) as { method: string; path: string; body: Record<string, unknown>; at: number; urgency?: string; bytes?: string; headers?: Record<string, string>; raw?: string }[];
 }

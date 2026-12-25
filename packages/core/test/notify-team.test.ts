@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createCalendar, createContact, createForm, createSubAccount, createWorkflow, runDueWorkflows, saveWorkflow, setWorkflowStatus, workflowInput, workflowProgress, type WorkflowStep } from "../src";
+import { createAgency, createCalendar, createContact, createForm, createSubAccount, createWorkflow, NOTIFY_WHATSAPP_DEFAULTS, runDueWorkflows, saveWorkflow, setWorkflowStatus, workflowInput, workflowProgress, type WorkflowStep } from "../src";
 
 /** "Notify team" (docs/AUTOMATIONS-MCP.md, notify_team): any mix of recipients, one message each, the lead's details. */
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -21,7 +21,7 @@ const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.adm
 const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
 const scope = () => ({ agencyId, subAccountId, userId: owner });
 const notify = (over: Partial<Extract<WorkflowStep, { type: "notify_team" }>>): WorkflowStep => ({
-  id: "n", type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", includeLead: false, subject: "Hot lead: {{contact.first_name}}", body: "{{contact.name}} is in.", ...over,
+  id: "n", type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", ...NOTIFY_WHATSAPP_DEFAULTS, includeLead: false, subject: "Hot lead: {{contact.first_name}}", body: "{{contact.name}} is in.", ...over,
 });
 async function start(name: string, tag: string, steps: WorkflowStep[]) {
   const wf = await as(owner, (tx) => createWorkflow(tx, scope(), name));
@@ -82,7 +82,7 @@ describe("Notify team", () => {
     expect(await log(wf)).toContain("Notify team: Hot lead: {{contact.first_name}}: emailed 4; skipped Neha (no email)");
   });
 
-  it("older steps (admins only) still work; WhatsApp to team members isn't available yet and says so", async () => {
+  it("older steps (admins only) still work; WhatsApp with nothing connected sends nothing and says why", async () => {
     const wf = await start("Old style", "old", [
       { id: "a", type: "notify_team", to: "admins", emails: "", subject: "Old", body: "x" } as unknown as WorkflowStep,
       notify({ id: "w", recipients: ["host"], channel: "whatsapp", subject: "WA" }),
@@ -91,7 +91,7 @@ describe("Notify team", () => {
     const sent: { to: string; subject: string }[] = [];
     await runDueWorkflows(run, { notify: async (m) => (sent.push(m), "id") });
     expect(sent.map((m) => [m.to, m.subject])).toEqual([["owner@example.com", "Old"]]);
-    expect(await log(wf)).toEqual(expect.arrayContaining(["Notify team: Old: emailed 1", "Notify team: WA: nobody to notify; WhatsApp to team members isn't available yet"]));
+    expect(await log(wf)).toEqual(expect.arrayContaining(["Notify team: Old: emailed 1", "Notify team: WA: nobody to notify"]));
   });
 
   it("shows the appointment in the host's own time zone (My profile), and reads their saved phone", async () => {
@@ -127,5 +127,13 @@ describe("Notify team", () => {
     expect(issues({ recipients: ["emails"], emails: "nope" })).toContain("Add the email addresses to notify");
     expect(issues({ recipients: ["admins", "host"], channel: "both", includeLead: true })).toEqual([]);
     expect(issues({ to: "admins" })).toEqual([]);
+    // WhatsApp: typed numbers, the backup and the template.
+    expect(issues({ recipients: ["phones"], phones: "+919876543210" })).toContain("Typed WhatsApp numbers need “Send by” WhatsApp, or Email and WhatsApp");
+    expect(issues({ recipients: ["phones"], channel: "whatsapp", phones: "" })).toContain("Add the WhatsApp numbers to notify");
+    expect(issues({ recipients: ["phones"], channel: "whatsapp", phones: "+919876543210, call me" })[0]).toContain("call me");
+    expect(issues({ recipients: ["phones"], channel: "whatsapp", phones: "+91 98765 43210, 98111 12222" })).toEqual([]);
+    expect(issues({ recipients: ["emails"], channel: "whatsapp", emails: "a@b.co" })).toContain("WhatsApp needs team members or WhatsApp numbers, not typed email addresses");
+    expect(issues({ channel: "whatsapp", whatsappVia: "qr", whatsappBackup: "qr" })).toContain("The WhatsApp backup must be the other kind of WhatsApp, or none");
+    expect(issues({ channel: "whatsapp", whatsappVia: "api", template: "New Booking" })).toContain("Template names are lowercase with underscores, as approved in Meta");
   });
 });

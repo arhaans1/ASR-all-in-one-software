@@ -1,4 +1,4 @@
-import type { ExitGoal, WorkflowStep, WorkflowTrigger } from "./workflow-schema";
+import { NOTIFY_WHATSAPP_DEFAULTS, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
 
 /**
  * Ready-made automations (GHL's "workflow recipes", docs/AUTOMATIONS-MCP.md "Recipes"): picked in the New workflow
@@ -17,7 +17,7 @@ export type WorkflowRecipe = {
 const email = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "send_email", subject, body });
 const wait = (id: string, amount: number, unit: "minutes" | "hours" | "days"): WorkflowStep => ({ id, type: "wait", amount, unit });
 const task = (id: string, title: string, body = ""): WorkflowStep => ({ id, type: "create_task", title, body, dueAmount: 1, dueUnit: "days", assignTo: "owner", userId: "" });
-const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", includeLead: false, subject, body });
+const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", ...NOTIFY_WHATSAPP_DEFAULTS, includeLead: false, subject, body });
 const review = (id: string): WorkflowStep => ({ id, type: "request_review", channel: "email" });
 
 export const WORKFLOW_RECIPES: WorkflowRecipe[] = [

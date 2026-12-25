@@ -1,6 +1,6 @@
 import { PLACEHOLDER, type FunnelSettings } from "../funnel-settings";
 import { appOrigin } from "../trigger-links";
-import type { ExitGoal, WorkflowStep } from "../workflow-schema";
+import { NOTIFY_WHATSAPP_DEFAULTS, type ExitGoal, type WorkflowStep } from "../workflow-schema";
 import type { TemplateContext, TemplateWorkflow } from "./types";
 
 /** Building blocks shared by the funnel templates. */
@@ -66,7 +66,7 @@ export function stageWorkflow(key: string, name: string, on: "order_paid" | "app
   };
 }
 
-export const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", includeLead: false, subject, body });
+export const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", ...NOTIFY_WHATSAPP_DEFAULTS, includeLead: false, subject, body });
 
 /**
  * Attendance is tracked on the linked webinar: in our room, and with Zoom or Meet through the tracked
