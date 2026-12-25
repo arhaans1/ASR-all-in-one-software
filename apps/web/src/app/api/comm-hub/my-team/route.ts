@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Team Chat's My team list, for its live refresh (docs/COMM-HUB.md "My team"): the person's channels and teammates, and
  * the unread counts on the two tabs. Only the client account's own people get it; for the agency's team, a support or
- * owner visit, "log in as" and other accounts the database returns nothing and this is a 404.
+ * owner visit, "log in as", internal workspaces and other accounts the database returns nothing and this is a 404.
  */
 export async function GET(request: Request) {
   const account = new URL(request.url).searchParams.get("account") ?? "";

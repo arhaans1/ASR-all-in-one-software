@@ -26,7 +26,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * The account's own people have two tabs on top: Agency (everything above, at the addresses it always had, so it's what
  * opens by default) and My team (`?tab=team`, their own private chats; docs/COMM-HUB.md "My team"). The agency's team
- * sees no tabs, and `?tab=team` is a 404 for them: the database gives them nothing of My team.
+ * sees no tabs, and `?tab=team` is a 404 for them: the database gives them nothing of My team. The same goes for everyone
+ * on an internal workspace (`sub_accounts.kind = 'internal'`), the agency's own: just the one Team Chat.
  */
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string; tab?: string; channel?: string; with?: string }> }) {
   const { subAccountId } = await params;
@@ -34,7 +35,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}/team-chat`;
   if (sp.tab === "team") return <MyTeam subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} sp={sp} />;
-  // The two tabs, for the account's own people only.
+  // The two tabs, for a client account's own people only (not on an internal workspace).
   const own = ctx.agencyTeam ? null : await asUser(async (tx) => ((await getMyTeam(tx, subAccountId)) ? await commClientUnread(tx, subAccountId) : null));
   const areas = own ? <TeamChatTabs subAccountId={subAccountId} me={ctx.userId} tab="agency" unread={own} /> : null;
   if (sp.view === "calls") {

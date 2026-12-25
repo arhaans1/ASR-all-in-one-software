@@ -89,7 +89,7 @@ Open **Team Chat** and click **My team**. It's private to the people on your acc
 - **Threads and reactions:** point at a message (or tap it on a phone) and click **Reply in thread** or **Add a reaction**.
 - **Huddles:** click **Huddle** in a channel to start a live call its members can join, up to 6 at a time.
 
-Calls and huddles in My team are never recorded. The **Agency** tab is your chat with the agency, as before.
+Calls and huddles in My team are never recorded. The **Agency** tab is your chat with the agency, as before. An agency's own internal workspace doesn't have these two tabs: Team Chat is one chat there.
 
 ## Change someone's access
 

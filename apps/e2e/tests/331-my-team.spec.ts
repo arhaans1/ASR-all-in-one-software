@@ -259,3 +259,30 @@ test("My team calls: 1:1 voice and video, and a huddle, which the agency can't s
   for (const p of [mia, raj, boss]) await dock(p.page).getByRole("button", { name: "Leave" }).click();
   await expect(boss.page.locator("[data-huddle-start]")).toBeVisible({ timeout: 20_000 });
 });
+
+test("An internal workspace has one Team Chat without the two tabs; a client account keeps them", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const { subAccountId } = await newWorkspace(page, "Inhouse");
+  const base = `/s/${subAccountId}/team-chat`;
+  // On this account only, not on the agency's team.
+  const mia = (await person(page, browser, subAccountId, "Mia Front")).page;
+  const feed = async () => (await mia.request.get(`/api/comm-hub/my-team?account=${subAccountId}`)).status();
+
+  await mia.goto(base);
+  await expect(mia.locator("[data-team-chat-tab]")).toHaveText([/Agency/, /My team/]);
+  expect((await mia.goto(`${base}?tab=team`))!.status()).toBe(200);
+  await expect(rail(mia)).toBeVisible();
+  expect(await feed()).toBe(200);
+
+  await db`update sub_accounts set kind = 'internal' where id = ${subAccountId}`;
+  for (const path of [base, `${base}?view=messages`, `${base}?view=calls`]) {
+    expect((await mia.goto(path))!.status()).toBe(200);
+    await expect(mia.getByRole("heading", { name: "Team Chat" })).toBeVisible();
+    await expect(mia.locator("[data-team-chat-tab]")).toHaveCount(0);
+  }
+  await mia.goto(base);
+  await send(mia, "Morning all");
+  await shot(mia, "08-internal-workspace");
+  for (const path of [`${base}?tab=team`, `${base}/my-team`]) expect((await mia.goto(path))!.status()).toBe(404);
+  expect(await feed()).toBe(404);
+});

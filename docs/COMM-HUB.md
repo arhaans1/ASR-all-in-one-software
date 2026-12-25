@@ -114,6 +114,11 @@ rows in any `comm_*` table. `app.comm_can_read_conversation` decides it for mess
 huddles alike. Activity log rows of My team carry no agency or account, so no activity page lists them; My team messages
 never reach webhooks, the Client Hub's rail or search, the MCP tools, or call recording.
 
+**Internal workspaces** (`sub_accounts.kind = 'internal'`, the agency's own) have no My team for anyone, account-only
+members included (migration `1517_internal_no_my_team`, in `app.comm_account_member`): one Team Chat without the two
+tabs, and the same 404s and refusals as above. Switching a client account to internal hides its My team chats without
+deleting them; switching it back shows them again.
+
 One limit: who is on the account is decided on its Team page, which the agency can also manage. Someone the agency adds
 there with a separate login that isn't on the agency's team counts as the account's own person (as an admin they could
 manage channels). They're listed under Team and in My team's people like everyone else.
