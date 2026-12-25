@@ -126,6 +126,36 @@ describe("My team belongs to the account's own people", () => {
     expect(await all(sql`select id from comm_conversations where kind in ('account_group', 'account_dm')`)).toEqual([]);
   });
 
+  it("isn't there on an internal workspace: chats from before are hidden, not deleted", async () => {
+    const ch = await create(U.boss, "Sales", [U.mia]);
+    const topic = await main(ch);
+    await post(U.mia, topic, "From before");
+    const talk = await dm(U.boss, U.mia);
+    const room = await huddle(U.mia, ch);
+    await t.admin.execute(sql`delete from realtime.messages`);
+    await t.admin.execute(sql`update sub_accounts set kind = 'internal' where id = ${subA}`);
+    try {
+      for (const user of [U.boss, U.mia, U.raj]) {
+        expect(await rail(user)).toBeNull();
+        for (const table of ["comm_conversations", "comm_messages", "comm_topics", "comm_conversation_members", "comm_call_rooms"]) {
+          const col = table === "comm_conversations" ? "id" : "conversation_id";
+          expect(await as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table} where ${col} in ('${ch}', '${talk}')`))).length), table).toBe(0);
+        }
+        expect(await val(user, sql`select app.comm_room_can_read(${room}::uuid) as v`)).toBe(false);
+      }
+      for (const refused of [() => create(U.boss, "More", [U.mia]), () => setMembers(U.boss, ch, [U.raj]), () => dm(U.boss, U.mia), () => dm(U.mia, U.raj), () => ringUp(U.boss, U.mia), () => post(U.mia, topic, "hi"), () => huddle(U.boss, ch)])
+        expect(await code(refused())).toBe("42501");
+      // Nothing new was made, and nobody is pinged about the old ones.
+      expect(await all(sql`select id from comm_conversations where sub_account_id = ${subA} and kind in ('account_group', 'account_dm')`)).toHaveLength(2);
+      expect(await all(sql`select 1 from app.comm_participant_ids(${ch}::uuid)`)).toEqual([]);
+      expect(await all(sql`select 1 from realtime.messages`)).toEqual([]);
+    } finally {
+      await t.admin.execute(sql`update sub_accounts set kind = 'client' where id = ${subA}`);
+    }
+    expect((await rail(U.mia))!.channels).toMatchObject([{ conversation_id: ch, name: "Sales" }]);
+    expect(await readable(U.boss, ch)).toBe(1);
+  });
+
   it("gives nothing to anyone else, in any table or function", async () => {
     const ch = await create(U.boss, "Sales", [U.mia, U.raj]);
     const topic = await main(ch);

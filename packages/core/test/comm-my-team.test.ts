@@ -1,8 +1,9 @@
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
-  archiveMyTeamChannel, commClientUnread, createAgency, createMyTeamChannel, createSubAccount, getCommConversation, getCommThread, getMyTeam, listCommMessages, listCommMessagesSince,
+  archiveMyTeamChannel, commClientUnread, createAgency, createMyTeamChannel, createSubAccount, ensureCommClientConversation, getCommConversation, getCommThread, getMyTeam, listCommMessages, listCommMessagesSince,
   listMyTeamChannels, markCommRead, openMyTeamDm, postCommMessage, reactToCommMessage, renameMyTeamChannel, setMyTeamChannelMembers, startMyTeamCall, syncRoom, setRoomCamera, acceptInvite, UserFacingError,
 } from "../src/index";
 import { isMyTeamKind, isTeamDmKind, myTeamHref, withReaction } from "../src/comm-hub-client";
@@ -91,5 +92,24 @@ describe("My team through the server functions", () => {
     if (seen.on) expect(Object.fromEntries(seen.room.people.map((p) => [p.id, p.camera]))).toEqual({ [asha]: true, [ravi]: false });
     // The agency can't join by the call's id.
     expect(await as(owner, (tx) => syncRoom(tx, ring.room, { session: crypto.randomUUID(), muted: false, ack: [], messages: [] })).catch(() => ({ on: false }))).toMatchObject({ on: false });
+  });
+
+  it("an internal workspace has only the one Team Chat, also for its account-only people", async () => {
+    const agencyId = (await as(owner, (tx) => tx.execute<{ id: string }>(sql`select agency_id as id from sub_accounts where id = ${sub}`)))[0]!.id;
+    const internal = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "ASR HQ" }));
+    await t.admin.execute(sql`update sub_accounts set kind = 'internal' where id = ${internal}`);
+    for (const [userId, role] of [[boss, "admin"], [asha, "user"]] as const) await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: internal, userId, role, modules: ["contacts"] });
+    for (const user of [boss, asha, owner]) expect(await as(user, (tx) => getMyTeam(tx, internal))).toBeNull();
+    await expect(as(boss, (tx) => createMyTeamChannel(tx, internal, "sales", [boss, asha]))).rejects.toThrow(UserFacingError);
+    await expect(as(boss, (tx) => listMyTeamChannels(tx, internal))).rejects.toThrow(UserFacingError);
+    await expect(as(asha, (tx) => openMyTeamDm(tx, internal, boss))).rejects.toThrow(UserFacingError);
+    await expect(as(asha, (tx) => startMyTeamCall(tx, internal, boss, crypto.randomUUID()))).rejects.toThrow(UserFacingError);
+    // The shared chat works as ever.
+    const chat = (await as(asha, async (tx) => getCommConversation(tx, await ensureCommClientConversation(tx, internal))))!;
+    expect(chat).toMatchObject({ kind: "client", canPost: true });
+    await as(boss, (tx) => postCommMessage(tx, { topicId: chat.topics[0]!.id, body: "Morning" }));
+    expect(await as(asha, (tx) => commClientUnread(tx, internal))).toEqual({ agency: 1, team: 0 });
+    // The same people still have My team on the client account.
+    for (const user of [boss, asha]) expect(await as(user, (tx) => getMyTeam(tx, sub))).not.toBeNull();
   });
 });

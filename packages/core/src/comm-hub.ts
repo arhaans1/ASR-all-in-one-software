@@ -324,7 +324,7 @@ export function archiveCommTopic(tx: UserTx, topicId: string, archived = true): 
 // A client account's own channels and direct messages. The database gives them to the account's own people only: every
 // function below refuses the agency's team, support visits and "log in as" (42501), whatever page or tool calls it.
 
-/** The My team list, or null for anyone who isn't one of the account's own people. */
+/** The My team list, or null for anyone who isn't one of the account's own people, and for everyone on an internal workspace. */
 export function getMyTeam(tx: UserTx, subAccountId: string): Promise<CommMyTeam | null> {
   return call<CommMyTeam | null>(tx, sql`select app.comm_my_team(${subAccountId}::uuid) as v`);
 }
