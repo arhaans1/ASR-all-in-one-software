@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
 import {
   agencyMailboxCheckers,
+  agencyPhoneCheckers,
   forms,
   aiCredentials,
   pageAbTests,
@@ -3878,6 +3879,38 @@ describe("lead validation", () => {
     // Switched off: the server gets nothing.
     await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', null, null, false)`));
     expect(await withService(t.admin, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`))).toEqual([]);
+  });
+
+  it("an agency's phone checker: team managers save it through the function, nobody reads the account, only the server fetches it", async () => {
+    const save = (sid: string | null, token: string | null, on: boolean) => (tx: Parameters<Parameters<typeof withAnon>[1]>[0]) =>
+      tx.execute(sql`select app.save_phone_checker(${ids.agencyA}, 'twilio', ${sid}, 'aaaa', ${token}, 'bbbb', ${on}, true, false, false)`);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyPhoneCheckers).values({ agencyId: ids.agencyA, encryptedSid: "v1.x", sidHint: "x", encryptedToken: "v1.x", tokenHint: "x" })))).toBe("42501");
+    for (const who of [ids.clientAdmin, ids.ownerB]) expect(await pgError(as(who, save("v1.sid", "v1.token", true)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, save("v1.sid", "v1.token", true)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, save("v1.sid", null, true)))).toBe("22023"); // both are needed at first
+    expect(await pgError(as(ids.ownerA, save("plain", "v1.token", true)))).toBe("22023"); // never stored unsealed
+    await as(ids.ownerA, save("v1.sid", "v1.token", true));
+
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(agencyPhoneCheckers)))).toBe("42501");
+    const hints = { sid: agencyPhoneCheckers.sidHint, token: agencyPhoneCheckers.tokenHint, on: agencyPhoneCheckers.enabled };
+    expect(await as(ids.ownerA, (tx) => tx.select(hints).from(agencyPhoneCheckers))).toEqual([{ sid: "aaaa", token: "bbbb", on: true }]);
+    for (const who of [ids.ownerB, ids.clientAdmin]) expect(await as(who, (tx) => tx.select(hints).from(agencyPhoneCheckers))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencyPhoneCheckers).set({ enabled: false })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(agencyPhoneCheckers)))).toBe("42501");
+
+    const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Phone check" }).returning());
+    const forForm = sql`select * from app.form_phone_checker(${form!.id})`;
+    const forAgency = sql`select * from app.agency_phone_checker(${ids.agencyA})`;
+    const row = { encrypted_sid: "v1.sid", encrypted_token: "v1.token", block_non_fixed_voip: true, block_fixed_voip: false, block_landline: false };
+    for (const q of [forForm, forAgency]) {
+      expect(await withService(t.admin, (tx) => tx.execute(q))).toEqual([row]);
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Switched off, keeping what's saved: forms get nothing, "Test a number" still works.
+    await as(ids.ownerA, save(null, null, false));
+    expect(await withService(t.admin, (tx) => tx.execute(forForm))).toEqual([]);
+    expect(await withService(t.admin, (tx) => tx.execute(forAgency))).toEqual([row]);
   });
 });
 

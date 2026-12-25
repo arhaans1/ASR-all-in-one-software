@@ -1,4 +1,4 @@
-import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getMailboxChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getMailboxChecker, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
@@ -15,6 +15,7 @@ import {
   removeLogoAction,
   saveMailboxCheckerAction,
   saveMenuLinkAction,
+  savePhoneCheckerAction,
   setAppDomainAction,
   updateAgencySettingsAction,
   updateOnboardingSettingsAction,
@@ -23,6 +24,7 @@ import {
 } from "./actions";
 import { AlertEmailsCard } from "./alert-emails";
 import { MenuLinkFields } from "./menu-link-fields";
+import { PhoneTest } from "./phone-test";
 
 export const metadata = { title: "Agency settings" };
 
@@ -32,8 +34,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");
-  const [checker, menuLinks, accounts, alertEmails] = await asUser((tx) =>
-    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId)]),
+  const [checker, menuLinks, accounts, alertEmails, phoneChecker] = await asUser((tx) =>
+    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null]),
   );
   const clientAccounts = accounts.filter((a) => a.kind === "client").map((a) => ({ id: a.id, name: a.name }));
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
@@ -47,7 +49,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
-    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }] : []),
+    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }] : []),
   ];
 
   return (
@@ -305,6 +307,61 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                 <p className="text-xs text-muted">If the service is down or out of credits, submissions still go through with the free checks.</p>
                 <SubmitButton>Save</SubmitButton>
               </ActionForm>
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {canManageTeam ? (
+          <Card id="phone-checking">
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  Phone verification (Twilio Lookup v2) <Badge>Optional</Badge>
+                </span>
+              }
+              description="Forms with lead validation already refuse mistyped and junk numbers, for free. Twilio also says what kind of line a number is, so virtual and burner numbers can be turned away. Each lookup is billed to your own Twilio account."
+            />
+            <CardBody className="space-y-5">
+              <ActionForm action={savePhoneCheckerAction.bind(null, agencyId)} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field
+                    label="Twilio Account SID"
+                    name="accountSid"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={phoneChecker ? `Saved, ending ${phoneChecker.sidHint}` : "AC…"}
+                    hint={phoneChecker ? "Leave empty to keep the saved one" : undefined}
+                  />
+                  <Field
+                    label="Twilio Auth Token"
+                    name="authToken"
+                    type="password"
+                    autoComplete="off"
+                    placeholder={phoneChecker ? `Saved, ending ${phoneChecker.tokenHint}` : "Paste your Auth Token"}
+                    hint={phoneChecker ? "Leave empty to keep the saved one" : undefined}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-ink">
+                  <input type="checkbox" name="enabled" defaultChecked={phoneChecker?.enabled ?? false} /> Check phone numbers when forms are submitted
+                </label>
+                <fieldset className="space-y-2">
+                  <legend className="mb-2 text-sm font-medium text-ink">Which numbers to block</legend>
+                  <label className="flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" name="blockNonFixedVoip" defaultChecked={phoneChecker?.blockNonFixedVoip ?? true} /> Block virtual / burner VoIP numbers
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" name="blockFixedVoip" defaultChecked={phoneChecker?.blockFixedVoip ?? false} /> Block fixed VoIP numbers
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" name="blockLandline" defaultChecked={phoneChecker?.blockLandline ?? false} /> Block landlines
+                  </label>
+                </fieldset>
+                <p className="text-xs text-muted">
+                  Toll-free, premium-rate, pager and voicemail numbers are always blocked. If Twilio is down, out of credit or can&apos;t tell the line type, submissions still go through with the free checks.
+                </p>
+                <SubmitButton>Save</SubmitButton>
+              </ActionForm>
+              {phoneChecker ? <PhoneTest agencyId={agencyId} /> : null}
             </CardBody>
           </Card>
         ) : null}

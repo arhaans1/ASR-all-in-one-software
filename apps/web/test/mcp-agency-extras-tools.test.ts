@@ -69,6 +69,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     checkDomainOnVercel: async () => null,
     saveMailboxChecker: rec("mailbox"),
     getMailboxChecker: async () => ({ provider: "zerobounce", keyHint: "1234", enabled: true, updatedAt: new Date() }),
+    savePhoneChecker: rec("phone"),
+    getPhoneChecker: async () => ({ provider: "twilio", sidHint: "cdef", tokenHint: "3210", enabled: true, blockNonFixedVoip: true, blockFixedVoip: false, blockLandline: true, updatedAt: new Date() }),
+    testPhoneChecker: async (_as: unknown, _service: unknown, ...args: unknown[]) => (calls.push(["phoneTest", ...args]), { accepted: true }),
     listRoles: async () => roles,
     createRole: async (_tx: unknown, ...args: unknown[]) => (calls.push(["createRole", ...args]), "r-new"),
     renameRole: rec("rename"),
@@ -227,6 +230,17 @@ describe("MCP agency extra tools", () => {
     const out = await setup()("set_mailbox_checker")({ agency_id: AG, provider: "neverbounce", enabled: false });
     expect(calls).toEqual([["mailbox", AG, { provider: "neverbounce", enabled: false }]]);
     expect(out).toEqual({ checker: { provider: "zerobounce", keySaved: true, enabled: true } });
+  });
+
+  it("switches the phone checker keeping the rules left out, without ever taking or showing the Twilio account", async () => {
+    const t = setup();
+    const out = await t("set_phone_checker")({ agency_id: AG, enabled: true, block_fixed_voip: true });
+    expect(calls).toEqual([["phone", AG, { enabled: true, blockNonFixedVoip: true, blockFixedVoip: true, blockLandline: true }]]);
+    expect(out).toEqual({ checker: { provider: "twilio", accountSaved: true, enabled: true, blockNonFixedVoip: true, blockFixedVoip: false, blockLandline: true } });
+    expect(JSON.stringify(await t("get_phone_checker")({ agency_id: AG }))).not.toMatch(/cdef|3210/);
+    expect(await t("test_phone_checker")({ agency_id: AG, phone: "98111 22233" })).toEqual({ accepted: true });
+    expect(calls.at(-1)).toEqual(["phoneTest", AG, "98111 22233"]);
+    await expect(setup(null)("test_phone_checker")({ agency_id: AG, phone: "98111 22233" })).rejects.toThrow(/not a member/);
   });
 
   it("edits only custom agency roles, with the same rules as the Roles page", async () => {

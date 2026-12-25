@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { agencyMailboxCheckers, subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { agencyMailboxCheckers, agencyPhoneCheckers, subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   checkEmailTypo,
@@ -15,18 +15,23 @@ import {
   domainReceivesMail,
   FormValidationError,
   formMailboxChecker,
+  formPhoneChecker,
   getForm,
   getMailboxChecker,
+  getPhoneChecker,
   getPublicForm,
   isJunkNumber,
   listContacts,
   parseEmail,
   saveForm,
   saveMailboxChecker,
+  savePhoneChecker,
   setPhoneOtpHook,
   submitForm,
   suggestEmail,
   suggestEmailDomain,
+  testPhoneChecker,
+  twilioLineTypeChecker,
   typoDistance,
   type ResolveMx,
 } from "../src";
@@ -37,6 +42,76 @@ const mx: ResolveMx = async () => [{ exchange: "mx1.mail.example.net", priority:
 const noDomain: ResolveMx = async () => {
   throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
 };
+
+const SID = `AC${"0123456789abcdef".repeat(2)}`;
+const TOKEN = "fedcba9876543210fedcba9876543210";
+const DEFAULT_RULES = { blockNonFixedVoip: true, blockFixedVoip: false, blockLandline: false };
+/** A Twilio Lookup v2 answer. */
+const lookup = (type: string | null, more: Record<string, unknown> = {}) =>
+  new Response(JSON.stringify({ valid: true, line_type_intelligence: { type, carrier_name: "Airtel", error_code: null }, ...more }), { status: 200 });
+
+describe("Twilio Lookup line type check", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const check = async (answer: () => Response | Promise<Response>, rules = DEFAULT_RULES) => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => answer());
+    vi.stubGlobal("fetch", fetched);
+    return { verdict: await twilioLineTypeChecker(SID, TOKEN, rules)("+919811122233"), fetched };
+  };
+  const VOIP = { ok: false, error: "Please use a real mobile number, not a virtual or VoIP number." };
+  const INVALID = { ok: false, error: "Please enter a valid mobile phone number." };
+
+  it("accepts a valid mobile, asking Lookup v2 with Basic auth for the line type only", async () => {
+    const { verdict, fetched } = await check(() => lookup("mobile"));
+    expect(verdict).toEqual({ ok: true });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    const [url, init] = fetched.mock.calls[0]!;
+    expect(url).toBe("https://lookups.twilio.com/v2/PhoneNumbers/%2B919811122233?Fields=line_type_intelligence");
+    expect(init.headers).toEqual({ authorization: `Basic ${Buffer.from(`${SID}:${TOKEN}`).toString("base64")}` });
+  });
+
+  it("rejects numbers Twilio says aren't valid, whatever else it answers", async () => {
+    expect((await check(() => lookup(null, { valid: false, line_type_intelligence: null }))).verdict).toEqual(INVALID);
+    expect((await check(() => lookup(null, { valid: false, line_type_intelligence: { type: null, error_code: 60600 } }))).verdict).toEqual(INVALID);
+  });
+
+  it("blocks by the rules: nonFixedVoip by default, fixedVoip and landline only when switched on", async () => {
+    expect((await check(() => lookup("nonFixedVoip"))).verdict).toEqual(VOIP);
+    expect((await check(() => lookup("nonFixedVoip"), { ...DEFAULT_RULES, blockNonFixedVoip: false })).verdict).toEqual({ ok: true });
+    expect((await check(() => lookup("fixedVoip"))).verdict).toEqual({ ok: true });
+    expect((await check(() => lookup("fixedVoip"), { ...DEFAULT_RULES, blockFixedVoip: true })).verdict).toEqual(VOIP);
+    expect((await check(() => lookup("landline"))).verdict).toEqual({ ok: true });
+    expect((await check(() => lookup("landline"), { ...DEFAULT_RULES, blockLandline: true })).verdict).toEqual(INVALID);
+  });
+
+  it("always blocks lines no person uses, and accepts the types it has no rule for", async () => {
+    const off = { blockNonFixedVoip: false, blockFixedVoip: false, blockLandline: false };
+    for (const type of ["tollFree", "premium", "pager", "voicemail"]) expect((await check(() => lookup(type), off)).verdict, type).toEqual(INVALID);
+    for (const type of ["personal", "sharedCost", "uan", "unknown", null]) expect((await check(() => lookup(type))).verdict, String(type)).toEqual({ ok: true });
+  });
+
+  it("fails open, with a warning: HTTP errors, network errors, timeouts, broken answers and carrier errors (60601, Canada)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failures: (() => Response | Promise<Response>)[] = [
+      ...[401, 403, 404, 429, 500, 503].map((status) => () => new Response("{}", { status })),
+      () => Promise.reject(new TypeError("fetch failed")),
+      () => new Response("<html>", { status: 200 }),
+      () => lookup(null, { line_type_intelligence: { type: null, carrier_name: null, error_code: 60601 } }),
+    ];
+    for (const [i, f] of failures.entries()) {
+      expect((await check(f)).verdict, String(i)).toEqual({ ok: true });
+      expect(warn, String(i)).toHaveBeenCalledTimes(i + 1);
+    }
+    // A request that never answers is cut off by the timeout.
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))));
+    expect(await twilioLineTypeChecker(SID, TOKEN, DEFAULT_RULES, 20)("+919811122233")).toEqual({ ok: true });
+    expect(warn).toHaveBeenCalledTimes(failures.length + 1);
+    // The log never holds the account or the visitor's number.
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/9811122233|AC0123|fedcba/);
+  });
+});
 
 describe("lead validation: the checks that run in the browser", () => {
   it("parses email addresses", () => {
@@ -282,5 +357,77 @@ describe("lead validation on forms", () => {
     // Visitors and signed-in people can't call the service lookup.
     await denied(visitor((tx) => tx.execute(sql`select * from app.form_mailbox_checker(${formId}::uuid)`)));
     await denied(as(owner, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${formId}::uuid)`)));
+  });
+
+  it("the agency's Twilio phone checker: owners save it, nobody reads the account, the submit endpoint uses it only when on", async () => {
+    await expect(as(owner, (tx) => savePhoneChecker(tx, agencyId, { enabled: true }))).rejects.toThrow("Account SID and Auth Token first");
+    await expect(as(owner, (tx) => savePhoneChecker(tx, agencyId, { accountSid: SID, enabled: true }))).rejects.toThrow("Account SID and Auth Token first");
+    await expect(as(owner, (tx) => savePhoneChecker(tx, agencyId, { accountSid: "AC123", authToken: TOKEN, enabled: true }))).rejects.toThrow("full Account SID");
+    await expect(as(owner, (tx) => savePhoneChecker(tx, agencyId, { accountSid: SID, authToken: "short", enabled: true }))).rejects.toThrow("full Auth Token");
+    await expect(as(staff, (tx) => savePhoneChecker(tx, agencyId, { accountSid: SID, authToken: TOKEN, enabled: true }))).rejects.toThrow("permission");
+
+    await as(owner, (tx) => savePhoneChecker(tx, agencyId, { accountSid: SID, authToken: TOKEN, enabled: false }));
+    const shown = await as(owner, (tx) => getPhoneChecker(tx, agencyId));
+    expect(shown).toEqual({ provider: "twilio", sidHint: "cdef", tokenHint: "3210", enabled: false, ...DEFAULT_RULES, updatedAt: expect.any(Date) });
+    expect(await as(staff, (tx) => getPhoneChecker(tx, agencyId))).toBeNull();
+    await denied(as(owner, (tx) => tx.select({ k: agencyPhoneCheckers.encryptedSid }).from(agencyPhoneCheckers)));
+    await denied(as(owner, (tx) => tx.select({ k: agencyPhoneCheckers.encryptedToken }).from(agencyPhoneCheckers)));
+    const [stored] = await t.admin.select().from(agencyPhoneCheckers);
+    expect([stored!.encryptedSid, stored!.encryptedToken]).toEqual([expect.stringMatching(/^v1\./), expect.stringMatching(/^v1\./)]);
+
+    const service = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+    const test = (who: string, number: string) => testPhoneChecker((fn) => as(who, fn), service, agencyId, number);
+    // Off: the submit endpoint gets nothing.
+    expect(await service((tx) => formPhoneChecker(tx, formId))).toBeNull();
+
+    const calls: { url: string; auth: string }[] = [];
+    let answer = () => lookup("nonFixedVoip");
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, auth: Buffer.from(String((init.headers as Record<string, string>).authorization).slice(6), "base64").toString() });
+      return answer();
+    });
+    try {
+      // "Test a number" works before it's switched on, for people who can see the setting only.
+      expect(await test(owner, "98111 22233")).toEqual({ e164: "+919811122233", valid: true, lineType: "nonFixedVoip", carrier: "Airtel", errorCode: null, accepted: false, reason: expect.stringContaining("VoIP") });
+      expect(calls).toEqual([{ url: expect.stringContaining("%2B919811122233"), auth: `${SID}:${TOKEN}` }]);
+      await expect(test(staff, "98111 22233")).rejects.toThrow("Save your Twilio");
+      await expect(test(owner, "99999 99999")).rejects.toThrow("Twilio wasn't asked");
+      expect(calls).toHaveLength(1);
+      answer = () => new Response("{}", { status: 401 });
+      await expect(test(owner, "98111 22233")).rejects.toThrow("Twilio refused");
+      calls.length = 0;
+      answer = () => lookup("nonFixedVoip");
+
+      // Switched on without pasting the account again; a new token alone keeps the SID.
+      await as(owner, (tx) => savePhoneChecker(tx, agencyId, { authToken: `${TOKEN}9999`, enabled: true, blockLandline: true }));
+      expect(await as(owner, (tx) => getPhoneChecker(tx, agencyId))).toMatchObject({ sidHint: "cdef", tokenHint: "9999", enabled: true, blockNonFixedVoip: true, blockLandline: true });
+      const phone = await service((tx) => formPhoneChecker(tx, formId));
+      const submit = (values: Record<string, string>) => visitor((tx) => submitForm(tx, formId, { f1: "Asha", f2: "asha@gmail.com", ...values }, {}, { phone, resolveMx: mx })).catch((e) => e);
+      // Malformed and junk numbers, and submissions that fail another check, never cost a lookup.
+      expect((await submit({ f3: "12345" })).fieldErrors).toHaveProperty("f3");
+      expect((await submit({ f3: "99999 99999" })).fieldErrors).toEqual({ f3: expect.stringContaining("real number") });
+      expect((await submit({ f2: "asha@mailinator.com", f3: "98450 12347" })).fieldErrors).toEqual({ f2: expect.stringContaining("temporary") });
+      expect(calls).toEqual([]);
+      const err = await submit({ f3: "98450 12347" });
+      expect(err).toBeInstanceOf(FormValidationError);
+      expect(err.fieldErrors).toEqual({ f3: "Please use a real mobile number, not a virtual or VoIP number." });
+      expect(calls).toEqual([{ url: expect.stringContaining("%2B919845012347"), auth: `${SID}:${TOKEN}9999` }]);
+      answer = () => lookup("mobile");
+      expect(await submit({ f3: "98450 12347" })).toMatchObject({ disqualified: false });
+      expect(calls).toHaveLength(2);
+      // A form with lead validation off isn't checked.
+      const form = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
+      await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, validateLeads: false } }));
+      expect(await submit({ f3: "98450 12348" })).toMatchObject({ disqualified: false });
+      expect(calls).toHaveLength(2);
+      await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, validateLeads: true } }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // Visitors and signed-in people can't call the service lookups.
+    for (const q of [sql`select * from app.form_phone_checker(${formId}::uuid)`, sql`select * from app.agency_phone_checker(${agencyId}::uuid)`]) {
+      await denied(visitor((tx) => tx.execute(q)));
+      await denied(as(owner, (tx) => tx.execute(q)));
+    }
   });
 });
