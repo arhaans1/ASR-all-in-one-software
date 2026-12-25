@@ -2,7 +2,7 @@ import { withUser, type UserTx } from "@asr/db";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createContact, createSubAccount, getConversation, listConversations, markConversationRead, markConversationUnread, openConversation, setConversationStarred } from "../src";
+import { createAgency, createContact, createSubAccount, countUnreadConversations, getConversation, listConversations, markConversationRead, markConversationUnread, openConversation, setConversationStarred } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -41,8 +41,12 @@ describe("conversations: star and mark as unread", () => {
     await as(owner, (tx) => markConversationUnread(tx, subAccountId, a));
     await as(owner, (tx) => markConversationUnread(tx, subAccountId, a)); // still 1, not 2
     expect((await as(owner, (tx) => listConversations(tx, subAccountId, { status: "unread" }))).map((r) => [r.id, r.unreadCount])).toEqual([[a, 1]]);
+    // The phone's Inbox tab: how many conversations, and nothing for another agency.
+    expect(await as(owner, (tx) => countUnreadConversations(tx, subAccountId))).toBe(1);
+    expect(await as(outsider, (tx) => countUnreadConversations(tx, subAccountId))).toBe(0);
     await as(owner, (tx) => markConversationRead(tx, subAccountId, a));
     expect(await as(owner, (tx) => listConversations(tx, subAccountId, { status: "unread" }))).toEqual([]);
+    expect(await as(owner, (tx) => countUnreadConversations(tx, subAccountId))).toBe(0);
 
     await as(owner, (tx) => setConversationStarred(tx, subAccountId, a, false));
     expect(await as(owner, (tx) => listConversations(tx, subAccountId, { status: "starred" }))).toEqual([]);

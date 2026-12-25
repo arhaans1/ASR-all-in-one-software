@@ -108,6 +108,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   return (
     <AppShell
       sections={sections}
+      tabs={visit === "none" ? null : "agency"}
       current={{ name: ctx.agency.name, subtitle: ctx.role === "staff" && ctx.roleName ? ctx.roleName : ROLE_LABEL[ctx.role] }}
       currentHref={base}
       branding={ctx.agency.branding}

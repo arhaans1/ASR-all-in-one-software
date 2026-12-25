@@ -1248,7 +1248,7 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
           }}
         />
       ) : notice ? (
-        <div role="status" className="fixed right-4 bottom-4 z-50 max-w-sm rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink shadow-lg">
+        <div role="status" className="fixed right-4 bottom-[calc(1rem+var(--bottom-tabs,0px))] z-50 max-w-sm rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink shadow-lg">
           {notice}
         </div>
       ) : null}

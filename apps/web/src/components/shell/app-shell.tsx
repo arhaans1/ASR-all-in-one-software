@@ -2,6 +2,7 @@ import { brandTones, homeLevel, homeLink, resolveBranding, soleAgency, switcherP
 import { parseTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
 import { getImpersonation, getShellData } from "@/lib/session";
+import { bottomTabs } from "./bottom-tabs-model";
 import type { NavSection } from "./icons";
 import { AccountSwitcher } from "./account-switcher";
 import { UserMenu } from "./menus";
@@ -30,6 +31,7 @@ export async function AppShell({
   support,
   back,
   lockedHref,
+  tabs,
 }: {
   children: ReactNode;
   sections: NavSection[] | "home";
@@ -40,6 +42,8 @@ export async function AppShell({
   back?: { href: string; label: string } | null;
   /** The account is locked until onboarding is complete: where My profile and Help send the client instead. */
   lockedHref?: string | null;
+  /** The phone's bottom tabs, picked from `sections` (docs/UI.md "Bottom tabs on phones"). None on closed or paused pages. */
+  tabs?: "agency" | "account" | null;
 }) {
   // Workspaces, super admin, profile and saved theme: one query in one transaction (cached per request).
   const { user, workspaces, superAdmin, platformOwner, profile, prefs } = await getShellData();
@@ -75,6 +79,7 @@ export async function AppShell({
       {phoneBridge ? <NativeAppBridge /> : null}
       <ThemeSync saved={parseTheme(prefs.theme)} />
       <Sidebar
+        tabs={tabs && sections !== "home" ? bottomTabs(tabs, sections) : undefined}
         sections={sections === "home" ? homeSections(level, navHome, { owner: platformOwner, back, agency: sole }) : sections}
         top={
           <AccountSwitcher

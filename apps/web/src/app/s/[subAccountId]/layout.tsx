@@ -332,6 +332,7 @@ export default async function SubAccountLayout({
   return (
     <AppShell
       sections={lockedNav ?? sections}
+      tabs={lockedOut || agencyLockedOut ? null : "account"}
       current={{
         name: ctx.subAccount.name,
         // The agency's own team see the agency and their agency role (a custom one by its name), plus their own role

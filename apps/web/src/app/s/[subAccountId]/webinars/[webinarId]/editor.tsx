@@ -84,7 +84,7 @@ export function WebinarEditor({ initial, joinLink, tab, onSave }: { initial: Edi
       )}
       {/* A full-width bar under the form; it only follows the screen while there's something to save, so it never sits
           over a field otherwise. */}
-      <div className={cn("z-10 flex items-center justify-end gap-3 rounded-xl border border-line bg-surface/95 px-4 py-2.5 backdrop-blur", dirty && "sticky bottom-2 shadow-lg")} data-testid="webinar-save-bar">
+      <div className={cn("z-10 flex items-center justify-end gap-3 rounded-xl border border-line bg-surface/95 px-4 py-2.5 backdrop-blur", dirty && "sticky bottom-[calc(0.5rem+var(--bottom-tabs,0px))] shadow-lg")} data-testid="webinar-save-bar">
         <span className="text-sm text-muted">{dirty ? "Unsaved changes" : "All changes saved"}</span>
         <Button onClick={save} disabled={pending || !dirty}>
           {pending ? <Loader2 className="animate-spin" /> : null} Save
