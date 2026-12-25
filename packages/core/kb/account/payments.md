@@ -37,9 +37,9 @@ Checkouts nobody paid for are left out; pick **Pending** under **Status** to see
 
 - The account's plan must include the **Payments** module.
 - **Open payments** (payments.view) lets someone see products, coupons, orders and subscriptions.
-- **Products and payment settings** (payments.manage) lets someone create, edit and archive coupons, cancel, pause or change subscriptions, and issue invoices and credit notes.
+- **Products, proposals and invoices** (payments.manage) lets someone add and change products, create, edit and archive coupons, cancel, pause or change subscriptions, and issue invoices and credit notes.
 - **Refund payments** (payments.refund) shows the **Refund** button. It is a sensitive permission: account owners and admins, and agency owners, admins and managers have it by default. Custom roles only get it when it is ticked.
-- Connecting Razorpay or Stripe and adding or changing products is for admins (account owners and admins, and your agency's team).
+- Connecting Razorpay or Stripe, deleting a product and choosing the client plan a product sells need **Change settings, custom fields and values** (settings.edit): account owners and admins, and your agency's team. A sales closer with only the payments permission can't change gateways.
 
 ## Connect Razorpay or Stripe
 

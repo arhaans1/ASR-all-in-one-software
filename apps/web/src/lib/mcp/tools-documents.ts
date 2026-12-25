@@ -13,7 +13,7 @@ import {
   resumeRecurringInvoice,
   updateRecurringInvoice,
   deleteDocumentTemplate,
-  deliverMessage,
+  deliverDocumentMessage,
   documentLink,
   getBillingSettings,
   getDocument,
@@ -89,10 +89,10 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "list_documents",
     "Proposals, estimates, contracts and invoices, newest first. Amounts are in paise.",
-    { ...subArg, kind: z.enum(DOCUMENT_KINDS).optional(), status: z.enum(DOCUMENT_STATUSES).optional(), contact_id: z.uuid().optional(), q: z.string().max(100).optional() },
-    async ({ sub_account_id, kind, status, contact_id, q }) => {
+    { ...subArg, kind: z.enum(DOCUMENT_KINDS).optional(), status: z.enum(DOCUMENT_STATUSES).optional(), contact_id: z.uuid().optional(), deal_id: z.uuid().optional().describe("A deal's documents, and its contact's that aren't for any deal"), q: z.string().max(100).optional() },
+    async ({ sub_account_id, kind, status, contact_id, deal_id, q }) => {
       const a = await ctx.account(sub_account_id);
-      const rows = await ctx.as((tx) => listDocuments(tx, a.scope.subAccountId, { kind, status, contactId: contact_id, q, limit: 100 }));
+      const rows = await ctx.as((tx) => listDocuments(tx, a.scope.subAccountId, { kind, status, contactId: contact_id, dealId: deal_id, q, limit: 100 }));
       return rows.map((r) => ({ ...r, url: url(a.scope.subAccountId, r.id) }));
     },
     { readOnly: true },
@@ -114,19 +114,20 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_document",
-    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given. With template_id (list_document_templates) the draft starts from that template instead: its kind, GST setting, lines, text, settings and due days, with merge fields filled for the contact; only contact_id and title are used then (change the rest with update_document).",
+    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given. With template_id (list_document_templates) the draft starts from that template instead: its kind, GST setting, lines, text, settings and due days, with merge fields filled for the contact; only contact_id, deal_id and title are used then (change the rest with update_document).",
     {
       ...subArg,
       template_id: z.uuid().optional().describe("Start from this document template (kind is then taken from the template)"),
       kind: z.enum(DOCUMENT_KINDS),
       contact_id: z.uuid().optional(),
+      deal_id: z.uuid().optional().describe("The deal (opportunity) it's for: shown in the deal's panel; its contact is used when contact_id is left out"),
       gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
       title: z.string().max(200).optional(),
       number: z.string().max(30).optional(),
       product_ids: z.array(z.uuid()).max(50).optional(),
       lines: z.array(lineArg).max(100).optional(),
       client: clientArg,
-      body: z.string().max(50000).optional().describe("Proposal or agreement text (plain text)"),
+      body: z.string().max(50000).optional().describe("Proposal or agreement text, in Markdown: headings (##), **bold**, lists, tables, > callouts, --- dividers; plain text works too. Notes and terms take the same"),
       notes: z.string().max(5000).optional(),
       terms: z.string().max(20000).optional(),
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Invoice due date, or 'valid until' for proposals and estimates"),
@@ -146,13 +147,14 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
       if (i.template_id) {
-        const id = await ctx.as((tx) => createDocumentFromTemplate(tx, a.scope, i.template_id!, { contactId: i.contact_id ?? null, title: i.title ?? null }));
+        const id = await ctx.as((tx) => createDocumentFromTemplate(tx, a.scope, i.template_id!, { contactId: i.contact_id ?? null, dealId: i.deal_id ?? null, title: i.title ?? null }));
         return { id, url: url(a.scope.subAccountId, id) };
       }
       const id = await ctx.as((tx) =>
         createDocument(tx, a.scope, {
           kind: i.kind,
           contactId: i.contact_id ?? null,
+          dealId: i.deal_id ?? null,
           gstMode: i.gst_mode,
           title: i.title,
           number: i.number,
@@ -232,13 +234,13 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "send_document",
-    "Send a document's link to its contact by email or WhatsApp (they view, accept or sign, and pay there), or with channel 'link' just mark it sent and return the link to share. Ask the user before sending.",
+    "Send a document's link to its contact by email or WhatsApp (they view, accept or sign, and pay there; an invoice sent by email also has its PDF attached), or with channel 'link' just mark it sent and return the link to share. Ask the user before sending.",
     { ...subArg, document_id: z.uuid(), channel: z.enum([...SEND_CHANNELS, "link"]), message: z.string().max(2000).optional().describe("Optional text; {{link}} places the link") },
     async ({ sub_account_id, document_id, channel, message }) => {
       const a = await ctx.account(sub_account_id);
       if (channel === "link") return { link: await ctx.as((tx) => publishDocument(tx, a.scope.subAccountId, document_id, ctx.origin)) };
       const { link, queued } = await ctx.as((tx) => sendDocument(tx, a.scope, document_id, { channel, origin: ctx.origin, message }));
-      return { link, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
+      return { link, status: await ctx.service((tx) => deliverDocumentMessage(tx, document_id, queued)) };
     },
   );
 
@@ -259,7 +261,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       const out = { documentId: request.documentId, number: request.number, total: request.total / 100, currency: request.currency, link: request.link, payOnline: request.online, message: request.message, url: url(a.scope.subAccountId, request.documentId) };
       if (!channel) return out;
       const { queued } = await ctx.as((tx) => sendDocument(tx, a.scope, request.documentId, { channel, origin: ctx.origin, message: request.message.replace(request.link, "{{link}}") }));
-      return { ...out, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
+      return { ...out, status: await ctx.service((tx) => deliverDocumentMessage(tx, request.documentId, queued)) };
     },
   );
 
@@ -299,7 +301,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_document_settings",
-    "The account's document settings: bank details, number series (prefix and next number per type; GST and non-GST invoices separate), default terms and agreement text.",
+    "The account's document settings: bank details, number series (prefix and next number per type; GST and non-GST invoices separate), default terms and agreement text, and the saved signature, stamp and signatory for contracts.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -310,7 +312,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_document_settings",
-    "Change document settings. Only the fields given change. E.g. invoice_prefix 'INV-' and invoice_next 33 makes the next GST invoice INV-33.",
+    "Change document settings (needs permission to change the account's settings). Only the fields given change. E.g. invoice_prefix 'INV-' and invoice_next 33 makes the next GST invoice INV-33.",
     {
       ...subArg,
       bank_account_name: z.string().max(200).optional(),
@@ -341,6 +343,9 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       sign_reminders_enabled: z.boolean().optional().describe("Email whoever hasn't signed or accepted a proposal, estimate or contract yet"),
       sign_reminder_every: z.number().int().min(1).max(14).optional().describe("Days between reminders to sign (the first that many days after it was sent)"),
       sign_reminder_max: z.number().int().min(1).max(5).optional().describe("Reminders to sign per person at most"),
+      signature_image_url: z.string().max(1000).optional().describe("Contracts and proposals: the business's saved signature, a public https image (e.g. from upload_media); empty removes it. Goes on every contract and proposal sent from now on, so ask the user first"),
+      stamp_image_url: z.string().max(1000).optional().describe("Contracts and proposals: the company stamp, a public https image; empty removes it"),
+      default_signer_name: z.string().max(120).optional().describe("Contracts and proposals: who signs for the business"),
     },
     async ({ sub_account_id, ...i }) => {
       const a = await ctx.account(sub_account_id);
@@ -358,7 +363,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     title: z.string().max(200).nullable().optional().describe("Merge fields like {{contact.first_name}} are filled when a document is made from it"),
     gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
     lines: z.array(lineArg).max(100).default([]),
-    body: z.string().max(50000).nullable().optional().describe("Proposal or agreement text (plain text; merge fields work)"),
+    body: z.string().max(50000).nullable().optional().describe("Proposal or agreement text (Markdown or plain text; merge fields work)"),
     notes: z.string().max(5000).nullable().optional(),
     terms: z.string().max(20000).nullable().optional(),
     show_bank_details: z.boolean().default(true),

@@ -1,4 +1,4 @@
-import { canManage, listPaymentAccounts, PAYMENT_PROVIDERS, PROVIDER_KEYS, type ProviderKey } from "@asr/core";
+import { listPaymentAccounts, PAYMENT_PROVIDERS, PROVIDER_KEYS, type ProviderKey } from "@asr/core";
 import { FileText, PlugZap } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, Card, CardBody, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
@@ -63,7 +63,8 @@ function StatusPill({ connected }: { connected: boolean }) {
 export default async function GatewaysPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "payments");
-  const manager = canManage(ctx.level);
+  // Gateways are the account's settings: payments.manage alone (a sales closer) can't open them (RLS agrees).
+  const manager = ctx.level === "platform_admin" || ctx.permissions.includes("settings.edit");
   const [origin, accounts] = await Promise.all([requestOrigin(), manager ? asUser((tx) => listPaymentAccounts(tx, subAccountId)) : Promise.resolve([])]);
 
   return (

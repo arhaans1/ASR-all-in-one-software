@@ -22,7 +22,7 @@ export const paymentOptionsInput = z.object({
 });
 export type PaymentOptions = z.infer<typeof paymentOptionsInput>;
 
-/** Saves a product's payment options (admins: products are changed by admins only). No options (or null) removes them. */
+/** Saves a product's payment options (people who manage payments, like products). No options (or null) removes them. */
 export async function setPaymentOptions(tx: UserTx, subAccountId: string, productId: string, raw: z.input<typeof paymentOptionsInput> | null) {
   const input = raw ? paymentOptionsInput.parse(raw) : null;
   const value = input && input.options.length ? input : null;
@@ -51,10 +51,10 @@ export async function setPaymentOptions(tx: UserTx, subAccountId: string, produc
       .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
       .returning({ id: products.id });
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    if (isPermissionDenied(error)) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
     throw error;
   }
-  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+  if (!rows.length) throw new UserFacingError("You need permission to manage payments to change products (one that sells a client plan needs an admin).");
   return value;
 }
 

@@ -35,10 +35,10 @@ export const DOC_EXPORT_TYPES: Record<DocExportFormat, string> = {
   pdf: "application/pdf",
 };
 
-type Run = { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; code?: boolean; mark?: boolean; sub?: boolean; sup?: boolean; link?: string; br?: boolean };
+export type Run = { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; code?: boolean; mark?: boolean; sub?: boolean; sup?: boolean; link?: string; br?: boolean };
 type Align = "left" | "center" | "right" | "justify";
 type Item = { checked?: boolean; blocks: Block[] };
-type Block =
+export type Block =
   | { t: "p"; level: 0 | 1 | 2 | 3 | 4; runs: Run[]; align?: Align }
   | { t: "quote"; blocks: Block[] }
   | { t: "code"; text: string }
@@ -314,7 +314,19 @@ function pdf() {
   return printer;
 }
 
-const pdfRuns = (runs: Run[]) =>
+/** Writes a pdfmake document definition as a PDF (images must be data: URLs). Also for documents' PDFs (document-pdf.ts). */
+export async function renderPdf(def: Record<string, unknown>): Promise<Buffer> {
+  const doc = (await pdf()).createPdfKitDocument(def);
+  const chunks: Buffer[] = [];
+  return new Promise<Buffer>((resolve, reject) => {
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+    doc.end();
+  });
+}
+
+export const pdfRuns = (runs: Run[]) =>
   runs.map((r) => ({
     text: r.br ? "\n" : r.text,
     bold: r.bold,
@@ -327,7 +339,7 @@ const pdfRuns = (runs: Run[]) =>
     link: r.link && /^(https?:|mailto:|tel:)/i.test(r.link) ? r.link : undefined,
   }));
 
-const BOX = (checked: boolean) =>
+export const pdfCheckbox = (checked: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" rx="1.5" fill="${checked ? "#2563eb" : "white"}" stroke="${checked ? "#2563eb" : "#6b7280"}"/>${checked ? '<path d="M2.5 5.2l1.7 1.7 3.4-3.6" stroke="white" stroke-width="1.4" fill="none"/>' : ""}</svg>`;
 
 function pdfBlocks(blocks: Block[], images: Map<string, Img | null>, maxWidth = 515): Content[] {
@@ -344,7 +356,7 @@ function pdfBlocks(blocks: Block[], images: Map<string, Img | null>, maxWidth = 
       else out.push({ text: pdfRuns([{ text: b.alt || b.src.slice(0, 200), link: b.src.startsWith("data:") ? undefined : b.src }]), style: "p" });
     } else if (b.t === "list") {
       const items = b.items.map((i) => ({ stack: pdfBlocks(i.blocks, images, maxWidth - 20) }));
-      if (b.kind === "task") out.push({ stack: b.items.map((i, k) => ({ columns: [{ svg: BOX(!!i.checked), width: 10, margin: [0, 2, 6, 0] }, { ...items[k]!, width: "*" }], columnGap: 6 })), margin: [0, 0, 0, 4] });
+      if (b.kind === "task") out.push({ stack: b.items.map((i, k) => ({ columns: [{ svg: pdfCheckbox(!!i.checked), width: 10, margin: [0, 2, 6, 0] }, { ...items[k]!, width: "*" }], columnGap: 6 })), margin: [0, 0, 0, 4] });
       else if (b.kind === "number") out.push({ ol: items, start: b.start, margin: [0, 0, 0, 4] });
       else out.push({ ul: items, margin: [0, 0, 0, 4] });
     } else if (b.t === "table") {
@@ -382,14 +394,7 @@ export async function docToPdf(title: string, html: string, deps: { download?: t
     },
     content: pdfBlocks(blocks, images),
   };
-  const doc = (await pdf()).createPdfKitDocument(def);
-  const chunks: Buffer[] = [];
-  return new Promise<Buffer>((resolve, reject) => {
-    doc.on("data", (c: Buffer) => chunks.push(c));
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-    doc.end();
-  });
+  return renderPdf(def);
 }
 
 /** A file name for the download: the title without characters file systems refuse. */

@@ -15,10 +15,13 @@ import {
   type RecurringUnit,
   deleteDocument,
   deleteDocumentTemplate,
+  getBillingSettings,
   getDocumentTemplate,
   saveDocumentAsTemplate,
   updateDocumentTemplate,
+  deliverDocumentMessage,
   deliverMessage,
+  setDocumentImage,
   publishDocument,
   recordDocumentPayment,
   refreshDocumentClient,
@@ -39,6 +42,7 @@ import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { uploadBrandingImage } from "@/lib/branding-image";
 import { asUser, requireModule } from "@/lib/session";
 
 const base = (sub: string) => `/s/${sub}/payments/documents`;
@@ -51,6 +55,13 @@ async function manager(sub: string) {
   return { ctx, scope: { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId } };
 }
 
+/** Document settings (bank details, UPI, numbering, signature and stamp) need settings.edit (the database checks it too). */
+async function settingsAdmin(sub: string) {
+  const ctx = await requireModule(sub, "payments");
+  if (ctx.level !== "platform_admin" && !ctx.permissions.includes("settings.edit")) throw new UserFacingError("Only people who can change the account's settings can change document settings.");
+  return { agencyId: ctx.agency.id, subAccountId: sub };
+}
+
 const bool = (form: FormData, key: string) => form.get(key) === "on" || form.get(key) === "true";
 
 export async function createDocumentAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
@@ -59,15 +70,18 @@ export async function createDocumentAction(sub: string, _: ActionState, form: Fo
     const { scope } = await manager(sub);
     const productId = formText(form, "productId");
     const templateId = formText(form, "templateId");
+    const dealId = formText(form, "dealId") || null;
     // A template brings its own type, tax setting and lines; the client and a typed title still apply.
     if (templateId) {
-      id = await asUser((tx) => createDocumentFromTemplate(tx, scope, templateId, { contactId: formText(form, "contactId") || null, title: formText(form, "title") || null }));
+      id = await asUser((tx) => createDocumentFromTemplate(tx, scope, templateId, { contactId: formText(form, "contactId") || null, dealId, title: formText(form, "title") || null }));
       return;
     }
     id = await asUser((tx) =>
       createDocument(tx, scope, {
         kind: formText(form, "kind") as DocumentKind,
         contactId: formText(form, "contactId") || null,
+        dealId,
+        dealValueLine: bool(form, "dealValueLine"),
         gstMode: formText(form, "gstMode") === "non_gst" ? "non_gst" : "gst",
         title: formText(form, "title"),
         productIds: productId ? [productId] : [],
@@ -156,7 +170,8 @@ export async function sendDocumentAction(sub: string, id: string, _: ActionState
     const { scope } = await manager(sub);
     const origin = await requestOrigin();
     const { queued } = await asUser((tx) => sendDocument(tx, scope, id, { channel: formText(form, "channel") as SendChannel, origin, message: formText(form, "message") }));
-    const sent = await withService(getDatabase(), (tx) => deliverMessage(tx, queued));
+    // An invoice sent by email carries its PDF.
+    const sent = await withService(getDatabase(), (tx) => deliverDocumentMessage(tx, id, queued));
     if (sent === "failed") throw new UserFacingError("It's marked sent, but the message didn't go out. Check the conversation for the error, or copy the link.");
     return { message: "Sent." };
   });
@@ -202,7 +217,7 @@ export async function sendToSignerAction(sub: string, id: string, signerId: stri
 export async function countersignAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   const result = await runAction(async () => {
     await manager(sub);
-    const status = await asUser((tx) => countersignDocument(tx, sub, id, { name: formText(form, "name"), signature: formText(form, "signature") }));
+    const status = await asUser((tx) => countersignDocument(tx, sub, id, { name: formText(form, "name"), signature: form.get("useSaved") === "on" ? "saved" : formText(form, "signature") }));
     return { message: status === "waiting" ? "Countersigned. It's waiting for the others to sign." : "Countersigned. Everyone has signed." };
   });
   if (result?.ok) refresh(sub);
@@ -281,10 +296,15 @@ export async function deleteDocumentAction(sub: string, id: string): Promise<Act
 
 export async function saveBillingSettingsAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
   const result = await runAction(async () => {
-    const { ctx } = await manager(sub);
+    const scope = await settingsAdmin(sub);
     const t = (k: string) => formText(form, k);
-    await asUser((tx) =>
-      saveBillingSettings(tx, { agencyId: ctx.agency.id, subAccountId: sub }, {
+    await asUser(async (tx) => {
+      // The signature and stamp images have their own upload (below).
+      const { signatureImageUrl, stampImageUrl } = await getBillingSettings(tx, sub);
+      await saveBillingSettings(tx, scope, {
+        signatureImageUrl,
+        stampImageUrl,
+        defaultSignerName: t("defaultSignerName"),
         bankAccountName: t("bankAccountName"),
         bankAccountNumber: t("bankAccountNumber"),
         bankIfsc: t("bankIfsc"),
@@ -310,9 +330,37 @@ export async function saveBillingSettingsAction(sub: string, _: ActionState, for
         signRemindersEnabled: bool(form, "signRemindersEnabled"),
         signReminderEvery: t("signReminderEvery") || 3,
         signReminderMax: t("signReminderMax") || 3,
-      }),
-    );
+      });
+    });
     return { message: "Settings saved." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+const IMAGE_NAME = { signature: "signature", stamp: "company stamp" } as const;
+
+/**
+ * The saved signature or company stamp (Document settings). The file a new one replaces stays in storage: contracts
+ * already sent carry its address.
+ */
+export async function uploadDocumentImageAction(sub: string, which: "signature" | "stamp", _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const scope = await settingsAdmin(sub);
+    const kind = which === "stamp" ? "stamp" : "signature";
+    const url = await uploadBrandingImage(scope, kind, IMAGE_NAME[kind], form.get("image"));
+    await asUser((tx) => setDocumentImage(tx, scope, kind, url));
+    return { message: kind === "stamp" ? "Stamp saved." : "Signature saved." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function removeDocumentImageAction(sub: string, which: "signature" | "stamp", _: ActionState): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const scope = await settingsAdmin(sub);
+    await asUser((tx) => setDocumentImage(tx, scope, which === "stamp" ? "stamp" : "signature", null));
+    return { message: which === "stamp" ? "Stamp removed." : "Signature removed." };
   });
   if (result?.ok) refresh(sub);
   return result;

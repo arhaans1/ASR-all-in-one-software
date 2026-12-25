@@ -1,5 +1,6 @@
 import {
   canManage,
+  connectedGateways,
   CURRENCIES,
   describeCoupon,
   formatMoney,
@@ -8,7 +9,6 @@ import {
   listCoupons,
   listCommunities,
   listCourses,
-  listPaymentAccounts,
   listProducts,
   listSubscriptions,
   PAYMENT_PROVIDERS,
@@ -92,9 +92,11 @@ export default async function PaymentsPage({
   );
   const history = startLoading(asUser((tx) => listSubscriptions(tx, subAccountId, { limit: 100 })));
   const ctx = await requireModule(subAccountId, "payments");
-  const manager = canManage(ctx.level);
+  // payments.manage (a sales closer too) adds products and coupons; gateways are the account's settings (settings.edit).
+  const manager = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
+  const canConnect = ctx.level === "platform_admin" || ctx.permissions.includes("settings.edit");
   const [origin, audience] = await Promise.all([requestOrigin(), audienceOrigin(subAccountId)]);
-  const sellsPlans = manager && ctx.subAccount.kind === "internal";
+  const sellsPlans = manager && canManage(ctx.level) && ctx.subAccount.kind === "internal";
   const perms = ctx.permissions; // came with the account (requireSubAccount)
   const [[items, couponList, tax], subs, [accounts, courseList, communityList, clientPlans]] = await Promise.all([
     catalog(),
@@ -102,7 +104,7 @@ export default async function PaymentsPage({
     manager
       ? asUser((tx) =>
           oneByOne(
-            () => listPaymentAccounts(tx, subAccountId),
+            () => connectedGateways(tx, subAccountId),
             () => listCourses(tx, subAccountId).catch(() => []),
             () => listCommunities(tx, subAccountId).catch(() => []),
             () => sellsPlans ? listClientPlans(tx, ctx.agency.id) : [],
@@ -131,7 +133,7 @@ export default async function PaymentsPage({
   const live = items.filter((p) => p.status === "active");
   const unconnected = live.find((p) => !connected.has(p.provider as ProviderKey));
   const hookless = live.find((p) => p.billing !== "one_time" && connected.has(p.provider as ProviderKey) && !withWebhook.has(p.provider as ProviderKey));
-  const gatewayNote = !manager
+  const gatewayNote = !canConnect
     ? null
     : accounts.length === 0
       ? { text: "No gateway connected yet.", href: gatewaysHref }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-const ADMIN_ONLY = "Only admins can connect payment accounts.";
+const ADMIN_ONLY = "Only admins (people who can change the account's settings) can connect payment gateways.";
 type Provider = ProviderKey;
 /** Gateways told Test or Live (their sandbox is on other hosts); Razorpay and Stripe keys say so themselves. */
 const MODE_GATEWAYS: readonly Provider[] = ["payu", "cashfree", "instamojo"];
@@ -41,7 +41,7 @@ export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
     },
     async ({ sub_account_id, provider, mode, key_id, key_secret, webhook_secret }) => {
       const a = await ctx.account(sub_account_id);
-      requireModuleAccess(a, "payments", { admin: ADMIN_ONLY });
+      requireModuleAccess(a, "payments", { permission: { key: "settings.edit", message: ADMIN_ONLY } });
       const p: Provider = provider ?? "razorpay";
       const keyMessage = NEEDS_KEY_ID[p];
       if (keyMessage && !key_id) throw new UserFacingError(keyMessage);
@@ -89,7 +89,7 @@ export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
-      requireModuleAccess(a, "payments", { admin: ADMIN_ONLY });
+      requireModuleAccess(a, "payments", { permission: { key: "settings.edit", message: ADMIN_ONLY } });
       const rows = await ctx.as((tx) => listPaymentAccounts(tx, a.scope.subAccountId));
       return PROVIDER_KEYS.map((p) => status(p, rows.find((r) => r.provider === p)));
     },

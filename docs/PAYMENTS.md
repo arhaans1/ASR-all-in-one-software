@@ -258,7 +258,7 @@ On the Products tab, a product row's **Settings** › **Edit details** (`row-dia
 `updateProductDetails` in `packages/core/src/payments.ts`) changes what the buyer sees and pays: name, description,
 price, currency, gateway (**Collect with**: Razorpay and Stripe always, the others once connected, and the product's
 own; subscriptions and instalments stay on Razorpay or Stripe), buyer tags, thank-you message and redirect. Billing,
-access, offers, GST and stock keep their own items in the same menu. Saved as the person (RLS: admins only) and checked
+access, offers, GST and stock keep their own items in the same menu. Saved as the person (RLS: `payments.manage`) and checked
 by the same rules as a new product (`productInput`: the gateway takes the currency, GST stays INR only).
 
 - Past orders keep what they paid. A new price on a subscription or instalments product is for new buyers: running
@@ -370,7 +370,7 @@ options).
   back, UTM) come along. Each choice then prices, charges, invoices and gives access exactly as its own checkout does.
 - A choice that gets archived (or changes currency) is left out. With only one left, no choices show. A choice's own
   link without `?from` is a plain checkout. Payments shows "Payment options: …" under the main product's price.
-- Changing them is for admins, like the rest of a product.
+- Changing them needs `payments.manage`, like the rest of a product.
 - Data: `products.payment_options` (jsonb `{ label, options: [{ productId, label }] }`, at most 4 KB).
   - `app.checkout_payment_options(main, current)` is server only (withService). It returns the choices only when the
     page's product is one of them and there's more than one.
@@ -639,10 +639,10 @@ have their own rule: docs/HIERARCHY.md "SaaS mode" and "Agency billing" above.)
 
 The Payments page (`/s/<id>/payments`) has four tabs (`payments-tabs.tsx`, the shared `LinkTabs`):
 
-- **Products** (`/payments`): products, coupons, and subscriptions and instalments. No gateway setup per product: admins
-  see at most one slim line (`data-no-gateway`) linking to Connect Gateway, the first that applies of: no gateway
+- **Products** (`/payments`): products, coupons, and subscriptions and instalments. No gateway setup per product: people who
+  add products see at most one slim line (`data-no-gateway`) linking to Connect Gateway, the first that applies of: no gateway
   connected; an active product's gateway isn't connected; a subscription or instalment product's gateway has no webhook
-  secret (the last two link to that gateway's card).
+  secret (the last two link to that gateway's card; without `settings.edit` it asks them to go to an admin).
 - **Transactions** (`/payments/transactions`): below.
 - **Analytics** (`/payments/revenue`, the address kept): the revenue report below.
 - **Connect Gateway** (`/payments/gateways`): a responsive card grid (1 column on phones, 2 from `sm`, 3 from `xl`), one
@@ -942,7 +942,10 @@ phone. Often the team doesn't have these yet, so they can ask the client for the
   them. Signed-out visitors have no access to the table: pricing goes through `app.price_checkout`,
   which only the server's `app_service` role can run, like `get_checkout_extras` and
   `create_checkout_order`.
-- Products are written by client admins (`can_manage_sub_account`).
+- Products are added and changed with `payments.manage` (a sales closer too: `products_insert_manage`,
+  `products_update_manage`). Deleting one, and a product that sells a client plan, need `can_manage_sub_account`
+  (settings.edit), as do the gateways (`payment_accounts`) and the GST profile. People who can't open the gateways see only
+  which ones are connected (`app.connected_gateways`: provider, test mode, whether it has a webhook secret; no keys).
 - `subscriptions` is a tenant table (composite foreign key, RLS, audit and updated_at triggers).
   Payments users read it; nobody writes it directly. The server's `app_service` functions
   (`create_subscription_checkout`, `subscription_charged`, `subscription_status`, the cancel claim and

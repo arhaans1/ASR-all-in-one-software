@@ -46,7 +46,7 @@ Each module has an "open" permission plus finer ones. For example:
 - **Calendars**: Open calendars, Book and move appointments, Create and change calendars.
 - **Pages, Funnels & Forms**: Open, Edit, Publish, Delete, Custom code on pages (head/body scripts).
 - **Automations**: Open, Edit, Turn automations on and off.
-- **Payments**: Open payments, Products and payment settings, Refund payments.
+- **Payments**: Open payments, Products, proposals and invoices, Refund payments.
 - **Settings**: Open settings; Change settings, custom fields and values; Connect integrations and keys; Billing.
 - **Users**: See the team; Invite and change team members; Log in as a team member.
 

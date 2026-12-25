@@ -153,8 +153,8 @@ describe("which products give access", () => {
     expect(await as((tx) => productsForCommunity(tx, subAccountId, vip))).toEqual([]);
     expect(await as((tx) => productsForCommunity(tx, subAccountId, groupId))).toEqual([expect.objectContaining({ id: courseProduct, via: "course" })]);
 
-    // Only admins, and only this account's communities.
-    await expect(as((tx) => setProductAccess(tx, subAccountId, vipProduct, { communityId: vip }), helper)).rejects.toThrow("Only admins can change products");
+    // Only people who manage payments, and only this account's communities.
+    await expect(as((tx) => setProductAccess(tx, subAccountId, vipProduct, { communityId: vip }), helper)).rejects.toThrow("You need permission to manage payments to change products");
     await expect(as((tx) => setProductAccess(tx, subAccountId, vipProduct, { communityId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow("isn't in this account");
     await as((tx) => setProductAccess(tx, subAccountId, vipProduct, { communityId: vip }));
     expect(await as((tx) => productsForCommunity(tx, subAccountId, vip))).toEqual([expect.objectContaining({ id: vipProduct, via: "direct", name: "VIP pass" })]);

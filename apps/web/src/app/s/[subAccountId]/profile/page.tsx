@@ -61,7 +61,7 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
       {tab === "brand" ? (
       <>
       <Card id="logo">
-        <CardHeader title="Logo" description="Shown on emails this account sends. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
+        <CardHeader title="Logo" description="Shown on emails this account sends and at the top of its proposals, contracts and invoices. PNG, JPG or WebP, up to 1 MB. If you don't add one, emails use the business name." />
         <CardBody>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
             <div className="flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-line-strong bg-surface-muted/50 sm:w-48">

@@ -29,6 +29,7 @@ import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DealHistory } from "./deal-history";
+import { DealDocuments } from "./deal-documents";
 import { DealRecords } from "./deal-records";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
@@ -186,7 +187,7 @@ function DealCardBody({ deal, dragging, card, opener }: { deal: BoardDeal; dragg
   );
 }
 
-type Access = { conversations: boolean; contacts: boolean };
+type Access = { conversations: boolean; contacts: boolean; payments: boolean };
 
 /** Id prefix of a deal shown before the server has saved it. */
 const PENDING = "pending:";
@@ -507,7 +508,7 @@ export function Board({
   toolbar,
   dealFields = [],
   cardFields,
-  access = { conversations: false, contacts: false },
+  access = { conversations: false, contacts: false, payments: false },
   timeZone,
   view = "board",
   status = "open",
@@ -792,6 +793,7 @@ export function Board({
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
             </div>
+            {access.payments ? <DealDocuments key={`documents-${selected.id}`} subAccountId={subAccountId} deal={selected} /> : null}
             {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}
             <DealHistory key={`history-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} />
             <div className="border-t border-line pt-4">

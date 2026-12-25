@@ -25,7 +25,19 @@ export type DocumentClient = {
 };
 
 /** The business sending it, copied from the Business profile while the document is a draft. */
-export type DocumentSeller = { businessName: string; legalName: string | null; gstin: string | null; address: string | null; stateCode: string | null };
+export type DocumentSeller = {
+  businessName: string;
+  legalName: string | null;
+  gstin: string | null;
+  address: string | null;
+  stateCode: string | null;
+  /** The company logo (tax_profiles.logo_url). Documents sent before it was copied show the account's logo of today. */
+  logoUrl?: string | null;
+  /** Contracts and proposals: the saved signature, stamp and signatory (billing_settings), as they were when it was last a draft. */
+  signatureUrl?: string | null;
+  stampUrl?: string | null;
+  signerName?: string | null;
+};
 
 /**
  * One line: what the team typed (product, name, description, quantity, unit price before GST, GST rate) and what the
@@ -105,6 +117,10 @@ export const billingSettings = pgTable(
     signReminderEvery: integer("sign_reminder_every").notNull().default(3),
     /** Reminders per person at most. */
     signReminderMax: integer("sign_reminder_max").notNull().default(3),
+    /** Contracts: the business's saved signature and stamp (images), and who signs for it (docs/DOCUMENTS.md "Saved signature and stamp"). */
+    signatureImageUrl: text("signature_image_url"),
+    stampImageUrl: text("stamp_image_url"),
+    defaultSignerName: text("default_signer_name"),
     ...timestamps,
   },
   (t) => [
@@ -123,6 +139,10 @@ export const billingSettings = pgTable(
       sql`cardinality(${t.reminderDays}) between 1 and 9 and ${t.reminderDays} <@ '{-7,-3,-1,0,1,3,7,14,30}'::int[]`,
     ),
     check("billing_settings_sign_reminders_check", sql`${t.signReminderEvery} between 1 and 14 and ${t.signReminderMax} between 1 and 5`),
+    check(
+      "billing_settings_signing_check",
+      sql`(${t.signatureImageUrl} is null or (${t.signatureImageUrl} ~* '^https://' and length(${t.signatureImageUrl}) <= 1000)) and (${t.stampImageUrl} is null or (${t.stampImageUrl} ~* '^https://' and length(${t.stampImageUrl}) <= 1000)) and (${t.defaultSignerName} is null or length(${t.defaultSignerName}) <= 120)`,
+    ),
     check("billing_settings_ifsc_check", sql`${t.bankIfsc} is null or ${t.bankIfsc} ~ '^[A-Z]{4}0[A-Z0-9]{6}$'`),
     check(
       "billing_settings_lengths_check",
@@ -149,6 +169,8 @@ export const billingDocuments = pgTable(
     status: text("status").notNull().default("draft"),
     contactId: uuid("contact_id"),
     companyId: uuid("company_id"),
+    /** The deal (opportunity) it was made for; what it's converted into keeps it. The key is in the custom migration. */
+    dealId: uuid("deal_id"),
     client: jsonb("client").$type<DocumentClient>().notNull().default({}),
     seller: jsonb("seller").$type<DocumentSeller>().notNull().default(sql`'{}'::jsonb`),
     /** gst: CGST + SGST within the seller's state, IGST across states. non_gst: no tax lines. */
@@ -165,7 +187,7 @@ export const billingDocuments = pgTable(
     issueDate: date("issue_date").notNull().default(sql`(now() at time zone 'Asia/Kolkata')::date`),
     /** Invoices: pay by. Proposals and estimates: valid until. */
     dueDate: date("due_date"),
-    /** Proposal / contract text (plain text, shown with line breaks). */
+    /** Proposal / contract text (Markdown or plain text; docs/DOCUMENTS.md "Formatting"). */
     body: text("body"),
     notes: text("notes"),
     terms: text("terms"),
@@ -214,11 +236,12 @@ export const billingDocuments = pgTable(
   },
   (t) => [
     foreignKey({ name: "billing_documents_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    // The contact, company and source-document keys are in the custom migration (ON DELETE SET NULL of one column).
+    // The contact, company, deal and source-document keys are in the custom migration (ON DELETE SET NULL of one column).
     unique("billing_documents_id_sub_account_key").on(t.id, t.subAccountId),
     uniqueIndex("billing_documents_number_key").on(t.subAccountId, t.kind, sql`lower(${t.number})`),
     index("billing_documents_sub_account_idx").on(t.subAccountId, t.kind, t.createdAt.desc()),
     index("billing_documents_contact_idx").on(t.contactId),
+    index("billing_documents_deal_idx").on(t.dealId),
     index("billing_documents_source_idx").on(t.sourceDocumentId),
     index("billing_documents_recurring_idx").on(t.recurringId),
     check("billing_documents_kind_check", sql`${t.kind} in ('proposal', 'estimate', 'contract', 'invoice')`),

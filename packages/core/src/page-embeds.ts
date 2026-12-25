@@ -16,7 +16,7 @@ import { getPage, savePageContent } from "./pages";
 import { updateNodeProps } from "./page-tree/ops";
 import type { PageNode } from "./page-tree/types";
 import { walkTree } from "./page-tree/walk";
-import { createProduct, CURRENCIES, getProduct, listPaymentAccounts, setOrderBump, setProductOffers } from "./payments";
+import { createProduct, CURRENCIES, getProduct, connectedGateways, setOrderBump, setProductOffers } from "./payments";
 import { PROVIDER_KEYS, type ProviderKey } from "./payment-provider-base";
 import { listCustomFields } from "./custom-fields";
 import { appOrigin } from "./trigger-links";
@@ -872,7 +872,7 @@ export async function embedOrderForm(tx: UserTx, scope: Scope, raw: z.input<type
   let productId = input.productId ?? null;
   let created = false;
   if (input.product) {
-    const accounts = await listPaymentAccounts(tx, sub);
+    const accounts = await connectedGateways(tx, sub);
     const provider: ProviderKey = input.product.provider ?? ((accounts.find((a) => a.provider === "razorpay") ?? accounts[0])?.provider as ProviderKey | undefined) ?? "razorpay";
     productId = await createProduct(tx, scope, {
       name: input.product.name,

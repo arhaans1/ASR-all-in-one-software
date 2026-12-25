@@ -1,4 +1,4 @@
-import { billingDocumentPayments, billingDocumentReminders, billingDocumentSignReminders, billingDocumentSigners, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentField, type DocumentFieldValues, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
+import { brandKits, opportunities, billingDocumentPayments, billingDocumentReminders, billingDocumentSignReminders, billingDocumentSigners, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentField, type DocumentFieldValues, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -6,6 +6,7 @@ import { contactBilling } from "./billing-details";
 import { clientOriginsForRun, clientPublicOrigin } from "./client-origin";
 import { contactDisplayName } from "./contacts";
 import { decryptSecret } from "./ai";
+import { deliverDocumentMessage, type DocumentMailDeps } from "./document-pdf";
 import { deliverMessage, openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import {
   applyChoices,
@@ -47,6 +48,7 @@ import { descNullsLast } from "./sql-order";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
 const NO_PERMISSION = "You need permission to manage payments to do that.";
+const SETTINGS_ONLY = "Only people who can change the account's settings can change document settings.";
 
 function friendly(error: unknown): never {
   const cause = (error as { cause?: { code?: string; message?: string; constraint?: string } }).cause ?? (error as { code?: string; message?: string; constraint?: string });
@@ -86,6 +88,8 @@ const prefix = z
   .regex(/^[A-Za-z0-9/-]*$/, "Use letters, numbers, - and / in prefixes (GST invoice numbers allow only these)");
 const next = z.coerce.number().int().min(1, "Start from 1 or more").max(99_999_999);
 
+const savedImage = optional(1000).refine((v) => !v || /^https:\/\//i.test(v), "The image must be an https:// address");
+
 export const billingSettingsInput = z.object({
   bankAccountName: optional(200),
   bankAccountNumber: optional(40).refine((v) => !v || /^[0-9A-Za-z ]{4,40}$/.test(v), "Enter the account number"),
@@ -124,6 +128,10 @@ export const billingSettingsInput = z.object({
   signReminderEvery: z.coerce.number().int().min(1, "Remind every 1 to 14 days").max(14, "Remind every 1 to 14 days").default(3),
   /** Reminders per person at most. */
   signReminderMax: z.coerce.number().int().min(1, "Send 1 to 5 reminders").max(5, "Send 1 to 5 reminders").default(3),
+  /** Contracts and proposals: the business's saved signature and stamp (https images), and who signs for it. */
+  signatureImageUrl: savedImage,
+  stampImageUrl: savedImage,
+  defaultSignerName: optional(120),
 }).superRefine((s, ctx) => {
   const number = `${s.invoicePrefix}${String(s.invoiceNext).padStart(s.numberPadding, "0")}`;
   if (number.length > 16)
@@ -161,7 +169,23 @@ export async function saveBillingSettings(tx: UserTx, scope: Omit<Scope, "userId
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...data })
       .onConflictDoUpdate({ target: billingSettings.subAccountId, set: data });
   } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError(SETTINGS_ONLY);
     friendly(error);
+  }
+}
+
+/**
+ * Saves (or removes, with null) the business's signature or stamp image. Contracts and proposals already sent keep the one they were
+ * sent with, so the old file stays in storage.
+ */
+export async function setDocumentImage(tx: UserTx, scope: Omit<Scope, "userId">, which: "signature" | "stamp", url: string | null) {
+  const value = savedImage.parse(url);
+  const field = which === "signature" ? { signatureImageUrl: value } : { stampImageUrl: value };
+  try {
+    await tx.insert(billingSettings).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...field }).onConflictDoUpdate({ target: billingSettings.subAccountId, set: field });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError(SETTINGS_ONLY);
+    throw error;
   }
 }
 
@@ -299,11 +323,19 @@ export type DocumentInput = z.input<typeof documentInput>;
 
 export type DocumentRow = typeof billingDocuments.$inferSelect;
 
-/** The account's documents, newest first (a kind, a contact, a status, dates (the date on the document), or a search on number, title and client). */
-export async function listDocuments(tx: UserTx, subAccountId: string, opts: { kind?: DocumentKind; contactId?: string; status?: DocumentStatus; q?: string; issued?: { from?: string; to?: string }; limit?: number } = {}) {
+/** The account's documents, newest first (a kind, a contact, a deal, a status, dates (the date on the document), or a search on number, title and client). */
+export async function listDocuments(tx: UserTx, subAccountId: string, opts: { kind?: DocumentKind; contactId?: string; dealId?: string; status?: DocumentStatus; q?: string; issued?: { from?: string; to?: string }; limit?: number } = {}) {
   const where = [eq(billingDocuments.subAccountId, subAccountId)];
   if (opts.kind) where.push(eq(billingDocuments.kind, opts.kind));
   if (opts.contactId) where.push(eq(billingDocuments.contactId, opts.contactId));
+  // A deal's own documents, and its contact's that aren't for any deal.
+  if (opts.dealId)
+    where.push(
+      or(
+        eq(billingDocuments.dealId, opts.dealId),
+        and(isNull(billingDocuments.dealId), sql`${billingDocuments.contactId} = (select o.contact_id from public.opportunities o where o.id = ${opts.dealId}::uuid and o.sub_account_id = ${subAccountId}::uuid)`),
+      )!,
+    );
   if (opts.status) where.push(eq(billingDocuments.status, opts.status));
   if (opts.issued?.from) where.push(gte(billingDocuments.issueDate, opts.issued.from));
   if (opts.issued?.to) where.push(lte(billingDocuments.issueDate, opts.issued.to));
@@ -317,6 +349,7 @@ export async function listDocuments(tx: UserTx, subAccountId: string, opts: { ki
       title: billingDocuments.title,
       status: billingDocuments.status,
       contactId: billingDocuments.contactId,
+      dealId: billingDocuments.dealId,
       client: billingDocuments.client,
       gstMode: billingDocuments.gstMode,
       currency: billingDocuments.currency,
@@ -356,6 +389,8 @@ export async function getDocument(tx: UserTx, subAccountId: string, id: string) 
   const amountPaid = doc.paidAt ? (doc.paidAmount ?? doc.total) : payments.reduce((a, p) => a + p.amount, 0);
   return {
     ...doc,
+    seller: await currentSeller(tx, doc),
+    accentColor: (await tx.select({ colors: brandKits.colors }).from(brandKits).where(eq(brandKits.subAccountId, subAccountId)))[0]?.colors[0] ?? null,
     source: related.find((r) => r.id === doc.sourceDocumentId) ?? null,
     derived: related.filter((r) => r.sourceDocumentId === doc.id),
     payments,
@@ -364,6 +399,24 @@ export async function getDocument(tx: UserTx, subAccountId: string, id: string) 
     amountPaid,
     schedule: scheduleParts(doc.total, doc.paymentSchedule, amountPaid),
   };
+}
+
+/**
+ * The seller as shown (app.document_json does the same for the client): the logo of today on drafts and on documents sent
+ * before it was copied, and a draft agreement's or proposal's saved signature and stamp of today.
+ */
+async function currentSeller(tx: UserTx, doc: DocumentRow): Promise<DocumentSeller> {
+  const seller = doc.seller as DocumentSeller;
+  const draft = doc.status === "draft";
+  if (!draft && seller.logoUrl) return seller;
+  const [tp] = await tx.select({ logoUrl: taxProfiles.logoUrl }).from(taxProfiles).where(eq(taxProfiles.subAccountId, doc.subAccountId));
+  const out = { ...seller, logoUrl: tp?.logoUrl ?? null };
+  if (!draft || (doc.kind !== "contract" && doc.kind !== "proposal")) return out;
+  const [b] = await tx
+    .select({ signatureUrl: billingSettings.signatureImageUrl, stampUrl: billingSettings.stampImageUrl, signerName: billingSettings.defaultSignerName })
+    .from(billingSettings)
+    .where(eq(billingSettings.subAccountId, doc.subAccountId));
+  return { ...out, ...b };
 }
 
 /** An invoice's payments, oldest first (docs/DOCUMENTS.md "Partial payments and schedules"). */
@@ -403,12 +456,13 @@ export async function productLines(tx: UserTx, subAccountId: string, productIds:
 
 /**
  * Adds a draft for a contact (or nobody yet). The client comes from the contact and their company, a contract starts
- * with the account's agreement text, and terms with the default terms. Returns the new document's id.
+ * with the account's agreement text, and terms with the default terms. With a deal it's for
+ * that deal, and its contact when none is given. Returns the new document's id.
  */
 export async function createDocument(
   tx: UserTx,
   scope: Scope,
-  input: DocumentInput & { kind: DocumentKind; contactId?: string | null; productIds?: string[] },
+  input: DocumentInput & { kind: DocumentKind; contactId?: string | null; dealId?: string | null; /** Start with the deal's name and value as a line. */ dealValueLine?: boolean; productIds?: string[] },
 ): Promise<string> {
   const kind = z.enum(DOCUMENT_KINDS).parse(input.kind);
   const data = documentInput.parse(input);
@@ -416,8 +470,11 @@ export async function createDocument(
   let contactId: string | null = null;
   let companyId: string | null = null;
   let client: DocumentClient = data.client ?? {};
-  if (input.contactId) {
-    const b = await contactBilling(tx, scope.subAccountId, input.contactId);
+  const deal = input.dealId ? await dealFor(tx, scope.subAccountId, input.dealId) : null;
+  if (deal && input.contactId && input.contactId !== deal.contactId) throw new UserFacingError("That deal belongs to another contact.");
+  const clientContact = input.contactId || deal?.contactId;
+  if (clientContact) {
+    const b = await contactBilling(tx, scope.subAccountId, clientContact);
     if (!b) throw new UserFacingError("Contact not found.");
     contactId = b.contactId;
     companyId = b.companyId;
@@ -425,6 +482,10 @@ export async function createDocument(
   }
   if (kind === "invoice" && (data.gstMode ?? "gst") === "gst" && data.number && !GST_INVOICE_NUMBER.test(data.number)) throw new UserFacingError(GST_NUMBER_ERROR);
   const lines = data.lines ?? (await productLines(tx, scope.subAccountId, input.productIds ?? []));
+  if (deal && input.dealValueLine && !lines.length && deal.currency === "INR" && Number(deal.value) > 0) {
+    const rate = (data.gstMode ?? "gst") === "gst" ? ((await tx.select({ rate: taxProfiles.gstRate }).from(taxProfiles).where(eq(taxProfiles.subAccountId, scope.subAccountId)))[0]?.rate ?? 18) : 0;
+    lines.push({ name: deal.title.slice(0, 200), qty: 1, unitPrice: Math.round(Number(deal.value) * 100), rate });
+  }
   try {
     const [row] = await tx
       .insert(billingDocuments)
@@ -436,6 +497,7 @@ export async function createDocument(
         title: data.title ?? null,
         contactId,
         companyId,
+        dealId: deal?.id ?? null,
         client,
         gstMode: data.gstMode ?? "gst",
         placeOfSupply: data.placeOfSupply ?? null,
@@ -459,6 +521,17 @@ export async function createDocument(
   } catch (error) {
     friendly(error);
   }
+}
+
+/** A deal the person can see (RLS), for a document made from it. */
+async function dealFor(tx: UserTx, subAccountId: string, dealId: string) {
+  if (!z.uuid().safeParse(dealId).success) throw new UserFacingError("Deal not found.");
+  const [deal] = await tx
+    .select({ id: opportunities.id, contactId: opportunities.contactId, title: opportunities.title, value: opportunities.value, currency: opportunities.currency })
+    .from(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, dealId)));
+  if (!deal) throw new UserFacingError("Deal not found.");
+  return deal;
 }
 
 /** Changes a document. The number can be changed by hand (it must stay unique for its kind). */
@@ -743,6 +816,7 @@ export async function convertDocument(tx: UserTx, scope: Scope, id: string, to: 
         title: doc.title,
         contactId: doc.contactId,
         companyId: doc.companyId,
+        dealId: doc.dealId,
         client: doc.client,
         gstMode: opts.gstMode ?? doc.gstMode,
         placeOfSupply: doc.placeOfSupply,
@@ -896,6 +970,8 @@ export type PublicDocument = {
   /** Fields the client fills in, and their answers once they have. */
   fields: DocumentField[];
   fieldValues: DocumentFieldValues;
+  /** The account's first Brand Kit colour (null: none): documentPalette. */
+  accentColor?: string | null;
   business: string;
   bank: { accountName: string | null; accountNumber: string | null; ifsc: string | null; bankName: string | null; branch: string | null; upiId: string | null; note: string | null } | null;
 };
@@ -1016,7 +1092,7 @@ export async function removeDocumentSigner(tx: UserTx, subAccountId: string, doc
   if (!rows.length) throw new UserFacingError(SIGNED_LOCK);
 }
 
-/** Someone in the account countersigns in the app. Returns the document's status, or "waiting" for the others. */
+/** Someone in the account countersigns in the app: a drawn signature, or "saved" for the one in Document settings. Returns the document's status, or "waiting" for the others. */
 export async function countersignDocument(tx: UserTx, subAccountId: string, id: string, input: { name: string; signature: string }): Promise<DocumentStatus | "waiting"> {
   try {
     const [r] = await tx.execute<{ status: DocumentStatus | "waiting" }>(sql`select app.document_countersign(${subAccountId}, ${id}, ${input.name}, ${input.signature}) as status`);
@@ -1225,7 +1301,7 @@ export function paidDocumentEmail(d: Pick<DueEmail, "kind" | "number" | "total" 
   const what = `${KIND_LABEL[d.kind as DocumentKind] ?? "Invoice"} ${d.number}`;
   return {
     subject: `${what} from ${d.business} (paid)`.slice(0, 200),
-    body: `Hi ${d.first_name?.trim() || "there"},\n\nThank you for your payment of ${formatMoney(d.total, d.currency)}. Here is your ${what.charAt(0).toLowerCase()}${what.slice(1)}, marked paid:\n${link}\n\nYou can print it or save it as a PDF from that page.\n\n${d.business}`,
+    body: `Hi ${d.first_name?.trim() || "there"},\n\nThank you for your payment of ${formatMoney(d.total, d.currency)}. Here is your ${what.charAt(0).toLowerCase()}${what.slice(1)}, marked paid:\n${link}\n\nYou can download it as a PDF from that page.\n\n${d.business}`,
     presentation: {
       intro: `Hi ${d.first_name?.trim() || "there"},\n\nThank you for your payment.`,
       details: [
@@ -1242,7 +1318,7 @@ export function paidDocumentEmail(d: Pick<DueEmail, "kind" | "number" | "total" 
  * The tick: emails clients the paid invoices made by online payments, from the account's own email (like form
  * confirmations). Each is sent once; a failed send isn't retried (the invoice is on the document's page).
  */
-export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
+export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: DocumentMailDeps; origin?: string | null } = {}) {
   const appAddress = opts.origin ?? appOrigin();
   if (!appAddress) return { due: 0, sent: 0 };
   // Each account's links open on its own working domain, else the app's address.
@@ -1257,7 +1333,7 @@ export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>)
         await tx.execute(sql`select app.document_mark_emailed(${d.id})`);
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${d.sub_account_id}::uuid, ${d.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
         if (!row?.id) return "failed" as const;
-        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
+        return deliverDocumentMessage(tx, d.id, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
       });
       if (status === "sent") sent++;
     } catch (error) {

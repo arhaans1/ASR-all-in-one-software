@@ -172,7 +172,7 @@ export default async function OpportunitiesPage({
         lostReasons={lostReasons}
         products={dealProducts}
         allowDuplicates={pipeline.allowDuplicateDeals ?? false}
-        access={{ conversations: canConverse, contacts: canReadContacts }}
+        access={{ conversations: canConverse, contacts: canReadContacts, payments: visible.some((m) => m.key === "payments") }}
         toolbar={
           <>
         <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="View">

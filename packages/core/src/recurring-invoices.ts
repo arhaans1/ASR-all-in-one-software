@@ -4,7 +4,7 @@ import { z } from "zod";
 import { contactBilling } from "./billing-details";
 import { clientOriginsForRun } from "./client-origin";
 import { contactDisplayName } from "./contacts";
-import { deliverMessage } from "./conversations";
+import { deliverDocumentMessage, type DocumentMailDeps } from "./document-pdf";
 import { accountMergeDetails, buildMergeContext, renderTemplate, type AccountMergeDetails, type CustomValue } from "./custom-values";
 import { todayInIndia } from "./document-math";
 import { documentClientFrom, documentLink } from "./documents";
@@ -286,7 +286,7 @@ export function recurringInvoiceEmail(d: { first_name: string | null; number: st
  * account's own email (Do not disturb is respected). Each invoice is made once (the row is locked and its date
  * checked). One that can't be made (e.g. no GSTIN) pauses its recurring invoice with the reason.
  */
-export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
+export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: DocumentMailDeps; origin?: string | null } = {}) {
   const appAddress = opts.origin ?? appOrigin();
   if (!appAddress) return { due: 0, made: 0, sent: 0 };
   // Each account's links open on its own working domain, else the app's address.
@@ -310,7 +310,7 @@ export async function runRecurringInvoices(run: <T>(fn: (tx: UserTx) => Promise<
         const email = recurringInvoiceEmail({ ...d, first_name: r.contact.firstName, business: r.business }, documentLink(origin, d.document_id));
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}::uuid, ${r.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
         if (!row?.id) return "made" as const;
-        const status = await deliverMessage(tx, { messageId: row.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
+        const status = await deliverDocumentMessage(tx, d.document_id, { messageId: row.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject: email.subject, body: email.body, presentation: email.presentation }, opts.deps);
         return status === "sent" ? ("sent" as const) : ("made" as const);
       });
       if (result !== "skipped") made++;

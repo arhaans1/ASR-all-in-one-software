@@ -18,7 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   });
   return {
     ...real,
-    listPaymentAccounts: async () => accounts,
+    connectedGateways: async () => accounts,
     listProducts: async () => products.map((p) => ({ id: p.id, name: p.name })),
     getProduct: async (_tx: unknown, _s: string, id: string) => products.find((p) => p.id === id) ?? null,
     createProduct: async (_tx: unknown, _scope: unknown, input: Record<string, unknown>) => {
@@ -49,7 +49,7 @@ function setup(level: string, modules = ["payments"]) {
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level: level === "closer" ? "user" : level, modules, features: {}, permissions: level === "user" ? [] : level === "closer" ? ["payments.manage"] : ["payments.manage", "settings.edit"], scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   productTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
@@ -133,7 +133,7 @@ describe("MCP product tools", () => {
     const id = "77777777-4444-4444-8444-444444444444";
     expect(await setup("admin")("delete_product")({ product_id: id })).toEqual({ deleted: true, id, name: "Test ₹9" });
     expect(calls).toEqual([["delete", id]]);
-    await expect(setup("user")("delete_product")({ product_id: id })).rejects.toThrow(/Only admins/);
+    await expect(setup("closer")("delete_product")({ product_id: id })).rejects.toThrow(/Only admins/);
   });
 
   it("defaults to Razorpay when nothing is connected; admin-only with Payments", async () => {
@@ -141,7 +141,7 @@ describe("MCP product tools", () => {
     await setup("owner")("create_product")({ name: "X", price: 10 });
     expect(calls[0]![1]).toMatchObject({ provider: "razorpay" });
     calls.length = 0;
-    await expect(setup("user")("create_product")({ name: "X", price: 10 })).rejects.toThrow("Only admins can add or change products.");
+    await expect(setup("user")("create_product")({ name: "X", price: 10 })).rejects.toThrow("You need permission to manage payments to add or change products.");
     await expect(setup("admin", ["contacts"])("set_product_access")({ product_id: "p-new" })).rejects.toThrow("isn't turned on for you");
     expect(calls).toEqual([]);
   });

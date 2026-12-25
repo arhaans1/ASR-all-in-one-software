@@ -1,14 +1,13 @@
-import { documentContactChoices, documentLink, documentSignReminders, listDocumentSigners, signerLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
+import { documentContactChoices, documentLink, documentSignReminders, listDocumentSigners, signerLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne, visibleModules } from "@asr/core";
 import { CONVERTS_TO, dueNow, everyLabel, isOverdue, KIND_LABEL, nextDueDate, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
-import type { DocumentSeller } from "@asr/db";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DocumentView } from "@/components/billing-doc/document-view";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
-import { Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
+import { buttonClass, Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { audienceOrigin } from "@/lib/audience-origin";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { addSignerAction, countersignAction, publishDocumentAction, recordPaymentAction, saveAsTemplateAction, sendDocumentAction, sendToSignerAction, updateDocumentAction } from "../actions";
@@ -51,8 +50,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const editable = canManage && EDITABLE.includes(status) && !anySigned;
   const multiSign = doc.requiresSignature && (doc.countersign || signers.length > 0);
   const signersEditable = canManage && kind !== "invoice" && doc.requiresSignature && (status === "draft" || status === "declined" || (out && !anySigned));
+  const dealHref = doc.dealId && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities") ? `/s/${subAccountId}/opportunities?deal=${doc.dealId}` : null;
   const origin = await audienceOrigin(subAccountId);
-  const seller = doc.seller as DocumentSeller;
+  const seller = doc.seller;
   const link = status !== "draft" ? documentLink(origin, doc.id) : null;
   const p = { subAccountId, documentId: doc.id };
   const payable = kind !== "proposal" && status !== "void";
@@ -105,7 +105,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
         }
         description={[doc.client.companyName || doc.client.name, formatMoney(doc.total, doc.currency), doc.gstMode === "non_gst" ? "Non-GST" : null].filter(Boolean).join(" · ")}
         actions={
-          canManage ? (
+          <>
+            <a href={`${base}/${doc.id}/pdf`} download className={buttonClass("secondary")}>
+              <Download /> Download PDF
+            </a>
+            {canManage ? (
             <>
               {status === "draft" ? <DeleteButton {...p} number={doc.number} /> : status !== "void" ? <VoidButton {...p} number={doc.number} /> : null}
               <FormDialog
@@ -145,7 +149,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                 </FormDialog>
               ) : null}
             </>
-          ) : null
+            ) : null}
+          </>
         }
       />
       <div className="grid gap-6 lg:grid-cols-3">
@@ -263,7 +268,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                 </ul>
                 {doc.countersign && out && !doc.countersignedAt && canManage ? (
                   <FormDialog trigger="Countersign" plusIcon={false} title={`Countersign ${KIND_LABEL[kind].toLowerCase()} ${doc.number}`} description="Sign it for your business. It's signed once everyone has signed." action={countersignAction.bind(null, subAccountId, doc.id)} submitLabel="Sign">
-                    <CountersignFields defaultName="" />
+                    <CountersignFields defaultName={settings.defaultSignerName ?? ""} savedSignature={settings.signatureImageUrl} savedStamp={settings.stampImageUrl} />
                   </FormDialog>
                 ) : null}
                 {signersEditable && signers.length < 5 ? (
@@ -422,11 +427,19 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
             </Card>
           ) : null}
 
-          {doc.source || doc.derived.length ? (
+          {doc.source || doc.derived.length || dealHref ? (
             <Card>
               <CardHeader title="Related" />
               <CardBody>
                 <ul className="space-y-1 text-sm">
+                  {dealHref ? (
+                    <li>
+                      <span className="text-muted">Made for </span>
+                      <Link href={dealHref} className="font-medium text-brand hover:underline">
+                        a deal
+                      </Link>
+                    </li>
+                  ) : null}
                   {[...(doc.source ? [{ ...doc.source, label: "Made from" }] : []), ...doc.derived.map((d) => ({ ...d, label: "Made into" }))].map((r) => (
                     <li key={r.id}>
                       <span className="text-muted">{r.label} </span>

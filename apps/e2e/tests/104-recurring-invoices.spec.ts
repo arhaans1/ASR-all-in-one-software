@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, sentTo, tick, unique } from "./helpers";
+import { db, eventually, newWorkspace, mailText, sentTo, tick, unique } from "./helpers";
 
 test("recurring invoices: set one up from an invoice template, the tick makes and emails the invoice, pause, resume, remove", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Recurring");
@@ -57,7 +57,7 @@ test("recurring invoices: set one up from an invoice template, the tick makes an
   const month = new Date(`${zoneToday}T12:00:00Z`).toLocaleString("en-IN", { month: "long", timeZone: "UTC" });
   expect(doc).toMatchObject({ status: "sent", title: `Retainer for ${month}`, total: 2_500_000, contact_id: contact.id });
   expect(doc.lines[0]!.name).toBe("Social media for Meera");
-  await eventually(async () => (await sentTo("ses")).find((r) => JSON.stringify(r.body).includes(email) && JSON.stringify(r.body).includes(doc.number)), "the invoice email");
+  await eventually(async () => (await sentTo("ses")).find((r) => mailText(r).includes(email) && mailText(r).includes(doc.number)), "the invoice email");
   // Each invoice is made once: another tick doesn't make a second one today.
   await tick();
   expect((await db<{ n: number }[]>`select count(*)::int as n from billing_documents where recurring_id = ${rec.id}`)[0]!.n).toBe(1);
