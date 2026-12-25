@@ -176,7 +176,7 @@ export const AGENCY_OR_CLIENT_TOOLS = new Set(["list_projects", "create_support_
 
 /**
  * Tools with agency_id that keep their own check: platform staff's tools, and the owner-only settings (Agency settings,
- * Email sending, the app domain, the mailbox checker, alert emails), which already refuse anyone but agency owners.
+ * Email sending, the app domain, the mailbox and phone checkers, alert emails), which already refuse anyone but agency owners.
  */
 export const AGENCY_TOOLS_UNGATED = new Set([
   "get_platform_agency",
@@ -197,6 +197,9 @@ export const AGENCY_TOOLS_UNGATED = new Set([
   "remove_app_domain",
   "get_mailbox_checker",
   "set_mailbox_checker",
+  "get_phone_checker",
+  "set_phone_checker",
+  "test_phone_checker",
   "get_agency_alert_emails",
   "set_agency_alert_emails",
   "get_agency_email_settings",

@@ -167,6 +167,8 @@ If Twilio is down, out of credit or can't tell the line type, submissions still 
   it. Agency owners only.
 - `get_mailbox_checker`, `set_mailbox_checker`: the mailbox checker for form leads (provider, on or off). The API key is
   added in the app only.
+- `get_phone_checker`, `set_phone_checker`, `test_phone_checker`: Twilio phone verification for form leads (on or off,
+  which numbers to block, and testing one number, which costs a lookup). The Twilio account is added in the app only.
 
 ## Troubleshooting
 
