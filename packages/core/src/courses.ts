@@ -735,6 +735,11 @@ export async function studentCourse(tx: UserTx, subAccountId: string, contactId:
   const [row] = await tx.execute<{ c: StudentCourse | null }>(sql`select app.student_course(${subAccountId}, ${contactId}, ${courseId}) as c`);
   return row?.c ?? null;
 }
+/** Where a course or one of its modules opens: the first open lesson not yet completed, else the first open one. */
+export function firstLessonToOpen<L extends { open: boolean; completed: boolean }>(lessons: L[]): L | undefined {
+  const open = lessons.filter((l) => l.open);
+  return open.find((l) => !l.completed) ?? open[0];
+}
 /** A locked course's free preview lessons, and one of them opened (portal, `withService` after the signed session). */
 export type StudentCoursePreview = {
   lessons: { id: string; title: string; module_title: string }[];
