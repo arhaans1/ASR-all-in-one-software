@@ -40,6 +40,7 @@ import { CallLog } from "@/components/comm-calls/call-log";
 import { AutoRecord } from "@/components/comm-calls/call-recordings";
 import { MyTeamMenu, WorkspaceCallLog } from "@/components/comm-calls/workspace-team";
 import { CallStatusPicker, HubCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
+import { CommPresence } from "@/components/comm-hub/presence";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { ClientTickets } from "@/components/comm-hub/client-tickets";
@@ -234,6 +235,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
 
   return (
     <ChatScreen wide className="lg:-mx-8 lg:-my-8 lg:flex lg:h-dvh lg:min-h-[28rem] lg:flex-col">
+      <CommPresence me={ctx.userId} agencyId={agencyId} />
       <div className="flex min-h-0 flex-1 bg-surface">
         <HubRail agencyId={agencyId} initial={rail} active={active} hidden={!!(opened || notesFor || selfManaged)} />
         {main ?? (

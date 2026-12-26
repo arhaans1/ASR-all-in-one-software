@@ -1,7 +1,8 @@
 "use client";
 
 import { COMM_REACTIONS, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
-import { SmilePlus } from "lucide-react";
+import { Plus, SmilePlus } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/components/ui";
 import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 
@@ -10,12 +11,12 @@ const MORE = ["😀", "😍", "🤔", "😮", "😢", "😅", "🙌", "👏", "�
 export type ReactFn = (m: CommMessage, emoji: string, on: boolean) => void;
 const mineOn = (m: CommMessage, emoji: string, me: string) => !!m.reactions.find((r) => r.emoji === emoji)?.users.includes(me);
 
-/** "Add a reaction" on a My team message (docs/COMM-HUB.md "My team"). */
+/** "React" beside a message (docs/COMM-HUB.md "How messages look"). */
 export function ReactionPicker({ m, me, onReact, end }: { m: CommMessage; me: string; onReact: ReactFn; end: boolean }) {
   return (
     <DropdownMenu
       align={end ? "end" : "start"}
-      trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Add a reaction" title="Add a reaction"><SmilePlus className="size-4" /></button>}
+      trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Add a reaction" title="React"><SmilePlus className="size-4" /></button>}
     >
       <div className="grid grid-cols-8 gap-0.5" data-reaction-picker>
         {[...COMM_REACTIONS, ...MORE].map((e) => (
@@ -29,7 +30,7 @@ export function ReactionPicker({ m, me, onReact, end }: { m: CommMessage; me: st
 }
 
 /** The emojis on a message, each with how many added it; tap one to add yours or take it back. */
-export function Reactions({ m, me, byId, onReact }: { m: CommMessage; me: string; byId: Map<string, CommPerson>; onReact: ReactFn }) {
+export function Reactions({ m, me, byId, onReact }: { m: CommMessage; me: string; byId: Map<string, CommPerson>; /** Absent: shown, not tappable. */ onReact?: ReactFn }) {
   if (!m.reactions.length || m.deleted) return null;
   return (
     <div className="mt-1 flex max-w-full flex-wrap gap-1" data-reactions>
@@ -40,7 +41,8 @@ export function Reactions({ m, me, byId, onReact }: { m: CommMessage; me: string
           <button
             key={r.emoji}
             type="button"
-            onClick={() => onReact(m, r.emoji, !on)}
+            onClick={() => onReact?.(m, r.emoji, !on)}
+            disabled={!onReact}
             aria-pressed={on}
             aria-label={`${r.emoji} ${r.users.length}: ${names}`}
             title={names}
@@ -51,6 +53,26 @@ export function Reactions({ m, me, byId, onReact }: { m: CommMessage; me: string
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** The quick emojis on top of a message's long-press menu, the rest behind "+". */
+export function QuickReactions({ m, me, onReact }: { m: CommMessage; me: string; onReact: ReactFn }) {
+  const [all, setAll] = useState(false);
+  const list = all ? [...COMM_REACTIONS, ...MORE] : COMM_REACTIONS.slice(0, 6);
+  return (
+    <div className={cn("mb-1 border-b border-line pb-1", all ? "grid grid-cols-6 justify-items-center" : "flex justify-between")} data-reaction-picker="quick">
+      {list.map((e) => (
+        <DropdownItem key={e} onSelect={() => onReact(m, e, !mineOn(m, e, me))} className={cn("size-10 justify-center rounded-full p-0", mineOn(m, e, me) && "bg-brand-soft")}>
+          <span className="text-2xl leading-none">{e}</span>
+        </DropdownItem>
+      ))}
+      {all ? null : (
+        <DropdownItem keepOpen onSelect={() => setAll(true)} asChild className="size-10 justify-center rounded-full bg-surface-muted p-0">
+          <button type="button" aria-label="More emojis"><Plus /></button>
+        </DropdownItem>
+      )}
     </div>
   );
 }

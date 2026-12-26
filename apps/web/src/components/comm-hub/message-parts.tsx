@@ -1,12 +1,13 @@
 "use client";
 
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { commMentionToken, type CommCallEvent, type CommConversation, type CommFile, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
-import { FileText, Film, Paperclip } from "lucide-react";
+import { commMentionToken, commQuoteLabel, type CommCallEvent, type CommConversation, type CommFile, type CommMessage, type CommPerson, type CommQuote, type CommTick } from "@asr/core/comm-hub-client";
+import { Check, CheckCheck, FileText, Film, Paperclip } from "lucide-react";
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
-const ZONE = "Asia/Kolkata";
+/** The chats' own times (bubbles, days, Message info). */
+export const ZONE = "Asia/Kolkata";
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, hour: "numeric", minute: "2-digit" });
 const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -80,12 +81,42 @@ export function MessageBubble({ mine, first, faint, children }: { mine: boolean;
   );
 }
 
-/** The end of a bubble: "(edited)" and the time, or "Sending…". Floats so it shares the text's last line when it fits. */
-export function MessageMeta({ at, edited, pending }: { at: string; edited: boolean; pending: boolean }) {
+const TICKS: Record<CommTick, string> = { sent: "Sent", delivered: "Delivered", read: "Read" };
+/** One grey tick: sent. Two: it reached them. Two blue: read (in a group, by everyone). */
+export function Ticks({ tick }: { tick: CommTick }) {
+  const Icon = tick === "sent" ? Check : CheckCheck;
+  return (
+    <span role="img" aria-label={TICKS[tick]} title={TICKS[tick]} data-tick={tick} className={cn("inline-flex align-[-3px]", tick === "read" ? "text-tick-read" : "text-ink/55")}>
+      <Icon className="size-[15px]" strokeWidth={2.25} aria-hidden />
+    </span>
+  );
+}
+
+/** The quoted message at the top of a reply's bubble, and over the message box while replying. `onOpen` goes to the original. */
+export function QuoteBlock({ quote, me, onOpen }: { quote: CommQuote; me: string; onOpen?: () => void }) {
+  const from = quote.authorId === me ? "You" : quote.authorName;
+  const text = (
+    <>
+      <span className="block truncate text-xs font-semibold text-bubble-link">{from}</span>
+      <span className={cn("line-clamp-2 text-xs leading-snug [overflow-wrap:anywhere] text-ink/75", quote.deleted && "italic")}>{commQuoteLabel(quote)}</span>
+    </>
+  );
+  const look = "block w-full min-w-0 rounded-lg border-l-[3px] border-brand bg-ink/5 px-2.5 py-1.5 text-left";
+  if (!onOpen) return <div className={look}>{text}</div>;
+  return (
+    <button type="button" onClick={onOpen} className={cn(look, "mt-0.5 mb-1.5 hover:bg-ink/10")} data-comm-quote={quote.id} aria-label={`Go to the quoted message. ${from}: ${commQuoteLabel(quote)}`}>
+      {text}
+    </button>
+  );
+}
+
+/** The end of a bubble: "(edited)" and the time (and your own message's ticks), or "Sending…". Floats so it shares the text's last line when it fits. */
+export function MessageMeta({ at, edited, pending, tick }: { at: string; edited: boolean; pending: boolean; tick?: CommTick | null }) {
   return (
     <span className="float-right mt-1.5 ml-3 text-[11px] leading-4 whitespace-nowrap text-ink/65 tabular-nums select-none" data-comm-meta>
       {edited ? "(edited) " : null}
       {pending ? "Sending…" : <time dateTime={at} suppressHydrationWarning>{timeOf(at)}</time>}
+      {tick && !pending ? <> <Ticks tick={tick} /></> : null}
     </span>
   );
 }

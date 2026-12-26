@@ -241,9 +241,36 @@ export function startFakeAuth(port: number, databaseUrl: string) {
     return fail(res, 404, "not_found", `fake storage: ${req.method} ${path} isn't implemented`);
   }
 
+  /** PostgREST's rpc, only for what the chats call straight from the browser: as the signed-in person (RLS role and claims). */
+  async function rpc(req: IncomingMessage, res: ServerResponse, name: string) {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "POST", "access-control-allow-headers": "apikey,authorization,content-type" });
+      return res.end();
+    }
+    const who = verifyClaims((req.headers.authorization ?? "").replace(/^Bearer /, ""));
+    if (!who) return fail(res, 401, "PGRST301", "JWT invalid");
+    const b = await readBody(req);
+    const arg = (k: string) => (b[k] ?? null) as string | null;
+    const claims = JSON.stringify({ sub: who.sub, role: "authenticated", aal: who.aal, session_id: who.sid });
+    const known = await sql.begin(async (tx) => {
+      await tx`select set_config('request.jwt.claims', ${claims}, true)`;
+      await tx`set local role authenticated`;
+      if (name === "comm_seen") return [...(await tx<{ v: unknown }[]>`select public.comm_seen(${arg("p_me")}, ${arg("p_agency")}, ${arg("p_topic")}) as v`)];
+      if (name === "comm_read") await tx`select public.comm_read(${arg("p_me")}, ${arg("p_topic")})`;
+      else if (name === "comm_delivered") await tx`select public.comm_delivered(${arg("p_me")}, ${arg("p_conversation")})`;
+      else return null;
+      return [] as { v: unknown }[];
+    });
+    if (!known) return fail(res, 404, "PGRST202", `fake rpc: ${name} isn't implemented`);
+    if (known.length) return send(res, 200, known[0]!.v);
+    res.writeHead(204, { "access-control-allow-origin": "*" });
+    res.end();
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://localhost:${port}`);
+      if (url.pathname.startsWith("/rest/v1/rpc/")) return await rpc(req, res, url.pathname.slice("/rest/v1/rpc/".length));
       if (url.pathname.startsWith("/storage/v1/")) {
         if (req.method === "OPTIONS") {
           res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE", "access-control-allow-headers": "*" });

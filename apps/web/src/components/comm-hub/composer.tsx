@@ -1,10 +1,11 @@
 "use client";
 
-import { CHAT_ACCEPT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import { CHAT_ACCEPT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, commQuoteOf, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
 import { chatEnterSends } from "@/lib/chat-enter";
+import { QuoteBlock } from "./message-parts";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 
 /**
@@ -45,6 +46,8 @@ export function Composer({
   onSent,
   onFailed,
   autoFocus,
+  replyTo = null,
+  onReplyTo,
 }: {
   topicId: string;
   topicName: string;
@@ -60,6 +63,10 @@ export function Composer({
   /** Not sent: the copy goes (what was typed comes back into the box). */
   onFailed: (pendingId: string) => void;
   autoFocus?: boolean;
+  /** The message being quoted (an inline reply), shown over the box. */
+  replyTo?: CommMessage | null;
+  /** Changes it: null once it's sent or taken off, the message again when the send failed. */
+  onReplyTo?: (m: CommMessage | null) => void;
 }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -81,6 +88,11 @@ export function Composer({
     if (text) sessionStorage.setItem(draftKey, text);
     else sessionStorage.removeItem(draftKey);
   }, [text, draftKey]);
+  // Replying starts typing at once.
+  const quoting = replyTo?.id;
+  useEffect(() => {
+    if (quoting) area.current?.focus();
+  }, [quoting]);
   // Grows with the text, up to about eight lines.
   useEffect(() => {
     const el = area.current;
@@ -149,6 +161,7 @@ export function Composer({
     const body = raw.trim();
     const sent = files;
     const alsoSent = !!parentId && also;
+    const quoted = replyTo;
     if (!body && !sent.length) return;
     // Until the emptied box has rendered (a second Enter in the same moment still sees the old text).
     sending.current = true;
@@ -158,12 +171,14 @@ export function Composer({
     setFiles([]);
     setAlso(false);
     setMention(null);
+    if (quoted) onReplyTo?.(null);
     sessionStorage.removeItem(draftKey);
     const mentions = findCommMentions(body, people.filter((p) => p.id !== me));
     const pendingId = `pending-${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
     onPending({
       id: pendingId, topicId, parentId, kind: "user", body, authorId: me, authorName: people.find((p) => p.id === me)?.name ?? "You",
-      createdAt: new Date().toISOString(), editedAt: null, deleted: false, alsoInTopic: alsoSent, mentions, systemEvent: null, movedFromName: null,
+      createdAt: now, placedAt: now, readBefore: [], replyTo: quoted ? commQuoteOf(quoted) : null, editedAt: null, deleted: false, alsoInTopic: alsoSent, mentions, systemEvent: null, movedFromName: null,
       replyCount: 0, lastReplyAt: null, replyAuthors: [], files: [], reactions: [], pending: true, pendingFiles: sent.length,
     });
     const uploading = sent.length ? upload(topicId, sent) : Promise.resolve([]);
@@ -171,7 +186,7 @@ export function Composer({
     const job = (queues.get(draftKey) ?? Promise.resolve())
       .catch(() => undefined)
       .then(async () => {
-        const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: alsoSent, mentions, files: await uploading });
+        const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: alsoSent, mentions, files: await uploading, replyToId: quoted?.id ?? null });
         if (!res.ok) throw new Error(res.error);
         onSent(pendingId, res.data);
       })
@@ -183,6 +198,7 @@ export function Composer({
         setText((cur) => cur || raw);
         setFiles((cur) => (cur.length ? cur : sent));
         setAlso(alsoSent);
+        if (quoted) onReplyTo?.(quoted);
       });
     queues.set(draftKey, job);
     void job.finally(() => {
@@ -225,6 +241,12 @@ export function Composer({
             </li>
           ))}
         </ul>
+      ) : null}
+      {replyTo ? (
+        <div className="mb-2 flex items-start gap-1" data-comm-replying={replyTo.id}>
+          <div className="min-w-0 flex-1"><QuoteBlock quote={commQuoteOf(replyTo)} me={me} /></div>
+          <button type="button" onClick={() => onReplyTo?.(null)} aria-label="Cancel reply" className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink"><X className="size-4" /></button>
+        </div>
       ) : null}
       {files.length ? (
         <ul className="mb-2 flex flex-wrap gap-1.5" aria-label="Files to send">
@@ -278,6 +300,7 @@ export function Composer({
                 return;
               }
             }
+            if (e.key === "Escape" && replyTo) return onReplyTo?.(null);
             if (!chatEnterSends(e)) return;
             e.preventDefault();
             send();

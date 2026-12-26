@@ -16,6 +16,7 @@ import {
   COMM_FILES_PER_MESSAGE,
   COMM_MESSAGE_MAX,
   COMM_PAGE_SIZE,
+  COMM_QUOTE_MAX,
   type CommClientDm,
   type WorkspaceTeam,
   type CommClientProject,
@@ -26,8 +27,11 @@ import {
   type CommGroup,
   type CommKind,
   type CommMessage,
+  type CommMessageInfo,
   type CommMyTeam,
+  type CommQuote,
   type CommReaction,
+  type CommReads,
   type CommSystemEvent,
   type CommPerson,
   type CommRail,
@@ -149,7 +153,7 @@ export const getWorkspaceTeam = (tx: UserTx, subAccountId: string) => call<Works
 export async function getCommConversation(tx: UserTx, conversationId: string, opts: { includeArchivedTopics?: boolean } = {}): Promise<CommConversation | null> {
   const [c] = await tx.execute<{
     id: string; kind: CommKind; agency_id: string; sub_account_id: string | null; name: string | null; archived: boolean; other: string | null;
-    client_name: string | null; internal: boolean | null; time_zone: string | null; muted: boolean; manage: boolean; can_post: boolean; operator: boolean; people: CommPerson[];
+    client_name: string | null; internal: boolean | null; time_zone: string | null; muted: boolean; manage: boolean; can_post: boolean; operator: boolean; people: CommPerson[]; reads: CommReads | null;
   }>(sql`
     select c.id, c.kind, c.agency_id, c.sub_account_id, c.name, c.archived_at is not null as archived,
       case when c.kind in ('dm', 'client_dm', 'account_dm') then case when c.dm_user_a = auth.uid() then c.dm_user_b else c.dm_user_a end end as other,
@@ -158,7 +162,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
       (select s.timezone from sub_accounts s where s.id = c.sub_account_id) as time_zone,
       coalesce((select m.muted from comm_conversation_members m where m.conversation_id = c.id and m.user_id = auth.uid()), false) as muted,
       app.comm_can_manage_topics(c.id) as manage, app.comm_can_post(c.id) as can_post, app.comm_is_operator(c.id) as operator,
-      app.comm_people(c.id) as people
+      app.comm_people(c.id) as people, app.comm_receipts(c.id) as reads
     from comm_conversations c where c.id = ${conversationId}::uuid`);
   if (!c) return null;
   const topics = await tx.execute<{ id: string; name: string; is_default: boolean; archived: boolean; position: number; unread: number; last_at: string | null }>(sql`
@@ -180,7 +184,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
     id: c.id, kind: c.kind, agencyId: c.agency_id, subAccountId: c.sub_account_id, internal: !!c.internal, name, timeZone: canonicalZone(c.time_zone || "Asia/Kolkata"), archived: c.archived, otherUserId: c.other,
     muted: c.muted, canManageTopics: c.manage, canPost: c.can_post, isOperator: c.operator,
     topics: [...topics].map((t) => ({ id: t.id, name: t.name, isDefault: t.is_default, archived: t.archived, position: t.position, unread: t.unread, lastAt: t.last_at })),
-    people,
+    people, reads: c.reads ?? {},
   };
 }
 
@@ -218,6 +222,8 @@ type MessageRow = {
   id: string; topic_id: string; parent_id: string | null; kind: "user" | "system"; body: string; author_user_id: string | null; author_name: string | null;
   created_at: string; edited_at: string | null; deleted_at: string | null; also_in_topic: boolean; mentions: string[] | null; system_event: CommSystemEvent | null;
   moved_from_name: string | null; reply_count: number; last_reply_at: string | null; reply_authors: string[] | null; files: CommFile[] | null; reactions: CommReaction[] | null;
+  reply_to: (Omit<CommQuote, "topicId" | "authorId" | "authorName"> & { topic_id: string; author_id: string | null; author_name: string | null }) | null;
+  placed_at: string; read_before: string[] | null;
 };
 
 const messageColumns = sql`
@@ -232,7 +238,17 @@ const messageColumns = sql`
      'removed', a.removed_at is not null, 'image', a.mime like 'image/%', 'video', a.mime like 'video/%') order by a.created_at)
    from comm_attachments a where a.message_id = m.id) as files,
   (select jsonb_agg(jsonb_build_object('emoji', x.emoji, 'users', x.users) order by x.at)
-   from (select r.emoji, jsonb_agg(r.user_id order by r.created_at) as users, min(r.created_at) as at from comm_reactions r where r.message_id = m.id group by r.emoji) x) as reactions`;
+   from (select r.emoji, jsonb_agg(r.user_id order by r.created_at) as users, min(r.created_at) as at from comm_reactions r where r.message_id = m.id group by r.emoji) x) as reactions,
+  -- The quoted message (RLS: the same chat, so whoever reads this reads it too).
+  (select jsonb_build_object('id', q.id, 'topic_id', q.topic_id, 'author_id', q.author_user_id,
+     'author_name', (select coalesce(nullif(btrim(p.full_name), ''), split_part(p.email, '@', 1)) from profiles p where p.id = q.author_user_id),
+     'deleted', q.deleted_at is not null,
+     'body', case when q.deleted_at is null then left(regexp_replace(btrim(q.body), '\\s+', ' ', 'g'), ${COMM_QUOTE_MAX}) || case when length(q.body) > ${COMM_QUOTE_MAX} then '…' else '' end else '' end,
+     'file', case when q.deleted_at is null then (select jsonb_build_object('name', a.file_name, 'mime', a.mime) from comm_attachments a where a.message_id = q.id order by a.created_at limit 1) end,
+     'files', case when q.deleted_at is null then (select count(*) from comm_attachments a where a.message_id = q.id) else 0 end)
+   from comm_messages q where q.id = m.reply_to_id) as reply_to,
+  coalesce(m.moved_at, m.created_at) as placed_at,
+  case when m.moved_at is not null and m.author_user_id = auth.uid() then app.comm_read_before_move(m.id) end as read_before`;
 
 function toMessage(r: MessageRow, viewer: { isOperator: boolean }): CommMessage {
   return {
@@ -243,6 +259,10 @@ function toMessage(r: MessageRow, viewer: { isOperator: boolean }): CommMessage 
     movedFromName: viewer.isOperator ? r.moved_from_name : null,
     replyCount: r.reply_count, lastReplyAt: r.last_reply_at ? String(r.last_reply_at) : null, replyAuthors: r.reply_authors ?? [],
     files: r.deleted_at ? [] : (r.files ?? []), reactions: r.deleted_at ? [] : (r.reactions ?? []),
+    replyTo: r.reply_to && !r.deleted_at
+      ? { id: r.reply_to.id, topicId: r.reply_to.topic_id, authorId: r.reply_to.author_id, authorName: r.reply_to.author_name ?? "Former member", body: r.reply_to.body, deleted: r.reply_to.deleted, file: r.reply_to.file, files: r.reply_to.files }
+      : null,
+    placedAt: String(r.placed_at), readBefore: r.read_before ?? [],
   };
 }
 
@@ -300,6 +320,8 @@ export const commPostInput = z.object({
   parentId: z.uuid().nullish(),
   alsoInTopic: z.boolean().default(false),
   mentions: z.array(z.uuid()).max(50).default([]),
+  /** The message it quotes, in the same topic (an inline reply, not a thread reply). */
+  replyToId: z.uuid().nullish(),
 });
 export type CommPostInput = z.input<typeof commPostInput>;
 
@@ -312,7 +334,7 @@ export async function postCommMessage(tx: UserTx, input: CommPostInput, files: C
   if (!v.body.trim() && !files.length) throw new UserFacingError("Write a message.");
   if (files.length > COMM_FILES_PER_MESSAGE) throw new UserFacingError(`Up to ${COMM_FILES_PER_MESSAGE} files at a time.`);
   const mentions = `{${v.mentions.join(",")}}`;
-  return call<string>(tx, sql`select app.comm_post_message(${v.topicId}::uuid, ${v.body}, ${v.parentId ?? null}::uuid, ${v.alsoInTopic}, ${mentions}::uuid[], ${JSON.stringify(files)}::jsonb) as v`);
+  return call<string>(tx, sql`select app.comm_post_message(${v.topicId}::uuid, ${v.body}, ${v.parentId ?? null}::uuid, ${v.alsoInTopic}, ${mentions}::uuid[], ${JSON.stringify(files)}::jsonb, ${v.replyToId ?? null}::uuid) as v`);
 }
 
 export function editCommMessage(tx: UserTx, messageId: string, body: string): Promise<void> {
@@ -325,6 +347,11 @@ export function deleteCommMessage(tx: UserTx, messageId: string): Promise<void> 
 export function moveCommMessage(tx: UserTx, messageId: string, toTopicId: string): Promise<string> {
   return call<string>(tx, sql`select app.comm_move_message(${messageId}::uuid, ${toTopicId}::uuid) as v`);
 }
+/** Who read one of your own messages and when, and who hasn't yet ("Message info"). */
+export function getCommMessageInfo(tx: UserTx, messageId: string): Promise<CommMessageInfo> {
+  return call<CommMessageInfo>(tx, sql`select app.comm_message_info(${messageId}::uuid) as v`);
+}
+/** The browser marks topics read itself, through `public.comm_read` (docs/COMM-HUB.md "Called straight from the browser"). */
 export function markCommRead(tx: UserTx, topicId: string): Promise<void> {
   return call<void>(tx, sql`select app.comm_mark_read(${topicId}::uuid) as v`);
 }
@@ -373,7 +400,7 @@ export function archiveMyTeamChannel(tx: UserTx, channelId: string, archived = t
 export function openMyTeamDm(tx: UserTx, subAccountId: string, otherUserId: string): Promise<string> {
   return call<string>(tx, sql`select app.comm_my_team_open_dm(${subAccountId}::uuid, ${otherUserId}::uuid) as v`);
 }
-/** Adds or takes back your emoji on a My team message. */
+/** Adds or takes back your emoji on a message. */
 export function reactToCommMessage(tx: UserTx, messageId: string, emoji: string, on: boolean): Promise<void> {
   return call<void>(tx, sql`select app.comm_react(${messageId}::uuid, ${emoji}, ${on}) as v`);
 }

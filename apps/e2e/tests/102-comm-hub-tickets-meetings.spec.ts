@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, longPress, newWorkspace, signUp, unique } from "./helpers";
 
 // Communication Hub Phase B (docs/COMM-HUB.md "Tickets" and "Meetings"): turning a client's message into a ticket the
 // client can follow, the Projects & Tasks list with its link back to the message, scheduling a meeting without a
@@ -165,12 +165,15 @@ test("Client Hub: Turn into Ticket, the client follows it, the Tickets tab links
   await noSideScroll(page);
   await shot(page, "06b-agency-tickets-390");
 
-  // A phone (touch, no hover): the message ⋯ is there without hovering.
+  // A phone (touch, no hover): a long press opens what the ⋯ menu has (docs/COMM-HUB.md "On a phone").
   const phone = await browser.newContext({ storageState: await ctx.storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: "Asia/Kolkata" });
   const tinaPhone = await phone.newPage();
   await tinaPhone.goto(`/s/${subAccountId}/team-chat`);
   const phoneMsg = tinaPhone.getByTestId("comm-messages").locator("article", { hasText: "The checkout button is broken" });
-  await expect(phoneMsg.getByRole("button", { name: "Message options" })).toBeVisible();
+  await expect(phoneMsg.locator("[data-comm-actions]")).toBeHidden();
+  await longPress(phoneMsg.getByText("The checkout button is broken"));
+  await expect(tinaPhone.getByRole("menu", { name: "Message actions" }).getByRole("menuitem", { name: "Copy text" })).toBeVisible();
+  await tinaPhone.keyboard.press("Escape");
   await expect(phoneMsg.getByTestId("comm-ticket-card")).toBeVisible();
   await noSideScroll(tinaPhone);
   await shot(tinaPhone, "07-client-phone-390");

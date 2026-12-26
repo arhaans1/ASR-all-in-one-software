@@ -23,6 +23,8 @@
   --shadow-color: 24 24 27;
   /* How much brand colour is in your own chat bubbles (docs/UI.md "Chat bubbles"). */
   --bubble-own-mix: 14%;
+  /* The two blue ticks: read (docs/COMM-HUB.md "Ticks and message info"). */
+  --tick-read: #0284c7;
   color-scheme: light;
 }
 
@@ -45,6 +47,7 @@
   --warning: #fbbf24;
   --shadow-color: 0 0 0;
   --bubble-own-mix: 32%;
+  --tick-read: #38bdf8;
   /* Buttons (docs/UI.md "Buttons in dark mode"): primary is near-white with dark text, whatever the brand colour (a dark
    * brand colour, lightened to grey to show on the dark sidebar, made active buttons look disabled); outline buttons
    * get a light border (4.7:1 on --surface). Light mode leaves these unset, so buttons use the brand colour. */
@@ -69,6 +72,7 @@
     --warning: #fbbf24;
     --shadow-color: 0 0 0;
     --bubble-own-mix: 32%;
+  --tick-read: #38bdf8;
     --action: #f3f4f6;
     --on-action: #111318;
     --action-hover: #d4d6dc;
@@ -134,6 +138,7 @@ img[data-logo="dark"] {
   --color-on-action: var(--on-action, var(--on-brand));
   --color-action-hover: var(--action-hover, color-mix(in srgb, var(--brand) 85%, black));
   --color-control-border: var(--control-border, var(--line));
+  --color-tick-read: var(--tick-read);
   --color-bubble-own: color-mix(in srgb, var(--brand) var(--bubble-own-mix), var(--surface));
   --color-bubble-own-line: color-mix(in srgb, var(--brand) calc(var(--bubble-own-mix) + 12%), var(--surface));
   --color-bubble-link: color-mix(in srgb, var(--brand) 60%, var(--ink));
@@ -839,7 +844,7 @@ main[aria-busy="true"] {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
 }
 
-/* Client Hub: a message opened from a ticket's "View chat message" (?m=) lights up for a moment. */
+/* Client Hub and Team Chat: a message opened from a ticket's "View chat message" (?m=) or from a quote of it lights up for a moment. */
 .comm-flash { background-color: color-mix(in oklab, var(--color-warning) 18%, transparent); }
 /* The message's own bubble lets the highlight through. */
 .comm-flash [data-comm-bubble] { background-color: transparent; border-color: color-mix(in oklab, var(--color-warning) 60%, transparent); }

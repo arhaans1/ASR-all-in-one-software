@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Avatar, cn } from "@/components/ui";
 import { preview, shortWhen, Unread } from "./hub-rail";
+import { commDelivered } from "./browser-rpc";
 import { useCommChannel, usePoll } from "./use-comm-feed";
 
 /**
@@ -14,7 +15,7 @@ import { useCommChannel, usePoll } from "./use-comm-feed";
  */
 export function ClientDmList({ base, me, people }: { base: string; me: string; people: CommClientDm[] }) {
   const router = useRouter();
-  const connected = useCommChannel(`comm-user-${me}`, { onChange: () => router.refresh() });
+  const connected = useCommChannel(`comm-user-${me}`, { onChange: () => router.refresh(), onPing: (id) => commDelivered(me, id) });
   usePoll(() => router.refresh(), connected);
   if (!people.length) return <p className="p-6 text-center text-sm text-muted">No one on the team to message yet.</p>;
   return (

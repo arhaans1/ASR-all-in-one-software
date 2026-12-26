@@ -17,6 +17,7 @@ import {
   listCallRecordings,
   listCommWebhooks,
   listCommGroups,
+  commQuoteLabel,
   listCommMessages,
   moveCommMessage,
   pickCommTopic,
@@ -80,6 +81,8 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
       ? { from: m.systemEvent.caller_name, to: m.systemEvent.callee_name, status: m.systemEvent.status, seconds: m.systemEvent.duration_s ?? undefined }
       : undefined,
     replies: m.replyCount || undefined,
+    replying_to: m.replyTo ? { id: m.replyTo.id, author: m.replyTo.authorName, text: commQuoteLabel(m.replyTo) } : undefined,
+    reactions: m.reactions.length ? m.reactions.map((r) => ({ emoji: r.emoji, count: r.users.length })) : undefined,
     files: m.files.length ? m.files.map((f) => ({ id: f.id, name: f.name, type: f.mime, size: f.size, removed: f.removed || undefined, url: f.removed ? undefined : `${ctx.origin}/api/comm-hub/files/${f.id}` })) : undefined,
   });
   const convArgs = { agency_id: z.uuid(), conversation_id: z.uuid().optional(), sub_account_id: z.uuid().optional() };

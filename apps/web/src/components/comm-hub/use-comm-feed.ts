@@ -1,8 +1,9 @@
 "use client";
 
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { isMyTeamKind, type CommConversation, type CommMessage } from "@asr/core/comm-hub-client";
+import { isMyTeamKind, newerReceipts, withReceipt, withSeen, type CommConversation, type CommMessage, type CommReceipt, type CommSeen } from "@asr/core/comm-hub-client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { commDelivered } from "./browser-rpc";
 import { useMyTeamChannel } from "./my-team-live";
 
 export type CommThread = { root: CommMessage; replies: CommMessage[] };
@@ -24,9 +25,15 @@ function merge(cur: CommMessage[], next: CommMessage[], topicId: string) {
 
 /**
  * A Realtime channel's pings (they carry no content: ids and a time). Calls `onChange` (spread over a second, so a busy
- * chat doesn't arrive as one burst) and `onTyping`. `connected` says whether to poll slowly or quickly.
+ * chat doesn't arrive as one burst), `onPing` (the same ping at once, with its chat and topic), `onTyping` and
+ * `onReceipt` (someone read a topic or was seen: the ticks change with nothing fetched). `connected` says whether to poll slowly or quickly.
  */
-export function useCommChannel(name: string | null, handlers: { onChange: () => void; onTyping?: (p: { user_id: string; topic_id: string }) => void }) {
+export function useCommChannel(name: string | null, handlers: {
+  onChange: () => void;
+  onPing?: (conversationId: string, topicId: string | null) => void;
+  onTyping?: (p: { user_id: string; topic_id: string }) => void;
+  onReceipt?: (r: CommReceipt) => void;
+}) {
   const latest = useRef(handlers);
   latest.current = handlers;
   const [connected, setConnected] = useState(false);
@@ -44,7 +51,9 @@ export function useCommChannel(name: string | null, handlers: { onChange: () => 
         const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
         const channel = client
           .channel(name)
-          .on("broadcast", { event: "changed" }, () => {
+          .on("broadcast", { event: "changed" }, ({ payload }) => {
+            const p = (payload ?? {}) as { conversation_id?: string; topic_id?: string };
+            if (p.conversation_id) latest.current.onPing?.(p.conversation_id, p.topic_id ?? null);
             if (debounce) return;
             debounce = setTimeout(() => {
               debounce = null;
@@ -52,6 +61,7 @@ export function useCommChannel(name: string | null, handlers: { onChange: () => 
             }, 250 + Math.random() * 750);
           })
           .on("broadcast", { event: "typing" }, ({ payload }) => latest.current.onTyping?.(payload as { user_id: string; topic_id: string }))
+          .on("broadcast", { event: "receipt" }, ({ payload }) => latest.current.onReceipt?.(payload as CommReceipt))
           .subscribe((status) => setConnected(status === "SUBSCRIBED"));
         stop = () => void client.removeChannel(channel);
       })
@@ -134,7 +144,7 @@ export function useCommFeed(
       const { topicId: t, threadId: th } = view.current;
       const feed = await fetchFeed({ topic: t, since: since.current, ...(th ? { thread: th } : {}) });
       if (feed && view.current.topicId === t) {
-        setConversation(feed.conversation);
+        setConversation((cur) => newerReceipts(cur, feed.conversation));
         if (feed.cards) setCards(feed.cards);
         setMessages((cur) => merge(cur, feed.messages, t));
         if (th && view.current.threadId === th) showThread(th, feed.thread, t);
@@ -155,9 +165,19 @@ export function useCommFeed(
     if (p.topic_id !== view.current.topicId) return;
     setTyping((cur) => ({ ...cur, [p.user_id]: Date.now() }));
   };
+  const onReceipt = (r: CommReceipt) => setConversation((cur) => withReceipt(cur, r));
+  // A message in another topic of this chat: it reached them. (One in the open topic is read, which says it too.)
+  const onPing = (_: string, topic: string | null) => {
+    if (opts.me && topic && topic !== view.current.topicId) commDelivered(opts.me, initial.conversation.id);
+  };
   const myTeam = isMyTeamKind(initial.conversation.kind);
-  const shared = useCommChannel(myTeam ? null : `comm-${initial.conversation.id}`, { onChange: () => void refresh(), onTyping });
-  const own = useMyTeamChannel(myTeam ? (opts.me ?? null) : null, { onChange: (id) => id === initial.conversation.id && void refresh(), onTyping });
+  const shared = useCommChannel(myTeam ? null : `comm-${initial.conversation.id}`, { onChange: () => void refresh(), onPing, onTyping, onReceipt });
+  const own = useMyTeamChannel(myTeam ? (opts.me ?? null) : null, {
+    onChange: (id) => id === initial.conversation.id && void refresh(),
+    onPing: (id, topic) => id === initial.conversation.id && onPing(id, topic),
+    onTyping,
+    onReceipt: (id, r) => id === initial.conversation.id && onReceipt(r),
+  });
   const connected = shared || own;
   usePoll(() => void refresh(), connected);
 
@@ -266,5 +286,8 @@ export function useCommFeed(
     setCards((c) => ({ tickets: upsert(c.tickets, update.tickets), meetings: upsert(c.meetings, update.meetings) }));
   }, []);
 
-  return { conversation, topicId, messages, more, thread, threadId, cards, putCards, putMessages, patchMessage, typing: Object.keys(typing), connected, refresh, show, openTopic, loadEarlier, openThread };
+  /** The heartbeat's answer: when the others here were last seen (Online / Last seen, and what reached them). */
+  const seen = useCallback((s: CommSeen) => setConversation((cur) => withSeen(cur, s)), []);
+
+  return { conversation, seen, topicId, messages, more, thread, threadId, cards, putCards, putMessages, patchMessage, typing: Object.keys(typing), connected, refresh, show, openTopic, loadEarlier, openThread };
 }

@@ -12,7 +12,7 @@ slots below; nothing here references the Community (docs/COMMUNITY.md) or member
   The ⋯ menu's "Open in Client Hub" takes the team to where they manage the chat.
 
 Code: `packages/db/src/schema/comm-hub.ts`, migrations `1453_comm_hub` (tables), `1454_comm_hub_fns` (RLS, functions,
-triggers), `1455_comm_hub_backfill`, `1456_comm_hub_client_view` (move notes readable by operators only); `packages/core/src/comm-hub.ts` (server) and `comm-hub-client.ts` (browser-safe
+triggers), `1455_comm_hub_backfill`, `1456_comm_hub_client_view` (move notes readable by operators only), `1526_chat_receipts_replies` (ticks, quoted replies, reactions everywhere, last seen); `packages/core/src/comm-hub.ts` (server) and `comm-hub-client.ts` (browser-safe
 types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/comm-hub/*`;
 `apps/web/src/lib/mcp/tools-comm-hub.ts`.
 
@@ -189,8 +189,8 @@ all channels' names and members but reads only the ones they're in. A channel st
 bar shows for those who can add topics, and for everyone once there are two.
 
 **Messages** use the same chat pane: threads, files (`<agency>/comm/<conversation>/`, private; read only through
-`/api/comm-hub/files/<id>`), mentions, unread badges, mute and pushes. **Reactions** (`comm_reactions`,
-`app.comm_react`) are on My team messages only; `comm_messages.reacted_at` brings a message again in the live feed.
+`/api/comm-hub/files/<id>`), mentions, unread badges, mute, pushes, reactions, quoted replies, ticks and Online / Last seen (below). Its receipts go
+only on each person's private channel.
 
 **Live updates** don't use the public `comm-<conversation>` channel: each person has a private Realtime channel
 `comm-my-<user>` that only they can join (policy `comm_my_receive` on `realtime.messages`), with ids only
@@ -271,8 +271,70 @@ the same `MessageRow` (`chat-pane.tsx`), so they look alike everywhere.
 - **Grouping**: messages by the same person within 5 minutes of the one before (same day) show the picture and name once,
   6px apart; a new group starts 16px below. The first bubble of a group has a tighter corner on its sender's side. Thread
   replies group the same way; a reply also sent to the topic always starts its own group there.
-- **Actions** (reply in thread, ⋯) sit beside the bubble, on hover or keyboard focus, always on touch. The reply count and
-  the ticket, meeting and callback cards sit under the bubble; while a message is being edited its box takes the row.
+- **Actions** sit beside the bubble on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
+  **Reply in thread**, and ⋯ with Copy text, Message info (your own), Create ticket, Move to another topic (operators), Edit
+  and Delete (your own). There's no right-click menu of ours. The reply count and the ticket, meeting and callback cards sit
+  under the bubble; while a message is being edited its box takes the row.
+- **Reactions** (`comm_reactions`, `app.comm_react`): in every chat you can post in, up to 20 different emojis a message.
+  `comm_messages.reacted_at` brings a message again in the live feed. They push nothing and aren't in webhooks.
+
+### On a phone
+
+A touch screen has no hover, so the buttons beside a message are hidden there (`message-touch.tsx`):
+
+- **Press and hold** (375 ms) dims the page and opens the emojis (six, the rest behind +) with everything the buttons and
+  the ⋯ menu have. A finger that moves more than 10 px, or a scroll, cancels it. The text isn't selected and the phone's
+  own menu stays away (`select-none`, `-webkit-touch-callout: none`, and `contextmenu` stopped only after a touch).
+- **Swipe right** (56 px, an arrow fades in, then it slides back) quotes the message. Up and down stay the browser's
+  scrolling (`touch-action: pan-y`). In a thread there's no swipe: everything there already answers its message.
+
+### Quoted replies
+
+**Reply** puts the message in a bar over the box (X or Esc takes it off) and sends a normal message in the topic that quotes
+it: `comm_messages.reply_to_id`, given to `app.comm_post_message` as `p_reply_to`, which only takes a message of the same topic
+that isn't deleted. The bubble starts with who wrote it and a line of it (160 characters, or the file's name; "deleted" once
+it is). Tapping the quote goes to the original and lights it up, in its new topic if it was moved, loading earlier messages
+when needed. **Threads are separate**: `parent_id`, their own button and panel; a quoted reply never makes or joins one.
+
+### Ticks and message info
+
+On your own messages, next to the time (`Ticks`, `commTick`):
+
+| Tick | Means |
+|---|---|
+| One grey | Sent |
+| Two grey | It reached everyone else in the chat: each had Team Chat or the Client Hub open and visible since it was sent |
+| Two blue | The other person read it; in a group, **everyone** else did |
+
+- Reading is per topic: a topic is read while it's open in a visible tab (`comm_reads.last_read_at`). A message is read by
+  someone whose marker is at or past it. People who joined after it was sent, or have left, don't hold it back.
+- When a marker passes someone else's new messages, a trigger keeps the time in `comm_read_marks` (one row per read, not
+  per message) and sends a `receipt` broadcast (person, topic, time; no content) on the channel the open chats already
+  listen to. The browser moves the ticks from it without fetching anything (`withReceipt`). Reading with nothing new
+  writes and sends nothing.
+- **Message info** (⋯ or press and hold; your own messages only, `app.comm_message_info`): "Read by 4 of 6", who read it and
+  when (the first mark at or after it), and who hasn't, with Delivered or Sent. What was read before migration 1526 shows
+  "Read" without a time. A moved message keeps who had read it in its old topic (`app.comm_read_before_move`).
+- Others' markers are only handed out by `app.comm_receipts` and `app.comm_message_info`, to people who can read the chat;
+  the tables themselves give everyone just their own rows.
+
+### Online and last seen
+
+One timestamp a person, `comm_presence.last_seen_at`; no Realtime Presence. The browser sends it every 60 s (`presence.tsx`),
+and on opening a chat or coming back to the tab, only while Team Chat or the Client Hub is open and its tab is visible.
+**Online** is within 90 s; else "Last seen today at 2:15 pm", "yesterday at…", "Dec 25 at 6:40 pm", in the reader's own time
+zone ("Not seen yet" when they never opened a chat). It shows in the header of one-to-one chats, and in the people list (and
+an internal workspace's My Team) with a green or grey dot on everyone. Each beat answers when the others in the open chat
+were last seen, so nothing polls for it. Presence is per person, not per device, and pushes don't depend on it.
+
+### Called straight from the browser
+
+These run all day in every open chat, so the browser calls them on Supabase itself with the person's own session
+(`browser-rpc.ts`), not through our server functions: `public.comm_seen` (the heartbeat), `public.comm_read` (the open topic
+is read) and `public.comm_delivered` (a message arrived in another chat, at most one call a second per chat). They're thin
+doors to the `app.*` functions, since PostgREST only exposes `public`: signed-in people only, everything checked again
+inside. Each takes who the page shows (`p_me`) and does nothing when that isn't the session's own person ("Log in as": the
+browser still holds the real person's session), or when two-step sign-in isn't finished (`app.comm_direct_ok`).
 
 ## Messages and files
 
@@ -346,11 +408,8 @@ false in it for everyone, it has one topic (# General, no new topics) and its fi
 `app.comm_ping` sends a broadcast with **no content** (only ids) on `comm-<conversation>` and
 `comm-rail-<agency>` through `realtime.send` (skipped when Realtime isn't there). The browser
 (`use-comm-feed.ts`) then refetches through the API routes, which read as the person (RLS). It also polls: every 30 s
-while the channel is connected, every 8 s when not. Typing sends `{user_id, topic_id}` on the same channel; online
-dots come from `app.comm_heartbeat` every 30 s while the chat is visible (`comm_presence`, online for 90 s); hiding the
-tab, leaving the page or closing the chat clears the topic being looked at (`app.comm_presence_leave`, only the
-person's own row and only while it still points at that topic). Presence is per person, not per device, so pushes
-don't depend on it.
+while the channel is connected, every 8 s when not. Typing sends `{user_id, topic_id}` on the same channel, and so do
+receipts ("Ticks and message info"). Online and last seen: above.
 
 ## Push
 

@@ -1,13 +1,14 @@
 "use client";
 
 import { CALL_MAX_PEOPLE, describeWorkspaceCall, type WorkspaceCall } from "@asr/core/comm-calls-client";
-import { commHubHref, type WorkspaceTeam } from "@asr/core/comm-hub-client";
+import { commHubHref, commOnline, type WorkspaceTeam } from "@asr/core/comm-hub-client";
 import { ChevronDown, Headphones, MessageSquare, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Users, Video } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Avatar, Button, Checkbox, cn, EmptyState } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { PresenceDot, SeenLabel, useNow } from "@/components/comm-hub/presence";
 import { workspaceTeamAction } from "./actions";
 import { useCalls } from "./call-dock";
 
@@ -31,6 +32,7 @@ export function MyTeamMenu({ agencyId, subAccountId, conversationId, me, initial
   hub?: boolean;
 }) {
   const calls = useCalls();
+  const now = useNow();
   const [team, setTeam] = useState(initial);
   const [grouping, setGrouping] = useState(false);
   const online = team.people.filter((p) => p.online && p.id !== me).length;
@@ -76,10 +78,11 @@ export function MyTeamMenu({ agencyId, subAccountId, conversationId, me, initial
         ) : null}
         {team.people.map((p) => (
           <div key={p.id} className="flex items-center gap-2 px-2 py-1.5" data-my-team-member={p.id}>
-            <Face p={p} />
+            <Face p={p} online={p.id === me || (now === null ? p.online : commOnline(p.last_seen_at, now))} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm text-ink">{p.name}{p.id === me ? " (you)" : ""}</span>
               <span className="block truncate text-xs text-muted">{p.busy && p.id !== me ? "On a call" : p.role}</span>
+              <SeenLabel lastSeenAt={p.last_seen_at} now={now} self={p.id === me} className="block truncate text-xs" />
             </span>
             {team.on && p.id !== me ? (
               <span className="flex shrink-0">
@@ -116,11 +119,11 @@ export function MyTeamMenu({ agencyId, subAccountId, conversationId, me, initial
   );
 }
 
-function Face({ p }: { p: Member }) {
+function Face({ p, online = p.online }: { p: Member; online?: boolean }) {
   return (
     <span className="relative shrink-0">
       <Avatar name={p.name} size="sm" />
-      {p.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" aria-label="online" /> : null}
+      <PresenceDot online={online} />
     </span>
   );
 }

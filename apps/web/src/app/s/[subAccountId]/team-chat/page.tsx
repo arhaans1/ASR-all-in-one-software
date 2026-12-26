@@ -8,6 +8,7 @@ import { MyTeamMenu, WorkspaceCallLog } from "@/components/comm-calls/workspace-
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { ClientDmList } from "@/components/comm-hub/client-dms";
 import { ChannelSettings, MyTeamRail, TeamChatTabs } from "@/components/comm-hub/my-team";
+import { CommPresence } from "@/components/comm-hub/presence";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ChatScreen } from "@/components/shell/chat-screen";
@@ -52,6 +53,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     const { entries, availability, dmUnread } = await asUser(async (tx) => ({ entries: await listCallLog(tx, subAccountId), availability: await getCallAvailability(tx, subAccountId), dmUnread: unreadOf(await listCommClientDms(tx, subAccountId)) }));
     return (
       <ChatScreen wide className={SCREEN}>
+        <CommPresence me={ctx.userId} agencyId={ctx.agency.id} />
         {areas}
         <header className="border-b border-line px-3 py-2 sm:px-4">
           <h2 className="font-semibold text-ink">Team Chat</h2>
@@ -69,6 +71,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     const people = await asUser((tx) => listCommClientDms(tx, subAccountId));
     return (
       <ChatScreen wide className={SCREEN}>
+        <CommPresence me={ctx.userId} agencyId={ctx.agency.id} />
         {areas}
         <header className="border-b border-line px-3 py-2 sm:px-4">
           <h2 className="font-semibold text-ink">Team Chat</h2>
@@ -105,6 +108,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   if (dm) {
     return (
       <ChatScreen wide className={SCREEN}>
+        <CommPresence me={ctx.userId} agencyId={ctx.agency.id} />
         {areas}
         <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
         <CommHubExtras>
@@ -128,6 +132,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   }
   return (
     <ChatScreen wide className={SCREEN}>
+      <CommPresence me={ctx.userId} agencyId={ctx.agency.id} />
         {areas}
       <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
       <CommHubExtras>
@@ -188,6 +193,7 @@ async function Workspace({ subAccountId, agencyId, me, agencyTeam, sp }: { subAc
   if (!chat) {
     return (
       <ChatScreen wide className={SCREEN}>
+        <CommPresence me={me} agencyId={agencyId} />
         <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-ink">Team Chat</h2>
@@ -207,6 +213,7 @@ async function Workspace({ subAccountId, agencyId, me, agencyTeam, sp }: { subAc
   const callable = conv.otherUserId && team?.on && team.people.some((p) => p.id === conv.otherUserId) ? conv.otherUserId : null;
   return (
     <ChatScreen wide className={SCREEN}>
+      <CommPresence me={me} agencyId={agencyId} />
       <InternalCallExtensions key={conv.id} workspace agencyId={agencyId} subAccountId={subAccountId} conversationId={conv.id} kind={conv.kind} title={dm ? conv.name : "Team Chat"} me={me} otherUserId={callable} archived={!team?.on}>
         <CommHubExtras>
           <ChatPane
@@ -274,6 +281,7 @@ async function MyTeam({ subAccountId, agencyId, me, alone, sp }: { subAccountId:
   const conv = chat?.conversation;
   return (
     <ChatScreen wide className={SCREEN}>
+      <CommPresence me={me} agencyId={agencyId} />
       <TeamChatTabs subAccountId={subAccountId} me={me} tab="team" unread={unread} alone={alone ? { agency: alone, support } : null} className={conv ? "max-lg:hidden" : undefined} />
       <div className="flex min-h-0 flex-1">
         <MyTeamRail subAccountId={subAccountId} initial={team} active={conv?.id ?? null} className={cn("lg:w-64 xl:w-80", conv ? "hidden lg:flex" : "flex w-full")} />

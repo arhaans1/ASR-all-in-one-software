@@ -1,6 +1,8 @@
 "use client";
 
+import type { CommReceipt } from "@asr/core/comm-hub-client";
 import { useEffect, useRef, useState } from "react";
+import { browserSession } from "./browser-rpc";
 
 /**
  * Live pings for a client account's My team (docs/COMM-HUB.md "My team"). Unlike the other chats' channels, this one is
@@ -8,17 +10,13 @@ import { useEffect, useRef, useState } from "react";
  * so nobody else, the agency included, can even see that something happened there. Pings carry ids only; what changed is
  * read from our server as the person. One connection serves the whole page.
  */
-type Payload = { conversation_id?: string; topic_id?: string; user_id?: string; call_id?: string };
+type Payload = { conversation_id?: string; topic_id?: string; user_id?: string; call_id?: string; read_at?: string; seen_at?: string };
 type Listener = { event: (name: string, payload: Payload) => void; connected: (on: boolean) => void };
 type Live = { listeners: Set<Listener>; on: boolean; stop: () => void };
 const open = new Map<string, Live>();
 
-/** The person's own access token, from the session cookie (refreshed when it ran out). Asked for on every heartbeat. */
-async function sessionToken(url: string, key: string): Promise<string | null> {
-  const { createBrowserClient } = await import("@supabase/ssr");
-  const auth = createBrowserClient(url, key, { auth: { autoRefreshToken: false, detectSessionInUrl: false } }).auth;
-  return (await auth.getSession()).data.session?.access_token ?? null;
-}
+/** The person's own access token. Asked for on every heartbeat. */
+const sessionToken = async (url: string, key: string) => (await browserSession(url, key))?.token ?? null;
 
 function start(me: string): Live {
   const live: Live = { listeners: new Set(), on: false, stop: () => undefined };
@@ -39,7 +37,7 @@ function start(me: string): Live {
       await client.realtime.setAuth();
       if (stopped) return;
       const channel = client.channel(`comm-my-${me}`, { config: { private: true } });
-      for (const name of ["changed", "typing", "call"]) {
+      for (const name of ["changed", "typing", "receipt", "call"]) {
         channel.on("broadcast", { event: name }, ({ payload }) => live.listeners.forEach((l) => l.event(name, (payload ?? {}) as Payload)));
       }
       channel.subscribe((status) => !stopped && set(status === "SUBSCRIBED"));
@@ -55,7 +53,14 @@ function start(me: string): Live {
 /** Listens on the person's own My team channel (`me` null: not at all). Returns whether it's connected. */
 export function useMyTeamChannel(
   me: string | null,
-  handlers: { onChange?: (conversationId: string) => void; onTyping?: (p: { user_id: string; topic_id: string }) => void; onCall?: (roomId: string) => void },
+  handlers: {
+    onChange?: (conversationId: string) => void;
+    /** The same ping, at once and with its topic. */
+    onPing?: (conversationId: string, topicId: string | null) => void;
+    onReceipt?: (conversationId: string, r: CommReceipt) => void;
+    onTyping?: (p: { user_id: string; topic_id: string }) => void;
+    onCall?: (roomId: string) => void;
+  },
 ) {
   const latest = useRef(handlers);
   latest.current = handlers;
@@ -68,6 +73,8 @@ export function useMyTeamChannel(
       event: (name, p) => {
         if (name === "call") return latest.current.onCall?.(p.call_id ?? "");
         if (name === "typing") return void (p.user_id && p.topic_id && latest.current.onTyping?.({ user_id: p.user_id, topic_id: p.topic_id }));
+        if (name === "receipt") return void (p.user_id && latest.current.onReceipt?.(p.conversation_id ?? "", { user_id: p.user_id, topic_id: p.topic_id, read_at: p.read_at, seen_at: p.seen_at }));
+        if (p.conversation_id) latest.current.onPing?.(p.conversation_id, p.topic_id ?? null);
         // Spread over a moment, one per chat, so a burst of messages is one read.
         const id = p.conversation_id ?? "";
         if (waiting.has(id)) return;

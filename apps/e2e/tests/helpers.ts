@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { APP_URL, CRON_SECRET, e2eDatabaseUrl, MOCK_URL } from "../servers/env";
 
@@ -287,4 +287,16 @@ export async function pickCustomDates(page: Page, from: string, to: string, labe
   await box.getByLabel("From", { exact: true }).fill(from);
   await box.getByLabel("To", { exact: true }).fill(to);
   await box.getByText("Show these dates").click();
+}
+
+/** A finger resting on it (the browser's own touch input), for a message's long-press menu. */
+export async function longPress(el: Locator, ms = 550) {
+  const page = el.page();
+  await el.scrollIntoViewIfNeeded();
+  const b = (await el.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x + Math.min(b.width / 2, 60), y: b.y + b.height / 2 }] });
+  await page.waitForTimeout(ms);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
 }
