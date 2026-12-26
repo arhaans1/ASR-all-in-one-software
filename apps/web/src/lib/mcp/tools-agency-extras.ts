@@ -948,7 +948,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
     { destructive: true },
   );
 
-  // ── The agency's support for its clients (Agency → Help → Client tickets; docs/SUPPORT.md) ──
+  // ── The agency's support for its clients (Agency → Tickets; docs/SUPPORT.md) ──
   tool(
     "get_agency_support_settings",
     "How the agency supports its client accounts: client tickets on (agency) or off, where they're emailed (null: the agency's owners), whether client accounts get the help chat (on the agency's own AI key), and which accounts get it.",

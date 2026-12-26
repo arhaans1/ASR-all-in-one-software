@@ -3,8 +3,8 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
-  agencyChatOff, commClientUnread, createAgency, createMyTeamChannel, createSubAccount, ensureCommClientConversation, getCallAvailability, getClientHubRail, getCommConversation, getSubAccountAccess, hasMyTeam, listClientTickets,
-  listCommClientDms, openCommClientDm, openSupportTicket, pickCommTopic, postCommMessage, postTeamChatLine, UserFacingError,
+  agencyChatOff, commClientUnread, createAgency, createMyTeamChannel, createSubAccount, ensureCommClientConversation, getCallAvailability, getClientHubRail, getCommConversation, getSubAccountAccess, hasMyTeam,
+  getCommHubRail, listCommClientDms, listSupportThreads, openCommClientDm, supportInboxCounts, openSupportTicket, pickCommTopic, postCommMessage, postTeamChatLine, UserFacingError,
 } from "../src/index";
 
 // A self-managed account has no Team Chat with its agency (docs/COMM-HUB.md "Self-managed accounts"), through the server
@@ -61,13 +61,33 @@ describe("a self-managed account's Team Chat", () => {
     expect((await as(owner, (tx) => tx.execute(sql`select id from support_threads where sub_account_id = ${self}`))).length).toBe(1);
   });
 
-  it("stays on the agency's Client Hub without a chat, next to a managed client with one", async () => {
+  it("isn't in the agency's Client Hub at all, projects included; managed clients and internal workspaces are", async () => {
+    const internal = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Our Workspace" }));
+    // The agency's own workspace stays, whatever its management says.
+    await t.admin.execute(sql`update sub_accounts set kind = 'internal', management = 'self' where id = ${internal}`);
+    for (const subAccountId of [self, managed]) await t.admin.execute(sql`insert into projects (agency_id, sub_account_id, name, status) values (${agencyId}, ${subAccountId}, 'Launch', 'in_progress')`);
     await as(mia, async (tx) => postCommMessage(tx, { topicId: pickCommTopic((await getCommConversation(tx, await ensureCommClientConversation(tx, managed)))!)!.id, body: "Hello agency" }));
     const rail = await as(owner, (tx) => getClientHubRail(tx, agencyId));
-    const row = (id: string) => rail.clients.find((c) => c.sub_account_id === id);
-    expect(row(self)).toMatchObject({ self_managed: true, conversation_id: null, last: null, unread: 0 });
-    expect(row(managed)).toMatchObject({ self_managed: false, unread: 1, last: { body: "Hello agency" } });
-    expect(await as(owner, (tx) => listClientTickets(tx, self))).toEqual([]);
+    expect(rail.clients.map((c) => c.name).sort()).toEqual(["Managed Co", "Our Workspace"]);
+    expect(rail.clients.find((c) => c.sub_account_id === managed)).toMatchObject({ unread: 1, last: { body: "Hello agency" } });
+    expect(rail.clients[0]).not.toHaveProperty("self_managed");
+    // The stage and warning counts go by these.
+    expect(Object.keys(rail.projects!)).toEqual([managed]);
+    expect((await as(owner, (tx) => getCommHubRail(tx, agencyId))).clients.map((c) => c.sub_account_id)).not.toContain(self);
+    // Archived ones are left out of the owner's Archived filter too.
+    await t.admin.execute(sql`update projects set status = 'archived' where agency_id = ${agencyId}`);
+    expect((await as(owner, (tx) => getClientHubRail(tx, agencyId))).archived_clients!.map((c) => c.sub_account_id)).toEqual([managed]);
+    await t.admin.execute(sql`update projects set status = 'in_progress' where agency_id = ${agencyId}`);
+  });
+
+  it("has its support tickets on the agency's Tickets page, apart from managed clients' ones", async () => {
+    await as(raj, (tx) => openSupportTicket(tx, { agencyId, subAccountId: managed, subject: "Managed question", body: "How do I add a page?" }));
+    const list = (management?: "self" | "managed") => as(owner, async (tx) => (await listSupportThreads(tx, owner, { agencyId, desk: "agency", management })).map((x) => [x.subject, x.selfManaged]));
+    expect(await list()).toEqual(expect.arrayContaining([["Domain help", true], ["Managed question", false]]));
+    expect(await list("self")).toEqual([["Domain help", true]]);
+    expect(await list("managed")).toEqual([["Managed question", false]]);
+    const open = (management?: "self" | "managed") => as(owner, async (tx) => (await supportInboxCounts(tx, owner, agencyId, management)).open);
+    expect([await open(), await open("self"), await open("managed")]).toEqual([2, 1, 1]);
   });
 
   it("posts no onboarding line into a chat nobody can open, without failing the submit; a managed account gets it", async () => {

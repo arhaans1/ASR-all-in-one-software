@@ -87,10 +87,11 @@ account paid for by a client plan subscription can't be switched to Our own work
 - **Managed by agency**: you run the account with the client. It has onboarding, a project, your Library folders, and
   **Team Chat** with your team.
 - **Self-managed by client**: the client runs it alone. It has none of those. Its people can still use **Team Chat** among
-  themselves, and they reach you with a support ticket, which you answer in **Support** > **Client tickets**.
+  themselves, and they reach you with a support ticket, which you answer in **Support** > **Tickets**. It isn't in your
+  Client Hub: open and edit it here.
 
-Switching an account to self-managed closes its chat and calls with you, for both sides. Nothing is deleted: switch it back
-to managed and the chat is there again, with its history.
+Switching an account to self-managed closes its chat and calls with you, for both sides, and takes it out of your Client
+Hub, with its projects and team notes. Nothing is deleted: switch it back to managed and it's all there again.
 
 ## Pause or resume an account
 

@@ -36,8 +36,6 @@ describe("the phone's bottom tabs", () => {
   it("the assigned agency team's Chat tab goes to the Client Hub, without Team Chat's count", () => {
     const [chat] = bottomTabs("account", [{ items: [{ href: `${A}/chat?c=${ID}`, label: "Client Hub", icon: "team_chat" }] }]);
     expect(chat).toEqual({ href: `${A}/chat?c=${ID}`, label: "Chat", icon: "team_chat" });
-    // A self-managed account has no chat with the agency: its Client Hub link isn't a Chat tab (docs/COMM-HUB.md "Self-managed accounts").
-    expect(bottomTabs("account", [{ items: [{ href: `${A}/chat?c=${ID}`, label: "Client Hub", icon: "clients" }] }])).toEqual([]);
   });
 
   it("light the most specific menu item, and the one being opened", () => {

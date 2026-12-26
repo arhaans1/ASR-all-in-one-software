@@ -4,7 +4,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
 
 // Self-managed accounts have no Team Chat with the agency (docs/COMM-HUB.md "Self-managed accounts"): the client's people
-// keep My team and reach the agency with a support ticket; the agency's Client Hub keeps the client without a chat. A
+// keep My team and reach the agency with a support ticket, under the agency's Tickets; its Client Hub doesn't have the client. A
 // managed account has both tabs, and switching back brings the chat back. Screenshots go to test-results/self-managed-chat/.
 const SHOTS = join(process.cwd(), "test-results", "self-managed-chat");
 mkdirSync(SHOTS, { recursive: true });
@@ -63,6 +63,9 @@ test("a self-managed account has My team and support tickets, but no chat with t
   const feed = `/api/comm-hub/feed?conversation=${conv!.id}&topic=${conv!.topic}`;
   expect((await mia.page.request.get(feed)).status()).toBe(200);
 
+  // Another client, which stays managed.
+  const managed = (await db`insert into sub_accounts (agency_id, name) values (${agencyId}, 'Managed Co') returning id`)[0]!.id as string;
+  const name = (await db`select name from sub_accounts where id = ${sub}`)[0]!.name as string;
   await setManagement(page, sub, "self");
 
   // ── The client's side: Team Chat is My team alone, whatever address is opened; the old chat's feed is gone ──
@@ -108,42 +111,67 @@ test("a self-managed account has My team and support tickets, but no chat with t
   await fits(mia.page);
   await shot(mia.page, "client-390");
 
-  // ── The agency: no Team Chat in the account's menu; the Client Hub has the client, without Chat or Calls ──
+  // ── The agency: no Team Chat in the account's menu, and the client isn't in the Client Hub ──
   await page.goto(`/s/${sub}/dashboard`);
   await expect(page.getByRole("link", { name: "Contacts" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /^Team Chat/ })).toHaveCount(0);
   await page.goto(base);
-  await page.waitForURL((u) => u.pathname === hub && u.searchParams.get("c") === sub);
-  const row = page.getByTestId("comm-client-row").filter({ hasText: "Self-managed · no chat" });
-  await expect(row).toHaveCount(1);
-  await expect(clientNav.getByRole("link")).toHaveText(["Projects & Tasks", "Library", "Tickets"]);
-  await expect(clientNav.getByRole("link", { name: "Projects & Tasks" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Hello agency, are you there?")).toHaveCount(0);
-  await shot(page, "agency-desktop");
-  for (const q of ["&tab=calls", `&dm=${mia.id}`, `&topic=${conv!.topic}`]) {
+  await page.waitForURL((u) => u.pathname === `/s/${sub}/dashboard`);
+  const rows = page.getByTestId("comm-client-row");
+  const closed = page.getByTestId("comm-self-managed");
+  await page.goto(hub);
+  await expect(rows).toHaveText([/Managed Co/]);
+  await page.getByRole("searchbox").fill(name);
+  await expect(page.getByText("No client accounts match.")).toBeVisible();
+  // Every old link to it says where it is instead.
+  for (const q of ["", "&tab=projects", "&tab=library", "&tab=calls", "&tab=tickets", "&tab=notes", `&dm=${mia.id}`, `&topic=${conv!.topic}`]) {
     await page.goto(`${hub}?c=${sub}${q}`);
-    await expect(clientNav.getByRole("link", { name: "Projects & Tasks" })).toHaveAttribute("aria-current", "page");
+    await expect(closed).toContainText(`${name} isn't in the Client Hub`);
+    await expect(clientNav).toHaveCount(0);
+    await expect(rows).toHaveText([/Managed Co/]);
     await expect(page.getByRole("textbox", { name: /^Message/ })).toHaveCount(0);
   }
+  await expect(page.getByText("Hello agency, are you there?")).toHaveCount(0);
+  await shot(page, "agency-desktop");
   expect((await page.request.get(feed)).status()).toBe(404);
-  await clientNav.getByRole("link", { name: "Library" }).click();
-  await expect(clientNav.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
-  await clientNav.getByRole("link", { name: "Tickets" }).click();
-  await expect(page.getByTestId("comm-client-tickets")).toContainText("No tickets from the chat");
-  await shot(page, "agency-tickets-desktop");
-  await page.getByRole("link", { name: "Open Client tickets" }).click();
-  await page.waitForURL(new RegExp(`/agency/${agencyId}/help/clients`));
-  await expect(page.getByText("Domain not working").first()).toBeVisible();
+  const listed = (await (await page.request.get(`/api/comm-hub/rail?agency=${agencyId}`)).json()) as { clients: { sub_account_id: string }[] };
+  expect(listed.clients.map((c) => c.sub_account_id)).toEqual([managed]);
   await page.setViewportSize(PHONE);
-  await page.goto(hub);
-  await expect(row).toBeVisible();
-  await fits(page);
-  await shot(page, "agency-list-390");
-  await row.click();
-  await expect(clientNav.getByRole("link")).toHaveText(["Projects & Tasks", "Library", "Tickets"]);
+  await page.reload();
+  await expect(closed).toBeVisible();
   await fits(page);
   await shot(page, "agency-client-390");
   await page.setViewportSize(DESKTOP);
+
+  // It's still a client account like any other, and its tickets are under Tickets, by themselves with the filter.
+  await page.goto(`/agency/${agencyId}`);
+  await expect(page.getByText(name).first()).toBeVisible();
+  await expect(page.getByText("Self-managed", { exact: true }).first()).toBeVisible();
+  await db`insert into support_threads (agency_id, sub_account_id, requester_id, kind, desk, status, subject) values (${agencyId}, ${managed}, ${raj.id}, 'ticket', 'agency', 'open', 'Managed question')`;
+  await page.goto(`${hub}?c=${sub}`);
+  await closed.getByRole("link", { name: "Open Tickets" }).click();
+  await page.waitForURL(new RegExp(`/agency/${agencyId}/help/clients\\?clients=self`));
+  await expect(page.getByRole("heading", { name: "Tickets", exact: true })).toBeVisible();
+  const ticket = page.locator("[data-ticket]");
+  await expect(ticket).toHaveCount(1);
+  await expect(ticket).toContainText("Domain not working");
+  await expect(ticket).toContainText("Self-managed");
+  await shot(page, "agency-tickets-desktop");
+  const filter = page.getByRole("navigation", { name: "Clients", exact: true });
+  await expect(filter.getByRole("link")).toHaveText([/All clients\s*2/, /Self-managed\s*1/, /Managed by you\s*1/]);
+  await filter.getByRole("link", { name: /Managed by you/ }).click();
+  await expect(ticket).toHaveText([/Managed question/]);
+  await page.locator("aside, nav").getByRole("link", { name: "Tickets", exact: true }).first().click();
+  await expect(ticket).toHaveCount(2);
+  await page.setViewportSize(PHONE);
+  await fits(page);
+  await shot(page, "agency-tickets-390");
+  await page.setViewportSize(DESKTOP);
+  await page.getByRole("link", { name: "Domain not working" }).click();
+  await page.waitForURL(new RegExp(`/agency/${agencyId}/help/clients/[0-9a-f-]{36}$`));
+  await page.getByLabel("Reply").fill("Fixed: the domain points at us again.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Fixed: the domain points at us again.")).toBeVisible();
 
   // ── Managed again: the chat is back with its history, on both sides ──
   await setManagement(page, sub, "managed");

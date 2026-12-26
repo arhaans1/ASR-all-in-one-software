@@ -50,6 +50,7 @@ const summary = (t: SupportThread) => ({
   desk: t.desk,
   agency: t.agencyName,
   clientAccount: t.subAccountName,
+  ...(t.selfManaged ? { clientSelfManaged: true } : {}),
   assignedTo: t.assignedName,
   updatedAt: t.updatedAt.toISOString(),
 });
@@ -204,24 +205,27 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
   // ── Support staff ──────────────────────────────────────────────────────────────────────────────────────────────
   tool(
     "list_support_inbox",
-    "ASR support staff: the support inbox (agencies' tickets and chats), newest activity first, with counts. With agency_id: that agency's Client tickets (its client accounts' tickets, for its team).",
+    "ASR support staff: the support inbox (agencies' tickets and chats), newest activity first, with counts. With agency_id: that agency's Tickets (its client accounts' tickets, for its team; management self: only from clients who manage their account themselves, who aren't in the Client Hub and reach the agency only this way).",
     {
       status: z.enum(["open", "pending", "solved", "bot"]).optional().describe("Default: open. bot: chats still with the assistant"),
       assigned: z.string().max(40).optional().describe("me, none (unassigned) or a staff member's user id"),
       query: z.string().max(200).optional().describe("Words in the subject, or a ticket number"),
       limit: z.number().int().min(1).max(200).optional(),
-      agency_id: z.uuid().optional().describe("An agency's Client tickets instead (its team only)"),
+      agency_id: z.uuid().optional().describe("An agency's Tickets instead (its team only)"),
+      management: z.enum(["managed", "self"]).optional().describe("With agency_id: only tickets from client accounts the agency manages, or only from self-managed ones"),
     },
-    async ({ status, assigned, query, limit, agency_id }) => {
+    async ({ status, assigned, query, limit, agency_id, management }) => {
+      if (management && !agency_id) throw new UserFacingError("Pass agency_id with management.");
       if (agency_id) {
         if (!(await ctx.as((tx) => isAgencyDesk(tx, agency_id)))) throw new UserFacingError("Only the agency's team can see its client tickets.");
       } else await staff();
       return ctx.as(async (tx) => ({
-        counts: await supportInboxCounts(tx, ctx.userId, agency_id),
+        counts: await supportInboxCounts(tx, ctx.userId, agency_id, management),
         threads: (
           await listSupportThreads(tx, ctx.userId, {
             agencyId: agency_id,
             desk: agency_id ? "agency" : "asr",
+            management,
             status: status ?? (query ? undefined : "open"),
             assigned,
             query,

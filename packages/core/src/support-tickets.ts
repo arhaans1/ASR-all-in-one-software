@@ -9,7 +9,7 @@ import { sendPlatformEmail, type PlatformEmail } from "./platform-email";
 /**
  * Support tickets (docs/SUPPORT.md): an agency's team writes to ASR's support staff (desk "asr"), who answer from the
  * super admin panel (Support inbox) or by email; a client account's own people write to their agency (desk "agency"),
- * whose team answers from the agency's Client tickets inbox or from its support email. Customers can answer by email
+ * whose team answers from the agency's Tickets inbox or from its support email. Customers can answer by email
  * too. Threads and messages are read through row-level security and written only through the app.support_* functions,
  * which do the checks. ASR's staff never see an agency's desk.
  */
@@ -45,6 +45,8 @@ export type SupportThread = {
   requesterEmail: string | null;
   agencyName: string | null;
   subAccountName: string | null;
+  /** On the agency's desk: the client manages the account itself, so tickets are its only way to write to the agency. */
+  selfManaged: boolean;
   assignedName: string | null;
 };
 export type SupportMessage = {
@@ -118,6 +120,12 @@ export async function solveAsCustomer(tx: UserTx, threadId: string): Promise<voi
 
 // ── Reading ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
+export type ClientManagement = "managed" | "self";
+/** Threads of self-managed client accounts (or not); the same rule as `agencyChatOff`. Accounts are read as the person (RLS). */
+const SELF_MANAGED = sql`(select s.id from public.sub_accounts s where s.kind = 'client' and s.management = 'self')`;
+const managedBy = (m: ClientManagement) =>
+  m === "self" ? sql`sub_account_id in ${SELF_MANAGED}` : sql`(sub_account_id is null or sub_account_id not in ${SELF_MANAGED})`;
+
 export type ListThreadsOptions = {
   /** Only this agency's threads (its own and its client accounts'), or only one client account's. */
   agencyId?: string;
@@ -125,6 +133,8 @@ export type ListThreadsOptions = {
   /** Agency-level threads only (not its client accounts'). */
   agencyOnly?: boolean;
   desk?: SupportDesk;
+  /** The agency's desk: only tickets of client accounts the client manages itself ("self"), or of the others ("managed"). */
+  management?: ClientManagement;
   status?: SupportStatus | "active";
   /** Staff: "me", "none" (unassigned) or a staff member's id. */
   assigned?: string;
@@ -141,6 +151,11 @@ async function withPeople(tx: UserTx, rows: (typeof supportThreads.$inferSelect)
     sql`select * from app.support_thread_people(${sql`array[${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}]`})`,
   );
   const byId = new Map(people.map((p) => [p.thread_id, p]));
+  const subs = [...new Set(rows.flatMap((r) => (r.desk === "agency" && r.subAccountId ? [r.subAccountId] : [])))];
+  const own = subs.length
+    ? await tx.select({ id: subAccounts.id }).from(subAccounts).where(and(inArray(subAccounts.id, subs), eq(subAccounts.kind, "client"), eq(subAccounts.management, "self")))
+    : [];
+  const selfManaged = new Set(own.map((s) => s.id));
   return rows.map((r) => {
     const p = byId.get(r.id);
     return {
@@ -166,6 +181,7 @@ async function withPeople(tx: UserTx, rows: (typeof supportThreads.$inferSelect)
       requesterEmail: p?.requester_email ?? null,
       agencyName: p?.agency_name ?? null,
       subAccountName: p?.sub_account_name ?? null,
+      selfManaged: r.desk === "agency" && !!r.subAccountId && selfManaged.has(r.subAccountId),
       assignedName: p?.assigned_name ?? null,
     };
   });
@@ -178,6 +194,7 @@ export async function listSupportThreads(tx: UserTx, userId: string, o: ListThre
   if (o.subAccountId) where.push(eq(supportThreads.subAccountId, o.subAccountId));
   if (o.agencyOnly) where.push(isNull(supportThreads.subAccountId));
   if (o.desk) where.push(eq(supportThreads.desk, o.desk));
+  if (o.management) where.push(managedBy(o.management));
   if (o.kind === "customer") where.push(or(eq(supportThreads.kind, "ticket"), ne(supportThreads.status, "bot"))!);
   else if (o.kind) where.push(eq(supportThreads.kind, o.kind));
   if (o.status === "active") where.push(inArray(supportThreads.status, ["open", "pending"]));
@@ -232,7 +249,7 @@ export async function findSupportThreadId(tx: UserTx, ref: string): Promise<stri
 }
 
 /**
- * Where the signed-in person reads a ticket: ASR's support inbox for staff (ASR's desk), the agency's Client tickets
+ * Where the signed-in person reads a ticket: ASR's support inbox for staff (ASR's desk), the agency's Tickets
  * inbox for its team (the agency's desk), else the client account's or agency's Help.
  */
 export async function supportThreadPath(tx: UserTx, threadId: string): Promise<string | null> {
@@ -326,9 +343,10 @@ export async function markSupportNotificationsRead(tx: UserTx): Promise<void> {
   await tx.execute(sql`select app.support_mark_notifications_read()`);
 }
 
-/** Inbox counts for the filters: ASR's desk (staff), or one agency's desk (agencyId). */
-export async function supportInboxCounts(tx: UserTx, userId: string, agencyId?: string): Promise<{ open: number; pending: number; mine: number; unassigned: number }> {
-  const scope = agencyId ? sql`desk = 'agency' and agency_id = ${agencyId}::uuid` : sql`desk = 'asr'`;
+/** Inbox counts for the filters: ASR's desk (staff), or one agency's desk (agencyId), all of it or by who manages the client. */
+export async function supportInboxCounts(tx: UserTx, userId: string, agencyId?: string, management?: ClientManagement): Promise<{ open: number; pending: number; mine: number; unassigned: number }> {
+  const desk = agencyId ? sql`desk = 'agency' and agency_id = ${agencyId}::uuid` : sql`desk = 'asr'`;
+  const scope = management ? sql`${desk} and ${managedBy(management)}` : desk;
   const rows = await tx.execute<{ open: number; pending: number; mine: number; unassigned: number }>(sql`
     select count(*) filter (where status = 'open')::int as open,
            count(*) filter (where status = 'pending')::int as pending,

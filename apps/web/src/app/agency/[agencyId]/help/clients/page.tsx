@@ -6,7 +6,7 @@ import { TicketList } from "@/components/support/tickets";
 import { Card, Checkbox, EmptyState, Field, PageHeader, SelectField, cn } from "@/components/ui";
 import { asUser, requireAgencySection } from "@/lib/session";
 
-export const metadata = { title: "Client tickets" };
+export const metadata = { title: "Tickets" };
 
 const TABS: { key: string; label: string }[] = [
   { key: "open", label: "Open" },
@@ -16,26 +16,38 @@ const TABS: { key: string; label: string }[] = [
   { key: "all", label: "All" },
 ];
 
+const CLIENTS: { key?: "self" | "managed"; label: string }[] = [{ label: "All clients" }, { key: "self", label: "Self-managed" }, { key: "managed", label: "Managed by you" }];
+
 /**
  * The agency's own support desk (docs/SUPPORT.md "Who answers what"): tickets and chats from its client accounts'
- * people. ASR never sees them. Everyone on the agency team answers here; white-label managers choose whether clients
- * can raise tickets, where they're emailed and whether clients get a help chat on the agency's own AI key.
+ * people. ASR never sees them. `?clients=self` shows only those of self-managed clients, who have no chat with the agency
+ * and aren't in the Client Hub (docs/COMM-HUB.md "Self-managed accounts"); `managed` the others. Everyone on
+ * the agency team answers here; white-label managers choose whether clients can raise tickets, where they're emailed and
+ * whether clients get a help chat on the agency's own AI key.
  */
-export default async function ClientTicketsPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ status?: string }> }) {
+export default async function ClientTicketsPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ status?: string; clients?: string }> }) {
   const { agencyId } = await params;
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.status) ? sp.status! : "open";
+  const clients = sp.clients === "self" || sp.clients === "managed" ? sp.clients : undefined;
   const access = await requireAgencySection(agencyId, "client_tickets");
   const canWhiteLabel = access.permissions.includes("white_label.manage");
   const data = await asUser(async (tx, user) => ({
-    threads: await listSupportThreads(tx, user.sub, { agencyId, desk: "agency", status: tab === "all" ? undefined : (tab as SupportStatus), limit: 200 }),
-    counts: await supportInboxCounts(tx, user.sub, agencyId),
+    threads: await listSupportThreads(tx, user.sub, { agencyId, desk: "agency", management: clients, status: tab === "all" ? undefined : (tab as SupportStatus), limit: 200 }),
+    all: await supportInboxCounts(tx, user.sub, agencyId),
+    self: await supportInboxCounts(tx, user.sub, agencyId, "self"),
+    managed: await supportInboxCounts(tx, user.sub, agencyId, "managed"),
     settings: await getAgencySupportSettings(tx, agencyId),
     hasKey: canWhiteLabel ? (await listAgencyAiKeys(tx, agencyId)).length > 0 : false,
     clients: canWhiteLabel ? await listClientChatAccounts(tx, agencyId) : [],
   }));
   const base = `/agency/${agencyId}/help/clients`;
-  const count = (k: string) => (k === "open" ? data.counts.open : k === "pending" ? data.counts.pending : null);
+  const counts = data[clients ?? "all"];
+  const count = (k: string) => (k === "open" ? counts.open : k === "pending" ? counts.pending : null);
+  const href = (status: string, by?: string) => {
+    const q = new URLSearchParams({ ...(status === "open" ? {} : { status }), ...(by ? { clients: by } : {}) }).toString();
+    return q ? `${base}?${q}` : base;
+  };
   return (
     <>
       <nav className="mb-3 text-sm">
@@ -44,16 +56,29 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
         </Link>
       </nav>
       <PageHeader
-        title="Client tickets"
-        description={`Questions from your client accounts come to you, not to ASR. ${data.counts.mine} assigned to you · ${data.counts.unassigned} open and unassigned.`}
+        title="Tickets"
+        description={`Support tickets from your client accounts come to you, not to ASR. Self-managed clients have no chat with you, so this is how they reach you. ${counts.mine} assigned to you · ${counts.unassigned} open and unassigned.`}
       />
       <div className="space-y-6">
         <div>
+          <nav className="mb-3 flex flex-wrap gap-1.5" aria-label="Clients">
+            {CLIENTS.map((c) => (
+              <Link
+                key={c.label}
+                href={href(tab, c.key)}
+                aria-current={clients === c.key ? "page" : undefined}
+                className={cn("rounded-full px-3 py-1 text-sm font-medium", clients === c.key ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}
+              >
+                {c.label} <span className="text-xs tabular-nums opacity-80" title="Open">{data[c.key ?? "all"].open}</span>
+              </Link>
+            ))}
+          </nav>
           <nav className="mb-4 flex flex-wrap gap-1" aria-label="Status">
             {TABS.map((t) => (
               <Link
                 key={t.key}
-                href={t.key === "open" ? base : `${base}?status=${t.key}`}
+                href={href(t.key, clients)}
+                aria-current={tab === t.key ? "page" : undefined}
                 className={cn("rounded-lg px-3 py-1.5 text-sm", tab === t.key ? "bg-surface-muted font-medium text-ink" : "text-muted hover:text-ink")}
               >
                 {t.label}
@@ -66,7 +91,7 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
             base={base}
             viewer="staff"
             showPlace
-            empty={<EmptyState title="Nothing here">When people in your client accounts raise a ticket or ask for a person in the help chat, it shows up here.</EmptyState>}
+            empty={<EmptyState title="Nothing here">When people in your {clients === "self" ? "self-managed " : clients === "managed" ? "managed " : ""}client accounts raise a ticket or ask for a person in the help chat, it shows up here.</EmptyState>}
           />
         </div>
         {canWhiteLabel ? (

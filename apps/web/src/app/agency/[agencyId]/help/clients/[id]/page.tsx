@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { agencyReplyAction, agencyUpdateAction, askAsrAboutAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { formatWhen, StaffReplyForm, StatusBadge, TicketMessages, threadPlace } from "@/components/support/tickets";
-import { Card, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
+import { Badge, Card, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireAgencySection } from "@/lib/session";
 import { accountHome } from "@/lib/account-home";
 
@@ -31,7 +31,7 @@ export default async function ClientTicketPage({ params }: { params: Promise<{ a
     <>
       <nav className="mb-3 text-sm">
         <Link href={base} className="text-muted hover:underline">
-          ← Client tickets
+          ← Tickets
         </Link>
       </nav>
       <PageHeader
@@ -58,6 +58,7 @@ export default async function ClientTicketPage({ params }: { params: Promise<{ a
               </p>
             ) : null}
             <p className="text-muted">{threadPlace(thread)}</p>
+            {thread.selfManaged ? <Badge>Self-managed</Badge> : null}
             {thread.subAccountId ? (
               <p className="pt-2">
                 <Link href={accountHome(thread.subAccountId)} className="text-brand hover:underline">

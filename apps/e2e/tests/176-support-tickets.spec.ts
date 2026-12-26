@@ -61,7 +61,7 @@ test("Support tickets: raise from Help, answer from the support inbox, reply and
   await expect(page.getByText("Solved", { exact: true })).toBeVisible();
 
   // The agency sees its own tickets with ASR on its Support tickets page; its client accounts' own people write to it
-  // instead (Client tickets), where white-label managers choose whether clients can raise tickets.
+  // instead (Tickets), where white-label managers choose whether clients can raise tickets.
   await page.goto(`/agency/${agencyId}/help/tickets`);
   await expect(page.getByRole("link", { name: subject })).toBeVisible();
   await page.goto(`/agency/${agencyId}/help/clients`);

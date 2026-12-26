@@ -91,8 +91,8 @@ The left side has two tabs, each with its unread count.
 - **Clients**: every client you work with, newest message first. Each row shows its project's status, and
   **Overdue** in red when a phase is past its due date.
 
-A **self-managed** client shows **Self-managed · no chat**. Open it for its **Projects & Tasks**, **Library** and
-**Tickets**. It has no chat or calls with you: its people raise support tickets, which you answer in **Client tickets**.
+**Self-managed** clients aren't in the Client Hub. They have no chat or calls with you: open and edit them from **Client
+accounts**, and answer their support tickets in **Support** > **Tickets**.
 
 Your own internal workspace is on the list too. Its chat has **My Team** at the top right: only the people added to that
 workspace, to message, call or start a group call or huddle with. Someone who works in every client account (you too)
@@ -202,8 +202,10 @@ them, never the client.
 - **"Write a message"** The message is empty.
 - **"That note isn't here any more."** A colleague deleted it. Refresh the page.
 - **I don't see a client.** You see the clients you can open. Ask an agency owner to assign you to it on the **Team**
-  page. If all its projects are archived, only an agency owner sees it, under **Archived**.
-- **"This account is self-managed, so it has no chat with the agency."** Answer the client in **Client tickets**. To chat
+  page. If all its projects are archived, only an agency owner sees it, under **Archived**. A self-managed client is only
+  in **Client accounts**.
+- **"… isn't in the Client Hub"** or **"This account is self-managed, so it has no chat with the agency."** The client
+  manages the account themselves. Answer them in **Support** > **Tickets**. To chat
   with them, change the account to **Managed by agency** in **Edit** on its card.
 - **"Only the agency owner can archive a project."** or **"This project is archived. Only the agency owner can change it or
   bring it back."** Ask an agency owner to do it.

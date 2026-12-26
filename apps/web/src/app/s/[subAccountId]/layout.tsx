@@ -195,9 +195,9 @@ export default async function SubAccountLayout({
         ]),
         ...(library ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
         // The agency's team assigned to this account works with it in the agency's Client Hub (docs/COMM-HUB.md "Who sees which clients").
-        // On a self-managed one that's its projects, Library and tickets, not a chat (so not the phone's Chat tab either).
-        ...(ctx.agencyTeam && !ctx.agencyMember
-          ? [{ href: `/agency/${ctx.agency.id}/chat?c=${subAccountId}`, label: "Client Hub", icon: (chatOff ? "clients" : "team_chat") as NavIcon }]
+        // A self-managed account isn't in the Client Hub, so its agency's team has neither.
+        ...(ctx.agencyTeam && !ctx.agencyMember && !chatOff
+          ? [{ href: `/agency/${ctx.agency.id}/chat?c=${subAccountId}`, label: "Client Hub", icon: "team_chat" as NavIcon }]
           : teamChat ? [{ href: `${base}/team-chat`, label: "Team Chat", icon: "team_chat" as NavIcon, badge: await teamChatUnread() }] : []),
   ];
   // Grouped like a modern CRM's sidebar; empty groups are dropped (someone with no modules yet sees no empty heading).

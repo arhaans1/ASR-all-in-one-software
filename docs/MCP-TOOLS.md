@@ -605,7 +605,7 @@ in the database, as in the app.
 | `get_support_ticket` | One ticket and its messages (staff also see notes); marks it read. |
 | `reply_support_ticket` | Customers: a reply, which re-opens it. Staff: a reply emailed to the customer, then `status` (default `pending`). |
 | `solve_support_ticket` | Customers: mark your ticket solved (a reply re-opens it). |
-| `list_support_inbox` | Staff: agencies' tickets and chats with ASR (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. With `agency_id`: that agency's client tickets, for its team. |
+| `list_support_inbox` | Staff: agencies' tickets and chats with ASR (`status`, default `open`; `assigned`: `me`, `none` or a user id; `query`), with counts. With `agency_id`: that agency's client tickets, for its team; `management` (`managed` or `self`) keeps only clients the agency manages, or only self-managed ones (`clientSelfManaged: true`). |
 | `add_support_note` | Staff: a note the customer never sees, never emailed. |
 | `set_support_status` | Staff: `status` and / or `priority`. |
 | `assign_support_ticket` | Staff: `to` = `me`, `none` or a user id (a support staff member, or on a client ticket someone on the agency's team). |
@@ -1611,7 +1611,7 @@ decided by the `app.comm_*` functions. Files, edits, deletes, DMs and group chan
 
 | Tool | What it does |
 |---|---|
-| `comm_hub_list_conversations` | `clients` (each client account's chat: `conversation_id`, `sub_account_id`, `name`, `mine`, `unread`, `last`), `internal_team`, `groups` and `direct_messages` (teammates, `online`, their DM's `conversation_id` once there is one), newest first. A self-managed client has `self_managed: true` and no `conversation_id`: it has no chat with the agency, so the tools below refuse it (support tickets instead). Read-only. |
+| `comm_hub_list_conversations` | `clients` (the chat of each client account the agency manages: `conversation_id`, `sub_account_id`, `name`, `mine`, `unread`, `last`), `internal_team`, `groups` and `direct_messages` (teammates, `online`, their DM's `conversation_id` once there is one), newest first. Self-managed clients aren't listed: they have no chat with the agency, so the tools below refuse them (support tickets instead: `list_support_inbox` with `management: self`). Read-only. |
 | `comm_hub_list_topics` | A conversation's `topics` (`id`, `name`, `general`, `archived`, `unread`, `last_at`), its current `people` and whether you `can_post` / `can_manage_topics`. Pass `conversation_id`, or `sub_account_id` for a client's chat. Read-only. |
 | `comm_hub_read_messages` | Messages of one topic (`topic_id`, default General), oldest first, up to `limit` (1–100, default 50); `before` (ISO time) for earlier ones (`more_earlier`); `thread_id` for a thread's `root` and `replies`. Each message has `author`, `text`, `at`, `replies`, `files` (with an app link) and, for the team, `moved_from` / `moved`. A finished call is a line with `call` (`from`, `to`, `status`, `seconds`). Doesn't change your unread counts. Read-only. |
 | `comm_hub_post_message` | Posts `message` in a topic (default General), or as a thread reply with `parent_id` (`also_in_topic` to show it in the topic too). `@Full Name` mentions people in the conversation. In a client's chat the client sees it: only when the user asks. |

@@ -527,7 +527,7 @@ agreed shape for the hand-off.
   own folders and docs, and a Dashboard without those tabs. Switching to self-managed turns the fixed folders into
   ordinary folders (nothing is deleted); switching back re-adds the fixed structure (adopting same-named folders).
   No Team Chat with the agency either (migration 1525; docs/COMM-HUB.md "Self-managed accounts"): they have My team for
-  themselves and support tickets for the agency.
+  themselves and support tickets for the agency, and they aren't in the agency's Client Hub.
 - MCP: `create_client_account` and `update_client_account` take `management`; `get_workspace` returns it.
 
 Built (PR 5, migrations 0504, 0505):

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { db, newWorkspace, signUp, unique, cleanUpPlatformAdmin } from "./helpers";
 
 // Client tickets (docs/SUPPORT.md "Who answers what"): a client account's own person raises a ticket from Help; it goes
-// to the agency (Agency › Client tickets and its support email), never to ASR. The agency answers in the app; the client
+// to the agency (Agency › Tickets and its support email), never to ASR. The agency answers in the app; the client
 // reads the answer in their ticket. Without the agency's client chat, the client has no help chat.
 test("Client tickets: a client's ticket goes to its agency, which answers it; ASR never sees it", async ({ page, browser }) => {
   const { email, agencyId, subAccountId } = await newWorkspace(page, "ClientDesk");
@@ -11,7 +11,7 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
 
   // The agency sets the email its client tickets go to.
   await page.goto(`/agency/${agencyId}/help/clients`);
-  await expect(page.getByRole("heading", { name: "Client tickets" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tickets", exact: true })).toBeVisible();
   await page.getByLabel("Support email").fill("help@clientdesk-agency.e2e.test");
   await page.getByRole("button", { name: "Save" }).click();
   await expect
@@ -75,7 +75,7 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
       await cleanUpPlatformAdmin(me!.id);
     }
 
-    // The agency answers from Client tickets.
+    // The agency answers from Tickets.
     await page.goto(`/agency/${agencyId}/help/clients`);
     await page.getByRole("link", { name: subject }).click();
     await page.waitForURL(`**/agency/${agencyId}/help/clients/${ticket!.id}`);
