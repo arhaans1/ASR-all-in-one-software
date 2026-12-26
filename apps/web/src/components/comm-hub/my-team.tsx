@@ -9,6 +9,7 @@ import { Avatar, Button, cn, Input } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { archiveMyTeamChannelAction, createMyTeamChannelAction, listMyTeamChannelsAction, updateMyTeamChannelAction } from "./actions";
 import { preview, shortWhen, Unread } from "./hub-rail";
+import { commDelivered, paneOpen } from "./browser-rpc";
 import { useMyTeamChannel } from "./my-team-live";
 import { COMM_RAIL_READ, COMM_RAIL_REFRESH, type CommRailReadDetail } from "./rail-refresh";
 import { usePoll } from "./use-comm-feed";
@@ -38,7 +39,7 @@ export function TeamChatTabs({ subAccountId, me, tab, unread: initial, alone, cl
     setUnread(live.unread);
     window.dispatchEvent(new CustomEvent<CommMyTeam>(MY_TEAM, { detail: live.team }));
   };
-  const connected = useMyTeamChannel(me, { onChange: () => void refresh() });
+  const connected = useMyTeamChannel(me, { onChange: () => void refresh(), onPing: (id) => !paneOpen(id) && commDelivered(me, id) });
   usePoll(() => void refresh(), connected);
   const latest = useRef(refresh);
   latest.current = refresh;

@@ -100,7 +100,7 @@ export function commStageCounts(clients: CommRail["clients"], projects: CommRail
 export type CommClientDm = CommSummary & { user_id: string; name: string; manager: boolean; online: boolean; /** On an internal workspace: their role there (null: not on its team). */ role?: string | null };
 
 /** An internal workspace's "My Team" (docs/COMM-HUB.md "Internal workspaces"): the people added to it. `on`: this person can message and call them. */
-export type WorkspaceTeam = { on: boolean; people: { id: string; name: string; role: string; online: boolean; busy: boolean }[] };
+export type WorkspaceTeam = { on: boolean; people: { id: string; name: string; role: string; online: boolean; last_seen_at?: string | null; busy: boolean }[] };
 
 export type CommRailFilter = "all" | "mine" | "unread" | "archived" | CommStage | CommWarning;
 
@@ -166,7 +166,9 @@ export function commRailRead(rail: CommRail, conversationId: string, left: numbe
 }
 
 export type CommTopic = { id: string; name: string; isDefault: boolean; archived: boolean; position: number; unread: number; lastAt: string | null };
-export type CommPerson = { id: string; name: string; /** `account`: the account's own people, in My team and on an internal workspace. */ side: "agency" | "client" | "account" | "former"; current: boolean; manager: boolean; label: string | null; online: boolean; /** On an internal workspace: also on the agency's team (tickets can go to them). */ team?: boolean };
+export type CommPerson = { id: string; name: string; /** `account`: the account's own people, in My team and on an internal workspace. */ side: "agency" | "client" | "account" | "former"; current: boolean; manager: boolean; label: string | null; online: boolean; /** On an internal workspace: also on the agency's team (tickets can go to them). */ team?: boolean; /** Their last heartbeat (null: they never opened the chats). */ last_seen_at?: string | null; /** Since when they're in the chat (null in one-to-one chats). */ since?: string | null };
+/** Everyone's read marker in a chat: by topic, then by person. */
+export type CommReads = Record<string, Record<string, string>>;
 export type CommConversation = {
   id: string;
   kind: CommKind;
@@ -188,6 +190,8 @@ export type CommConversation = {
   isOperator: boolean;
   topics: CommTopic[];
   people: CommPerson[];
+  /** Who has read each topic up to when (the ticks on your own messages). */
+  reads: CommReads;
 };
 
 /** Pick the topic to show: the asked one when it's in this conversation, else General. */
@@ -224,6 +228,8 @@ export type CommCallEvent = {
   duration_s: number | null;
 };
 export type CommSystemEvent = CommMovedEvent | CommCallEvent;
+/** The start of a quoted message, as the bubble shows it. */
+export type CommQuote = { id: string; topicId: string; authorId: string | null; authorName: string; body: string; deleted: boolean; /** Its first file, when it has any. */ file: { name: string; mime: string } | null; files: number };
 export type CommMessage = {
   id: string;
   topicId: string;
@@ -244,13 +250,114 @@ export type CommMessage = {
   lastReplyAt: string | null;
   replyAuthors: string[];
   files: CommFile[];
-  /** Emojis on it, in the order they were first added (My team only). */
+  /** The message it quotes (an inline reply, not a thread reply). */
+  replyTo: CommQuote | null;
+  /** When it came to this topic: when it was sent, or moved here. Read markers from then on count as read. */
+  placedAt: string;
+  /** Who had read it in its old topic, before it was moved. */
+  readBefore: string[];
+  /** Emojis on it, in the order they were first added. */
   reactions: CommReaction[];
   /** Only in the browser: the person's own message while it's being sent (no server copy yet). */
   pending?: boolean;
   /** Only in the browser, with `pending`: how many files are still uploading. */
   pendingFiles?: number;
 };
+
+// ── Online, last seen and ticks (docs/COMM-HUB.md "Online and last seen", "Ticks and message info") ─────────────────────
+
+/** How often an open, visible chat says "I'm here", and how long that counts as online. */
+export const COMM_BEAT_MS = 60_000;
+export const COMM_ONLINE_MS = 90_000;
+export const commOnline = (lastSeenAt: string | null | undefined, now = Date.now()) => !!lastSeenAt && now - Date.parse(lastSeenAt) < COMM_ONLINE_MS;
+
+const dayIn = (at: Date, timeZone?: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+/** "today at 2:15 pm", "yesterday at 9:05 am", "Dec 25 at 6:40 pm", "Dec 25, 2025 at 6:40 pm", in the reader's own time. */
+export function commMoment(iso: string, opts: { now?: number; timeZone?: string } = {}): string {
+  const { now = Date.now(), timeZone } = opts;
+  const at = new Date(iso);
+  const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(at).replace(/\s?([AP]M)$/, (_, m: string) => ` ${m.toLowerCase()}`);
+  const day = dayIn(at, timeZone);
+  if (day === dayIn(new Date(now), timeZone)) return `today at ${time}`;
+  // Noon of today, a day back: the day before also when the clocks change.
+  const noon = Date.parse(`${dayIn(new Date(now), timeZone)}T12:00:00Z`);
+  if (day === new Date(noon - 86_400_000).toISOString().slice(0, 10)) return `yesterday at ${time}`;
+  const sameYear = day.slice(0, 4) === dayIn(new Date(now), timeZone).slice(0, 4);
+  return `${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(at)} at ${time}`;
+}
+/** "Online", "Last seen today at 2:15 pm", or "Not seen yet" for someone who never opened the chats. */
+export function commSeenLabel(lastSeenAt: string | null | undefined, opts: { now?: number; timeZone?: string } = {}): string {
+  if (!lastSeenAt) return "Not seen yet";
+  return commOnline(lastSeenAt, opts.now) ? "Online" : `Last seen ${commMoment(lastSeenAt, opts)}`;
+}
+
+/** One grey tick, two grey ticks, two blue ticks. */
+export type CommTick = "sent" | "delivered" | "read";
+type TickMessage = Pick<CommMessage, "topicId" | "createdAt" | "placedAt" | "readBefore" | "authorId">;
+const reached = (marker: string | null | undefined, at: string) => !!marker && Date.parse(marker) >= Date.parse(at);
+export const commReadBy = (m: TickMessage, userId: string, reads: CommReads) => m.readBefore.includes(userId) || reached(reads[m.topicId]?.[userId], m.placedAt);
+/**
+ * The ticks on your own message: read once everyone else in the chat has read it (the other person in a DM), delivered
+ * once it reached all of them (they had the chats open since it was sent). People who joined later don't hold it back.
+ */
+export function commTick(m: TickMessage, people: CommPerson[], reads: CommReads): CommTick {
+  const all = people.filter((p) => p.current && p.id !== m.authorId);
+  const then = all.filter((p) => !p.since || reached(m.createdAt, p.since));
+  const others = then.length ? then : all;
+  if (!others.length) return "sent";
+  const read = others.map((p) => commReadBy(m, p.id, reads));
+  if (read.every(Boolean)) return "read";
+  return others.every((p, i) => read[i] || reached(p.last_seen_at, m.createdAt)) ? "delivered" : "sent";
+}
+
+/** A live `receipt` ping: someone read a topic, or was seen while a message was on its way. */
+export type CommReceipt = { user_id: string; topic_id?: string; read_at?: string; seen_at?: string };
+/** The conversation after a receipt; markers only move forward. */
+export function withReceipt<T extends Pick<CommConversation, "people" | "reads">>(conv: T, r: CommReceipt): T {
+  const at = r.read_at ?? r.seen_at;
+  if (!at || Number.isNaN(Date.parse(at)) || !conv.people.some((p) => p.id === r.user_id)) return conv;
+  const people = conv.people.map((p) => (p.id === r.user_id && !reached(p.last_seen_at, at) ? { ...p, last_seen_at: at, online: commOnline(at) } : p));
+  if (!r.read_at || !r.topic_id || reached(conv.reads[r.topic_id]?.[r.user_id], r.read_at)) return { ...conv, people };
+  return { ...conv, people, reads: { ...conv.reads, [r.topic_id]: { ...conv.reads[r.topic_id], [r.user_id]: r.read_at } } };
+}
+
+/** What the heartbeat answers for the open chat: when the others were last seen, by the server's clock. */
+export type CommSeen = { now: string; seen: Record<string, string> };
+export const withSeen = <T extends Pick<CommConversation, "people" | "reads">>(conv: T, s: CommSeen): T =>
+  Object.entries(s.seen).reduce((c, [user_id, seen_at]) => withReceipt(c, { user_id, seen_at }), conv);
+
+/** A fresh copy of the conversation from the server; a marker a receipt already moved further (while it was being read) stays. */
+export function newerReceipts(cur: CommConversation, next: CommConversation): CommConversation {
+  if (cur.id !== next.id) return next;
+  const reads: CommReads = { ...next.reads };
+  for (const [topic, people] of Object.entries(cur.reads)) {
+    for (const [user, at] of Object.entries(people)) if (!reached(reads[topic]?.[user], at)) reads[topic] = { ...reads[topic], [user]: at };
+  }
+  const seen = new Map(cur.people.map((p) => [p.id, p.last_seen_at]));
+  return { ...next, reads, people: next.people.map((p) => (seen.get(p.id) && !reached(p.last_seen_at, seen.get(p.id)!) ? { ...p, last_seen_at: seen.get(p.id), online: commOnline(seen.get(p.id)) } : p)) };
+}
+
+/** "Message info": who read your message and when (`read_at` null: read, but from before times were kept). */
+export type CommMessageInfo = { sent_at: string; people: { id: string; name: string; label: string | null; read: boolean; read_at: string | null; delivered: boolean }[] };
+
+export const COMM_QUOTE_MAX = 160;
+/** The quote a reply to this message shows. */
+export function commQuoteOf(m: CommMessage): CommQuote {
+  const f = m.files[0];
+  return { id: m.id, topicId: m.topicId, authorId: m.authorId, authorName: m.authorName, body: m.deleted ? "" : quoteText(m.body), deleted: m.deleted, file: f && !m.deleted ? { name: f.name, mime: f.mime } : null, files: m.deleted ? 0 : m.files.length };
+}
+const quoteText = (body: string) => {
+  const line = [...body.replace(/\s+/g, " ").trim()];
+  return line.length > COMM_QUOTE_MAX ? `${line.slice(0, COMM_QUOTE_MAX).join("")}…` : line.join("");
+};
+/** What a quote says: its text, else what its file is. */
+export function commQuoteLabel(q: CommQuote): string {
+  if (q.deleted) return "This message was deleted.";
+  if (q.body) return q.body;
+  if (!q.file) return "Message";
+  if (q.files > 1) return `${q.files} files`;
+  return q.file.mime.startsWith("image/") ? "Photo" : q.file.mime.startsWith("audio/") ? "Voice note" : q.file.mime.startsWith("video/") ? "Video" : q.file.name;
+}
 
 /** Who the @mention picker offers, and how a message's text shows a mention. */
 export function commMentionToken(name: string) {

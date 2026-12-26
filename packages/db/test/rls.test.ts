@@ -9192,10 +9192,12 @@ describe("Team Chat's My team (1516)", () => {
     const [topic] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(sql`select id from comm_topics where conversation_id = ${ch}`));
     const msg = await run<string>(ids.clientAdmin, sql`select app.comm_post_message(${topic!.id}::uuid, 'just us') as v`);
     await run(ids.clientAdmin, sql`select app.comm_react(${msg}::uuid, '\u{1F44D}', true) as v`);
+    // Read marks (1526): the reader's own rows only.
+    await t.admin.execute(sql`insert into comm_read_marks (user_id, topic_id, conversation_id, read_at) values (${ids.clientAdmin}, ${topic!.id}, ${ch}, now())`);
     const session = "22222222-2222-4222-8222-222222222222";
     const room = await run<string>(ids.clientAdmin, sql`select app.comm_room_huddle_join(${ch}::uuid, ${session}::uuid) as v`);
     const tables: [string, string][] = [["comm_conversations", `id = '${ch}'`], ["comm_conversation_members", `conversation_id = '${ch}'`], ["comm_topics", `conversation_id = '${ch}'`], ["comm_messages", `conversation_id = '${ch}'`],
-      ["comm_reactions", `message_id = '${msg}'`], ["comm_call_rooms", `id = '${room}'`], ["comm_call_room_members", `room_id = '${room}'`]];
+      ["comm_reactions", `message_id = '${msg}'`], ["comm_read_marks", `conversation_id = '${ch}'`], ["comm_call_rooms", `id = '${room}'`], ["comm_call_room_members", `room_id = '${room}'`]];
     const count = (user: string, [table, where]: [string, string]) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table} where ${where}`))).length);
     for (const at of tables) {
       expect(await count(ids.clientAdmin, at), at[0]).toBeGreaterThan(0);

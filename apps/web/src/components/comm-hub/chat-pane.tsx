@@ -2,32 +2,33 @@
 
 import { describeCall } from "@asr/core/comm-calls-client";
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { isMyTeamKind, isTeamDmKind, pickCommTopic, withReaction, type CommCallEvent, type CommConversation, type CommMessage, type CommPerson, type CommTopic } from "@asr/core/comm-hub-client";
-import { Archive, ArrowRightLeft, BellOff, Bell, Copy, Hash, MessageSquareReply, MoreHorizontal, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2, Users, X } from "lucide-react";
+import { commOnline, commTick, isMyTeamKind, isTeamDmKind, pickCommTopic, withReaction, type CommCallEvent, type CommConversation, type CommMessage, type CommPerson, type CommQuote, type CommTopic } from "@asr/core/comm-hub-client";
+import { Archive, ArrowRightLeft, BellOff, Bell, Copy, Hash, Info, MessageSquareReply, MoreHorizontal, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Reply, Trash2, Users, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Button, cn, Input } from "@/components/ui";
-import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator, type MenuPoint } from "@/components/ui/overlay";
 import { SHOWING_EVENT } from "@/lib/native-bridge";
 import {
   archiveCommTopicAction,
-  commHeartbeatAction,
-  commPresenceLeaveAction,
   createCommTopicAction,
   deleteCommMessageAction,
   editCommMessageAction,
-  markCommReadAction,
   moveCommMessageAction,
   reactToMessageAction,
   renameCommTopicAction,
   setCommMutedAction,
 } from "./actions";
+import { commRead } from "./browser-rpc";
 import { Composer } from "./composer";
-import { ReactionPicker, Reactions, type ReactFn } from "./reactions";
+import { MessageInfoDialog } from "./message-info";
+import { SwipeArrow, TouchMenu, useMessageTouch } from "./message-touch";
+import { PresenceDot, SeenLabel, useCommPresence, useNow } from "./presence";
+import { QuickReactions, ReactionPicker, Reactions, type ReactFn } from "./reactions";
 import { useKeepAtBottom } from "@/lib/chat-viewport";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
-import { CommPaneContext, dayKey, dayLabel, MessageBubble, MessageFiles, MessageMeta, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
+import { CommPaneContext, dayKey, dayLabel, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -52,9 +53,9 @@ function writeUrl(topicId: string, threadId: string | null) {
   window.history.replaceState(window.history.state, "", url);
 }
 
-/** Highlights a message for a moment (a "View chat message" link: `?m=<id>`). */
-function flash(el: Element) {
-  el.scrollIntoView({ block: "center" });
+/** Highlights a message for a moment (a "View chat message" link: `?m=<id>`, or a tapped quote, which glides there). */
+function flash(el: Element, smooth = false) {
+  el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
   el.classList.add("comm-flash");
   setTimeout(() => el.classList.remove("comm-flash"), 2_500);
 }
@@ -91,6 +92,9 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const [moving, setMoving] = useState<CommMessage | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The message being quoted in the box, and the one whose "Message info" is open. */
+  const [replyTo, setReplyTo] = useState<CommMessage | null>(null);
+  const [infoOf, setInfoOf] = useState<CommMessage | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const isDm = isTeamDmKind(conv.kind);
@@ -105,13 +109,14 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   // it's there (up to 10). A reply opens in its thread (the page opened it from `?thread=`).
   const jumpPage = useRef(-1);
   const asked = useSearchParams().get("m");
-  const [jump, setJump] = useState<{ id: string; tries: number } | null>(null);
+  // A tapped quote goes the same way (`quote`: only in the chat itself, not in the thread beside it).
+  const [jump, setJump] = useState<{ id: string; tries: number; quote?: boolean } | null>(null);
   useEffect(() => {
     if (asked) setJump({ id: asked, tries: 0 });
   }, [asked]);
   useEffect(() => {
     if (!jump) return;
-    const found = [...document.querySelectorAll(`[data-message-id="${CSS.escape(jump.id)}"]`)].at(-1);
+    const found = [...(jump.quote ? (list.current ?? document) : document).querySelectorAll(`[data-message-id="${CSS.escape(jump.id)}"]`)].at(-1);
     const done = () => {
       setJump(null);
       const url = new URL(window.location.href);
@@ -120,14 +125,18 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     };
     if (found) {
       stick.current = false;
-      flash(found);
+      flash(found, jump.quote && !jump.tries);
       done();
     } else if (feed.more && jump.tries < 10) {
       if (jumpPage.current === messages.length) return; // the earlier page is still on its way
       jumpPage.current = messages.length;
       stick.current = false;
-      setJump({ id: jump.id, tries: jump.tries + 1 });
+      setJump({ ...jump, tries: jump.tries + 1 });
       void feed.loadEarlier();
+    } else if (jump.quote) {
+      if (!messages.length) return; // its topic is still opening
+      setNotice("That message is too far back to jump to.");
+      done();
     } else if (!threadId || thread) {
       done();
     }
@@ -146,29 +155,15 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
       if (document.visibilityState !== "visible") return;
       const detail = { conversationId: convId, left: left.current };
       markCommRailRead({ ...detail, saved: false });
-      void markCommReadAction(topicId).then(() => markCommRailRead({ ...detail, saved: true }));
+      void commRead(me, topicId).then(() => markCommRailRead({ ...detail, saved: true }));
     };
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
-  }, [convId, topicId, newest]);
-  // Online dots: a heartbeat every 30 s while the chat is open and visible. Hidden, closed or left, the person is no
-  // longer on this topic. Pushes don't depend on it: every device gets them, and each one skips what it's showing.
-  useEffect(() => {
-    const beat = () => void commHeartbeatAction(agencyId, topicId);
-    const leave = () => void commPresenceLeaveAction(topicId);
-    if (document.visibilityState === "visible") beat();
-    const t = setInterval(() => document.visibilityState === "visible" && beat(), 30_000);
-    const onVisibility = () => (document.visibilityState === "visible" ? beat() : leave());
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", leave);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", leave);
-      leave();
-    };
-  }, [agencyId, topicId]);
+  }, [me, convId, topicId, newest]);
+  // Online and last seen: a heartbeat every 60 s while the chat is open and visible (presence.tsx). Pushes don't depend
+  // on it: every device gets them, and each one skips what it's showing.
+  useCommPresence(me, agencyId, topicId, feed.seen);
   // A chat or DM push arrived on this device: the service worker asks which topic this window shows, and skips the
   // notification only when it's this one and the window is visible and focused (public/sw.js).
   // The ASR CRM phone app asks the same (native-bridge.ts).
@@ -213,6 +208,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     if (at.get("topic") !== initial.topicId || at.get("thread") !== initial.threadId) return;
     if (shown.current.topicId === initial.topicId && shown.current.threadId === initial.threadId) return;
     setMoving(null);
+    setReplyTo(null);
     stick.current = true;
     show(initial);
   }, [initial, show]);
@@ -238,7 +234,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     }
     void feed.refresh();
   };
-  /** Adds or takes back an emoji (My team): at once on screen, and back again if the server refuses. */
+  /** Adds or takes back an emoji: at once on screen, and back again if the server refuses. */
   const react: ReactFn = async (m, emoji, on) => {
     feed.patchMessage(m.id, { reactions: withReaction(m.reactions, emoji, me, on) });
     const r = await reactToMessageAction(m.id, emoji, on);
@@ -264,13 +260,27 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   const openTopic = (id: string) => {
     if (id === topicId && !threadId) return;
     setMoving(null);
+    setReplyTo(null);
     void feed.openTopic(id);
     stick.current = true;
   };
   const openThread = (id: string | null) => void feed.openThread(id);
+  /** A tapped quote: to the original, in its own topic when it was moved. */
+  const openQuote = (q: CommQuote) => {
+    if (q.topicId !== topicId) {
+      if (!conv.topics.some((t) => t.id === q.topicId)) return setNotice("That message was moved to an archived topic.");
+      openTopic(q.topicId);
+    }
+    jumpPage.current = -1;
+    setJump({ id: q.id, tries: 0, quote: true });
+  };
+  const canReply = conv.canPost && !topic.archived;
 
   const typingNames = feed.typing.filter((u) => u !== me).map((u) => byId.get(u)?.name.split(" ")[0] ?? "Someone");
-  const online = people.filter((p) => p.current && p.online && p.id !== me).length;
+  const now = useNow();
+  const online = people.filter((p) => p.current && p.id !== me && (now === null ? p.online : commOnline(p.last_seen_at, now))).length;
+  // One-to-one: the other person's Online / Last seen under their name.
+  const other = conv.otherUserId ? byId.get(conv.otherUserId) : undefined;
 
   return (
     <CommPaneContext.Provider value={pane}>
@@ -279,13 +289,18 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
         {back}
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-semibold text-ink">{title}</h2>
-          {subtitle ? <p className="truncate text-xs text-muted">{subtitle}</p> : null}
+          {other || subtitle ? (
+            <p className="truncate text-xs text-muted">
+              {other && now !== null ? <span data-dm-seen><SeenLabel lastSeenAt={other.last_seen_at} now={now} className="font-medium" />{subtitle ? " · " : null}</span> : null}
+              {subtitle ? <span>{subtitle}</span> : null}
+            </p>
+          ) : null}
         </div>
         <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1">
           {actions}
           {ext.headerActions}
         </div>
-        {team ?? <PeopleButton people={people} me={me} online={online} />}
+        {team ?? <PeopleButton people={people} me={me} online={online} now={now} />}
         <DropdownMenu trigger={<button type="button" className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="More"><MoreHorizontal className="size-4" /></button>}>
           <DropdownItem onSelect={() => void run(setCommMutedAction(conv.id, !conv.muted))}>
             {conv.muted ? <Bell /> : <BellOff />} {conv.muted ? "Unmute notifications" : "Mute notifications"}
@@ -338,7 +353,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
                       <span className="h-px flex-1 bg-line" />
                     </div>
                   ) : null}
-                  <MessageRow m={m} grouped={grouped} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} byId={byId} onReact={myTeam ? react : undefined} />
+                  <MessageRow m={m} grouped={grouped} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} byId={byId} onReact={conv.canPost ? react : undefined} onReply={canReply ? () => setReplyTo(m) : undefined} onInfo={() => setInfoOf(m)} onQuote={openQuote} />
                 </div>
               );
             })}
@@ -354,13 +369,16 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
             me={me}
             placeholder={isDm ? `Message ${conv.name}` : `Message #${place}`}
             disabled={!conv.canPost ? "This chat is archived." : topic.archived ? "This topic is archived." : null}
+            replyTo={replyTo}
+            onReplyTo={setReplyTo}
             {...sending}
           />
         </div>
         {threadId ? (
-          <ThreadPanel key={threadId} thread={thread} conv={conv} me={me} topicName={place} topicId={topicId} people={people} byId={byId} onClose={() => openThread(null)} sending={sending} onDelete={remove} run={run} onReact={myTeam ? react : undefined} />
+          <ThreadPanel key={threadId} thread={thread} conv={conv} me={me} topicName={place} topicId={topicId} people={people} byId={byId} onClose={() => openThread(null)} sending={sending} onDelete={remove} run={run} onReact={conv.canPost ? react : undefined} onInfo={setInfoOf} onQuote={openQuote} />
         ) : null}
       </div>
+      {infoOf ? <MessageInfoDialog m={infoOf} conv={conv} onClose={() => setInfoOf(null)} /> : null}
       {moving ? <MoveDialog myTeam={myTeam} message={moving} topics={conv.topics.filter((t) => t.id !== topicId && !t.archived)} onClose={() => setMoving(null)} run={run} /> : null}
     </section>
     </CommPaneContext.Provider>
@@ -465,7 +483,7 @@ function CallLine({ e, at, me, callBack }: { e: CommCallEvent; at: string; me: s
 const follows = (prev: CommMessage | undefined, m: CommMessage) =>
   !!prev && prev.kind === "user" && m.kind === "user" && prev.authorId === m.authorId && dayKey(prev.createdAt) === dayKey(m.createdAt) && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
 
-function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run, byId, onReact }: {
+function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run, byId, onReact, onReply, onInfo, onQuote }: {
   m: CommMessage;
   grouped: boolean;
   me: string;
@@ -478,12 +496,21 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   onDelete: (m: CommMessage) => void;
   run: (p: Promise<{ ok?: boolean; error?: string }>) => Promise<boolean>;
   byId: Map<string, CommPerson>;
-  /** Emojis on messages (My team only). */
+  /** Absent where the person can't post (an archived chat): the emojis still show. */
   onReact?: ReactFn;
+  /** Quotes it in the box: in the chat itself, not in a thread. */
+  onReply?: () => void;
+  /** "Message info" on your own message. */
+  onInfo: () => void;
+  /** Goes to the message it quotes. */
+  onQuote: (q: CommQuote) => void;
 }) {
   const ext = useCommExtensions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.body);
+  const [touchAt, setTouchAt] = useState<MenuPoint | null>(null);
+  const live = m.kind === "user" && !m.deleted && !m.pending && !editing;
+  const touch = useMessageTouch({ onHold: live ? setTouchAt : null, onSwipe: live && onReply ? onReply : null });
   if (m.kind === "system" && m.systemEvent?.type === "moved") {
     const e = m.systemEvent;
     return (
@@ -499,11 +526,35 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   if (m.kind === "system") return null;
   const mine = m.authorId === me;
   const name = person?.name ?? m.authorName;
-  const meta = <MessageMeta at={m.createdAt} edited={!!m.editedAt} pending={!!m.pending} />;
+  const meta = <MessageMeta at={m.createdAt} edited={!!m.editedAt} pending={!!m.pending} tick={mine ? commTick(m, people, conv.reads) : null} />;
   const below = !m.body || !!m.files.length || !!m.pendingFiles;
+  // The ⋯ menu, also at the end of what a long press opens.
+  const options = (
+    <>
+      {m.body ? <DropdownItem onSelect={() => void navigator.clipboard?.writeText(m.body)}><Copy /> Copy text</DropdownItem> : null}
+      {mine ? <DropdownItem onSelect={onInfo}><Info /> Message info</DropdownItem> : null}
+      {ext.messageMenuItems?.(m)}
+      {conv.canManageTopics && !m.parentId && conv.topics.length > 1 ? (
+        <DropdownItem onSelect={onMove}><ArrowRightLeft /> Move to another topic</DropdownItem>
+      ) : null}
+      {mine ? (
+        <>
+          <DropdownSeparator />
+          <DropdownItem onSelect={() => (setDraft(m.body), setEditing(true))}><Pencil /> Edit</DropdownItem>
+          <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? onDelete(m) : null)}><Trash2 /> Delete</DropdownItem>
+        </>
+      ) : null}
+    </>
+  );
   return (
     <article
-      className={cn("group flex min-w-0 gap-2 rounded-lg sm:px-2", mine && "justify-end", grouped ? "pt-1.5" : "pt-4", m.pending && "opacity-60")}
+      {...touch.handlers}
+      className={cn(
+        "group relative flex min-w-0 touch-pan-y gap-2 rounded-lg sm:px-2",
+        // Holding a message isn't selecting its text. Not while editing: iPhones wouldn't let them type in the box.
+        !editing && "[@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]",
+        mine && "justify-end", grouped ? "pt-1.5" : "pt-4", m.pending && "opacity-60",
+      )}
       data-message-id={m.id}
       data-grouped={grouped || undefined}
       data-mine={mine || undefined}
@@ -512,7 +563,8 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
       {mine ? null : (
         <div className="w-8 shrink-0">{grouped ? null : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
       )}
-      <div className={cn("flex max-w-[min(100%,46rem)] min-w-0 flex-col", mine ? "items-end" : "items-start", editing && "flex-1")}>
+      <SwipeArrow ref={touch.arrow} />
+      <div ref={touch.slide} className={cn("flex max-w-[min(100%,46rem)] min-w-0 flex-col", mine ? "items-end" : "items-start", editing && "flex-1")}>
         {mine ? <span className="sr-only">You</span> : grouped ? <span className="sr-only">{name}</span> : (
           <div className="mb-1 flex max-w-full min-w-0 flex-wrap items-baseline gap-x-2 pl-1">
             <PersonMenu person={person} conv={conv} me={me} label={name}><span className="min-w-0 text-sm font-semibold break-words text-ink hover:underline">{name}</span></PersonMenu>
@@ -541,6 +593,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
                 <p className="text-sm text-muted italic">This message was deleted.</p>
               ) : (
                 <>
+                  {m.replyTo ? <QuoteBlock quote={m.replyTo} me={me} onOpen={() => onQuote(m.replyTo!)} /> : null}
                   {/* The time ends the text's last line when there's room (WhatsApp style); under the files when there are some. */}
                   {m.body ? <MessageText body={m.body} people={people} me={me} end={below ? null : meta} /> : null}
                   <MessageFiles files={m.files} />
@@ -549,32 +602,33 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
                 </>
               )}
             </MessageBubble>
-            {/* Beside the bubble: on hover or keyboard focus, and while its menu is open; always there on touch. */}
+            {/* Beside the bubble: on hover or keyboard focus, and while its menu is open. A touch screen has no hover: there
+                it's a long press (all of this) and a swipe to the right (Reply). */}
             {!m.deleted && !m.pending ? (
-              <div className="flex shrink-0 items-center gap-0.5 pt-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100" data-comm-actions>
+              <div className="flex shrink-0 items-center gap-0.5 pt-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:hidden" data-comm-actions>
                 {onReact ? <ReactionPicker m={m} me={me} onReact={onReact} end={mine} /> : null}
+                {onReply ? (
+                  <button type="button" onClick={onReply} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply" title="Reply">
+                    <Reply className="size-4" />
+                  </button>
+                ) : null}
                 <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
                   <MessageSquareReply className="size-4" />
                 </button>
                 <DropdownMenu trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Message options"><MoreHorizontal className="size-4" /></button>}>
-                  <DropdownItem onSelect={() => void navigator.clipboard?.writeText(m.body)}><Copy /> Copy text</DropdownItem>
-                  {ext.messageMenuItems?.(m)}
-                  {conv.canManageTopics && !m.parentId && conv.topics.length > 1 ? (
-                    <DropdownItem onSelect={onMove}><ArrowRightLeft /> Move to another topic</DropdownItem>
-                  ) : null}
-                  {mine ? (
-                    <>
-                      <DropdownSeparator />
-                      <DropdownItem onSelect={() => (setDraft(m.body), setEditing(true))}><Pencil /> Edit</DropdownItem>
-                      <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? onDelete(m) : null)}><Trash2 /> Delete</DropdownItem>
-                    </>
-                  ) : null}
+                  {options}
                 </DropdownMenu>
               </div>
             ) : null}
+            <TouchMenu at={live ? touchAt : null} onClose={() => setTouchAt(null)}>
+              {onReact ? <QuickReactions m={m} me={me} onReact={onReact} /> : null}
+              {onReply ? <DropdownItem onSelect={onReply}><Reply /> Reply</DropdownItem> : null}
+              <DropdownItem onSelect={onThread}><MessageSquareReply /> Reply in thread</DropdownItem>
+              {options}
+            </TouchMenu>
           </div>
         )}
-        {onReact ? <Reactions m={m} me={me} byId={byId} onReact={onReact} /> : null}
+        <Reactions m={m} me={me} byId={byId} onReact={onReact} />
         {m.movedFromName ? <p className="mt-0.5 px-1 text-xs text-muted">Moved from #{m.movedFromName}</p> : null}
         {!m.parentId && m.replyCount ? (
           <button type="button" onClick={onThread} className="mt-1 inline-flex items-center gap-1.5 rounded-md px-1 text-xs font-medium text-brand hover:underline">
@@ -587,7 +641,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   );
 }
 
-function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClose, sending, onDelete, run, onReact }: {
+function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClose, sending, onDelete, run, onReact, onInfo, onQuote }: {
   thread: CommThread | null;
   conv: CommConversation;
   me: string;
@@ -600,6 +654,8 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
   onDelete: (m: CommMessage) => void;
   run: (p: Promise<{ ok?: boolean; error?: string }>) => Promise<boolean>;
   onReact?: ReactFn;
+  onInfo: (m: CommMessage) => void;
+  onQuote: (q: CommQuote) => void;
 }) {
   const end = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -623,13 +679,13 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
           <p className="px-3 py-8 text-center text-sm text-muted">Loading…</p>
         ) : (
           <>
-            <MessageRow m={thread.root} grouped={false} me={me} conv={conv} person={thread.root.authorId ? byId.get(thread.root.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} />
+            <MessageRow m={thread.root} grouped={false} me={me} conv={conv} person={thread.root.authorId ? byId.get(thread.root.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} onInfo={() => onInfo(thread.root)} onQuote={onQuote} />
             <div className="my-2 flex items-center gap-3 px-2 text-xs text-subtle">
               {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
               <span className="h-px flex-1 bg-line" />
             </div>
             {thread.replies.map((r, i) => (
-              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={follows(thread.replies[i - 1], r)} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} />
+              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={follows(thread.replies[i - 1], r)} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} onInfo={() => onInfo(r)} onQuote={onQuote} />
             ))}
             <div ref={end} />
           </>
@@ -668,7 +724,7 @@ function MoveDialog({ myTeam, message, topics, onClose, run }: { myTeam: boolean
   );
 }
 
-function PeopleButton({ people, me, online }: { people: CommPerson[]; me: string; online: number }) {
+function PeopleButton({ people, me, online, now }: { people: CommPerson[]; me: string; online: number; now: number | null }) {
   const current = people.filter((p) => p.current);
   const groups: [string, CommPerson[]][] = [
     ["Agency team", current.filter((p) => p.side === "agency")],
@@ -689,14 +745,15 @@ function PeopleButton({ people, me, online }: { people: CommPerson[]; me: string
           <div key={label}>
             <DropdownLabel>{label}</DropdownLabel>
             {list.map((p) => (
-              <div key={p.id} className="flex items-center gap-2 px-2 py-1.5">
+              <div key={p.id} className="flex items-center gap-2 px-2 py-1.5" data-chat-person={p.id}>
                 <span className="relative">
                   <Avatar name={p.name} size="sm" />
-                  {p.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" /> : null}
+                  <PresenceDot online={p.id === me || (now === null ? p.online : commOnline(p.last_seen_at, now))} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-ink">{p.name}{p.id === me ? " (you)" : ""}</span>
                   {p.label ? <span className="block truncate text-xs text-muted">{p.label}</span> : null}
+                  <SeenLabel lastSeenAt={p.last_seen_at} now={now} self={p.id === me} className="block truncate text-xs" />
                 </span>
               </div>
             ))}
