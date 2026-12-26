@@ -24,25 +24,15 @@ describe("warming the edge cache", () => {
     expect(most).toBeLessThanOrEqual(4);
   });
 
-  it("also asks for the first screen's resized images and fonts, on the page's own domain", async () => {
+  // Image and font copies stay at the edge location that asked (this server's own), so warming them helps no visitor.
+  it("asks for the pages only, never the images and fonts on them", async () => {
     const seen: string[] = [];
-    const page = `<head><link rel="preload" as="font" href="/api/font?u=%2Fs%2Fa%2Fv1%2Fb.woff2" crossorigin></head><body><img srcset="/api/thumb?w=640&amp;src=x 640w" fetchpriority="high" src="x"></body>`;
-    const fetcher = vi.fn(async (url: string | URL | Request) => {
-      seen.push(String(url));
-      return String(url).endsWith("/p") ? new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } }) : new Response("bytes");
-    }) as unknown as typeof fetch;
-    await warmUrls(["https://lp.example.com/p", "https://lp.example.com/gone"], fetcher);
-    expect(seen.sort()).toEqual(["https://lp.example.com/api/font?u=%2Fs%2Fa%2Fv1%2Fb.woff2", "https://lp.example.com/api/thumb?w=640&src=x", "https://lp.example.com/gone", "https://lp.example.com/p"]);
-  });
-
-  it("asks for the pages only when told to leave out their images and fonts (the warm after a deploy)", async () => {
-    const seen: string[] = [];
-    const page = `<body><img srcset="/_img/media/a/b.w640.webp 640w" fetchpriority="high" src="x"></body>`;
+    const page = `<head><link rel="preload" as="font" href="/_font/l/k/1/v2" crossorigin></head><body><img srcset="/_img/media/a/b.w640.webp 640w, /api/thumb?w=960&amp;src=x 960w" fetchpriority="high" src="x"></body>`;
     const fetcher = vi.fn(async (url: string | URL | Request) => {
       seen.push(String(url));
       return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
     }) as unknown as typeof fetch;
-    await warmUrls(["https://lp.example.com/p", "https://lp.example.com/q"], fetcher, { assets: false });
+    expect(await warmUrls(["https://lp.example.com/p", "https://lp.example.com/q"], fetcher)).toBe(2);
     expect(seen.sort()).toEqual(["https://lp.example.com/p", "https://lp.example.com/q"]);
   });
 
