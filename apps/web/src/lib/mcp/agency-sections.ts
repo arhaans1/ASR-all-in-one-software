@@ -132,7 +132,7 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   reset_agency_role: "roles",
   delete_agency_role: "roles",
   set_agency_role_default: "roles",
-  // Client tickets
+  // Tickets (from client accounts)
   list_support_inbox: "client_tickets",
   get_agency_support_settings: "client_tickets",
   update_agency_support_settings: "client_tickets",

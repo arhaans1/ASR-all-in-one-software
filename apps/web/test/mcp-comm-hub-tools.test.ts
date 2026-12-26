@@ -47,7 +47,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     getCommHubRail: async () => ({
       me: ME, agency_wide: true, can_manage_groups: canArchive, team: null, groups: [], teammates: [], client_dms: [],
-      clients: [railClient("s1", "Acme"), { ...railClient("s3", "Solo Shop"), self_managed: true }], can_archive: canArchive, archived_clients: canArchive ? [railClient("s2", "Old Client")] : [],
+      clients: [railClient("s1", "Acme")], can_archive: canArchive, archived_clients: canArchive ? [railClient("s2", "Old Client")] : [],
     }),
     // As the database answers for a self-managed client (packages/core/test/self-managed-chat.test.ts).
     ensureCommClientConversation: async (_tx: unknown, sub: string) => {
@@ -105,18 +105,16 @@ describe("MCP Client Hub tools", () => {
   it("lists archived clients for the agency owner only, apart from the others", async () => {
     canArchive = true;
     const mine = (await setup().run("comm_hub_list_conversations", { agency_id: AGENCY })) as Record<string, { name: string }[]>;
-    expect(mine.clients!.map((c) => c.name)).toEqual(["Acme", "Solo Shop"]);
+    expect(mine.clients!.map((c) => c.name)).toEqual(["Acme"]);
     expect(mine.archived_clients!.map((c) => c.name)).toEqual(["Old Client"]);
     canArchive = false;
     const staff = (await setup().run("comm_hub_list_conversations", { agency_id: AGENCY })) as Record<string, unknown>;
     expect(staff).not.toHaveProperty("archived_clients");
   });
 
-  it("marks a self-managed client, and reads, posts and adds topics nowhere for it", async () => {
+  // getCommHubRail leaves self-managed clients out of the list (packages/core/test/self-managed-chat.test.ts).
+  it("reads, posts and adds topics nowhere for a self-managed client", async () => {
     const t = setup();
-    const { clients } = (await t.run("comm_hub_list_conversations", { agency_id: AGENCY })) as { clients: Record<string, unknown>[] };
-    expect(clients.find((c) => c.name === "Solo Shop")).toMatchObject({ self_managed: true, conversation_id: null, unread: 0 });
-    expect(clients.find((c) => c.name === "Acme")).not.toHaveProperty("self_managed");
     for (const [tool, args] of [["comm_hub_list_topics", {}], ["comm_hub_read_messages", {}], ["comm_hub_post_message", { message: "Hi" }], ["comm_hub_create_topic", { name: "Ads" }]] as const) {
       await expect(t.run(tool, { agency_id: AGENCY, sub_account_id: SELF_MANAGED, ...args }), tool).rejects.toThrow(/self-managed.*Support tickets/);
     }

@@ -1,13 +1,13 @@
 ---
-title: Client tickets and client chat
+title: Tickets from clients and client chat
 summary: Answer your client accounts' support tickets yourselves, by email or in the app, choose the support email they go to, and give your clients a help chat on your own AI key.
 area: support
 position: 75
 ---
 
 Your client accounts' own people (the people you invited to a client account, not your agency team) get support from
-**you**, not from ASR. Their tickets, and their help chats when you turn the chat on, come to **Client tickets** in the
-agency menu (`/agency/<your agency>/help/clients`) and to your support email. ASR never sees them.
+**you**, not from ASR. Their tickets, and their help chats when you turn the chat on, come to **Support** > **Tickets** in
+the agency menu (`/agency/<your agency>/help/clients`) and to your support email. ASR never sees them.
 
 Your own team still gets help from ASR: tickets you raise from **Help → Contact ASR support**, or from a client account
 while you're signed in as a member of the agency, go to ASR's support team.
@@ -19,7 +19,7 @@ settings card on the same page.
 
 ## Set it up
 
-On **Client tickets**, in **Support for your client accounts**:
+On **Tickets**, in **Support for your client accounts**:
 
 1. **Client accounts can**: **Raise tickets with us** (the default) or **Only read the help articles** (they keep the
    guides, but there's no **Contact support**).
@@ -36,8 +36,9 @@ On **Client tickets**, in **Support for your client accounts**:
 
 ## Answer a client ticket
 
-1. Open **Client tickets**. Tabs: **Open** (waiting on you), **Waiting on client**, **Solved**, **With the assistant**
-   (chats only the assistant has answered) and **All**.
+1. Open **Support** > **Tickets**. At the top, choose **All clients**, **Self-managed** or **Managed by you**; the number
+   is how many are open. Tabs: **Open** (waiting on you), **Waiting on client**, **Solved**, **With the assistant** (chats
+   only the assistant has answered) and **All**.
 2. Click the subject. You see the conversation, who sent it and from which client account (**Open the client account**
    goes there).
 3. Write in **Reply**, choose **Then set status** (**Waiting on customer** by default) and click **Send**. The client
@@ -47,6 +48,10 @@ On **Client tickets**, in **Support for your client accounts**:
    client.
 
 On the right, change **Status**, **Priority** and **Assigned to** (anyone on your agency team), then click **Save**.
+
+**Self-managed** clients have no chat with you and aren't in the Client Hub, so their tickets here are how they reach
+you. They're marked **Self-managed** in the list. Clients you manage can raise tickets too, and still have their chat and
+its **Tickets** tab in the [Client Hub](/help/agency-board-chat-and-projects).
 
 ## Answer by email
 
@@ -62,7 +67,7 @@ client doesn't see it.
 
 ## Use it from AI apps (MCP)
 
-- `list_support_inbox` with `agency_id`: your client tickets, with counts.
+- `list_support_inbox` with `agency_id`: your client tickets, with counts. Add `management: self` for self-managed clients' only.
 - `get_support_ticket`, `reply_support_ticket`, `add_support_note`, `set_support_status`, `assign_support_ticket`: read,
   answer and manage a client ticket.
 - `ask_asr_about_ticket`: ask ASR support about a client's ticket.

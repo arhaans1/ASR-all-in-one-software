@@ -118,9 +118,9 @@ To give them just the agency role there, remove them on that account's **Team** 
 
 Each section of the agency menu has its own permission, under **Agency sections** in a role's permission grid:
 Client accounts list, My board, Projects, Team chat, Plans & features, Templates, Client delivery, Prospecting, Meta
-Ads, Reports, SaaS income, Activity, Team, Roles, Client tickets, Support access, Help, AI spend and Plan & usage. AI
-settings and AI skills follow "AI settings and keys" and "Edit AI generator skills"; **Agency settings** and **Email
-sending** are for agency owners only.
+Ads, Reports, SaaS income, Activity, Team, Roles, Client tickets (the **Tickets** page), Support access, Help, AI
+spend and Plan & usage. AI settings and AI skills follow "AI settings and keys" and "Edit AI generator skills"; **Agency
+settings** and **Email sending** are for agency owners only.
 
 Someone sees a section in the sidebar only when their role includes it. Opening a hidden section's address shows
 **You don't have access**, and its buttons and AI tools refuse too. Without the Client accounts list, the agency home

@@ -19,23 +19,13 @@ const PRIORITY_TONE = { low: "neutral", medium: "neutral", high: "warning", urge
 
 /**
  * A client's tickets from the chat (docs/COMM-HUB.md "Tickets"), in the Client Hub's Tickets tab: number, status (the
- * team changes it here too), priority, assignee, board, and a link straight to the chat message. Without `chatHref` (a
- * self-managed client, docs/COMM-HUB.md "Self-managed accounts") there's no chat to link to: it writes to Support.
+ * team changes it here too), priority, assignee, board, and a link straight to the chat message.
  */
-export function ClientTickets({ agencyId, subAccountId, tickets, people, chatHref, supportHref = null }: { agencyId: string; subAccountId: string; tickets: CommTicketCard[]; people: Record<string, string | null>; chatHref: string | null; /** Client tickets, for whoever has them. */ supportHref?: string | null }) {
+export function ClientTickets({ agencyId, subAccountId, tickets, people, chatHref }: { agencyId: string; subAccountId: string; tickets: CommTicketCard[]; people: Record<string, string | null>; chatHref: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  if (!tickets.length && !chatHref) {
-    return (
-      <div data-testid="comm-client-tickets">
-        <EmptyState icon={Ticket} title="No tickets from the chat" className="py-10" action={supportHref ? <ButtonLink href={supportHref} variant="secondary" size="sm">Open Client tickets</ButtonLink> : undefined}>
-          This client is self-managed, so there&apos;s no chat with them. When they need help they raise a support ticket, which you answer in Client tickets.
-        </EmptyState>
-      </div>
-    );
-  }
-  if (!tickets.length && chatHref) {
+  if (!tickets.length) {
     return (
       <div data-testid="comm-client-tickets">
         <EmptyState icon={Ticket} title="No tickets yet" className="py-10" action={<ButtonLink href={chatHref} variant="secondary" size="sm">Open the chat</ButtonLink>}>
@@ -83,7 +73,7 @@ export function ClientTickets({ agencyId, subAccountId, tickets, people, chatHre
               >
                 {COMM_TICKET_STATUSES.map((s) => <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>)}
               </select>
-              {!chatHref ? null : t.messageId ? (
+              {t.messageId ? (
                 <Link href={ticketMessageHref(agencyId, subAccountId, t)} className="inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
                   <MessageSquareText className="size-4" /> View chat message
                 </Link>

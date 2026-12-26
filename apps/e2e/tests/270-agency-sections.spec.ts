@@ -7,7 +7,7 @@ import { createClientAccount, db, gotoSettled, newWorkspace, signUp, unique } fr
 const sidebar = (page: Page) => page.locator("aside").first();
 // Projects live in the Client Hub now (no sidebar item for anyone).
 const SHOWN = ["Client accounts", "My board", "Client Hub", "Meta Ads"];
-const HIDDEN = ["Projects", "Plans & features", "Templates", "Client delivery", "Prospecting", "Reports", "SaaS income", "Activity", "Team", "Roles", "Client tickets", "Support access", "Help", "Agency settings", "Email sending", "AI settings", "AI spend", "Plan & usage"];
+const HIDDEN = ["Projects", "Plans & features", "Templates", "Client delivery", "Prospecting", "Reports", "SaaS income", "Activity", "Team", "Roles", "Tickets", "Support access", "Help", "Agency settings", "Email sending", "AI settings", "AI spend", "Plan & usage"];
 
 test("agency sections: a limited custom agency role sees only its sections and every client account", async ({ page, browser }) => {
   const { agencyId, subAccountId: clinic } = await newWorkspace(page, "Limited");

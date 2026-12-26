@@ -9,7 +9,7 @@ The support inbox is where ASR's support team answers tickets and chats from **a
 Contact support** in the agency or any of its client accounts). Open it from **Support inbox** in the super admin menu
 (`/admin/support`).
 
-A client account's own people never reach ASR: their tickets and chats go to their agency (**Client tickets** in the
+A client account's own people never reach ASR: their tickets and chats go to their agency (**Tickets** in the
 agency menu), and you don't see them here. If an agency needs ASR's help with one, it opens its own ticket about it
 ("Client ticket #N: …").
 

@@ -112,6 +112,13 @@ describe("MCP support tools", () => {
     const desk = (await a("list_support_inbox")({ agency_id: agencyId })) as { threads: { id: string; desk: string }[]; counts: { open: number } };
     expect(desk.threads.find((x) => x.id === made.id)).toMatchObject({ desk: "agency" });
     expect(desk.counts.open).toBe(1);
+    // By who manages the client account: this one is the agency's, so it isn't among the self-managed ones.
+    const by = async (management: string) => {
+      const r = (await a("list_support_inbox")({ agency_id: agencyId, management })) as { threads: { id: string }[]; counts: { open: number } };
+      return [r.threads.map((x) => x.id), r.counts.open];
+    };
+    expect([await by("managed"), await by("self")]).toEqual([[[made.id], 1], [[], 0]]);
+    await expect(s("list_support_inbox")({ management: "self" })).rejects.toThrow("Pass agency_id with management.");
     await a("add_support_note")({ ticket: made.id, note: "Probably the date column" });
     expect(await a("reply_support_ticket")({ ticket: made.id, message: "Fixed, try again" })).toMatchObject({ as: "agency" });
     expect(await a("assign_support_ticket")({ ticket: made.id, to: "me" })).toMatchObject({ assignedTo: owner });

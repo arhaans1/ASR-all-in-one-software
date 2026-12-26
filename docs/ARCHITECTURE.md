@@ -340,7 +340,7 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   (`NAV_GROUPS`), then locked modules, the agency's custom links and Manage: one **Settings** item (lit on every
   settings tab) and Activity. Settings has tabs (`account-settings-tabs.tsx`): Account, Brand and GST (views of
   `/profile?tab=`), Email, AI, Custom values and Team. Help is in the help chat and the user menu.
-- **Agency sidebar**: day-to-day work, Sell & deliver, Insights, Team, Support (Client tickets, Support access, Help) and
+- **Agency sidebar**: day-to-day work, Sell & deliver, Insights, Team, Support (Tickets, Support access, Help) and
   Settings (with AI settings, only for people who can open it, next to AI spend).
 - **Super admin** (`home-sections.ts`): Agencies, Revenue and GST invoices (platform owner), then Support inbox,
   Support team, Help chat AI and Help articles; the title stays "Super admin" on every page outside a workspace.

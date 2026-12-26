@@ -9,7 +9,7 @@ export const metadata = { title: "Support tickets" };
 
 /**
  * The agency's tickets to ASR support (docs/SUPPORT.md): about the agency or one of its client accounts; every one for
- * people who manage the team, otherwise the person's own. Client accounts' own tickets go to the agency, in Client tickets.
+ * people who manage the team, otherwise the person's own. Client accounts' own tickets go to the agency, in Tickets.
  */
 export default async function AgencyTicketsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
@@ -29,7 +29,7 @@ export default async function AgencyTicketsPage({ params }: { params: Promise<{ 
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href={`/agency/${agencyId}/help/clients`} className={buttonClass("secondary")}>
-              Client tickets
+              Tickets from clients
             </Link>
             <Link href={`${base}/new`} className={buttonClass("primary")}>
               Contact ASR support

@@ -13,6 +13,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { ChatScreen } from "@/components/shell/chat-screen";
 import { cn } from "@/components/ui";
 import { DropdownItem } from "@/components/ui/overlay";
+import { accountHome } from "@/lib/account-home";
 import { asUser, requireSubAccount } from "@/lib/session";
 
 export const metadata = { title: "Team Chat" };
@@ -31,7 +32,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * on an internal workspace (`sub_accounts.kind = 'internal'`), the agency's own: just the one Team Chat (`Workspace`).
  *
  * A self-managed account (docs/COMM-HUB.md "Self-managed accounts") has no chat with the agency: Team Chat is My team
- * alone, and every other address here goes there. The agency's team goes to the client in its Client Hub instead.
+ * alone, and every other address here goes there. The agency's team has no chat here, so it goes to the account's Dashboard.
  */
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string; tab?: string; channel?: string; with?: string }> }) {
   const { subAccountId } = await params;
@@ -42,7 +43,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   const alone = agencyChatOff(ctx.subAccount);
   if (sp.tab === "team") return <MyTeam subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} sp={sp} alone={alone ? ctx.agency.name : null} />;
   // Whoever has no My team here either (an owner visit, "Log in as") gets that tab's 404.
-  if (alone) redirect(ctx.agencyTeam ? `/agency/${ctx.agency.id}/chat?c=${subAccountId}` : myTeamHref(subAccountId));
+  if (alone) redirect(ctx.agencyTeam ? accountHome(subAccountId) : myTeamHref(subAccountId));
   // The two tabs, for a client account's own people only (not on an internal workspace).
   const own = ctx.agencyTeam ? null : await asUser(async (tx) => ((await getMyTeam(tx, subAccountId)) ? await commClientUnread(tx, subAccountId) : null));
   const areas = own ? <TeamChatTabs subAccountId={subAccountId} me={ctx.userId} tab="agency" unread={own} /> : null;

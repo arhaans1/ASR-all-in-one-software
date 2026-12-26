@@ -125,13 +125,18 @@ messages, and no calls, callbacks or meetings with the agency, for either side (
   before included, and `app.comm_webhook_sees` keeps it out of every webhook, the agency's too.
 - **My team stays**, exactly as below. It's all of Team Chat there: no tabs (`[data-team-chat-alone]`), a link to a new
   support ticket (when the agency takes them), and every other Team Chat address goes to `?tab=team`. The menu item, and
-  the phone's Chat tab, show for the account's own people only; the agency's team is sent to the client in the Client Hub.
-- **The Client Hub still lists the client** (`self_managed` on its rail row, "Self-managed · no chat", never an unread
-  count) for its projects, Library, Team notes and tickets. It opens on Projects & Tasks, without the Chat and Calls tabs.
-- **Tickets made from the chat before** stay with the agency's team: they see them and change their status
-  (`comm_tickets_select`, `app.comm_set_ticket_status`), without a link to the message. The client doesn't see them.
-- **Switching** keeps everything: self-managed hides the chat, its history and the client's call recordings in the Client
-  Hub; managed again brings them back.
+  the phone's Chat tab, show for the account's own people only; the agency's team is sent to the account's Dashboard.
+- **It isn't in the Client Hub at all**, archived or not: the client list, its stage, warning and unread counts, search,
+  the webhooks page's client list and `comm_hub_list_conversations` go without it. `app.comm_hub_rail` marks it
+  `self_managed` and core's `getCommHubRail` leaves it out for every reader. An old link to it (`?c=<client>`, any tab)
+  says it isn't in the Client Hub, with **Open client account** and **Open Tickets**
+  (`[data-testid=comm-self-managed]`). It stays under Client accounts, where the agency opens and edits it as before.
+- **Its support tickets** are under the agency's **Tickets** (docs/SUPPORT.md), with a **Self-managed** filter.
+- **What the Client Hub had on it before** (projects, Team notes, tickets made from the chat) is kept, without a screen
+  while it's self-managed. The rights don't change: the agency's team can still read those tickets and change their status
+  (`comm_tickets_select`, `app.comm_set_ticket_status`), and tickets on someone's board stay there. The client doesn't
+  see them.
+- **Switching** keeps everything: managed again brings the client, its chat, history and call recordings back.
 
 Tests: `packages/db/test/self-managed-chat.test.ts`, `packages/core/test/self-managed-chat.test.ts`,
 `apps/web/test/mcp-comm-hub-tools.test.ts`, `apps/e2e/tests/337-self-managed-chat.spec.ts`.

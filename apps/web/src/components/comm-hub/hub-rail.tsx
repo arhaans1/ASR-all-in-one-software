@@ -282,7 +282,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
                         {/* The name has the line to itself, so it can be read in a narrow rail. */}
                         <span className={cn("line-clamp-2 text-sm leading-snug break-words", c.unread ? "font-semibold text-ink" : "font-medium text-ink")} title={c.name}>{c.name}</span>
                         <span className="flex items-center gap-1.5">
-                          <span className="min-w-0 flex-1 truncate text-xs text-muted">{c.self_managed ? "Self-managed · no chat" : preview(c.last)}</span>
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(c.last)}</span>
                           <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(c.last_message_at)}</span>
                           <Unread n={c.unread} />
                         </span>

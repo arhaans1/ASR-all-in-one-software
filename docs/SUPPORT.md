@@ -30,7 +30,7 @@ Every thread has a **desk** (`support_threads.desk`), set when it's opened (`app
 | Who opens it | Desk | Who answers | AI for the chat |
 |---|---|---|---|
 | Someone on the agency's team (an active agency-level membership, `app.support_agency_desk`), for the agency or any of its client accounts | `asr` | ASR's support staff (super admin › Support inbox) | ASR's key (super admin › Support › **Help chat AI**), paid by ASR |
-| A client account's own people (no agency-level membership) | `agency` | The agency's team (Agency › **Client tickets**) | The agency's own AI key, only when it turned on the client chat and didn't leave that account out; billed to the agency, never ASR |
+| A client account's own people (no agency-level membership) | `agency` | The agency's team (Agency › **Tickets**) | The agency's own AI key, only when it turned on the client chat and didn't leave that account out; billed to the agency, never ASR |
 
 - **ASR never sees agency-desk threads**: the select policies, `support_thread_people`, the staff reply and update
   functions (`P0002` on the other desk) and the notices all check the desk. No `is_platform_admin()` was added anywhere.
@@ -43,7 +43,7 @@ Every thread has a **desk** (`support_threads.desk`), set when it's opened (`app
   replying from the support email or an agency member's sign-in email answers the client (`support_record_email`).
 - **Ask ASR about this.** From a client ticket, the agency can open its own ticket with ASR about it ("Client ticket
   #N: subject"); the client doesn't see it.
-- **Settings** (Agency › Client tickets, `white_label.manage`): whether client accounts can raise tickets
+- **Settings** (Agency › Tickets, `white_label.manage`): whether client accounts can raise tickets
   (`client_support`: `agency`, the default, or `off`; the old value `asr` means the same as `agency`), the support
   email, and the **client chat** (`client_chat`, off by default; it can only be turned on once the agency has an AI key
   on Agency › AI). With the chat on, every client account gets it except those the agency unticks
@@ -208,8 +208,10 @@ A chat is a `support_threads` row with `kind = 'chat'`. Its life:
   **Contact support**. `…/help/tickets` lists tickets (the agency's list shows its tickets with ASR; **Contact ASR
   support**), `…/help/tickets/new` raises one (the agency form picks the agency or a client account), and
   `…/help/tickets/<id>` shows the conversation, a reply box and **Mark as solved**.
-- **Agency › Client tickets** (`/agency/<id>/help/clients`, in the sidebar's Settings): its client accounts' tickets
-  and chats with status tabs, the settings card, and `…/clients/<id>` to reply (or add a note), set status, priority
+- **Agency › Tickets** (`/agency/<id>/help/clients`, in the sidebar's Support): its client accounts' tickets
+  and chats with status tabs and a client filter with open counts (All clients, Self-managed, Managed by you:
+  `?clients=self|managed`; self-managed clients have no chat with the agency, docs/COMM-HUB.md "Self-managed accounts", so
+  this is where they reach it, and their rows carry a **Self-managed** badge), the settings card, and `…/clients/<id>` to reply (or add a note), set status, priority
   and assignment, and **Ask ASR support about this**.
 - **Chat widget** (`components/support/support-chat.tsx`): `AppShell`'s sidebar, above the user menu, for agency and
   client-account levels when the person may chat (`supportCanChat`). The panel opens bottom right.
@@ -225,7 +227,7 @@ Each tool answers on the ticket's desk: on an agency's client tickets, its team 
 
 | Customers (and staff) | Whoever answers the ticket |
 |---|---|
-| `search_help_articles`, `get_help_article` | `list_support_inbox` `{status?, assigned?, query?, agency_id?}` |
+| `search_help_articles`, `get_help_article` | `list_support_inbox` `{status?, assigned?, query?, agency_id?, management?}` (`management`, with `agency_id`: `managed` or `self`) |
 | `create_support_ticket` `{sub_account_id? \| agency_id?, subject, message, urgent?}` | `add_support_note` `{ticket, note}` |
 | `list_support_tickets` `{sub_account_id?, agency_id?, status?}` (tickets and chats with a person) | `set_support_status` `{ticket, status?, priority?}` |
 | `get_support_ticket` `{ticket}` (number or id) | `assign_support_ticket` `{ticket, to: me \| none \| user id}` |

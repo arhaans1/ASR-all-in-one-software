@@ -86,12 +86,12 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "comm_hub_list_conversations",
-    "The agency's Client Hub: every client account's chat, the Internal Team chat, your groups and your teammates (direct messages), with unread counts and the latest message, newest first. The agency owner also gets archived_clients (clients whose projects are all archived; set_project_status brings one back). Clients marked self_managed have no chat with the agency (no conversation_id; the other comm_hub tools refuse them): they write with support tickets (list_support_tickets).",
+    "The agency's Client Hub: the chat of every client account the agency manages, the Internal Team chat, your groups and your teammates (direct messages), with unread counts and the latest message, newest first. The agency owner also gets archived_clients (clients whose projects are all archived; set_project_status brings one back). Self-managed clients aren't listed: they have no chat with the agency (the other comm_hub tools refuse them) and write support tickets instead (list_support_inbox with agency_id and management self).",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       const rail = await ctx.as((tx) => getCommHubRail(tx, agency_id));
       const last = (l: (typeof rail.clients)[number]["last"]) => (l ? { text: l.deleted ? null : l.body, by: l.author, topic: l.topic, at: l.at, files: l.files || undefined } : null);
-      const client = (c: (typeof rail.clients)[number]) => ({ conversation_id: c.conversation_id, sub_account_id: c.sub_account_id, name: c.name, mine: c.mine, unread: c.unread, last: last(c.last), ...(c.self_managed ? { self_managed: true } : {}) });
+      const client = (c: (typeof rail.clients)[number]) => ({ conversation_id: c.conversation_id, sub_account_id: c.sub_account_id, name: c.name, mine: c.mine, unread: c.unread, last: last(c.last) });
       return {
         clients: rail.clients.map(client),
         ...(rail.can_archive ? { archived_clients: (rail.archived_clients ?? []).map(client) } : {}),

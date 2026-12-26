@@ -66,16 +66,24 @@ export * from "./comm-hub-client";
 
 // ── The rail ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Everything the Client Hub's rail shows: Internal Team, your groups, teammates (DMs) and every client account. */
-export function getCommHubRail(tx: UserTx, agencyId: string): Promise<CommRail> {
-  return call<CommRail>(tx, sql`select app.comm_hub_rail(${agencyId}::uuid) as v`);
+/**
+ * Everything the Client Hub's rail shows: Internal Team, your groups, teammates (DMs) and the client accounts the agency
+ * manages, its internal workspaces included. The database marks self-managed clients (`self_managed`); they're left out
+ * here, so every reader (the page, its live refetch, unread badges, webhooks' client list, MCP) goes without them
+ * (docs/COMM-HUB.md "Self-managed accounts").
+ */
+export async function getCommHubRail(tx: UserTx, agencyId: string): Promise<CommRail> {
+  type Raw = CommRail["clients"][number] & { self_managed?: boolean };
+  const rail = await call<CommRail>(tx, sql`select app.comm_hub_rail(${agencyId}::uuid) as v`);
+  const managed = (list: Raw[]) => list.filter((c) => !c.self_managed).map(({ self_managed: _, ...c }) => c);
+  return { ...rail, clients: managed(rail.clients), ...(rail.archived_clients ? { archived_clients: managed(rail.archived_clients) } : {}) };
 }
 
 /**
  * The rail with each client's current project (docs/COMM-HUB.md "Projects in the Client Hub"): its stage for the chips,
  * the warning counts and the row. The current project is the client's listed (not archived) project that's furthest
  * from finished (Active, then Launched, Paused, Closed), newest first; an archived client's (the owner's Archived
- * filter) is its newest archived one. Projects are read as the person (RLS).
+ * filter) is its newest archived one. Only for the clients on the rail. Projects are read as the person (RLS).
  */
 export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<CommRail> {
   const [rail, list] = [await getCommHubRail(tx, agencyId), await listProjects(tx, { agencyId })];
@@ -86,7 +94,8 @@ export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<Co
   const projects: Record<string, CommClientProject> = {};
   const counts = new Map<string, number>();
   const archived = new Set((rail.archived_clients ?? []).map((c) => c.sub_account_id));
-  const listed = list.filter((p) => p.status !== "archived" || archived.has(p.subAccountId)).sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
+  const onRail = new Set([...rail.clients.map((c) => c.sub_account_id), ...archived]);
+  const listed = list.filter((p) => onRail.has(p.subAccountId) && (p.status !== "archived" || archived.has(p.subAccountId))).sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
   for (const p of listed) {
     counts.set(p.subAccountId, (counts.get(p.subAccountId) ?? 0) + 1);
     if (projects[p.subAccountId]) continue;

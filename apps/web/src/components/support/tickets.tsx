@@ -65,6 +65,7 @@ export function TicketList({ threads, base, viewer, showPlace, empty }: { thread
                   <td className={table.td}>
                     <div className="text-ink">{t.requesterName ?? "Someone who has left"}</div>
                     <div className="text-xs text-muted">{threadPlace(t)}</div>
+                    {viewer === "staff" && t.selfManaged ? <Badge className="mt-1">Self-managed</Badge> : null}
                   </td>
                 ) : null}
                 <td className={table.td}>
