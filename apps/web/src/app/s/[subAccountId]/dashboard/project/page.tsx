@@ -1,4 +1,4 @@
-import { funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
+import { canArchiveProjects, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
 import { formatProjectDate, waitingFor } from "@asr/core/project-progress";
 import { ArrowLeft, CalendarRange, Columns3, Eye, EyeOff, ListChecks, Sparkles } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -51,6 +51,9 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const onboardingHref = `${base}/dashboard/onboarding`;
   const view: View = VIEWS.some((v) => v.key === sp.view) ? (sp.view as View) : "list";
   const project = ws.project;
+  // Archiving, and anything on an archived project, is the agency owner's (docs/COMM-HUB.md "Archived clients").
+  const canArchive = team && (await asUser((tx) => canArchiveProjects(tx, ctx.agency.id)));
+  const frozen = project?.status === "archived" && !canArchive;
   const [operators, funnelTypes] = team
     ? await asUser(async (tx) => [await listAgencyTeam(tx, ctx.agency.id), funnelTypeChoices((await listAgencyFunnelTypes(tx, ctx.agency.id, { includeArchived: true })).types)] as const)
     : [[], []];
@@ -61,7 +64,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   // Another project (a relaunch, an extra funnel) or a blank board; the funnel's own project is launched above.
   const newProject = team ? (
     <FormDialog trigger="New project" triggerVariant="secondary" title="New project" description="Phases and tasks are listed from the template. You can change everything afterwards." action={createProjectAction.bind(null, subAccountId)} submitLabel="Create project" wide>
-      <ProjectFields operators={operators} templates={funnelTypes} />
+      <ProjectFields operators={operators} templates={funnelTypes} canArchive={canArchive} />
     </FormDialog>
   ) : null;
 
@@ -187,7 +190,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
         <div className="min-w-0 flex-1 max-sm:basis-full">
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">
             {project.name}
-            {team ? <StatusSelect key={project.id} value={project.status} onChange={setProjectStatusAction.bind(null, subAccountId, project.id)} /> : <StatusPill value={project.status} />}
+            {team ? <StatusSelect key={project.id} value={project.status} canArchive={canArchive} onChange={setProjectStatusAction.bind(null, subAccountId, project.id)} /> : <StatusPill value={project.status} />}
           </h2>
           <p className="text-sm text-muted">
             {summary.percent}% done · {summary.done}/{summary.total} tasks
@@ -249,21 +252,23 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
                   ) : null}
                   <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                     {newProject}
-                    <FormDialog trigger="Edit project" triggerVariant="secondary" title="Edit project" action={updateProjectAction.bind(null, subAccountId, project.id)} submitLabel="Save" wide>
-                      <ProjectFields operators={operators} defaults={project} />
-                    </FormDialog>
+                    {frozen ? null : (
+                      <FormDialog trigger="Edit project" triggerVariant="secondary" title="Edit project" action={updateProjectAction.bind(null, subAccountId, project.id)} submitLabel="Save" wide>
+                        <ProjectFields operators={operators} defaults={project} canArchive={canArchive} />
+                      </FormDialog>
+                    )}
                   </div>
                 </CardBody>
               </Card>
               <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject onSave={setFunnelTypeAction.bind(null, subAccountId, project.id)} />
-              <Card>
+              {frozen ? null : <Card>
                 <CardHeader title="Delete project" description="Removes its phases, tasks and notes. The client's onboarding answers and files stay." />
                 <CardBody>
                   <ActionForm action={deleteProjectAction.bind(null, subAccountId, project.id)}>
                     <SubmitButton variant="danger" size="sm" confirm="Delete this project for good, with its tasks? It can't be undone.">Delete project</SubmitButton>
                   </ActionForm>
                 </CardBody>
-              </Card>
+              </Card>}
             </div>
           ) : null
         }

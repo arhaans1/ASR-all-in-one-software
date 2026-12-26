@@ -12,6 +12,7 @@ import {
   launchProject,
   getIntakeOverview,
   boardOp,
+  canArchiveProjects,
   createProject,
   createTeamNote,
   createTeamTask,
@@ -64,12 +65,16 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   // ── Projects ──
   tool(
     "list_projects",
-    "Client projects with status, progress and next steps. Pass sub_account_id for one client, or agency_id for every client of an agency.",
+    "Client projects with status, progress and next steps. Pass sub_account_id for one client, or agency_id for every client of an agency (archived projects only for the agency owner).",
     { ...subArg, agency_id: z.uuid().optional() },
     async ({ sub_account_id, agency_id }) => {
       if (agency_id && !sub_account_id) {
         await agency(agency_id);
-        return ctx.as((tx) => listProjects(tx, { agencyId: agency_id }));
+        // Archived projects are the agency owner's only (docs/COMM-HUB.md "Archived clients").
+        return ctx.as(async (tx) => {
+          const archive = await canArchiveProjects(tx, agency_id);
+          return (await listProjects(tx, { agencyId: agency_id })).filter((p) => archive || p.status !== "archived");
+        });
       }
       const a = await ctx.account(sub_account_id);
       const list = await ctx.as((tx) => listProjects(tx, { subAccountId: a.scope.subAccountId }));
@@ -238,7 +243,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_project_status",
-    "Move a project to another status (the agency's project board columns): onboarding, in_progress, pending_approval, ready_to_launch, launched, on_hold, closed, or archived (off every list but Archived).",
+    "Move a project to another status (the agency's project board columns): onboarding, in_progress, pending_approval, ready_to_launch, launched, on_hold, closed, or archived. Only the agency owner can archive a project or bring an archived one back (any other status): a client whose projects are all archived is hidden from the rest of the team in the Client Hub.",
     { ...subArg, project_id: z.uuid(), status: z.enum(PROJECT_STATUS_VALUES) },
     async ({ sub_account_id, project_id, status }) => {
       const a = await ctx.account(sub_account_id);

@@ -1,4 +1,5 @@
-import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { agencyMembers, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -21,7 +22,10 @@ import {
   updateOnboardingSettings,
   updatesReadAt,
   createAgency,
+  canArchiveProjects,
   createProject,
+  deleteProject,
+  updateProject,
   changeFunnelType,
   FUNNEL_TYPES,
   getFunnelType,
@@ -318,6 +322,34 @@ describe("projects", () => {
     expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(id);
     expect(BOARD_PROJECT_STATUSES).not.toContain("archived");
     expect(projectStatusLabel("pending_approval")).toBe("Pending approval");
+  });
+
+  it("only the agency owner archives a project, changes an archived one or brings it back", async () => {
+    const staff = await t.createUser("archive-staff@example.com");
+    await t.admin.insert(agencyMembers).values({ agencyId, userId: staff, role: "staff" });
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const id = row!.id;
+    const ONLY = "Only the agency owner can archive a project.";
+    const FROZEN = "This project is archived. Only the agency owner can change it or bring it back.";
+    const form = { name: row!.name, operatorId: null, funnelType: null, ...links };
+    expect(await as(owner, (tx) => canArchiveProjects(tx, agencyId))).toBe(true);
+    expect(await as(staff, (tx) => canArchiveProjects(tx, agencyId))).toBe(false);
+    // Staff move it anywhere but Archived, by any way in.
+    await as(staff, (tx) => setProjectStatus(tx, subAccountId, id, "on_hold"));
+    await expect(as(staff, (tx) => setProjectStatus(tx, subAccountId, id, "archived"))).rejects.toThrow(ONLY);
+    await expect(as(staff, (tx) => updateProject(tx, subAccountId, id, { ...form, status: "archived" }))).rejects.toThrow(ONLY);
+    await expect(as(staff, (tx) => createProject(tx, { agencyId, subAccountId, userId: staff }, { ...form, status: "archived" }))).rejects.toThrow(ONLY);
+    // With a second, live project the client stays open to staff; the archived project itself doesn't.
+    const live = await as(owner, (tx) => createProject(tx, { agencyId, subAccountId, userId: owner }, { ...form, name: "Live one", status: "in_progress" }));
+    await as(owner, (tx) => setProjectStatus(tx, subAccountId, id, "archived"));
+    await expect(as(staff, (tx) => setProjectStatus(tx, subAccountId, id, "in_progress"))).rejects.toThrow(FROZEN);
+    await expect(as(staff, (tx) => updateProject(tx, subAccountId, id, { ...form, status: "in_progress" }))).rejects.toThrow(FROZEN);
+    await expect(as(staff, (tx) => deleteProject(tx, subAccountId, id))).rejects.toThrow(FROZEN);
+    expect((await as(owner, (tx) => getProject(tx, subAccountId, id)))!.status).toBe("archived");
+    await as(owner, (tx) => setProjectStatus(tx, subAccountId, id, "in_progress"));
+    await as(owner, (tx) => deleteProject(tx, subAccountId, live));
+    await as(staff, (tx) => setProjectStatus(tx, subAccountId, id, "in_progress"));
+    await t.admin.delete(agencyMembers).where(eq(agencyMembers.userId, staff));
   });
 
   it("assigns team tasks to agency members and lists who has open work on each project", async () => {

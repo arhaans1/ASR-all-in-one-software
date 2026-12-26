@@ -37,6 +37,8 @@ export const projects = pgTable(
     check("projects_funnel_type_check", sql`${t.funnelType} ~ '^[a-z][a-z0-9_]{1,63}$'`),
     check("projects_status_check", sql`${t.status} in ('onboarding', 'in_progress', 'pending_approval', 'ready_to_launch', 'on_hold', 'launched', 'closed', 'archived')`),
     index("projects_operator_idx").on(t.operatorId),
+    // Whether all of a client's projects are archived (app.client_archived, asked by the Client Hub's row-level security).
+    index("projects_sub_account_idx").on(t.subAccountId, t.status),
   ],
 );
 

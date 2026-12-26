@@ -31,7 +31,7 @@ import {
   type CommClientProject,
 } from "@asr/core";
 import { formatHourLabel } from "@asr/core/comm-calls-client";
-import { ArrowLeft, BookOpen, ExternalLink, FolderKanban, ListChecks, MessageCircle, MessagesSquare, MoreHorizontal, NotebookPen, Phone, Ticket } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, Archive, FolderKanban, ListChecks, MessageCircle, MessagesSquare, MoreHorizontal, NotebookPen, Phone, Ticket } from "lucide-react";
 import { redirect } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
@@ -51,7 +51,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { ChatScreen } from "@/components/shell/chat-screen";
 import { ProjectFields } from "@/components/projects/fields";
 import { ProjectBoard } from "@/components/projects/board";
-import { StatusSelect } from "@/components/projects/status-select";
+import { StatusSelect, UnarchiveButton } from "@/components/projects/status-select";
 import { teamLabel } from "@/components/projects/team-label";
 import { notesCount, ProjectRoad, TasksAndNotes } from "@/components/projects/workspace";
 import { NotesButton } from "@/components/team-notes/panel-state";
@@ -71,7 +71,8 @@ type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: 
  * `?team=internal|group:<id>|dm:<user>`. The team's private notes on a client are beside its tasks (`tab=projects`;
  * `&panel=notes` opens them on a phone); their older addresses `?notes=<client>` and `?c=<client>&tab=notes` go there,
  * and `?notes=<client>&old=1` is the earlier team chat. The agency's team assigned to some clients only opens just those
- * (docs/COMM-HUB.md "Who sees which clients"). Everything is read as the signed-in person (RLS).
+ * (docs/COMM-HUB.md "Who sees which clients"). A client whose projects are all archived opens for the agency's owner
+ * only (docs/COMM-HUB.md "Archived clients"). Everything is read as the signed-in person (RLS).
  */
 export default async function ClientHubPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Search> }) {
   const { agencyId } = await params;
@@ -100,7 +101,9 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
     throw error;
   });
   const active = notesFor ? `client:${notesFor}` : (opened?.key ?? null);
-  const clientName = (id: string) => rail.clients.find((c) => c.sub_account_id === id)?.name ?? "Client";
+  const listed = (id: string) => rail.clients.find((c) => c.sub_account_id === id) ?? rail.archived_clients?.find((c) => c.sub_account_id === id);
+  const clientName = (id: string) => listed(id)?.name ?? "Client";
+  const canArchive = rail.can_archive === true;
   const back = (
     <Link href={base} className="-ml-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink lg:hidden" aria-label="All chats">
       <ArrowLeft className="size-4" />
@@ -108,7 +111,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   );
 
   let main: React.ReactNode;
-  if (notesFor) {
+  if (notesFor && listed(notesFor)) {
     const messages = await asUser((tx) => getTeamChat(tx, notesFor));
     main = (
       <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Earlier team chat">
@@ -125,7 +128,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       </section>
     );
   } else if (opened && client && tab === "projects") {
-    main = <ProjectsTab agencyId={agencyId} client={client} clientName={clientName(client)} conversationId={opened.id} pick={sp.project} me={ctx.userId} back={back} base={base} wide={rail.agency_wide !== false} />;
+    main = <ProjectsTab agencyId={agencyId} client={client} clientName={clientName(client)} conversationId={opened.id} pick={sp.project} me={ctx.userId} back={back} base={base} wide={rail.agency_wide !== false} canArchive={canArchive} />;
   } else if (opened && client && tab !== "chat") {
     main = (
       <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={clientName(client)}>
@@ -133,7 +136,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           {back}
           <h2 className="min-w-0 flex-1 truncate font-semibold text-ink">{clientName(client)}</h2>
           <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1">
-            <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} />
+            <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} canArchive={canArchive} />
           </div>
         </header>
         <ClientTabs base={base} client={client} tab={tab} />
@@ -182,7 +185,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           back={back}
           team={data.team?.list && conv.subAccountId ? <MyTeamMenu hub agencyId={agencyId} subAccountId={conv.subAccountId} conversationId={data.team.main} me={ctx.userId} initial={data.team.list} /> : undefined}
           tabs={conv.kind === "client" && client ? <ClientTabs base={base} client={client} tab="chat" /> : undefined}
-          actions={conv.kind === "client" && client ? <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} /> : undefined}
+          actions={conv.kind === "client" && client ? <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} canArchive={canArchive} /> : undefined}
           menu={
             conv.kind === "client" && client ? (
               <>
@@ -316,11 +319,12 @@ async function TicketsTab({ agencyId, client }: { agencyId: string; client: stri
 /**
  * Projects & Tasks in the Client Hub (docs/COMM-HUB.md "Projects in the Client Hub"): the client's current project (or
  * `?project=`) with its status next to the name, the Road to launch, the tasks, and the agency's private Team notes
- * beside them. The notes are there before there's a project, too.
+ * beside them. The notes are there before there's a project, too. Archived projects are the agency owner's only: last in
+ * the switch, with Unarchive.
  */
-async function ProjectsTab({ agencyId, client, clientName, conversationId, pick, me, back, base, wide }: { agencyId: string; client: string; clientName: string; conversationId: string; pick?: string; me: string; back: React.ReactNode; base: string; wide: boolean }) {
+async function ProjectsTab({ agencyId, client, clientName, conversationId, pick, me, back, base, wide, canArchive }: { agencyId: string; client: string; clientName: string; conversationId: string; pick?: string; me: string; back: React.ReactNode; base: string; wide: boolean; canArchive: boolean }) {
   const { data, notes, conversation, calls, access } = await asUser(async (tx) => {
-    const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => p.status !== "archived");
+    const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => canArchive || p.status !== "archived");
     const order = (status: string) => {
       const i = COMM_STAGES.findIndex((g) => (g.statuses as readonly string[]).includes(status));
       return i < 0 ? COMM_STAGES.length : i;
@@ -329,7 +333,7 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
     const chosen = projects.find((p) => p.id === pick) ?? projects[0];
     const project = chosen ? await getProject(tx, client, chosen.id) : null;
     return {
-      data: project ? { project, list: projects.map((p) => ({ id: p.id, name: p.name })), team: await listAgencyTeam(tx, agencyId), types: (await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })).types } : null,
+      data: project ? { project, list: projects.map((p) => ({ id: p.id, name: p.name, archived: p.status === "archived" })), team: await listAgencyTeam(tx, agencyId), types: (await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })).types } : null,
       // Everyone on the agency's team; someone assigned to some clients has the project's own notes only.
       notes: wide ? await loadTeamNotes(tx, client) : null,
       conversation: await getCommConversation(tx, conversationId),
@@ -345,7 +349,7 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
   const panel = notes || own ? { agencyId, subAccountId: client, clientName, notes, project: own } : null;
   const links = project ? ([["Drive folder", project.driveFolderUrl], ["Assets folder", project.assetsFolderUrl], ["Onboarding worksheet", project.worksheetUrl]] as const).filter((l) => l[1]) : [];
   const full = project ? `/s/${client}/dashboard/project?project=${project.id}` : null;
-  const newProject = (first: boolean) => <NewProject agencyId={agencyId} client={client} me={me} first={first} />;
+  const newProject = (first: boolean) => <NewProject agencyId={agencyId} client={client} me={me} first={first} canArchive={canArchive} />;
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={clientName}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-3 py-2.5 sm:px-4">
@@ -355,7 +359,7 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
           {/* On a phone the name has the line to itself, with the status under it. */}
           <div className="flex min-w-0 items-center gap-x-2 gap-y-0.5 max-sm:flex-wrap">
             <h2 className="truncate font-semibold text-ink max-sm:basis-full sm:text-lg">{clientName}</h2>
-            {project ? <StatusSelect key={project.id} value={project.status} onChange={setProjectStatusAction.bind(null, agencyId, client, project.id)} /> : null}
+            {project ? <StatusSelect key={project.id} value={project.status} canArchive={canArchive} onChange={setProjectStatusAction.bind(null, agencyId, client, project.id)} /> : null}
           </div>
           {project ? (
             <p className="truncate text-xs text-muted max-sm:hidden">
@@ -391,13 +395,23 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
                     {data.list.map((p) => (
                       <Link key={p.id} href={`${tab}&project=${p.id}`} aria-current={p.id === project.id ? "true" : undefined}
                         className={cn("rounded-full px-3 py-1 text-xs font-medium", p.id === project.id ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
-                        {p.name}
+                        {p.name}{p.archived ? " (archived)" : ""}
                       </Link>
                     ))}
                   </nav>
                 ) : null}
                 <span className="ml-auto">{newProject(false)}</span>
               </div>
+              {project.status === "archived" ? (
+                <div role="status" data-testid="project-archived" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface p-3 text-sm text-ink sm:p-4">
+                  <Archive className="size-4 shrink-0 text-muted" aria-hidden />
+                  <p className="min-w-0 flex-1 basis-48">
+                    <span className="font-semibold">This project is archived.</span>{" "}
+                    <span className="text-muted">{data.list.every((p) => p.archived) ? "Your team doesn't see this client in the Client Hub. Only you, the agency owner, do." : "Only you, the agency owner, see it here."}</span>
+                  </p>
+                  <UnarchiveButton onChange={setProjectStatusAction.bind(null, agencyId, client, project.id)} />
+                </div>
+              ) : null}
               <ProjectRoad project={project} audience="team" clientName={clientName} funnelName={funnelName} />
             </>
           ) : null}
@@ -429,31 +443,32 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
  * The client header's project stage (a pill that opens Projects & Tasks, Overdue in red) and "+ New project" from a
  * template (docs/COMM-HUB.md "Projects in the Client Hub").
  */
-function ClientProjectActions({ agencyId, client, project, me }: { agencyId: string; client: string; project: CommClientProject | undefined; me: string }) {
+function ClientProjectActions({ agencyId, client, project, me, canArchive }: { agencyId: string; client: string; project: CommClientProject | undefined; me: string; canArchive: boolean }) {
   return (
     <>
       {project ? (
         <Link href={`/agency/${agencyId}/chat?c=${client}&tab=projects`} data-client-stage-pill={project.stage ?? ""} title={project.count > 1 ? `${project.name} (${project.count} projects)` : project.name}
           className="hidden items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-ink hover:bg-line/60 sm:inline-flex">
-          <span className={cn("size-1.5 rounded-full", project.stage === "launched" ? "bg-success" : project.stage === "paused" ? "bg-warning" : project.stage === "closed" ? "bg-muted" : "bg-brand")} aria-hidden />
+          <span className={cn("size-1.5 rounded-full", project.stage === "launched" ? "bg-success" : project.stage === "paused" ? "bg-warning" : project.stage === "closed" || !project.stage ? "bg-muted" : "bg-brand")} aria-hidden />
           {project.statusLabel}
           {project.overdue ? <span className="text-danger">· Overdue</span> : null}
         </Link>
       ) : null}
-      <NewProject agencyId={agencyId} client={client} me={me} first={false} />
+      {project?.status === "archived" && canArchive ? <UnarchiveButton onChange={setProjectStatusAction.bind(null, agencyId, client, project.id)} /> : null}
+      <NewProject agencyId={agencyId} client={client} me={me} first={false} canArchive={canArchive} />
     </>
   );
 }
 
 /** "+ New project" from a template; `first`: the empty tab's main button (otherwise a small one, on a computer). */
-async function NewProject({ agencyId, client, me, first }: { agencyId: string; client: string; me: string; first: boolean }) {
+async function NewProject({ agencyId, client, me, first, canArchive }: { agencyId: string; client: string; me: string; first: boolean; canArchive: boolean }) {
   const { team, types } = await asUser(async (tx) => ({ team: await listAgencyTeam(tx, agencyId), ...(await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })) }));
   return (
     <FormDialog trigger="+ New project" triggerVariant={first ? "primary" : "secondary"} triggerSize="sm" plusIcon={false} triggerClassName={first ? undefined : "hidden sm:inline-flex"}
       title="New project" description="Phases and tasks are listed from the template. You can change everything afterwards." action={createAgencyProjectAction.bind(null, agencyId)} submitLabel="Create project" wide>
       <input type="hidden" name="subAccountId" value={client} />
       <input type="hidden" name="from" value="hub" />
-      <ProjectFields operators={team} templates={funnelTypeChoices(types)} defaults={{ operatorId: me }} />
+      <ProjectFields operators={team} templates={funnelTypeChoices(types)} defaults={{ operatorId: me }} canArchive={canArchive} />
     </FormDialog>
   );
 }

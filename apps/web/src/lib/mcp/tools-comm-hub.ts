@@ -86,13 +86,15 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "comm_hub_list_conversations",
-    "The agency's Client Hub: every client account's chat, the Internal Team chat, your groups and your teammates (direct messages), with unread counts and the latest message, newest first.",
+    "The agency's Client Hub: every client account's chat, the Internal Team chat, your groups and your teammates (direct messages), with unread counts and the latest message, newest first. The agency owner also gets archived_clients (clients whose projects are all archived; set_project_status brings one back).",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       const rail = await ctx.as((tx) => getCommHubRail(tx, agency_id));
       const last = (l: (typeof rail.clients)[number]["last"]) => (l ? { text: l.deleted ? null : l.body, by: l.author, topic: l.topic, at: l.at, files: l.files || undefined } : null);
+      const client = (c: (typeof rail.clients)[number]) => ({ conversation_id: c.conversation_id, sub_account_id: c.sub_account_id, name: c.name, mine: c.mine, unread: c.unread, last: last(c.last) });
       return {
-        clients: rail.clients.map((c) => ({ conversation_id: c.conversation_id, sub_account_id: c.sub_account_id, name: c.name, mine: c.mine, unread: c.unread, last: last(c.last) })),
+        clients: rail.clients.map(client),
+        ...(rail.can_archive ? { archived_clients: (rail.archived_clients ?? []).map(client) } : {}),
         // Null for the agency's team assigned to some clients only (they see those clients' chats and nothing else).
         internal_team: rail.team ? { conversation_id: rail.team.conversation_id, members: rail.team.members, unread: rail.team.unread, last: last(rail.team.last) } : null,
         groups: rail.groups.map((g) => ({ conversation_id: g.conversation_id, name: g.name, members: g.members, unread: g.unread, last: last(g.last) })),
