@@ -1,7 +1,7 @@
-import { commClientUnread, ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, getMyTeam, getWorkspaceTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, listWorkspaceCalls, openCommClientDm, openMyTeamDm, pickCommTopic, UserFacingError } from "@asr/core";
+import { agencyChatOff, commClientUnread, ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, getMyTeam, getWorkspaceTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, listWorkspaceCalls, openCommClientDm, openMyTeamDm, pickCommTopic, supportCanOpen, UserFacingError } from "@asr/core";
 import { myTeamHref } from "@asr/core/comm-hub-client";
 import { ArrowLeft, Lock, MessagesSquare } from "lucide-react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { CallLog } from "@/components/comm-calls/call-log";
 import { ClientCallExtensions, InternalCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { MyTeamMenu, WorkspaceCallLog } from "@/components/comm-calls/workspace-team";
@@ -29,6 +29,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * opens by default) and My team (`?tab=team`, their own private chats; docs/COMM-HUB.md "My team"). The agency's team
  * sees no tabs, and `?tab=team` is a 404 for them: the database gives them nothing of My team. The same goes for everyone
  * on an internal workspace (`sub_accounts.kind = 'internal'`), the agency's own: just the one Team Chat (`Workspace`).
+ *
+ * A self-managed account (docs/COMM-HUB.md "Self-managed accounts") has no chat with the agency: Team Chat is My team
+ * alone, and every other address here goes there. The agency's team goes to the client in its Client Hub instead.
  */
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string; view?: string; dm?: string; tab?: string; channel?: string; with?: string }> }) {
   const { subAccountId } = await params;
@@ -36,7 +39,10 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}/team-chat`;
   if (sp.tab !== "team" && ctx.subAccount.kind === "internal") return <Workspace subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} agencyTeam={!!ctx.agencyTeam} sp={sp} />;
-  if (sp.tab === "team") return <MyTeam subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} sp={sp} />;
+  const alone = agencyChatOff(ctx.subAccount);
+  if (sp.tab === "team") return <MyTeam subAccountId={subAccountId} agencyId={ctx.agency.id} me={ctx.userId} sp={sp} alone={alone ? ctx.agency.name : null} />;
+  // Whoever has no My team here either (an owner visit, "Log in as") gets that tab's 404.
+  if (alone) redirect(ctx.agencyTeam ? `/agency/${ctx.agency.id}/chat?c=${subAccountId}` : myTeamHref(subAccountId));
   // The two tabs, for a client account's own people only (not on an internal workspace).
   const own = ctx.agencyTeam ? null : await asUser(async (tx) => ((await getMyTeam(tx, subAccountId)) ? await commClientUnread(tx, subAccountId) : null));
   const areas = own ? <TeamChatTabs subAccountId={subAccountId} me={ctx.userId} tab="agency" unread={own} /> : null;
@@ -233,15 +239,19 @@ async function Workspace({ subAccountId, agencyId, me, agencyTeam, sp }: { subAc
   );
 }
 
-/** My team: the list, and the open channel or direct message beside it (below lg, instead of it). */
-async function MyTeam({ subAccountId, agencyId, me, sp }: { subAccountId: string; agencyId: string; me: string; sp: { topic?: string; thread?: string; channel?: string; with?: string } }) {
+/**
+ * My team: the list, and the open channel or direct message beside it (below lg, instead of it). `alone`: the agency's
+ * name on a self-managed account, where this is all of Team Chat: no tabs, and a way to Support instead.
+ */
+async function MyTeam({ subAccountId, agencyId, me, alone, sp }: { subAccountId: string; agencyId: string; me: string; alone: string | null; sp: { topic?: string; thread?: string; channel?: string; with?: string } }) {
   const pick = (v: string | undefined) => (v && UUID.test(v) ? v : null);
   const [channel, other] = [pick(sp.channel), pick(sp.with)];
   const data = await asUser(async (tx) => {
     const first = await getMyTeam(tx, subAccountId);
     if (!first) return null;
     const unread = await commClientUnread(tx, subAccountId);
-    if (!channel && !other) return { team: first, unread, chat: null };
+    const support = alone ? await supportCanOpen(tx, agencyId, subAccountId) : false;
+    if (!channel && !other) return { team: first, unread, support, chat: null };
     const id = channel ?? (await openMyTeamDm(tx, subAccountId, other!));
     const conversation = await getCommConversation(tx, id);
     if (!conversation || conversation.subAccountId !== subAccountId || conversation.kind !== (channel ? "account_group" : "account_dm")) return null;
@@ -252,18 +262,18 @@ async function MyTeam({ subAccountId, agencyId, me, sp }: { subAccountId: string
     const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
     // A direct message opened for the first time now has a chat: the list marks it.
     const team = channel || first.teammates.some((p) => p.conversation_id === id) ? first : ((await getMyTeam(tx, subAccountId)) ?? first);
-    return { team, unread, chat: { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread } };
+    return { team, unread, support, chat: { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread } };
   }).catch((error) => {
     // Not a channel or person of theirs: no such chat.
     if (error instanceof UserFacingError) return null;
     throw error;
   });
   if (!data) notFound();
-  const { team, unread, chat } = data;
+  const { team, unread, support, chat } = data;
   const conv = chat?.conversation;
   return (
     <ChatScreen wide className={SCREEN}>
-      <TeamChatTabs subAccountId={subAccountId} me={me} tab="team" unread={unread} className={conv ? "max-lg:hidden" : undefined} />
+      <TeamChatTabs subAccountId={subAccountId} me={me} tab="team" unread={unread} alone={alone ? { agency: alone, support } : null} className={conv ? "max-lg:hidden" : undefined} />
       <div className="flex min-h-0 flex-1">
         <MyTeamRail subAccountId={subAccountId} initial={team} active={conv?.id ?? null} className={cn("lg:w-64 xl:w-80", conv ? "hidden lg:flex" : "flex w-full")} />
         {chat && conv ? (

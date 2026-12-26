@@ -8,6 +8,7 @@ const OTHER_AGENCY = "aaaaaaaa-0000-4000-8000-000000000002";
 const CONV = "cccccccc-0000-4000-8000-000000000001";
 const GENERAL = "11111111-0000-4000-8000-000000000001";
 const ADS = "11111111-0000-4000-8000-000000000002";
+const SELF_MANAGED = "55555555-0000-4000-8000-000000000003";
 const PRIYA = "99999999-0000-4000-8000-000000000001";
 const ME = "99999999-0000-4000-8000-0000000000ff";
 const HOOK_ID = "77777777-0000-4000-8000-000000000001";
@@ -46,9 +47,13 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     getCommHubRail: async () => ({
       me: ME, agency_wide: true, can_manage_groups: canArchive, team: null, groups: [], teammates: [], client_dms: [],
-      clients: [railClient("s1", "Acme")], can_archive: canArchive, archived_clients: canArchive ? [railClient("s2", "Old Client")] : [],
+      clients: [railClient("s1", "Acme"), { ...railClient("s3", "Solo Shop"), self_managed: true }], can_archive: canArchive, archived_clients: canArchive ? [railClient("s2", "Old Client")] : [],
     }),
-    ensureCommClientConversation: async () => CONV,
+    // As the database answers for a self-managed client (packages/core/test/self-managed-chat.test.ts).
+    ensureCommClientConversation: async (_tx: unknown, sub: string) => {
+      if (sub === SELF_MANAGED) throw new real.UserFacingError("This account is self-managed, so it has no chat with the agency. Use Support tickets instead.");
+      return CONV;
+    },
     getCommConversation: async (_tx: unknown, id: string) => (id === CONV ? conv() : null),
     listCommMessages: async (_tx: unknown, topic: string, opts: unknown) => (calls.push(["list", topic, opts]), { messages: [], more: false }),
     postCommMessage: async (_tx: unknown, input: unknown) => (calls.push(["post", input]), "m1"),
@@ -100,11 +105,23 @@ describe("MCP Client Hub tools", () => {
   it("lists archived clients for the agency owner only, apart from the others", async () => {
     canArchive = true;
     const mine = (await setup().run("comm_hub_list_conversations", { agency_id: AGENCY })) as Record<string, { name: string }[]>;
-    expect(mine.clients!.map((c) => c.name)).toEqual(["Acme"]);
+    expect(mine.clients!.map((c) => c.name)).toEqual(["Acme", "Solo Shop"]);
     expect(mine.archived_clients!.map((c) => c.name)).toEqual(["Old Client"]);
     canArchive = false;
     const staff = (await setup().run("comm_hub_list_conversations", { agency_id: AGENCY })) as Record<string, unknown>;
     expect(staff).not.toHaveProperty("archived_clients");
+  });
+
+  it("marks a self-managed client, and reads, posts and adds topics nowhere for it", async () => {
+    const t = setup();
+    const { clients } = (await t.run("comm_hub_list_conversations", { agency_id: AGENCY })) as { clients: Record<string, unknown>[] };
+    expect(clients.find((c) => c.name === "Solo Shop")).toMatchObject({ self_managed: true, conversation_id: null, unread: 0 });
+    expect(clients.find((c) => c.name === "Acme")).not.toHaveProperty("self_managed");
+    for (const [tool, args] of [["comm_hub_list_topics", {}], ["comm_hub_read_messages", {}], ["comm_hub_post_message", { message: "Hi" }], ["comm_hub_create_topic", { name: "Ads" }]] as const) {
+      await expect(t.run(tool, { agency_id: AGENCY, sub_account_id: SELF_MANAGED, ...args }), tool).rejects.toThrow(/self-managed.*Support tickets/);
+    }
+    expect(calls).toEqual([]);
+    expect(webhooksSoon).not.toHaveBeenCalled();
   });
 
   it("posts in General by default, with mentions found by name, links to the chat, and pushes it at once", async () => {

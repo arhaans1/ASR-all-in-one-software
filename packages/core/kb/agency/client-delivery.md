@@ -106,9 +106,10 @@ See [Library](/help/library) for how the Library works inside a client account, 
 
 ## Managed and self-managed accounts
 
-The page describes this setup as being for the client accounts you manage, and notes that self-managed accounts don't
-use it. Choosing between managed and self-managed when creating an account isn't available yet, so today every new
-client account gets your folder template, and **Apply to existing accounts** covers all your live client accounts.
+This setup is for the client accounts you manage. You choose **Managed by agency** or **Self-managed by client** when you
+create an account, and can change it later in **Edit**. Self-managed accounts don't get your folders, onboarding steps or
+funnel types, and **Apply to existing accounts** skips them. They also have no chat with you: see
+[Client accounts](/help/client-accounts).
 
 ## Use it from AI apps (MCP)
 

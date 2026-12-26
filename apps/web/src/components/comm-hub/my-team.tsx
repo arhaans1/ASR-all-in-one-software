@@ -23,9 +23,10 @@ type Live = { team: CommMyTeam; unread: { agency: number; team: number } };
 
 /**
  * Team Chat's two areas, for the account's own people. Keeps both unread counts live and hands every fresh copy of the
- * My team list to the list on the page.
+ * My team list to the list on the page. `alone`: a self-managed account, which has no chat with the agency
+ * (docs/COMM-HUB.md "Self-managed accounts"): a title instead of the tabs, and where to ask the agency for help.
  */
-export function TeamChatTabs({ subAccountId, me, tab, unread: initial, className }: { subAccountId: string; me: string; tab: "team" | "agency"; unread: { agency: number; team: number }; className?: string }) {
+export function TeamChatTabs({ subAccountId, me, tab, unread: initial, alone, className }: { subAccountId: string; me: string; tab: "team" | "agency"; unread: { agency: number; team: number }; alone?: { agency: string; support: boolean } | null; className?: string }) {
   const [unread, setUnread] = useState(initial);
   useEffect(() => setUnread(initial), [initial]);
   const asked = useRef(0);
@@ -56,6 +57,21 @@ export function TeamChatTabs({ subAccountId, me, tab, unread: initial, className
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
+  if (alone) {
+    return (
+      <header className={cn("flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line bg-surface px-3 py-2 sm:px-4", className)} data-team-chat-alone>
+        <div className="min-w-0">
+          <h2 className="font-semibold text-ink">Team Chat</h2>
+          <p className="text-xs text-muted">Chat with the people on your account</p>
+        </div>
+        {alone.support ? (
+          <p className="min-w-0 text-xs text-muted">
+            Need help from {alone.agency}? <Link href={`/s/${subAccountId}/help/tickets/new`} className="font-medium whitespace-nowrap text-brand hover:underline">Open a support ticket</Link>
+          </p>
+        ) : null}
+      </header>
+    );
+  }
   const tabs = [
     { key: "agency", label: "Agency", href: `/s/${subAccountId}/team-chat`, n: unread.agency },
     { key: "team", label: "My team", href: myTeamHref(subAccountId), n: unread.team },

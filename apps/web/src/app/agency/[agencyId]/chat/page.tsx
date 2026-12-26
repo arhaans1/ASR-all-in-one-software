@@ -1,4 +1,5 @@
 import {
+  canSeeAgencySection,
   ensureCommClientConversation,
   ensureCommInternalTeam,
   COMM_STAGES,
@@ -72,7 +73,8 @@ type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: 
  * `&panel=notes` opens them on a phone); their older addresses `?notes=<client>` and `?c=<client>&tab=notes` go there,
  * and `?notes=<client>&old=1` is the earlier team chat. The agency's team assigned to some clients only opens just those
  * (docs/COMM-HUB.md "Who sees which clients"). A client whose projects are all archived opens for the agency's owner
- * only (docs/COMM-HUB.md "Archived clients"). Everything is read as the signed-in person (RLS).
+ * only (docs/COMM-HUB.md "Archived clients"). A self-managed client has no chat or calls (docs/COMM-HUB.md "Self-managed
+ * accounts"): it opens on Projects & Tasks, whatever the link asked for. Everything is read as the signed-in person (RLS).
  */
 export default async function ClientHubPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Search> }) {
   const { agencyId } = await params;
@@ -85,11 +87,14 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const team = !notesFor && !client ? (sp.team ?? null) : null;
   // A DM with one of this client's people (docs/COMM-HUB.md "Direct messages with clients"): `?c=<client>&dm=<person>`.
   const clientDm = client && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
-  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets") ? sp.tab : "chat";
-
   const rail = await asUser((tx) => getClientHubRail(tx, agencyId));
+  const listed = (id: string) => rail.clients.find((c) => c.sub_account_id === id) ?? rail.archived_clients?.find((c) => c.sub_account_id === id);
+  const noChat = !!client && listed(client)?.self_managed === true;
+  const asked = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets") ? sp.tab : "chat";
+  const tab = noChat && (asked === "chat" || asked === "calls") ? "projects" : asked;
   // Which conversation is open (made on first open if it isn't there yet).
   const opened = await asUser(async (tx) => {
+    if (client && noChat) return { key: `client:${client}`, id: null };
     if (client && clientDm) return { key: `cdm:${client}:${clientDm}`, id: await openCommClientDm(tx, client, clientDm) };
     if (client) return { key: `client:${client}`, id: await ensureCommClientConversation(tx, client) };
     if (team === "internal") return { key: "internal", id: await ensureCommInternalTeam(tx, agencyId) };
@@ -101,7 +106,6 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
     throw error;
   });
   const active = notesFor ? `client:${notesFor}` : (opened?.key ?? null);
-  const listed = (id: string) => rail.clients.find((c) => c.sub_account_id === id) ?? rail.archived_clients?.find((c) => c.sub_account_id === id);
   const clientName = (id: string) => listed(id)?.name ?? "Client";
   const canArchive = rail.can_archive === true;
   const back = (
@@ -139,17 +143,18 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
             <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} canArchive={canArchive} />
           </div>
         </header>
-        <ClientTabs base={base} client={client} tab={tab} />
+        <ClientTabs base={base} client={client} tab={tab} noChat={noChat} />
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           {tab === "calls" ? <CallsTab agencyId={agencyId} client={client} me={ctx.userId} all={sp.calls === "all"} base={`${base}?c=${client}&tab=calls`} />
-            : tab === "tickets" ? <TicketsTab agencyId={agencyId} client={client} />
+            : tab === "tickets" ? <TicketsTab agencyId={agencyId} client={client} noChat={noChat} support={canSeeAgencySection(ctx, "client_tickets")} />
             : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
       </section>
     );
-  } else if (opened) {
+  } else if (opened?.id) {
+    const id = opened.id;
     const data = await asUser(async (tx) => {
-      const conversation = await getCommConversation(tx, opened.id);
+      const conversation = await getCommConversation(tx, id);
       if (!conversation) return null;
       const topic = pickCommTopic(conversation, sp.topic)!;
       const viewer = { isOperator: conversation.isOperator };
@@ -238,14 +243,15 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   );
 }
 
-function ClientTabs({ base, client, tab }: { base: string; client: string; tab: string }) {
+/** The client's tabs; a self-managed client has no Chat or Calls. */
+function ClientTabs({ base, client, tab, noChat = false }: { base: string; client: string; tab: string; noChat?: boolean }) {
   const tabs = [
     { key: "chat", icon: MessageCircle, label: "Chat", href: `${base}?c=${client}` },
     { key: "projects", icon: ListChecks, label: "Projects & Tasks", href: `${base}?c=${client}&tab=projects` },
     { key: "library", icon: BookOpen, label: "Library", href: `${base}?c=${client}&tab=library` },
     { key: "calls", icon: Phone, label: "Calls", href: `${base}?c=${client}&tab=calls` },
     { key: "tickets", icon: Ticket, label: "Tickets", href: `${base}?c=${client}&tab=tickets` },
-  ];
+  ].filter((t) => !noChat || (t.key !== "chat" && t.key !== "calls"));
   return (
     <nav aria-label="Client" className="no-scrollbar flex gap-3 overflow-x-auto border-b border-line px-3 text-sm font-medium sm:gap-4 sm:px-4">
       {tabs.map((t) => (
@@ -302,16 +308,16 @@ async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string;
 
 /**
  * The client's tickets from the chat (docs/COMM-HUB.md "Tickets"): number, status, priority, assignee, board and a link
- * to the chat message.
+ * to the chat message. A self-managed client's are the ones from when it had a chat; its new ones are Client tickets.
  */
-async function TicketsTab({ agencyId, client }: { agencyId: string; client: string }) {
+async function TicketsTab({ agencyId, client, noChat, support }: { agencyId: string; client: string; noChat: boolean; support: boolean }) {
   const { tickets, people } = await asUser(async (tx) => {
     const [tickets, team] = [await listClientTickets(tx, client), await listAgencyTeam(tx, agencyId)];
     return { tickets, people: Object.fromEntries(team.map((m) => [m.userId, m.name || m.email])) };
   });
   return (
     <div className="mx-auto max-w-5xl" data-comm-slot="tickets">
-      <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets} people={people} chatHref={`/agency/${agencyId}/chat?c=${client}`} />
+      <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets} people={people} chatHref={noChat ? null : `/agency/${agencyId}/chat?c=${client}`} supportHref={support ? `/agency/${agencyId}/help/clients` : null} />
     </div>
   );
 }
@@ -322,7 +328,7 @@ async function TicketsTab({ agencyId, client }: { agencyId: string; client: stri
  * beside them. The notes are there before there's a project, too. Archived projects are the agency owner's only: last in
  * the switch, with Unarchive.
  */
-async function ProjectsTab({ agencyId, client, clientName, conversationId, pick, me, back, base, wide, canArchive }: { agencyId: string; client: string; clientName: string; conversationId: string; pick?: string; me: string; back: React.ReactNode; base: string; wide: boolean; canArchive: boolean }) {
+async function ProjectsTab({ agencyId, client, clientName, conversationId, pick, me, back, base, wide, canArchive }: { agencyId: string; client: string; clientName: string; /** Null for a self-managed client: it has no chat. */ conversationId: string | null; pick?: string; me: string; back: React.ReactNode; base: string; wide: boolean; canArchive: boolean }) {
   const { data, notes, conversation, calls, access } = await asUser(async (tx) => {
     const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => canArchive || p.status !== "archived");
     const order = (status: string) => {
@@ -336,8 +342,8 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
       data: project ? { project, list: projects.map((p) => ({ id: p.id, name: p.name, archived: p.status === "archived" })), team: await listAgencyTeam(tx, agencyId), types: (await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })).types } : null,
       // Everyone on the agency's team; someone assigned to some clients has the project's own notes only.
       notes: wide ? await loadTeamNotes(tx, client) : null,
-      conversation: await getCommConversation(tx, conversationId),
-      calls: (await listCallSettings(tx, agencyId)).find((x) => x.userId === me) ?? null,
+      conversation: conversationId ? await getCommConversation(tx, conversationId) : null,
+      calls: conversationId ? ((await listCallSettings(tx, agencyId)).find((x) => x.userId === me) ?? null) : null,
       access: await getSubAccountAccess(tx, me, client),
     };
   });
@@ -383,7 +389,7 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
           </DropdownMenu>
         </div>
       </header>
-      <ClientTabs base={base} client={client} tab="projects" />
+      <ClientTabs base={base} client={client} tab="projects" noChat={!conversationId} />
       <div className="min-h-0 flex-1 overflow-y-auto bg-canvas p-3 sm:p-4">
         <div className="mx-auto max-w-7xl space-y-3 sm:space-y-4">
           {project && data ? (

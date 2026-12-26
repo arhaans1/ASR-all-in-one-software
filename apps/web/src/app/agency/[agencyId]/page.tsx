@@ -76,7 +76,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
           <option value="managed">Managed by agency</option>
           <option value="self">Self-managed by client</option>
         </SelectField>
-        <p className="mt-1 text-xs text-muted">Self-managed accounts get no funnel type, onboarding, project tracker or fixed Library folders: just the Library with their own folders.</p>
+        <p className="mt-1 text-xs text-muted">Self-managed accounts get no funnel type, onboarding, project tracker, fixed Library folders or chat with you: they have the Library with their own folders, and reach you with support tickets.</p>
       </div>
       <OnboardingLockField />
       <SelectField label="Funnel type (managed client accounts; its project starts from it)" name="funnelType" defaultValue={funnelTypes[0]?.key ?? ""} required>

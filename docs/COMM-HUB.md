@@ -107,6 +107,35 @@ projects, and the agency's internal workspaces, are never archived.
 - **The client's own people** keep their Team Chat. A message from them doesn't bring the client back by itself, but the
   owner still gets it, with the unread count under Archived.
 
+## Self-managed accounts
+
+Chat with the agency is for client accounts **the agency manages**. A client account its client manages
+(`sub_accounts.management = 'self'` and `kind = 'client'`; docs/ONBOARDING-REVAMP.md §6) has no shared chat, no direct
+messages, and no calls, callbacks or meetings with the agency, for either side (migration
+`1525_self_managed_no_agency_chat`). It asks for help with support tickets (docs/SUPPORT.md), which don't change.
+
+- **One rule**: `app.comm_agency_chat_off(sub)` in the database (`agencyChatOff` in core, for screens). The agency's
+  internal workspaces are never "off".
+- **Closed for everyone**, the agency's owner included. `app.comm_can_read_conversation` is false for `client` and
+  `client_dm` conversations there, so RLS returns no topics, messages, files, callbacks, meetings or voice notes, and
+  posting, uploading, topics and moves are refused. `app.comm_ensure_client_conversation`, `app.comm_open_client_dm`,
+  `app.comm_call_start`, `app.comm_call_client` and `app.comm_request_callback` answer 42501 with a message that points at
+  support tickets; `app.comm_client_dms` is empty and `app.comm_call_availability` null. A call already on isn't cut off.
+- **Nobody is notified**: `app.comm_participant_ids` lists no one, so nothing is pushed, a message still queued from
+  before included, and `app.comm_webhook_sees` keeps it out of every webhook, the agency's too.
+- **My team stays**, exactly as below. It's all of Team Chat there: no tabs (`[data-team-chat-alone]`), a link to a new
+  support ticket (when the agency takes them), and every other Team Chat address goes to `?tab=team`. The menu item, and
+  the phone's Chat tab, show for the account's own people only; the agency's team is sent to the client in the Client Hub.
+- **The Client Hub still lists the client** (`self_managed` on its rail row, "Self-managed · no chat", never an unread
+  count) for its projects, Library, Team notes and tickets. It opens on Projects & Tasks, without the Chat and Calls tabs.
+- **Tickets made from the chat before** stay with the agency's team: they see them and change their status
+  (`comm_tickets_select`, `app.comm_set_ticket_status`), without a link to the message. The client doesn't see them.
+- **Switching** keeps everything: self-managed hides the chat, its history and the client's call recordings in the Client
+  Hub; managed again brings them back.
+
+Tests: `packages/db/test/self-managed-chat.test.ts`, `packages/core/test/self-managed-chat.test.ts`,
+`apps/web/test/mcp-comm-hub-tools.test.ts`, `apps/e2e/tests/337-self-managed-chat.spec.ts`.
+
 ## Team notes
 
 `components/team-notes`: a client's private notes for the agency's team, in Projects & Tasks and on the team's Project
@@ -129,7 +158,7 @@ inside), under them from `lg` (no room for two columns next to the menu and the 
 ## My team
 
 A client account's **Team Chat** has two tabs for its own people (`TeamChatTabs`): **Agency** (left, and what opens by
-default), the shared chat, direct messages with the agency and calls (the addresses without `tab`, as before), and
+default; not on a self-managed account, see above), the shared chat, direct messages with the agency and calls (the addresses without `tab`, as before), and
 **My team** (right; `?tab=team`, or `/team-chat/my-team`, which goes there), their own private chats. Migration `1516_my_team`.
 
 **Who.** `app.comm_my_team_on(sub)`: an active account-level member of that client account who isn't on the agency's

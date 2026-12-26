@@ -82,6 +82,16 @@ You can also change the name and time zone in the account's own Settings.
 **Kind rules:** your own workspace can't be switched to Client business while it sells client plans, and a client
 account paid for by a client plan subscription can't be switched to Our own workspace.
 
+## Managed or self-managed
+
+- **Managed by agency**: you run the account with the client. It has onboarding, a project, your Library folders, and
+  **Team Chat** with your team.
+- **Self-managed by client**: the client runs it alone. It has none of those. Its people can still use **Team Chat** among
+  themselves, and they reach you with a support ticket, which you answer in **Support** > **Client tickets**.
+
+Switching an account to self-managed closes its chat and calls with you, for both sides. Nothing is deleted: switch it back
+to managed and the chat is there again, with its history.
+
 ## Pause or resume an account
 
 Pausing closes the account to the client's own team. Your agency team keeps access, nothing is deleted, and the

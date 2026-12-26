@@ -1,4 +1,5 @@
 import { type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { getClientIntake, submitIntake, syncIntakeSteps } from "./client-intake";
 import { ensureCommClientConversation, getCommConversation, postCommMessage } from "./comm-hub";
 import { pickCommTopic } from "./comm-hub-client";
@@ -23,11 +24,14 @@ type Scope = { agencyId: string; subAccountId: string; userId: string };
 /**
  * Posts a line in the account's Team Chat (its default topic) as the signed-in person, through app.comm_post_message
  * (RLS: only someone who can post there). Never fails the caller: a refusal is logged and null returned. Team Chat's
- * normal delivery takes it from there (the tick's push fallback).
+ * normal delivery takes it from there (the tick's push fallback). A self-managed account has no chat with the agency, so
+ * nothing is posted there.
  */
 export async function postTeamChatLine(tx: UserTx, subAccountId: string, body: string): Promise<string | null> {
   try {
     return await tx.transaction(async (sp) => {
+      const [account] = await sp.execute<{ off: boolean }>(sql`select app.comm_agency_chat_off(${subAccountId}::uuid) as off`);
+      if (account?.off) return null;
       const conversation = await getCommConversation(sp, await ensureCommClientConversation(sp, subAccountId));
       const topic = conversation?.canPost ? pickCommTopic(conversation) : null;
       return topic ? await postCommMessage(sp, { topicId: topic.id, body }) : null;

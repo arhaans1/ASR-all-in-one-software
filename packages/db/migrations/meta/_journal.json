@@ -5454,6 +5454,13 @@
       "when": 1798264134308,
       "tag": "1524_client_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 781,
+      "version": "7",
+      "when": 1798272483083,
+      "tag": "1525_self_managed_no_agency_chat",
+      "breakpoints": true
     }
   ]
 }

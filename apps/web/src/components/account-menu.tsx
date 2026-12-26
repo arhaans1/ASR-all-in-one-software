@@ -60,7 +60,7 @@ export function SubAccountFields({ account, canChangeKind, idPrefix = "acct" }: 
             <option value="managed">Managed by agency</option>
             <option value="self">Self-managed by client</option>
           </SelectField>
-          <p className="mt-1 text-xs text-muted">Self-managed: no onboarding, project tracker or fixed Library folders (they become ordinary folders; nothing is deleted).</p>
+          <p className="mt-1 text-xs text-muted">Self-managed: no onboarding, project tracker, fixed Library folders (they become ordinary folders) or chat with you: they use support tickets, and Team Chat among themselves. Nothing is deleted.</p>
         </div>
       ) : null}
       {canChangeKind && account.onboardingLock ? <OnboardingLockField id={`${idPrefix}-${account.id}-lock`} defaultValue={account.onboardingLock} /> : null}

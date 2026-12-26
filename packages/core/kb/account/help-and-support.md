@@ -64,7 +64,8 @@ Chats handed to a person also show in **Help → Your tickets**, marked **Chat**
 
 ## Contact support
 
-When the guides don't answer your question, raise a ticket. A person from your support team answers it.
+When the guides don't answer your question, raise a ticket. A person from your support team answers it. On a
+self-managed account this is how you reach your agency: **Team Chat** there is only for your own team.
 
 1. Open **Help** (click your name, then **Help**), then **Contact support**.
 2. Fill in **Subject** (a short line, up to 200 characters) and **Describe the problem**: what you were doing, what
