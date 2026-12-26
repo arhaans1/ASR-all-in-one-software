@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cssImages, endlessAnimations, firstScreenAssets, minifyCss, speedUpHtml } from "../src/html-speed";
+import { cssImages, endlessAnimations, minifyCss, speedUpHtml } from "../src/html-speed";
 
 const storage = "https://p.supabase.co/storage/v1/object/public/";
 
@@ -73,14 +73,5 @@ describe("logo", () => {
     const wide = speedUpHtml(`<body><img class="logo" width="200" src="${src}"></body>`, { storage });
     expect(wide).toContain(`srcset="/api/thumb?w=320&amp;src=${enc} 1x, /api/thumb?w=640&amp;src=${enc} 2x"`);
     expect(out).toMatch(/<img srcset="[^"]+" sizes="100vw" fetchpriority="high" src="[^"]+hero\.jpg">/);
-  });
-});
-
-describe("firstScreenAssets", () => {
-  it("lists this site's font and image copies a page shows first", () => {
-    const html = `<head><link rel="preload" as="font" href="/api/font?u=%2Fs%2Fa.woff2" crossorigin><link rel="preload" as="font" href="/_font/l/k/1/v2" crossorigin><link rel="preload" as="image" href="https://x.com/a.jpg"><style>.h{background:image-set(url("/api/thumb?w=960&src=a") 1x,url("/api/thumb?w=1920&src=a") 2x)}</style></head><body><img srcset="/api/thumb?w=640&amp;src=b 640w, /api/thumb?w=960&amp;src=b 960w" fetchpriority="high" src="b"><img srcset="/api/thumb?w=640&amp;src=c 640w" loading="lazy"></body>`;
-    expect(firstScreenAssets(html)).toEqual(["/api/font?u=%2Fs%2Fa.woff2", "/_font/l/k/1/v2", "/api/thumb?w=640&src=b", "/api/thumb?w=960&src=b", "/api/thumb?w=960&src=a", "/api/thumb?w=1920&src=a"]);
-    expect(firstScreenAssets(html, 2)).toHaveLength(2);
-    expect(firstScreenAssets("")).toEqual([]);
   });
 });

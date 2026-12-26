@@ -1,7 +1,7 @@
 "use client";
 
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { useCallback, useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, type RefObject } from "react";
 
 /**
  * Route trees for the menu and tab links (docs/ARCHITECTURE.md "Menu clicks: one request").
@@ -12,9 +12,14 @@ import { useCallback, useContext, useEffect, useRef } from "react";
  * fetch-ahead's data anyway: three requests one after another instead of one (about 0.8-1 s instead of 0.5 s at 400 ms
  * latency). The router keeps a tree for `staleTimes.static` (next.config.ts, 30 s).
  *
- * So the trees of the menu (`data-nav-item`) and page tab links (`data-warm`) are fetched on their own, quietly, once a
- * page has landed (and again when the pointer comes back to the menu after they went stale), and `IntentLink` fetches a
- * page ahead only when its tree is in hand. Without one, a click is a single request.
+ * So once a page has landed, the trees of its own tabs (`data-warm`) are fetched on their own, quietly, and, if the
+ * pointer is in the menu then (someone going from item to item), those of the menu items nearest it (`data-nav-item`).
+ * `IntentLink` fetches a page ahead only when its tree is in hand. Without one, a click is a single request.
+ *
+ * Not when the pointer only reaches the menu: a click soon after would wait for the tree on its way (727 instead of
+ * 482 ms at 400 ms latency). And not for the menu on every landing: every link is two requests, and each carries the
+ * person's cookies (8-9 KB) through the proxy and the function, both billed as Fast Origin Transfer. Doing that for 16
+ * links each time was an estimated third of the whole app's transfer (docs/ARCHITECTURE.md).
  *
  * Cost: per link, the tree (no database work) and the account layout's title check (one small query), at most once
  * every 25 s, for at most `WARM_MAX` links, one every `WARM_GAP_MS`; nothing on Save-Data, slow connections or a hidden
@@ -25,8 +30,8 @@ import { useCallback, useContext, useEffect, useRef } from "react";
 export const TREE_FRESH_MS = 25_000;
 /** How long after a tree was asked for it is taken to have arrived (it's a few hundred bytes, no database work). */
 export const TREE_READY_MS = 700;
-/** At most this many links' trees per landing, menu links first. */
-export const WARM_MAX = 16;
+/** At most this many links' trees per warm-up, menu links first. */
+export const WARM_MAX = 8;
 /** One link's tree at a time, this far apart, so a landing never sends a burst. */
 export const WARM_GAP_MS = 120;
 
@@ -48,15 +53,28 @@ export function treeReady(path: string, now = Date.now()): boolean {
   return at !== undefined && now - at >= TREE_READY_MS && now - at < TREE_FRESH_MS;
 }
 
+/** Menu links in the order to warm them: nearest `near` first, ones not on the screen last. */
+function byDistance(links: HTMLAnchorElement[], near: number): HTMLAnchorElement[] {
+  const far = (a: HTMLAnchorElement) => {
+    const r = a.getBoundingClientRect();
+    return r.height ? Math.abs(r.top + r.height / 2 - near) : Number.MAX_VALUE;
+  };
+  return links
+    .map((a) => ({ a, d: far(a) }))
+    .sort((x, y) => x.d - y.d)
+    .map((x) => x.a);
+}
+
 /**
- * The first `WARM_MAX` menu and tab links on the page (menu links first, without the open page) whose trees are missing
- * or stale. Fresh ones count toward the `WARM_MAX`, so a warm-up started again soon after (the tab shown again, the
- * pointer back on the menu) sends only what the first one didn't, never further links.
+ * The first `WARM_MAX` links (the menu's nearest `pointerY`, the pointer's height on the screen, unless it's null: not
+ * in the menu; then the page's tabs; without the open page) whose trees are missing or stale. Fresh ones count toward
+ * the `WARM_MAX`, so a warm-up started again soon after sends only what the first one didn't, never further links.
  */
-export function linksToWarm(doc: Document, here: string, now = Date.now()): string[] {
+export function linksToWarm(doc: Document, here: string, pointerY: number | null, now = Date.now()): string[] {
   const seen: string[] = [];
   const out: string[] = [];
-  for (const a of doc.querySelectorAll<HTMLAnchorElement>("a[data-nav-item], a[data-warm]")) {
+  const items = pointerY === null ? [] : byDistance([...doc.querySelectorAll<HTMLAnchorElement>("a[data-nav-item]")], pointerY);
+  for (const a of [...items, ...doc.querySelectorAll<HTMLAnchorElement>("a[data-warm]")]) {
     const href = a.getAttribute("href");
     if (!href || !href.startsWith("/") || href.startsWith("//") || a.target === "_blank" || a.getAttribute("aria-current") === "page") continue;
     if (href === here || seen.includes(href)) continue;
@@ -76,14 +94,14 @@ function warmAllowed(): boolean {
 }
 
 /**
- * Fetches the trees of the page's menu and tab links, one every `WARM_GAP_MS`. `kind: "auto"` on these pages (no
- * partial prerendering) asks only for the tree and the shared layout's shell, never the page's data, so nothing shown
- * later is stale. Returns a function that stops what hasn't been sent.
+ * Fetches the trees of the page's tab links and, with the pointer in the menu, of the menu links nearest it, one every
+ * `WARM_GAP_MS`. `kind: "auto"` on these pages (no partial prerendering) asks only for the tree and the shared layout's
+ * shell, never the page's data, so nothing shown later is stale. Returns a function that stops what hasn't been sent.
  */
-export function warmRouteTrees(router: AppRouterInstance, here: string): () => void {
+export function warmRouteTrees(router: AppRouterInstance, here: string, pointerY: number | null): () => void {
   stopWarming?.();
   if (!warmAllowed()) return () => {};
-  const queue = linksToWarm(document, here);
+  const queue = linksToWarm(document, here, pointerY);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const next = () => {
     timer = null;
@@ -108,32 +126,24 @@ export function warmRouteTrees(router: AppRouterInstance, here: string): () => v
 }
 
 /**
- * Warms the menu and tab links' trees once the page at `here` has landed (when the browser is idle), and again whenever
- * the returned function is called (the pointer comes back to the menu, the phone menu opens): only stale ones are sent.
+ * Warms the page's tabs once the page at `here` has landed (when the browser is idle), and the menu's links near the
+ * pointer if it is in the menu then (`pointerY`: its height on the screen, else null).
  */
-export function useRouteWarmup(here: string): () => void {
+export function useRouteWarmup(here: string, pointerY: RefObject<number | null>) {
   // What `useRouter()` reads, without its throw when no app router is mounted (a component rendered to a string in a test).
   const router = useContext(AppRouterContext);
-  const stop = useRef<() => void>(() => {});
-  const warm = useCallback(() => {
-    if (!router) return;
-    stop.current();
-    stop.current = warmRouteTrees(router, here);
-  }, [router, here]);
   useEffect(() => {
     if (!router) return;
+    let stop = () => {};
+    const warm = () => {
+      stop = warmRouteTrees(router, here, pointerY.current);
+    };
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
     const id = w.requestIdleCallback ? w.requestIdleCallback(warm, { timeout: 1500 }) : window.setTimeout(warm, 300);
-    const visible = () => {
-      if (!document.hidden) warm();
-    };
-    document.addEventListener("visibilitychange", visible);
     return () => {
       if (w.cancelIdleCallback) w.cancelIdleCallback(id);
       else window.clearTimeout(id);
-      document.removeEventListener("visibilitychange", visible);
-      stop.current();
+      stop();
     };
-  }, [router, warm]);
-  return warm;
+  }, [router, here, pointerY]);
 }

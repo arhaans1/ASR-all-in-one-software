@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { cssImages, firstScreenAssets, speedUpHtml } from "../src/html-speed";
+import { cssImages, speedUpHtml } from "../src/html-speed";
 import { makeImageVariants, pageImageVariants, pickVariant, runImageVariants, storedCopies, variantPath, variantSrcset, variantWidths, type VariantStore } from "../src/image-variants";
 
 const storage = "https://x.supabase.co/storage/v1/object/public/";
@@ -114,12 +114,11 @@ describe("website pages use the stored copies", () => {
     expect(logo).toContain('<img srcset="/_img/media/acc-1/other/logo.w320.webp 320w, /_img/media/acc-1/other/logo.w480.webp 480w" sizes="168px" fetchpriority="high" class="site-logo"');
   });
 
-  it("background images use copies, and warming asks for them", () => {
+  it("background images use copies", () => {
     const css = `.hero{background:url(${storage}media/${PATH}) center/cover}`;
     const out = cssImages(css, storage, images);
     expect(out).toContain('image-set(url("/_img/media/acc-1/brand/hero.w960.webp") 1x,url("/_img/media/acc-1/brand/hero.w1920.webp") 2x)');
     expect(out).toContain('url("/_img/media/acc-1/brand/hero.w640.webp") 1x');
-    expect(firstScreenAssets(`<style>${out}</style>`)).toContain("/_img/media/acc-1/brand/hero.w960.webp");
   });
 
   it("no preload when the hero has no resized copies", () => {

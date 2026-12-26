@@ -40,17 +40,22 @@ grows to hundreds of client accounts (synthetic data, local).
 request (`/_tree`; no database work). Fetching a page ahead without its tree sends the tree request first and the
 page's data only after it arrives; a click in between sends its own request and then waits for that data anyway, so a
 tab switch became three requests one after another (about 0.8-1 s instead of 0.5 s at 400 ms latency, measured with
-`apps/e2e/perf/menu.perf.ts`). So the sidebar (`components/route-warm.ts`, `useRouteWarmup`) fetches the trees of
-the menu items (`data-nav-item`) and page tabs (`data-warm`, set by `LinkTabs` and `PillTabs`) once a page has landed
-and the browser is idle, again when the pointer comes back to the menu or the phone menu opens, and when the tab is
-shown again; `IntentLink` fetches a page ahead only when its tree was asked for 0.7-25 s ago, and pauses the warm-up
-when the pointer reaches a link (the router runs at most 4 fetches ahead at a time, newest first, so a running warm-up
-would keep the hovered page waiting). Otherwise the click is one request. Measured at 400 ms latency (`perf/menu-requests.perf.ts`):
+`apps/e2e/perf/menu.perf.ts`). So once a page has landed and the browser is idle, the
+sidebar (`components/route-warm.ts`, `useRouteWarmup`) fetches the trees of the page's tabs (`data-warm`, set by
+`LinkTabs` and `PillTabs`) and, only if the pointer is in the menu then (someone going from item to item), of the menu
+items (`data-nav-item`) nearest it; `IntentLink` fetches a page ahead only when its tree was asked for 0.7-25 s ago, and
+pauses the warm-up when the pointer reaches a link (the router runs at most 4 fetches ahead at a time, newest first, so
+a running warm-up would keep the hovered page waiting). Otherwise the click is one request, so the first click after
+working in the page is never fetched ahead (one request, about 0.5 s at 400 ms latency). Measured at 400 ms latency (`perf/menu-requests.perf.ts`):
 a click after a 150 ms rest went from 815 ms and three requests to 482 ms and one; after a 400 ms rest, from 570 ms to
 232 ms. Warming is `router.prefetch(path)` (kind auto): on these pages (no partial prerendering) that is the tree
 plus the shared layout's shell, never the page's data, so nothing shown later is stale. It costs, per link, the tree and
-the account layout's title check (one small query), at most 16 links a landing, one every 120 ms, each at most once
-every 25 s; nothing on Save-Data, 2G or a hidden tab. Don't raise `staleTimes.static` to keep trees longer: it also
+the account layout's title check (one small query), at most 8 links at a time, one every 120 ms, each at most once
+every 25 s; nothing on Save-Data, 2G or a hidden tab. **Don't warm the menu on every landing or when a browser tab is
+shown again,** nor when the pointer reaches it (a click soon after waits for the tree on its way: 727 instead of
+482 ms after a 150 ms rest): a link is two requests, each with 8-9 KB of cookies and headers that Vercel bills as Fast Origin Transfer
+twice (the proxy, then the function). Until Dec 2026 it did that for 16 links: 129,000 requests in 16 days, an
+estimated 2.3 of the app's 6.5 GB. Don't raise `staleTimes.static` to keep trees longer: it also
 decides how long pages fetched ahead are reused.
 
 **Paused accounts' billing code** (`app/s/[subAccountId]/paused-billing.tsx`: the client plans to pay for and the

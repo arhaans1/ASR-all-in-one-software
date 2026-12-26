@@ -22,9 +22,10 @@ async function msUntilHeading(page: Page, title: string, start: number) {
 
 /**
  * Menu items fetch their page ahead when the pointer rests on them (components/intent-link.tsx), so the click shows
- * the page without waiting for the server. A pointer passing over an item fetches nothing. On a page load the menu
- * only fetches its links' route trees (components/route-warm.ts, docs/ARCHITECTURE.md "Menu clicks: one request"):
- * light requests marked as fetches ahead, never a page's data.
+ * the page without waiting for the server. A pointer passing over an item fetches no page. A page load fetches nothing
+ * for the menu; a page opened from the menu, the pointer still in it, fetches the nearest items' route trees
+ * (components/route-warm.ts, docs/ARCHITECTURE.md "Menu clicks: one request"): light requests marked as fetches ahead,
+ * never a page's data.
  */
 test("menu items: resting the pointer fetches the page ahead, so the click shows it at once", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -32,6 +33,7 @@ test("menu items: resting the pointer fetches the page ahead, so the click shows
   const base = `/s/${subAccountId}`;
   // Count from a blank page, so the sign-up's last page (and its own warm-up) adds nothing.
   await page.goto("about:blank");
+  await page.mouse.move(640, 500);
   const fetches: string[] = [];
   /** Requests for a page's data (no prefetch header): what a click or a hover's fetch ahead sends. */
   const pageFetches: string[] = [];
@@ -43,35 +45,38 @@ test("menu items: resting the pointer fetches the page ahead, so the click shows
   });
   await page.goto(`${base}/contacts`);
   await expect(page.getByRole("heading", { name: "Contacts", level: 1 })).toBeVisible();
-  // The menu's route trees are fetched once the page has landed (one link every 120 ms).
   await page.waitForTimeout(3_000);
   await page.waitForLoadState("networkidle");
-  // The menu doesn't fetch its ~25 pages on every page load: only route trees, for at most 16 links (two light
-  // requests each: the tree, and the layout's shell without the page's data).
   const nav = page.locator("aside nav");
   const menu = new Set(await nav.locator("a").evaluateAll((as) => as.map((a) => new URL((a as HTMLAnchorElement).href).pathname)));
   expect(menu.size).toBeGreaterThan(10);
-  const menuFetches = fetches.filter((p) => menu.has(p) && p !== `${base}/contacts`);
-  console.log(`[hover-prefetch] route-tree requests for menu links on a page load: ${menuFetches.length} for ${new Set(menuFetches).size} links`);
-  expect(new Set(menuFetches).size).toBeLessThanOrEqual(16);
-  expect(menuFetches.length).toBeLessThanOrEqual(32);
-  expect(pageFetches.filter((p) => menu.has(p) && p !== `${base}/contacts`)).toEqual([]);
-  await slowServer(page);
+  const menuFetches = () => fetches.filter((p) => menu.has(p) && p !== `${base}/contacts`);
+  // A page load, and a browser tab shown again, send nothing for the menu: each request carries the person's cookies.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(500);
+  expect(menuFetches()).toEqual([]);
 
-  // Passing over an item (under the 60 ms rest) fetches nothing for it.
-  const funnels = nav.locator(`a[href="${base}/funnels"]`);
-  const before = fetches.length;
-  await funnels.hover();
+  // Passing over an item (under the 60 ms rest) fetches nothing: a click that came now would be a single request.
+  await nav.locator(`a[href="${base}/funnels"]`).hover();
   await page.mouse.move(640, 500);
-  await page.waitForTimeout(300);
-  expect(fetches.slice(before).filter((p) => p === `${base}/funnels`)).toHaveLength(0);
+  await page.waitForTimeout(500);
+  expect(menuFetches()).toEqual([]);
+  await slowServer(page);
 
   // Cold: a click with no rest first waits for the server.
   const calendars = nav.locator(`a[href="${base}/calendars"]`);
   const coldStart = Date.now();
   await calendars.click();
   const cold = await msUntilHeading(page, "Calendars", coldStart);
-  await page.waitForLoadState("networkidle");
+  // The pointer is still in the menu: the route trees of at most 8 items near it are fetched (two light requests each:
+  // the tree, and the layout's shell without the page's data).
+  await page.waitForTimeout(3_000 + SERVER_MS);
+  const trees = menuFetches().filter((p) => p !== `${base}/calendars`);
+  console.log(`[hover-prefetch] route-tree requests after opening a page from the menu: ${trees.length} for ${new Set(trees).size} links`);
+  expect(trees.length).toBeGreaterThan(0);
+  expect(new Set(trees).size).toBeLessThanOrEqual(8);
+  expect(trees.length).toBeLessThanOrEqual(16);
+  expect(pageFetches.filter((p) => menu.has(p) && p !== `${base}/contacts` && p !== `${base}/calendars`)).toEqual([]);
 
   // Warm: rest on Conversations as a person does before clicking, then click.
   const conversations = nav.locator(`a[href="${base}/conversations"]`);

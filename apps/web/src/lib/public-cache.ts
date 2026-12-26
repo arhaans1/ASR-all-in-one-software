@@ -1,4 +1,4 @@
-import { firstScreenAssets, publicWarmUrls } from "@asr/core";
+import { publicWarmUrls } from "@asr/core";
 import { domainCacheTag, siteCacheTag } from "@asr/core/public-cache";
 import { getDatabase, withService } from "@asr/db";
 import { revalidateTag, unstable_cache } from "next/cache";
@@ -56,25 +56,20 @@ export function warmAccountPages(subAccountIds: string[]) {
 }
 
 /**
- * Fetches each address once, a few at a time, within the time budget; answers how many pages it asked for. After a
- * page, also the resized images and fonts its first screen shows (from the same domain, so the edge there keeps them),
- * unless `assets` is false (the warm after a deploy, below).
+ * Fetches each address once, a few at a time, within the time budget; answers how many pages it asked for. Only the
+ * pages, never the images and fonts on them: a page's cached copy (ISR) serves every edge location, but an image's or
+ * font's copy stays at the location that asked, and that's the function's own, where almost no visitor is.
  */
-export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, options: { parallel?: number; budgetMs?: number; assets?: boolean } = {}) {
+export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, options: { parallel?: number; budgetMs?: number } = {}) {
   const queue = [...urls];
   const until = Date.now() + (options.budgetMs ?? 50_000);
   let done = 0;
-  const get = (url: string, accept: string) => fetcher(url, { headers: { "user-agent": "ASR-cache-warm/1.0", accept }, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(WARM_TIMEOUT_MS) });
   const worker = async () => {
     for (let url = queue.shift(); url && Date.now() < until; url = queue.shift()) {
       try {
-        const res = await get(url, "text/html");
-        const html = res.ok && (res.headers.get("content-type") ?? "").includes("text/html") ? await res.text() : (await res.body?.cancel(), "");
-        for (const asset of options.assets === false ? [] : firstScreenAssets(html)) {
-          if (Date.now() >= until) break;
-          const a = await get(new URL(asset, url).toString(), "*/*").catch(() => null);
-          await a?.body?.cancel().catch(() => undefined);
-        }
+        const res = await fetcher(url, { headers: { "user-agent": "ASR-cache-warm/1.0", accept: "text/html" }, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(WARM_TIMEOUT_MS) });
+        // Read to the end, so the edge keeps a whole copy.
+        await res.arrayBuffer();
       } catch {
         // A slow or failing page: the next visitor renders it, as without warming.
       }

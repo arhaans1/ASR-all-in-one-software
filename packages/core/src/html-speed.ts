@@ -426,23 +426,6 @@ function holdsFixed(part: string, classes: string[]): boolean {
   return false;
 }
 
-/**
- * The resized images and fonts a page shows in its first screen, as this site's own addresses (/api/thumb, /api/font):
- * its preloads, the copies of its high-priority images and of its background images. Warming asks for these after the
- * page, so the first visitor doesn't wait for a copy to be made (docs/FUNNELS.md "Speed").
- */
-export function firstScreenAssets(html: string, limit = 16): string[] {
-  const found = new Set<string>();
-  const own = (u: string) => {
-    const url = u.trim().replace(/&amp;/g, "&");
-    if (/^\/api\/(?:thumb|font)\?|^\/_(?:img|font)\//.test(url)) found.add(url);
-  };
-  for (const m of html.matchAll(/<link\b[^>]*\brel=["']?preload["']?[^>]*>/gi)) own(/\shref=["']([^"']+)["']/i.exec(m[0])?.[1] ?? "");
-  for (const m of html.matchAll(/<img\b[^>]*\bfetchpriority=["']?high[^>]*>/gi)) for (const part of (/\ssrcset=["']([^"']+)["']/i.exec(m[0])?.[1] ?? "").split(",")) own(part.trim().split(/\s+/)[0] ?? "");
-  for (const m of html.matchAll(/image-set\(((?:url\([^)]*\)|[^;{}()])*)\)/g)) for (const u of m[1]!.matchAll(/url\(["']?([^"')]+)["']?\)/g)) own(u[1]!);
-  return [...found].slice(0, limit);
-}
-
 function addToHead(html: string, tags: string) {
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
   return head ? html.slice(0, head.index + head[0].length) + tags + html.slice(head.index + head[0].length) : tags + html;
