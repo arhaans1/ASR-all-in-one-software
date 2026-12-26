@@ -105,6 +105,7 @@ At the top of **Clients**:
 - **In onboarding**, **Pending client approval** and **Overdue**, with their counts (Active and Launched projects
   only). Tap one to show those clients.
 - **Unread**: clients with messages you haven't read.
+- **Archived** (agency owners only): clients whose projects are all archived. See "Archive a client" below.
 
 A client with more than one project shows the one furthest from finished (an active one first).
 
@@ -131,6 +132,20 @@ When the client has several projects, pick one at the top. **Open full project**
 
 **Tickets** (the tab after **Calls**) lists the client's tickets made from chat messages: number, title, assignee,
 board, priority and status. Change the status there, or click **View chat message** to jump to the message.
+
+### Archive a client
+
+Only an **Agency owner** can do this. Nobody else on your team sees the options.
+
+1. Open the client, then **Projects & Tasks**.
+2. Click the project's **Status** and pick **Archived**. If the client has other projects, archive those too.
+
+Once all of a client's projects are archived, the client leaves the Client Hub for your whole team: the list, the counts,
+search and notifications. The client can still sign in and write to you.
+
+To see archived clients, click **Archived** at the top of **Clients**. To bring one back, open it and click **Unarchive**.
+The project goes to **In progress** and your team sees the client again. You can also pick any status from the **Status**
+menu.
 
 ### Team notes about a client
 
@@ -172,7 +187,7 @@ them, never the client.
 - `list_team_notes` and `save_team_note`: read, add or replace quick notes about a client account.
 - `list_projects`: projects with status, progress and next steps, for one client or the whole agency.
 - `get_project`, `create_project`, `launch_project`, `set_project_status`, `edit_project_board`, `save_project_notes`:
-  read, create and change projects.
+  read, create and change projects. Only agency owners can archive a project or bring one back.
 
 ## Troubleshooting
 
@@ -184,6 +199,8 @@ them, never the client.
 - **"Write a message"** The message is empty.
 - **"That note isn't here any more."** A colleague deleted it. Refresh the page.
 - **I don't see a client.** You see the clients you can open. Ask an agency owner to assign you to it on the **Team**
-  page.
-- **A client shows no stage.** It has no project yet, or only archived ones. Use **+ New project**. Also check you have
+  page. If all its projects are archived, only an agency owner sees it, under **Archived**.
+- **"Only the agency owner can archive a project."** or **"This project is archived. Only the agency owner can change it or
+  bring it back."** Ask an agency owner to do it.
+- **A client shows no stage.** It has no project yet. Use **+ New project**. Also check you have
   the Projects module in that client account.

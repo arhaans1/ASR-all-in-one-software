@@ -24,6 +24,8 @@ const calls: unknown[][] = [];
 const webhooksSoon = vi.fn();
 vi.mock("@/lib/comm-webhooks", () => ({ sendCommWebhooksSoon: webhooksSoon }));
 let convAgency = AGENCY;
+let canArchive = true;
+const railClient = (sub_account_id: string, name: string) => ({ conversation_id: null, sub_account_id, name, mine: false, unread: 0, last: null, last_message_at: null });
 
 const conv = () => ({
   id: CONV, kind: "client", agencyId: convAgency, subAccountId: "55555555-0000-4000-8000-000000000001", name: "Acme", timeZone: "Asia/Kolkata", archived: false, otherUserId: null, muted: false,
@@ -42,6 +44,10 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
+    getCommHubRail: async () => ({
+      me: ME, agency_wide: true, can_manage_groups: canArchive, team: null, groups: [], teammates: [], client_dms: [],
+      clients: [railClient("s1", "Acme")], can_archive: canArchive, archived_clients: canArchive ? [railClient("s2", "Old Client")] : [],
+    }),
     ensureCommClientConversation: async () => CONV,
     getCommConversation: async (_tx: unknown, id: string) => (id === CONV ? conv() : null),
     listCommMessages: async (_tx: unknown, topic: string, opts: unknown) => (calls.push(["list", topic, opts]), { messages: [], more: false }),
@@ -89,6 +95,16 @@ describe("MCP Client Hub tools", () => {
       "comm_hub_list_topics", "comm_hub_move_message", "comm_hub_post_message", "comm_hub_read_messages",
       "create_team_chat_webhook", "delete_team_chat_webhook", "get_call_recording_transcript", "list_call_recordings", "list_team_chat_webhooks", "rotate_team_chat_webhook_secret", "test_team_chat_webhook", "update_team_chat_webhook",
     ]);
+  });
+
+  it("lists archived clients for the agency owner only, apart from the others", async () => {
+    canArchive = true;
+    const mine = (await setup().run("comm_hub_list_conversations", { agency_id: AGENCY })) as Record<string, { name: string }[]>;
+    expect(mine.clients!.map((c) => c.name)).toEqual(["Acme"]);
+    expect(mine.archived_clients!.map((c) => c.name)).toEqual(["Old Client"]);
+    canArchive = false;
+    const staff = (await setup().run("comm_hub_list_conversations", { agency_id: AGENCY })) as Record<string, unknown>;
+    expect(staff).not.toHaveProperty("archived_clients");
   });
 
   it("posts in General by default, with mentions found by name, links to the chat, and pushes it at once", async () => {

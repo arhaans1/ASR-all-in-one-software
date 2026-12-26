@@ -35,6 +35,10 @@ export type CommRail = {
   clients: (CommSummary & { sub_account_id: string; name: string; mine: boolean })[];
   /** The caller's direct messages with clients' people (only those that exist). */
   client_dms: (CommSummary & { sub_account_id: string; client_name: string; user_id: string; name: string; online: boolean })[];
+  /** The agency's owner: archives projects and gets `archived_clients` (docs/COMM-HUB.md "Archived clients"). */
+  can_archive?: boolean;
+  /** Clients whose projects are all archived: for the agency's owner only (empty for everyone else), never in `clients`. */
+  archived_clients?: CommRail["clients"];
   /** Each client account's current project (getClientHubRail), by client account id: its stage on the client list. */
   projects?: Record<string, CommClientProject>;
   /** When the server read it (getClientHubRail): the list keeps the newest copy, never an older cached page's. */
@@ -68,7 +72,7 @@ export type CommClientProject = {
   overdue: boolean;
   onboarding: boolean;
   pendingApproval: boolean;
-  /** How many listed (not archived) projects the client has. */
+  /** How many listed (not archived) projects the client has; for an archived client, its archived ones. */
   count: number;
 };
 
@@ -98,17 +102,18 @@ export type CommClientDm = CommSummary & { user_id: string; name: string; manage
 /** An internal workspace's "My Team" (docs/COMM-HUB.md "Internal workspaces"): the people added to it. `on`: this person can message and call them. */
 export type WorkspaceTeam = { on: boolean; people: { id: string; name: string; role: string; online: boolean; busy: boolean }[] };
 
-export type CommRailFilter = "all" | "mine" | "unread" | CommStage | CommWarning;
+export type CommRailFilter = "all" | "mine" | "unread" | "archived" | CommStage | CommWarning;
 
 /**
  * The client rows for a filter (a stage chip, a warning count, Unread, or the ones where you're the Account Manager) and
- * the rail's search box (names only; messages are searched separately).
+ * the rail's search box (names only; messages are searched separately). "archived" is for `archived_clients`, which are
+ * never in the other lists: it only searches.
  */
 export function filterCommClients(clients: CommRail["clients"], filter: CommRailFilter, query = "", projects: CommRail["projects"] = {}): CommRail["clients"] {
   const q = query.trim().toLowerCase();
   const keep = (c: CommRail["clients"][number]) => {
     const p = projects[c.sub_account_id];
-    if (filter === "all") return true;
+    if (filter === "all" || filter === "archived") return true;
     if (filter === "mine") return c.mine;
     if (filter === "unread") return c.unread > 0;
     if (COMM_STAGES.some((g) => g.key === filter)) return p?.stage === filter;
@@ -147,7 +152,7 @@ export function newerCommRail(cur: CommRail, next: CommRail): CommRail {
  */
 export function commRailRead(rail: CommRail, conversationId: string, left: number): CommRail {
   const cut = <T extends CommSummary>(row: T): T => (row.conversation_id === conversationId && row.unread > left ? { ...row, unread: Math.max(0, left) } : row);
-  const touched = [rail.team, ...rail.groups, ...rail.teammates, ...rail.clients, ...(rail.client_dms ?? [])].some((r) => r?.conversation_id === conversationId && r.unread > left);
+  const touched = [rail.team, ...rail.groups, ...rail.teammates, ...rail.clients, ...(rail.archived_clients ?? []), ...(rail.client_dms ?? [])].some((r) => r?.conversation_id === conversationId && r.unread > left);
   if (!touched) return rail;
   return {
     ...rail,
@@ -155,6 +160,7 @@ export function commRailRead(rail: CommRail, conversationId: string, left: numbe
     groups: rail.groups.map(cut),
     teammates: rail.teammates.map(cut),
     clients: rail.clients.map(cut),
+    ...(rail.archived_clients ? { archived_clients: rail.archived_clients.map(cut) } : {}),
     client_dms: (rail.client_dms ?? []).map(cut),
   };
 }

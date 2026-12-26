@@ -30,7 +30,8 @@ export function Unread({ n }: { n: number }) {
  * The Client Hub's left rail (docs/COMM-HUB.md "Rail"): search (clients, team and messages), then two tabs. Team:
  * Internal Team, Groups, and everyone on the team (DMs). Clients: the stage chips (Active, Launched, Paused, Closed)
  * and warning counts (In onboarding, Pending client approval, Overdue), each a filter, the client DMs, and every client
- * account they work with, newest message first (WhatsApp-style), with its project's stage. The agency's team assigned
+ * account they work with, newest message first (WhatsApp-style), with its project's stage. The agency's owner also has
+ * Archived: clients whose projects are all archived, which are nowhere else (docs/COMM-HUB.md "Archived clients"). The agency's team assigned
  * to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it; opening
  * a chat clears its badge at once (docs/COMM-HUB.md "Rail, unread and search").
  */
@@ -114,11 +115,12 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
 
   const q = query.trim().toLowerCase();
   const projects = rail.projects ?? {};
+  const archived = rail.can_archive ? (rail.archived_clients ?? []) : [];
   const team = useMemo(() => commTeamRows(rail).filter((r) => !q || r.name.toLowerCase().includes(q)), [rail, q]);
   const internal = team.filter((r) => r.kind === "internal");
   const groups = team.filter((r) => r.kind === "group");
   const people = team.filter((r) => r.kind === "dm").sort((a, b) => a.name.localeCompare(b.name));
-  const clients = filterCommClients(rail.clients, filter, query, projects);
+  const clients = filterCommClients(filter === "archived" ? archived : rail.clients, filter, query, projects);
   const counts = useMemo(() => commStageCounts(rail.clients, projects), [rail.clients, projects]);
   const clientDms = (rail.client_dms ?? []).filter((d) => (filter === "all" || filter === "unread") && (filter !== "unread" || d.unread > 0) && (!q || `${d.name} ${d.client_name}`.toLowerCase().includes(q)));
   const teamUnread = team.reduce((n, r) => n + r.unread, 0);
@@ -194,6 +196,12 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
                 className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === "unread" ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
                 Unread
               </button>
+              {rail.can_archive ? (
+                <button type="button" onClick={() => pick("archived")} aria-pressed={filter === "archived"} data-stage-chip="archived" title="Only you, the agency owner, see archived clients"
+                  className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === "archived" ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
+                  Archived <span className={cn("tabular-nums", filter === "archived" ? "opacity-80" : "text-subtle")}>{archived.length}</span>
+                </button>
+              ) : null}
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 px-0.5 text-xs" role="group" aria-label="Needs attention">
               {COMM_WARNINGS.map((w) => (
@@ -291,7 +299,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
                 })
               ) : (
                 <p className="px-4 py-3 text-sm text-muted">
-                  {filter === "unread" ? "All caught up." : filter !== "all" ? "No clients here." : q ? "No client accounts match." : wide ? "No client accounts yet." : "You aren't assigned to any client accounts yet."}
+                  {filter === "unread" ? "All caught up." : filter === "archived" && !q ? "No archived clients." : filter !== "all" ? "No clients here." : q ? "No client accounts match." : wide ? "No client accounts yet." : "You aren't assigned to any client accounts yet."}
                 </p>
               )}
             </section>

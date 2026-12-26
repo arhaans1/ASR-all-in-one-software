@@ -13,7 +13,7 @@ type Defaults = {
 };
 
 /** Project details shared by the "New project" and "Edit project" forms. */
-export function ProjectFields({ operators, defaults = {}, templates }: { operators: { userId: string; name: string | null; email: string | null }[]; defaults?: Defaults; templates?: FunnelTypeChoice[] }) {
+export function ProjectFields({ operators, defaults = {}, templates, canArchive = false }: { operators: { userId: string; name: string | null; email: string | null }[]; defaults?: Defaults; templates?: FunnelTypeChoice[]; /** The agency owner: Archived is on the status list. */ canArchive?: boolean }) {
   return (
     <div className="space-y-4">
       <Field label="Project name" name="name" required autoFocus defaultValue={defaults.name} placeholder="e.g. Free Webinar Funnel" />
@@ -31,7 +31,7 @@ export function ProjectFields({ operators, defaults = {}, templates }: { operato
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <SelectField label="Status" name="status" defaultValue={defaults.status ?? "onboarding"}>
-          {PROJECT_STATUSES.map((s) => (
+          {PROJECT_STATUSES.filter((s) => canArchive || s.value !== "archived").map((s) => (
             <option key={s.value} value={s.value}>
               {s.label}
             </option>

@@ -32,6 +32,10 @@ describe("the Client Hub rail's unread badges (no database)", () => {
     expect(commRailRead(before, "c-dm", 5)).toBe(before);
     expect(commRailRead(before, "c-unknown", 0)).toBe(before);
     expect(commRailRead(before, "c-client", -3).clients[0]!.unread).toBe(0);
+    // The owner's archived clients too.
+    const owner = { ...before, can_archive: true, archived_clients: [{ ...row("c-old", 6), sub_account_id: "s9", name: "Old Client", mine: false }] };
+    expect(commRailRead(owner, "c-old", 0).archived_clients![0]!.unread).toBe(0);
+    expect(commRailRead(owner, "c-client", 0).archived_clients![0]!.unread).toBe(6);
   });
 
   it("keeps the newest copy: going Back to a cached page doesn't bring old counts back", () => {

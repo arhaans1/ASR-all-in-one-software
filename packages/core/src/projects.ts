@@ -117,6 +117,23 @@ export async function getProject(tx: UserTx, subAccountId: string, projectId: st
   return { ...row, phases, notes: notes ?? null };
 }
 
+// ── Archiving (the agency owner's only; docs/COMM-HUB.md "Archived clients") ─────────────
+
+/** Whether the person archives projects and brings them back: the Agency owner role itself, nobody else. */
+export async function canArchiveProjects(tx: UserTx, agencyId: string): Promise<boolean> {
+  const [row] = await tx.execute<{ v: boolean }>(sql`select app.can_archive_projects(${agencyId}::uuid) as v`);
+  return row?.v === true;
+}
+
+/** The database refuses these changes too (migration 1524); this says why. `to`: the status it's moving to. */
+async function checkArchive(tx: UserTx, subAccountId: string, projectId: string, to?: string) {
+  const [p] = await tx.select({ agencyId: projects.agencyId, status: projects.status }).from(projects).where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId)));
+  if (!p) throw new UserFacingError("Project not found.");
+  if (p.status !== "archived" && to !== "archived") return;
+  if (await canArchiveProjects(tx, p.agencyId)) return;
+  throw new UserFacingError(p.status === "archived" ? "This project is archived. Only the agency owner can change it or bring it back." : "Only the agency owner can archive a project.");
+}
+
 // ── Projects ────────────────────────────────────────────────────────────────────────────
 
 export const projectInput = z.object({
@@ -132,6 +149,7 @@ export type ProjectInput = z.infer<typeof projectInput>;
 
 export async function createProject(tx: UserTx, scope: Scope, input: ProjectInput & { funnelType: string | null }) {
   const v = projectInput.parse(input);
+  if (v.status === "archived" && !(await canArchiveProjects(tx, scope.agencyId))) throw new UserFacingError("Only the agency owner can archive a project.");
   const type = input.funnelType ? await getAgencyFunnelType(tx, scope.agencyId, input.funnelType) : null;
   if (input.funnelType && !type) throw new UserFacingError("That isn't one of the agency's funnel types.");
   const funnelType = type?.key ?? null;
@@ -286,6 +304,7 @@ export async function changeFunnelType(tx: UserTx, scope: Omit<Scope, "userId">,
 
 export async function updateProject(tx: UserTx, subAccountId: string, projectId: string, input: ProjectInput) {
   const v = projectInput.parse(input);
+  await checkArchive(tx, subAccountId, projectId, v.status);
   const rows = await tx
     .update(projects)
     .set({
@@ -303,9 +322,10 @@ export async function updateProject(tx: UserTx, subAccountId: string, projectId:
   if (rows.length === 0) throw new UserFacingError("Project not found.");
 }
 
-/** Moves a project to another status (the agency's board: drag a card to a column). */
+/** Moves a project to another status. To or from Archived is the agency owner's only. */
 export async function setProjectStatus(tx: UserTx, subAccountId: string, projectId: string, status: string) {
   if (!isProjectStatus(status)) throw new UserFacingError("That isn't a project status.");
+  await checkArchive(tx, subAccountId, projectId, status);
   const rows = await tx
     .update(projects)
     .set({ status })
@@ -316,6 +336,7 @@ export async function setProjectStatus(tx: UserTx, subAccountId: string, project
 }
 
 export async function deleteProject(tx: UserTx, subAccountId: string, projectId: string) {
+  await checkArchive(tx, subAccountId, projectId);
   await tx.delete(projects).where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId))).catch(denied);
 }
 

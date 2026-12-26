@@ -81,6 +81,32 @@ permission still lets a role use the project actions).
   shared with the client account's Project overview (docs/PROJECTS.md "Dashboard tabs").
 - My board's project tasks open the client's Projects & Tasks.
 
+## Archived clients
+
+A client whose projects are **all archived** (it has at least one, and none in another status) is off the Client Hub for
+everyone but the agency's owners (migration `1524_client_archive`). It's worked out from `projects.status`
+(`app.client_archived`), with nothing stored per client, so projects archived earlier follow it too. A client without
+projects, and the agency's internal workspaces, are never archived.
+
+- **Who**: the **Agency owner** role itself (`app.can_archive_projects(agency)`, `canArchiveProjects` in core), not
+  `app.is_agency_owner()`, which is also true for custom roles with `billing.manage` and for support grants.
+- **Everyone else on the agency's team** (admins, managers, staff, custom roles, people assigned to that client, ASR staff
+  on a support grant): the client isn't in the rail, its counts or the search, its chat can't be opened by address or
+  through the MCP tools, and nothing about it is pushed or sent to their webhooks (`app.client_hidden_from`, checked in
+  `app.comm_team_on`, `app.comm_can_read_conversation`, `app.comm_push_rows` and `app.comm_webhook_sees`). The client
+  account itself still opens as before for whoever has access to it; only the Client Hub changes.
+- **The owner**: the rail has an **Archived** chip with a count (`archived_clients` from `app.comm_hub_rail`). Those clients
+  are nowhere else: not under All, Unread, the stage chips, the warning counts or the message search. Projects & Tasks
+  shows archived projects too (marked "(archived)" in the switch), with a line saying so and **Unarchive**; the client
+  header has **Unarchive** on the other tabs.
+- **Archive and unarchive**: Archived is on the status menu and the project forms for the owner only. **Unarchive** moves
+  the project to In progress; any other status in the menu brings it back too. The projects policies refuse adding,
+  changing or deleting an archived project, or moving one to Archived, for anyone else, so the app, the server actions
+  and the MCP tools (`set_project_status`, `create_project`, `update_project`, `delete_project`) all follow it; core's
+  `checkArchive` gives the reason.
+- **The client's own people** keep their Team Chat. A message from them doesn't bring the client back by itself, but the
+  owner still gets it, with the unread count under Archived.
+
 ## Team notes
 
 `components/team-notes`: a client's private notes for the agency's team, in Projects & Tasks and on the team's Project
@@ -251,7 +277,8 @@ computer: a client's name has a line to itself, the time is beside the message p
 - **Team**: Internal Team, **Groups** (+ for the owner), a faint divider, then **Team**: everyone on the agency's team
   by name, for DMs. Opening a team chat switches to this tab.
 - **Clients**: the stage chips and warning counts ("Projects in the Client Hub"), Unread, the open client DMs
-  (**Client messages**) and the clients the person works with.
+  (**Client messages**) and the clients the person works with. The agency's owner also has **Archived** ("Archived
+  clients").
 
 Search (`app.comm_search`) covers client names, teammates and message text the person can read.
 

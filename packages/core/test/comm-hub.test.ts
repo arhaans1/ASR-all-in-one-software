@@ -29,6 +29,7 @@ import {
   getCommThread,
   isChatUploadPath,
   listCommMessages,
+  listProjects,
   markCommRead,
   listCommMessagesSince,
   moveCommMessage,
@@ -37,6 +38,7 @@ import {
   pushVapidKeys,
   runCommPush,
   sendCommMessagePush,
+  setProjectStatus,
   UserFacingError,
   type ChatFileStore,
   type CommClientProject,
@@ -135,6 +137,13 @@ describe("chat files (no database)", () => {
     expect(filterCommClients(rail.clients, "paused", "", projects).map((c) => c.name)).toEqual(["Bravo"]);
     expect(filterCommClients(rail.clients, "overdue", "", projects).map((c) => c.name)).toEqual(["Acme"]);
     expect(filterCommClients(rail.clients, "launched", "", projects)).toEqual([]);
+    // The owner's Archived filter lists the clients it's given, by name; they aren't in the other lists or the counts.
+    const archived = [{ ...s(null), sub_account_id: "s3", name: "Arali", mine: false }, { ...s(null), sub_account_id: "s4", name: "Zen", mine: false }];
+    expect(filterCommClients(archived, "archived", "", { s3: project("archived") }).map((c) => c.name)).toEqual(["Arali", "Zen"]);
+    expect(filterCommClients(archived, "archived", "ara").map((c) => c.name)).toEqual(["Arali"]);
+    expect(commStageCounts(archived, { s3: project("archived", { overdue: true }) })).toEqual({
+      stages: { active: 0, launched: 0, paused: 0, closed: 0 }, warnings: { onboarding: 0, pending_approval: 0, overdue: 0 },
+    });
     // Someone assigned to some clients only: no Internal Team row.
     expect(commTeamRows({ ...rail, agency_wide: false, team: null, groups: [], teammates: [] })).toEqual([]);
     expect(commHubHref("ag", { kind: "client", id: "c", subAccountId: "s1" }, { topic: "t1", thread: "m1" })).toBe("/agency/ag/chat?c=s1&topic=t1&thread=m1");
@@ -193,6 +202,29 @@ describe("the hub as people use it", () => {
     // The furthest from finished wins (Active over Closed), with how many listed projects the client has.
     expect(rail.projects?.[subAccountId]).toMatchObject({ id: current, name: "Webinar funnel", status: "in_progress", statusLabel: "In progress", stage: "active", count: 2 });
     expect(commStageCounts(rail.clients, rail.projects).stages).toMatchObject({ active: 1, closed: 0 });
+  });
+
+  it("an archived client is only in the agency owner's archived list, and comes back when a project is unarchived", async () => {
+    const all = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const [closed, live] = [all.find((p) => p.status === "closed")!, all.find((p) => p.status === "in_progress")!];
+    const move = (u: string, id: string, status: string) => as(u, (tx) => setProjectStatus(tx, subAccountId, id, status));
+    const names = async (u: string) => {
+      const r = await as(u, (tx) => getClientHubRail(tx, agencyId));
+      return { can: r.can_archive, clients: r.clients.map((c) => c.name), archived: r.archived_clients?.map((c) => c.name), project: r.projects?.[subAccountId] };
+    };
+    // One live project left: the client stays, counting only that one.
+    await move(owner, closed.id, "archived");
+    expect(await names(staff)).toMatchObject({ can: false, clients: ["Dr Mehta"], archived: [], project: { id: live.id, count: 1 } });
+    // All archived: gone for staff (list, projects, chat), under Archived for the owner.
+    await move(owner, live.id, "archived");
+    expect(await names(staff)).toEqual({ can: false, clients: [], archived: [], project: undefined });
+    expect(await as(staff, (tx) => getCommConversation(tx, conv))).toBeNull();
+    expect(await names(owner)).toMatchObject({ can: true, clients: [], archived: ["Dr Mehta"], project: { status: "archived", statusLabel: "Archived", stage: null, count: 2 } });
+    // Unarchived: back for everyone.
+    await move(owner, live.id, "in_progress");
+    expect(await names(staff)).toMatchObject({ clients: ["Dr Mehta"], project: { id: live.id, stage: "active" } });
+    expect(await names(owner)).toMatchObject({ clients: ["Dr Mehta"], archived: [] });
+    await move(owner, closed.id, "closed");
   });
 
   it("reads one message back as the person (the chat swaps its \"Sending…\" copy for it)", async () => {

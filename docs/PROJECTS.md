@@ -155,6 +155,9 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
 - **On a phone** the two take turns: the Clients list first; choosing a client shows its project with a "← Clients"
   link back.
 - The client's Dashboard tabs stop showing a project once it's Closed or Archived.
+- **Archived is the agency owner's only**: nobody else can archive a project, or change, delete or bring back an archived
+  one, and a client whose projects are all archived leaves the Client Hub for the rest of the team
+  (docs/COMM-HUB.md "Archived clients").
 - **New project** (button on the page): pick the client account, the template (VSL, Webinar, CAM or an empty board),
   status, manager and client links. It's created as the signed-in person, so RLS needs the Projects module and
   `projects.edit` in that account.

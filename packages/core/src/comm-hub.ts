@@ -74,7 +74,8 @@ export function getCommHubRail(tx: UserTx, agencyId: string): Promise<CommRail> 
 /**
  * The rail with each client's current project (docs/COMM-HUB.md "Projects in the Client Hub"): its stage for the chips,
  * the warning counts and the row. The current project is the client's listed (not archived) project that's furthest
- * from finished (Active, then Launched, Paused, Closed), newest first. Projects are read as the person (RLS).
+ * from finished (Active, then Launched, Paused, Closed), newest first; an archived client's (the owner's Archived
+ * filter) is its newest archived one. Projects are read as the person (RLS).
  */
 export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<CommRail> {
   const [rail, list] = [await getCommHubRail(tx, agencyId), await listProjects(tx, { agencyId })];
@@ -84,7 +85,8 @@ export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<Co
   };
   const projects: Record<string, CommClientProject> = {};
   const counts = new Map<string, number>();
-  const listed = list.filter((p) => p.status !== "archived").sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
+  const archived = new Set((rail.archived_clients ?? []).map((c) => c.sub_account_id));
+  const listed = list.filter((p) => p.status !== "archived" || archived.has(p.subAccountId)).sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
   for (const p of listed) {
     counts.set(p.subAccountId, (counts.get(p.subAccountId) ?? 0) + 1);
     if (projects[p.subAccountId]) continue;
