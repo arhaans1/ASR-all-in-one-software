@@ -7,8 +7,6 @@ import {
   chatFileStore,
   chatFileType,
   chatUploadTarget,
-  commHeartbeat,
-  commPresenceLeave,
   commTopicForUpload,
   commTyping,
   commUploadedFileInput,
@@ -20,8 +18,8 @@ import {
   editCommMessage,
   finishChatUploads,
   getCommMessage,
+  getCommMessageInfo,
   listMyTeamChannels,
-  markCommRead,
   moveCommMessage,
   openCommDm,
   postCommMessage,
@@ -36,7 +34,7 @@ import {
   UserFacingError,
   type ChatUpload,
 } from "@asr/core";
-import type { CommGroup, CommMessage } from "@asr/core/comm-hub-client";
+import type { CommGroup, CommMessage, CommMessageInfo } from "@asr/core/comm-hub-client";
 import { getDatabase, withService } from "@asr/db";
 import { after } from "next/server";
 import { z } from "zod";
@@ -86,6 +84,7 @@ const postSchema = z.object({
   alsoInTopic: z.boolean().optional(),
   mentions: z.array(z.uuid()).max(50).optional(),
   files: z.array(commUploadedFileInput).max(COMM_FILES_PER_MESSAGE).optional(),
+  replyToId: z.uuid().nullish(),
 });
 
 /**
@@ -107,7 +106,7 @@ export async function postCommMessageAction(input: z.input<typeof postSchema>): 
     }
     try {
       const saved = await asUser(async (tx) => {
-        const id = await postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [] }, checked);
+        const id = await postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [], replyToId: v.replyToId ?? null }, checked);
         // A new message was never moved, so the operator-only "moved from" note doesn't come into it.
         const message = await getCommMessage(tx, id, { isOperator: false });
         if (!message) throw new UserFacingError("That didn't send. Please try again.");
@@ -133,19 +132,9 @@ export async function deleteCommMessageAction(messageId: string): Promise<DataRe
 export async function moveCommMessageAction(messageId: string, toTopicId: string): Promise<DataResult<null>> {
   return runDataAction(async () => (await asUser((tx) => moveCommMessage(tx, id(messageId, "that message"), id(toTopicId, "that topic"))), null));
 }
-export async function markCommReadAction(topicId: string): Promise<void> {
-  if (!uuid.safeParse(topicId).success) return;
-  await asUser((tx) => markCommRead(tx, topicId)).catch(() => undefined);
-}
-/** Every 30 s while the chat is open and visible: online dots and the topic being looked at. */
-export async function commHeartbeatAction(agencyId: string, topicId: string | null): Promise<void> {
-  if (!uuid.safeParse(agencyId).success) return;
-  await asUser((tx) => commHeartbeat(tx, agencyId, topicId && uuid.safeParse(topicId).success ? topicId : null)).catch(() => undefined);
-}
-/** The chat was hidden, closed or left (best effort; pushes don't depend on it). */
-export async function commPresenceLeaveAction(topicId: string): Promise<void> {
-  if (!uuid.safeParse(topicId).success) return;
-  await asUser((tx) => commPresenceLeave(tx, topicId)).catch(() => undefined);
+/** "Message info" on one of your own messages: who read it and when (the database checks it's yours). */
+export async function commMessageInfoAction(messageId: string): Promise<DataResult<CommMessageInfo>> {
+  return runDataAction(() => asUser((tx) => getCommMessageInfo(tx, id(messageId, "that message"))), "commMessageInfo");
 }
 export async function commTypingAction(topicId: string): Promise<void> {
   if (!uuid.safeParse(topicId).success) return;

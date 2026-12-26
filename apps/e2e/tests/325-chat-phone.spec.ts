@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { db, eventually, newWorkspace, unique } from "./helpers";
+import { db, eventually, longPress, newWorkspace, unique } from "./helpers";
 
 // Chats on a phone (docs/UI.md "Chat boxes", "Chat screens"): Enter is a new line, and the message box stays at the
 // bottom of the screen with nothing to scroll to below it, also at the height a keyboard leaves.
@@ -60,7 +60,8 @@ test("phone: Enter adds a line and the message box stays at the bottom, in Team 
 
   // The thread panel fills the phone's screen the same way.
   const list = phone.getByTestId("comm-messages");
-  await list.locator("article", { hasText: "client-hub newest" }).getByRole("button", { name: "Reply in thread" }).click();
+  await longPress(list.locator("article", { hasText: "client-hub newest" }).getByText("client-hub newest"));
+  await phone.getByRole("menuitem", { name: "Reply in thread" }).tap();
   const thread = phone.getByRole("complementary", { name: "Thread" });
   await expect(thread.getByRole("textbox", { name: "Reply…" })).toBeVisible();
   await sizes(thread.getByRole("button", { name: "Send", exact: true }), "thread");

@@ -98,6 +98,15 @@ Your own internal workspace is on the list too. Its chat has **My Team** at the 
 workspace, to message, call or start a group call or huddle with. Someone who works in every client account (you too)
 isn't on it until you invite their email on that workspace's own **Team** page.
 
+### Messages in a chat
+
+- Point at a message to **React**, **Reply** (quotes it in the chat) or **Reply in thread**; the three dots have the rest.
+  On a phone, press and hold the message, or swipe it right to reply. Tap a quote to go to the original.
+- Ticks on your own messages: one grey tick is sent, two grey ticks are delivered, two blue ticks are read (in a group, by
+  everyone). **Message info** in the message's menu shows who read it and when.
+- A one-to-one chat shows **Online** or **Last seen** under the person's name. Click the people icon at the top of a chat
+  to see it for everyone.
+
 ### Find clients by stage
 
 At the top of **Clients**:

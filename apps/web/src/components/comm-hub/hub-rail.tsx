@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/overlay";
 import { createCommGroupAction, openCommDmAction } from "./actions";
 import { timeOf } from "./message-parts";
 import { COMM_RAIL_READ, COMM_RAIL_REFRESH, type CommRailReadDetail } from "./rail-refresh";
+import { commDelivered, paneOpen } from "./browser-rpc";
 import { useCommChannel, usePoll } from "./use-comm-feed";
 
 const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
@@ -63,7 +64,12 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
       setRail((cur) => newerCommRail(cur, shown));
     }
   };
-  const connected = useCommChannel(`comm-rail-${agencyId}`, { onChange: () => void refresh() });
+  const mine = (id: string) => [rail.team, ...rail.groups, ...rail.teammates, ...rail.clients, ...(rail.client_dms ?? [])].some((r) => r?.conversation_id === id);
+  const connected = useCommChannel(`comm-rail-${agencyId}`, {
+    onChange: () => void refresh(),
+    // This list hears every chat of the agency: only the person's own ones reached them (the database checks it too).
+    onPing: (id) => mine(id) && !paneOpen(id) && commDelivered(rail.me, id),
+  });
   usePoll(() => void refresh(), connected);
   // A fresh read on every navigation (Back included), on coming back to the tab or the app (pageshow), and after your
   // own send, edit or delete; opening a chat clears its badge at once (markCommRailRead).

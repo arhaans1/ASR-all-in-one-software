@@ -133,6 +133,8 @@ export const commMessages = pgTable(
     parentId: uuid("parent_id").references((): AnyPgColumn => commMessages.id, { onDelete: "cascade" }),
     /** A thread reply also shown in the topic ("Also send to #Topic"). */
     alsoInTopic: boolean("also_in_topic").notNull().default(false),
+    /** The message this one quotes (an inline reply in the chat, not a thread; docs/COMM-HUB.md "Quoted replies"). */
+    replyToId: uuid("reply_to_id").references((): AnyPgColumn => commMessages.id, { onDelete: "set null" }),
     /** People @mentioned (always notified, even when they muted the conversation). */
     mentions: uuid("mentions").array().notNull().default(sql`'{}'::uuid[]`),
     systemEvent: jsonb("system_event"),
@@ -141,7 +143,7 @@ export const commMessages = pgTable(
     movedAt: timestamp("moved_at", { withTimezone: true }),
     editedAt: timestamp("edited_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
-    /** The last time a reaction was added or taken back (My team), so open chats pick it up. */
+    /** The last time a reaction was added or taken back, so open chats pick it up. */
     reactedAt: timestamp("reacted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -153,6 +155,8 @@ export const commMessages = pgTable(
     index("comm_messages_topic_idx").on(t.topicId, t.createdAt).where(sql`${t.parentId} is null`),
     index("comm_messages_parent_idx").on(t.parentId, t.createdAt),
     index("comm_messages_conversation_idx").on(t.conversationId, t.createdAt.desc()),
+    index("comm_messages_reply_to_idx").on(t.replyToId).where(sql`${t.replyToId} is not null`),
+    index("comm_messages_moved_idx").on(t.topicId, t.movedAt).where(sql`${t.movedAt} is not null`),
     index("comm_messages_search_idx").using("gin", sql`to_tsvector('simple', ${t.body})`),
   ],
 );
@@ -217,10 +221,37 @@ export const commReads = pgTable(
       .references(() => commConversations.id, { onDelete: "cascade" }),
     lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.topicId] }), index("comm_reads_conversation_idx").on(t.userId, t.conversationId)],
+  (t) => [primaryKey({ columns: [t.userId, t.topicId] }), index("comm_reads_conversation_idx").on(t.userId, t.conversationId), index("comm_reads_people_idx").on(t.conversationId, t.topicId)],
 );
 
-/** Who is online (a heartbeat every 30 s while the hub is open) and which topic they're looking at (no push for it). */
+/**
+ * When someone's read marker passed new messages (docs/COMM-HUB.md "Ticks and message info"): one row each time, not one
+ * per message. A message's read time is the person's first mark at or after it. Written by a trigger on comm_reads only.
+ */
+export const commReadMarks = pgTable(
+  "comm_read_marks",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    topicId: uuid("topic_id")
+      .notNull()
+      .references(() => commTopics.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => commConversations.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+    /** False for the markers copied when this table was added: read by then, the time itself isn't known. */
+    exact: boolean("exact").notNull().default(true),
+  },
+  (t) => [
+    primaryKey({ columns: [t.topicId, t.userId, t.readAt] }),
+    index("comm_read_marks_user_idx").on(t.userId),
+    index("comm_read_marks_conversation_idx").on(t.conversationId),
+  ],
+);
+
+/** Who is online (a heartbeat every 60 s while the chats are open and visible) and which topic they're looking at. */
 export const commPresence = pgTable("comm_presence", {
   userId: uuid("user_id")
     .primaryKey()
@@ -344,7 +375,7 @@ export const commMeetings = pgTable(
   ],
 );
 
-/** An emoji reaction on a My team message (one row per person and emoji). */
+/** An emoji reaction on a message (one row per person and emoji). */
 export const commReactions = pgTable(
   "comm_reactions",
   {
@@ -352,7 +383,8 @@ export const commReactions = pgTable(
     agencyId: uuid("agency_id")
       .notNull()
       .references(() => agencies.id, { onDelete: "cascade" }),
-    subAccountId: uuid("sub_account_id").notNull(),
+    /** Null in the agency's own chats (Internal Team, groups, teammates' DMs), like the message's. */
+    subAccountId: uuid("sub_account_id"),
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => commConversations.id, { onDelete: "cascade" }),

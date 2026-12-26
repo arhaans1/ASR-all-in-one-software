@@ -100,7 +100,7 @@ describe("conversations made on their own", () => {
 
 describe("who can read", () => {
   it("signed-out visitors get nothing from any table", async () => {
-    for (const table of ["comm_conversations", "comm_conversation_members", "comm_topics", "comm_messages", "comm_attachments", "comm_reads", "comm_presence", "comm_push_queue"]) {
+    for (const table of ["comm_conversations", "comm_conversation_members", "comm_topics", "comm_messages", "comm_attachments", "comm_reads", "comm_read_marks", "comm_presence", "comm_push_queue"]) {
       expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql.raw(`select * from public.${table}`))))).toBe("42501");
     }
   });

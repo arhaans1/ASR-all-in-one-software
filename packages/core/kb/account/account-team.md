@@ -89,6 +89,12 @@ Open **Team Chat** and click **My team**. It's private to the people on your acc
 - **Threads and reactions:** point at a message (or tap it on a phone) and click **Reply in thread** or **Add a reaction**.
 - **Huddles:** click **Huddle** in a channel to start a live call its members can join, up to 6 at a time.
 
+**In any chat**, on both tabs:
+
+- Point at a message to **React**, **Reply** (quotes it in the chat) or **Reply in thread**. On a phone, press and hold the message, or swipe it right to reply. Tap a quote to go to the original.
+- Ticks on your own messages: one grey tick is sent, two grey ticks are delivered, two blue ticks are read (in a group, by everyone). Open **Message info** from the message's menu to see who read it and when.
+- A private chat shows **Online** or **Last seen** under the person's name. Click the people icon at the top of a chat to see it for everyone.
+
 Calls and huddles in My team are never recorded. The **Agency** tab is your chat with the agency.
 
 If your account is self-managed, there's no **Agency** tab: Team Chat is only for your own team. When you need your agency, open a support ticket. See [Help and support](/help/help-and-support).

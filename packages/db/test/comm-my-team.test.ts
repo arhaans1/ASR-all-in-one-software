@@ -275,8 +275,11 @@ describe("My team belongs to the account's own people", () => {
     expect(await readable(U.owner, conv)).toBe(1);
     expect(await all(sql`select 1 from audit_log where entity_type = 'comm_messages' and agency_id = ${agency} and sub_account_id = ${subA}`)).toHaveLength(1);
     expect((await all<{ topic: string }>(sql`select distinct topic from realtime.messages`)).map((r) => r.topic).sort()).toEqual([`comm-${conv}`, `comm-rail-${agency}`].sort());
-    // Reactions are My team's only.
-    expect(await code(val(U.mia, sql`select app.comm_react(${m}::uuid, '👍', true) as v`))).toBe("42501");
+    // Emojis work here too (1526), read by both sides, and aren't an edit in the activity log.
+    await val(U.owner, sql`select app.comm_react(${m}::uuid, '👍', true) as v`);
+    expect(await as(U.mia, async (tx) => (await tx.execute(sql`select 1 from comm_reactions where message_id = ${m}`)).length)).toBe(1);
+    expect(await code(val(U.otherClient, sql`select app.comm_react(${m}::uuid, '👍', true) as v`))).toBe("42501");
+    expect(await all(sql`select 1 from audit_log where entity_type = 'comm_messages' and agency_id = ${agency} and sub_account_id = ${subA}`)).toHaveLength(1);
   });
 });
 

@@ -5461,6 +5461,13 @@
       "when": 1798272483083,
       "tag": "1525_self_managed_no_agency_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 782,
+      "version": "7",
+      "when": 1798287418118,
+      "tag": "1526_chat_receipts_replies",
+      "breakpoints": true
     }
   ]
 }
