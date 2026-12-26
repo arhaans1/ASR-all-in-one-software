@@ -111,7 +111,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_client_account",
     "Create a client account (sub-account) under an agency, like the app's \"New client account\" dialog, in one call. Needs 'Create client accounts' at the agency; plan limits apply. " +
-      "management: managed (default; managed by the agency: funnel type, onboarding, project and the agency's fixed Library folders) or self (self-managed by the client: none of those, just the Library with their own folders). " +
+      "management: managed (default; managed by the agency: funnel type, onboarding, project and the agency's fixed Library folders) or self (self-managed by the client: none of those, just the Library with their own folders, and no chat with the agency: they use support tickets). " +
       "kind: client (default, a client business) or internal (the agency's own workspace: no project). " +
       "funnel_type: one of the agency's types (list_agency_funnel_types; the old project_template values VSL, Webinar and CAM still work); a managed client account without one gets the agency's first type. " +
       "A managed client account gets its project launched from the funnel type straight away (\"<Type> Funnel\", in Onboarding, with its tasks, managed by you); " +
@@ -181,7 +181,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "update_client_account",
     "Rename a client account, change its time zone (IANA name, e.g. Asia/Kolkata), its kind (client = a client business, internal = the agency's own workspace) " +
-      "or who manages it (management: managed = by the agency, self = self-managed by the client). Needs 'Edit client accounts' at the agency (agency owners always have it); " +
+      "or who manages it (management: managed = by the agency, self = self-managed by the client, which also closes its chat with the agency until it's managed again). Needs 'Edit client accounts' at the agency (agency owners always have it); " +
       "the account's own people with settings permission there can change only its name and time zone. Switching to self turns the agency's fixed Library folders into ordinary folders " +
       "(nothing is deleted) and hides onboarding and the project tracker; switching back adds the fixed folders again. Fields you leave out stay as they are.",
     {

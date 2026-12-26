@@ -861,7 +861,7 @@ Deleting never removes data straight away. It archives the place, which can be r
 | `agency_superadmin_keys` | Super-admin-only keys the platform owner switched on per agency |
 | `platform_admins.role` | Platform owner / admin / support (existing table, new column; existing rows are owners) |
 | `sub_accounts.kind`, `sub_accounts.status` | client or internal; active or suspended |
-| `sub_accounts.management` | managed (by the agency, the default) or self (self-managed by the client) |
+| `sub_accounts.management` | managed (by the agency, the default) or self (self-managed by the client: no chat with the agency, docs/COMM-HUB.md "Self-managed accounts") |
 | `profiles.kind` | staff or customer |
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |

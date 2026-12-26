@@ -111,6 +111,11 @@ export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<Co
 export function ensureCommClientConversation(tx: UserTx, subAccountId: string): Promise<string> {
   return call<string>(tx, sql`select app.comm_ensure_client_conversation(${subAccountId}::uuid) as v`);
 }
+/**
+ * Whether this account has no chat with its agency (docs/COMM-HUB.md "Self-managed accounts"): a self-managed client
+ * account. The same rule as the database's app.comm_agency_chat_off, which every read and post goes through.
+ */
+export const agencyChatOff = (account: { kind: string; management: string }) => account.kind === "client" && account.management === "self";
 export function ensureCommInternalTeam(tx: UserTx, agencyId: string): Promise<string> {
   return call<string>(tx, sql`select app.comm_ensure_internal_team(${agencyId}::uuid) as v`);
 }
@@ -334,6 +339,10 @@ export function archiveCommTopic(tx: UserTx, topicId: string, archived = true): 
 /** The My team list, or null for anyone who isn't one of the account's own people, and for everyone on an internal workspace. */
 export function getMyTeam(tx: UserTx, subAccountId: string): Promise<CommMyTeam | null> {
   return call<CommMyTeam | null>(tx, sql`select app.comm_my_team(${subAccountId}::uuid) as v`);
+}
+/** Whether the person has My team here at all: one of the account's own people, signed in as themselves. */
+export function hasMyTeam(tx: UserTx, subAccountId: string): Promise<boolean> {
+  return call<boolean>(tx, sql`select app.comm_my_team_on(${subAccountId}::uuid) as v`);
 }
 /** Every channel of the account and who's in it, archived ones too (its owner and admins only). */
 export function listMyTeamChannels(tx: UserTx, subAccountId: string): Promise<CommGroup[]> {

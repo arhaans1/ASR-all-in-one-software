@@ -210,7 +210,7 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
   team's alert and email, which stay as they are. "Onboarding submitted and completed." when that submit completed
   onboarding; on a first submit with checklist steps still open, "Onboarding form submitted. A few onboarding steps are
   still to do." (a later submit that completes it then says "Onboarding submitted and completed." once); without the
-  lock's completion (a self-managed account), "Onboarding form submitted.". Edits, autosaves and later re-submits post
+  lock's completion, "Onboarding form submitted."; on a self-managed account nothing (it has no chat with the agency). Edits, autosaves and later re-submits post
   nothing; the agency's team submitting for the client posts nothing. Team Chat's normal delivery sends it (no push of
   its own beyond the tick's fallback), and a refused post never fails the submit.
 
@@ -526,6 +526,8 @@ agreed shape for the hand-off.
 - Self-managed: no Onboarding / Project overview tabs or menu items and no fixed structure: just the Library with their
   own folders and docs, and a Dashboard without those tabs. Switching to self-managed turns the fixed folders into
   ordinary folders (nothing is deleted); switching back re-adds the fixed structure (adopting same-named folders).
+  No Team Chat with the agency either (migration 1525; docs/COMM-HUB.md "Self-managed accounts"): they have My team for
+  themselves and support tickets for the agency.
 - MCP: `create_client_account` and `update_client_account` take `management`; `get_workspace` returns it.
 
 Built (PR 5, migrations 0504, 0505):

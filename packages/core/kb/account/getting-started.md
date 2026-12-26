@@ -31,7 +31,7 @@ This is where the work happens. It lists:
   - **Funnels**, **Websites** and **Forms** appear right after **All pages** (they use the same permission).
   - **Broadcasts** appears just before **Automations** (it uses the same permission as Conversations).
   - **Library** (your images, videos and files) appears after Project Studio. It opens with Onboarding, Project Studio, Pages, Conversations, Automations, Social planner or Meta Ads.
-  - **Team Chat** is there for everyone, with two tabs: **Agency** (your chat with the agency) and **My team** (your own team's private chat, which your agency can't see). On an agency's own workspace it's one chat, with **My Team** at the top right to message and call people.
+  - **Team Chat** is there for everyone, with two tabs: **Agency** (your chat with the agency) and **My team** (your own team's private chat, which your agency can't see). On a self-managed account it's your own team's chat only; ask your agency for help with a support ticket. On an agency's own workspace it's one chat, with **My Team** at the top right to message and call people.
 - **Onboarding** and **Project overview** are not sidebar items. They're tabs at the top of the Dashboard.
 
 While a page is loading, the item you clicked lights up and shows a small spinner.

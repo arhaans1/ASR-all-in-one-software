@@ -32,7 +32,7 @@ export type CommRail = {
   team: (CommSummary & { members: number }) | null;
   groups: (CommSummary & { name: string; members: number })[];
   teammates: (CommSummary & { user_id: string; name: string; online: boolean })[];
-  clients: (CommSummary & { sub_account_id: string; name: string; mine: boolean })[];
+  clients: (CommSummary & { sub_account_id: string; name: string; mine: boolean; /** Self-managed: no chat with the agency (docs/COMM-HUB.md "Self-managed accounts"); here for its projects, Library and tickets. */ self_managed?: boolean })[];
   /** The caller's direct messages with clients' people (only those that exist). */
   client_dms: (CommSummary & { sub_account_id: string; client_name: string; user_id: string; name: string; online: boolean })[];
   /** The agency's owner: archives projects and gets `archived_clients` (docs/COMM-HUB.md "Archived clients"). */

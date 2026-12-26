@@ -1,5 +1,7 @@
 import {
+  agencyChatOff,
   commClientUnread,
+  hasMyTeam,
   canManage,
   isPaused,
   listTeamNotifications,
@@ -99,11 +101,15 @@ export default async function SubAccountLayout({
     ).catch(() => []),
   );
   const ctx = await requireSubAccount(subAccountId);
-  // Team Chat's unread badge (docs/COMM-HUB.md): every user of the account has Team Chat, read through RLS.
+  // Team Chat's unread badge (docs/COMM-HUB.md), read through RLS.
   const teamChatUnread = startLoading(asUser((tx) => commClientUnread(tx, subAccountId)).then((n) => n.agency + n.team).catch(() => 0));
   // The Help chat: the agency's people (ASR's assistant), or the account's own people when their agency turned the
   // client chat on (the agency's assistant, on the agency's own AI key). Tickets are on the Help page either way.
   const supportLoad = startLoading(asUser((tx) => supportCanChat(tx, ctx.agency.id, subAccountId)).catch(() => false));
+  // A self-managed account has no chat with the agency (docs/COMM-HUB.md "Self-managed accounts"): Team Chat is there for
+  // whoever has My team, the account's own people.
+  const chatOff = agencyChatOff(ctx.subAccount);
+  const teamChat = !chatOff || (!ctx.agencyTeam && (await asUser((tx) => hasMyTeam(tx, subAccountId)).catch(() => false)));
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
   // The Library sits in Workspace, after Project Studio (NAV_GROUPS), for everyone who can use it.
@@ -189,9 +195,10 @@ export default async function SubAccountLayout({
         ]),
         ...(library ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
         // The agency's team assigned to this account works with it in the agency's Client Hub (docs/COMM-HUB.md "Who sees which clients").
-        ctx.agencyTeam && !ctx.agencyMember
-          ? { href: `/agency/${ctx.agency.id}/chat?c=${subAccountId}`, label: "Client Hub", icon: "team_chat" as NavIcon }
-          : { href: `${base}/team-chat`, label: "Team Chat", icon: "team_chat" as NavIcon, badge: await teamChatUnread() },
+        // On a self-managed one that's its projects, Library and tickets, not a chat (so not the phone's Chat tab either).
+        ...(ctx.agencyTeam && !ctx.agencyMember
+          ? [{ href: `/agency/${ctx.agency.id}/chat?c=${subAccountId}`, label: "Client Hub", icon: (chatOff ? "clients" : "team_chat") as NavIcon }]
+          : teamChat ? [{ href: `${base}/team-chat`, label: "Team Chat", icon: "team_chat" as NavIcon, badge: await teamChatUnread() }] : []),
   ];
   // Grouped like a modern CRM's sidebar; empty groups are dropped (someone with no modules yet sees no empty heading).
   const sections: NavSection[] = NAV_GROUPS.map((g) => ({
