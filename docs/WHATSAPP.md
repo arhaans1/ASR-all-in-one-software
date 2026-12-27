@@ -135,6 +135,8 @@ answers `/register` with `(#100) Invalid parameter`. Such a number (or any faile
 4. **Webhook** `/api/channels/whatsapp` (`handleWhatsAppAppWebhook`):
    - checks `X-Hub-Signature-256` with `META_APP_SECRET`;
    - splits the payload by change and routes each with `app.whatsapp_embedded_channels`: messages and receipts by `value.metadata.phone_number_id`, template reviews (`message_template_status_update`, no phone number) by the WABA id in `entry.id`;
+   - if none matches, tries the sign-in code channel (`OTP_WHATSAPP_CHANNEL_ID`), which is on ASR's app but connected by hand. Other manual channels are never matched here (clients can edit their settings);
+   - logs one `whatsapp message status` line per delivery status, matched or not: Meta's status, error codes and pricing category, with only the last 4 digits of the number;
    - then stores them exactly like the manual webhook (`applyWhatsAppEvents`).
    - The GET handshake compares `hub.verify_token` with `META_WEBHOOK_VERIFY_TOKEN`.
 5. **Disconnect**:
