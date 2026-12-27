@@ -11,6 +11,7 @@ import {
   issuePortalCode,
   portalLoginCode,
   portalLoginEmail,
+  portalLoginPhone,
   savePortalSettings,
   sendStudentCode,
   type MailMessage,
@@ -75,6 +76,34 @@ describe("portal sign-in codes", () => {
     expect(() => portalLoginEmail("priya")).toThrow("Enter a valid email address.");
     expect(portalLoginCode("048 213")).toBe("048213");
     expect(() => portalLoginCode("4821")).toThrow("Enter the 6-digit code.");
+  });
+});
+
+describe("portal sign-in codes on WhatsApp", () => {
+  const CHANNEL = "4a4f7a3e-0000-4000-8000-000000000001";
+  const on = { ...process.env, OTP_WHATSAPP_CHANNEL_ID: CHANNEL };
+
+  it("reads the number as /login does (India unless another country is picked), and only while WhatsApp sign-in is on", () => {
+    for (const v of ["98765 43210", "098765-43210", "+91 98765 43210", "919876543210"]) expect(portalLoginPhone(v, "IN", on)).toBe("+919876543210");
+    expect(portalLoginPhone("98765 43210", undefined, on)).toBe("+919876543210");
+    expect(portalLoginPhone("9123 4567", "SG", on)).toBe("+6591234567");
+    expect(portalLoginPhone("+6591234567", "IN", on)).toBe("+6591234567");
+    expect(() => portalLoginPhone("12345", "IN", on)).toThrow("10-digit");
+    expect(() => portalLoginPhone("", "IN", on)).toThrow("Enter your phone number.");
+    expect(() => portalLoginPhone("98765 43210", "IN", {})).toThrow("Signing in with WhatsApp isn't available.");
+  });
+
+  it("signs in the member with that number, and gives no code to send for anyone else", async () => {
+    await as((tx) => tx.execute(sql`update contacts set phone = '98765 43210' where id = ${priya}`));
+    const phone = "+919876543210";
+    const ask = (p: string) => server((tx) => issuePortalCode(tx, scope(), { phone: p, ip: "1.2.3.4" }, { generate: () => "048213" }));
+    expect(await ask(phone)).toEqual({ status: "sent", waitSeconds: 0, code: "048213" });
+    expect(await ask("+919876500000")).toEqual({ status: "sent", waitSeconds: 0, code: null });
+    expect(await ask(phone)).toMatchObject({ status: "cooldown", code: null });
+    const enter = (code: string) => server((tx) => checkPortalCode(tx, scope(), { phone, code }));
+    expect(await enter("000000")).toEqual({ status: "wrong", contactId: null, attemptsLeft: 4 });
+    expect(await enter("048213")).toEqual({ status: "ok", contactId: priya, attemptsLeft: 0 });
+    expect(await enter("048213")).toMatchObject({ status: "invalid" });
   });
 });
 

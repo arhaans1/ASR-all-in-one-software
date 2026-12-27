@@ -1,14 +1,16 @@
 /**
- * Signing in to the member portal with a 6-digit code by email (docs/COURSES.md "Signing in"). The codes and their
+ * Signing in to the member portal with a 6-digit code by email or WhatsApp (docs/COURSES.md "Signing in"). The codes and their
  * hashes are the app's own (login-otp.ts: a random salt per code and a server-side secret; only the HMAC is stored); the
- * limits, expiry, attempts and single use are in SQL (app.portal_login_otp_issue / _verify, migration 1503). Members
+ * limits, expiry, attempts and single use are in SQL (app.portal_login_otp_issue / _verify, migration 1503; for a phone
+ * number app.portal_login_phone_issue / _verify, migration 1528). Members
  * aren't app users: a right code gives the contact to open the usual student session for (signStudentToken), for the
  * one portal it was asked on. Everything here runs withService.
  */
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { UserFacingError } from "./errors";
-import { cleanOtpCode, generateOtp, hashIp, hashOtp, issueMessage, newOtpSalt, normalizeEmail, otpSecret, verifyMessage } from "./login-otp";
+import { cleanOtpCode, generateOtp, hashIp, hashOtp, issueMessage, newOtpSalt, normalizeEmail, otpSecret, verifyMessage, whatsAppSignInEnabled } from "./login-otp";
+import { DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { setPortalScope } from "./portal-address";
 
 type Env = Record<string, string | undefined>;
@@ -22,10 +24,26 @@ export function portalLoginEmail(raw: string | null | undefined): string {
   return email;
 }
 
+export const PORTAL_WHATSAPP_OFF = "Signing in with WhatsApp isn't available. Use your email instead.";
+
+/**
+ * The WhatsApp number typed on the portal's sign-in form, in E.164, read as on /login: India unless another country was
+ * picked. Refused while WhatsApp codes are off (OTP_WHATSAPP_CHANNEL_ID not set), so every WhatsApp step stops first.
+ */
+export function portalLoginPhone(raw: string | null | undefined, country?: string | null, env?: Env): string {
+  if (!whatsAppSignInEnabled(env)) throw new UserFacingError(PORTAL_WHATSAPP_OFF);
+  const r = normalizePhone(String(raw ?? ""), isCountryCode(country) ? (country.toUpperCase() as CountryCode) : DEFAULT_COUNTRY);
+  if (!r.ok) throw new UserFacingError(r.error);
+  return r.e164;
+}
+
+/** Who is signing in: an email (portalLoginEmail), or a WhatsApp number in E.164 (portalLoginPhone). */
+export type PortalLoginId = { email: string } | { phone: string };
+
 export type PortalIssueResult = {
   status: "sent" | "cooldown" | "rate_limited";
   waitSeconds: number;
-  /** The code to email, only when a member of this portal has that email. Never tell the visitor which it was. */
+  /** The code to send, only when a member of this portal has that email or number. Never tell the visitor which it was. */
   code: string | null;
 };
 
@@ -33,17 +51,18 @@ export type PortalIssueResult = {
 export async function issuePortalCode(
   tx: UserTx,
   scope: PortalLoginScope,
-  input: { email: string; ip?: string | null },
+  input: PortalLoginId & { ip?: string | null },
   deps: { env?: Env; generate?: () => string } = {},
 ): Promise<PortalIssueResult> {
   await setPortalScope(tx, scope.portalId);
   const secret = otpSecret(deps.env);
   const code = (deps.generate ?? generateOtp)();
   const salt = newOtpSalt();
+  const issue = "phone" in input ? sql`app.portal_login_phone_issue(${scope.subAccountId}::uuid, ${input.phone}` : sql`app.portal_login_otp_issue(${scope.subAccountId}::uuid, ${input.email}`;
   const [r] = await tx.execute<{ status: PortalIssueResult["status"]; is_member: boolean; wait_seconds: number }>(
-    sql`select * from app.portal_login_otp_issue(${scope.subAccountId}::uuid, ${input.email}, ${hashIp(input.ip, secret)}, ${hashOtp(code, salt, secret)}, ${salt})`,
+    sql`select * from ${issue}, ${hashIp(input.ip, secret)}, ${hashOtp(code, salt, secret)}, ${salt})`,
   );
-  if (!r) throw new Error("portal_login_otp_issue returned nothing");
+  if (!r) throw new Error("the portal code wasn't recorded");
   return { status: r.status, waitSeconds: Number(r.wait_seconds) || 0, code: r.status === "sent" && r.is_member ? code : null };
 }
 
@@ -53,16 +72,16 @@ export const portalIssueMessage = (r: Pick<PortalIssueResult, "status" | "waitSe
 export type PortalVerifyResult = { status: "ok" | "wrong" | "locked" | "expired" | "invalid"; contactId: string | null; attemptsLeft: number };
 
 /**
- * Checks a typed code against the newest one for that email on this portal. Returns the status instead of throwing, so
+ * Checks a typed code against the newest one for that email or number on this portal. Returns the status instead of throwing, so
  * the wrong try is committed with the transaction.
  */
-export async function checkPortalCode(tx: UserTx, scope: PortalLoginScope, input: { email: string; code: string }, deps: { env?: Env } = {}): Promise<PortalVerifyResult> {
+export async function checkPortalCode(tx: UserTx, scope: PortalLoginScope, input: PortalLoginId & { code: string }, deps: { env?: Env } = {}): Promise<PortalVerifyResult> {
   await setPortalScope(tx, scope.portalId);
   const invalid: PortalVerifyResult = { status: "invalid", contactId: null, attemptsLeft: 0 };
-  const [p] = await tx.execute<{ otp_id: string; salt: string }>(sql`select * from app.portal_login_otp_pending(${scope.subAccountId}::uuid, ${input.email})`);
+  const [p] = await tx.execute<{ otp_id: string; salt: string }>(sql`select * from app.portal_login_otp_pending(${scope.subAccountId}::uuid, ${"phone" in input ? input.phone : input.email})`);
   if (!p) return invalid;
   const [r] = await tx.execute<{ status: PortalVerifyResult["status"]; contact_id: string | null; attempts_left: number }>(
-    sql`select * from app.portal_login_otp_verify(${scope.subAccountId}::uuid, ${p.otp_id}::uuid, ${hashOtp(input.code, p.salt, otpSecret(deps.env))})`,
+    sql`select * from ${"phone" in input ? sql`app.portal_login_phone_verify` : sql`app.portal_login_otp_verify`}(${scope.subAccountId}::uuid, ${p.otp_id}::uuid, ${hashOtp(input.code, p.salt, otpSecret(deps.env))})`,
   );
   return r ? { status: r.status, contactId: r.contact_id, attemptsLeft: Number(r.attempts_left) || 0 } : invalid;
 }

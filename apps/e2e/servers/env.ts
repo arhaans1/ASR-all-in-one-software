@@ -13,6 +13,8 @@ export const APP_URL = `http://localhost:${APP_PORT}`;
 export const R2_APP_URL = `http://localhost:${R2_APP_PORT}`;
 export const R2_URL = `http://localhost:${R2_PORT}`;
 export const MOCK_URL = `http://localhost:${MOCK_PORT}`;
+/** The WhatsApp channel sign-in codes go out from (OTP_WHATSAPP_CHANNEL_ID), on the app with R2 only: the main app has WhatsApp sign-in off. */
+export const OTP_CHANNEL_ID = "5b0c1d2e-3f40-4a51-8b62-7c83d94ea5f6";
 export const AUTH_URL = `http://localhost:${AUTH_PORT}`;
 export const CRON_SECRET = "e2e-cron-secret";
 export const INBOUND_TOPIC = "arn:aws:sns:ap-south-1:123456789012:ses-inbound-e2e";

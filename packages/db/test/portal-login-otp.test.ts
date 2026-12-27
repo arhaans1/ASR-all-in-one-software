@@ -171,3 +171,194 @@ describe("portal sign-in codes", () => {
     expect(r!.n).toBe(0);
   });
 });
+
+/**
+ * The same on WhatsApp (1528, docs/COURSES.md "WhatsApp codes"): how stored numbers are matched, this account and this portal only,
+ * the shared limits, and numbers that signed-out visitors put on a member.
+ */
+describe("portal sign-in codes on WhatsApp", () => {
+  let agencyId: string;
+  let main: string;
+  const one = async <T>(q: ReturnType<typeof sql>) => (await t.admin.execute(q))[0] as T;
+  const contact = async (phone: string | null, opts: { email?: string; course?: string | null; sub?: string } = {}) => {
+    const sub = opts.sub ?? subId;
+    const { id } = await one<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, phone, email) values (${agencyId}, ${sub}, ${phone}, ${opts.email ?? null}) returning id`);
+    const course = opts.course === undefined ? main : opts.course;
+    if (course) await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${sub}, ${course}, ${id})`);
+    return id;
+  };
+  const ask = (phone: string, opts: { portal?: string; code?: string; ip?: string; sub?: string } = {}) =>
+    inPortal(opts.portal ?? subId, async (tx) => {
+      const s = hex(`salt-${++n}`).slice(0, 32);
+      return (await tx.execute<Issue>(sql`select * from app.portal_login_phone_issue(${opts.sub ?? subId}, ${phone}, ${opts.ip ?? hex(`ip-${n}`)}, ${hex(`${s}:${opts.code ?? "123456"}`)}, ${s})`))[0]!;
+    });
+  const checkPhone = (portal: string, otp: { otp_id: string; salt: string }, code: string) =>
+    inPortal(portal, async (tx) => (await tx.execute<Verify>(sql`select * from app.portal_login_phone_verify(${subId}, ${otp.otp_id}::uuid, ${hex(`${otp.salt}:${code}`)})`))[0]!);
+  const enter = async (phone: string, code: string, portal = subId): Promise<Verify> => {
+    const p = await pending(portal, phone);
+    return p ? checkPhone(portal, p, code) : { status: "none", contact_id: null, attempts_left: 0 };
+  };
+  /** Whom a code for this number would sign in (its rows removed again, so limits don't get in the way). */
+  const signsIn = async (phone: string, portal = subId, sub = subId) => {
+    await ask(phone, { portal, sub });
+    const { contact_id } = await one<{ contact_id: string | null }>(sql`select contact_id from portal_login_otps where email = ${phone} and portal_id = ${portal} and channel = 'whatsapp'`);
+    await t.admin.execute(sql`delete from portal_login_otps where email = ${phone}`);
+    return contact_id;
+  };
+
+  beforeAll(async () => {
+    ({ id: agencyId } = await one<{ id: string }>(sql`select agency_id as id from sub_accounts where id = ${subId}`));
+    ({ id: main } = await one<{ id: string }>(sql`select id from courses where portal_id = ${subId} limit 1`));
+  });
+
+  it("is server-only", async () => {
+    const row = await one(sql`
+      select (select relrowsecurity from pg_class where oid = 'public.portal_phone_holds'::regclass) as rls,
+        has_table_privilege('anon', 'public.portal_phone_holds', 'SELECT') or has_table_privilege('authenticated', 'public.portal_phone_holds', 'SELECT, INSERT, UPDATE, DELETE') as readable,
+        count(*) filter (where has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))::int as callable,
+        (array_agg(p.proname::text order by p.proname) filter (where has_function_privilege('app_service', p.oid, 'EXECUTE'))) as service
+      from pg_proc p where p.pronamespace = 'app'::regnamespace and p.proname in ('phone_digits', 'hold_portal_phone', 'portal_phone_members', 'portal_login_phone_issue', 'portal_login_phone_verify')`);
+    expect(row).toEqual({ rls: true, readable: false, callable: 0, service: ["portal_login_phone_issue", "portal_login_phone_verify"] });
+  });
+
+  it("reads stored numbers as one number with its country code, Indian when there is none", async () => {
+    const same = ["+919876543210", "+91 98765 43210", "+91-98765-43210", "(+91) 98765.43210", "919876543210", "91 98765 43210", "0091 9876543210", "+91 098765 43210", "9876543210", "98765 43210", "09876543210"];
+    for (const v of same) expect(await one(sql`select app.phone_digits(${v}) as d`), v).toEqual({ d: "919876543210" });
+    for (const [v, d] of [
+      ["+1 987 654 3210", "19876543210"],
+      // With a +, 98 is Iran's code, not the start of an Indian mobile.
+      ["+98 7654 3210", "9876543210"],
+      ["+65 9876 5432", "6598765432"],
+      // Ten digits without a country code are an Indian mobile, never Singapore's.
+      ["6598765432", "916598765432"],
+      ["4155551234", null],
+      ["12345", null],
+      ["", null],
+      [null, null],
+      ["98765 43210 / 98765 43211", null],
+    ] as const)
+      expect(await one(sql`select app.phone_digits(${v}) as d`), String(v)).toEqual({ d });
+  });
+
+  it("finds the member however their number was saved, and never on the last 10 digits alone", async () => {
+    let i = 0;
+    for (const format of ["+91 98200 0000#", "982010000#", "098202 0000#", "91-98203-0000#"]) {
+      const saved = format.replace("#", String(++i));
+      const digits = saved.replace(/\D/g, "").slice(-10);
+      const id = await contact(saved);
+      expect(await signsIn(`+91${digits}`), saved).toBe(id);
+      expect(await signsIn(`+1${digits}`), saved).toBeNull();
+    }
+    await contact("6598765432");
+    expect(await signsIn("+6598765432")).toBeNull();
+    const sg = await contact("+65 9123 4567");
+    expect(await signsIn("+6591234567")).toBe(sg);
+  });
+
+  it("opens only this account's and this portal's members", async () => {
+    const other = await one<{ id: string }>(sql`insert into courses (agency_id, sub_account_id, title, status) values (${agencyId}, ${otherSub}, 'Other', 'published') returning id`);
+    const phone = "+919830000001";
+    const there = await contact(phone, { sub: otherSub, course: other.id });
+    expect(await signsIn(phone)).toBeNull();
+    expect(await signsIn(phone, otherSub, otherSub)).toBe(there);
+    // In the account but without access; then with access to the VIP portal only.
+    const here = await contact(phone, { course: null });
+    expect(await signsIn(phone)).toBeNull();
+    const vipCourse = await one<{ id: string }>(sql`select id from courses where portal_id = ${vip} limit 1`);
+    await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${vipCourse.id}, ${here})`);
+    expect(await signsIn(phone)).toBeNull();
+    expect(await ask(phone, { portal: vip, code: "777777" })).toMatchObject({ status: "sent", is_member: true });
+    const code = (await pending(vip, phone))!;
+    expect(await checkPhone(subId, code, "777777")).toMatchObject({ status: "invalid", contact_id: null });
+    expect(await checkPhone(vip, code, "777777")).toMatchObject({ status: "ok", contact_id: here });
+    await fails(ask(phone, { sub: otherSub }), /no such portal/);
+    await fails(ask("9830000001"), /bad phone/);
+  });
+
+  it("the right code works once, a wrong one counts down and locks, and a stranger's number answers the same", async () => {
+    const phone = "+919840000001";
+    const id = await contact("98400 00001");
+    expect(await ask(phone, { code: "424242" })).toEqual({ status: "sent", is_member: true, wait_seconds: 0 });
+    expect(await enter(phone, "111111")).toEqual({ status: "wrong", contact_id: null, attempts_left: 4 });
+    expect(await enter(phone, "424242")).toEqual({ status: "ok", contact_id: id, attempts_left: 0 });
+    expect(await enter(phone, "424242")).toMatchObject({ status: "none" });
+
+    const stranger = "+919840000002";
+    expect(await ask(stranger, { code: "999999" })).toEqual({ status: "sent", is_member: false, wait_seconds: 0 });
+    expect((await ask(stranger)).status).toBe("cooldown");
+    for (const left of [4, 3, 2, 1]) expect(await enter(stranger, "999999")).toEqual({ status: "wrong", contact_id: null, attempts_left: left });
+    expect(await enter(stranger, "999999")).toMatchObject({ status: "locked" });
+  });
+
+  it("refuses an expired code, and one for a member who lost access or that number", async () => {
+    const phone = "+919850000001";
+    const id = await contact(phone);
+    await ask(phone);
+    await t.admin.execute(sql`update portal_login_otps set expires_at = now() - interval '1 second' where email = ${phone}`);
+    expect(await enter(phone, "123456")).toMatchObject({ status: "expired" });
+    await age(phone, "2 minutes");
+    await ask(phone);
+    await withUser(t.admin, { sub: owner }, (tx) => tx.execute(sql`update contacts set phone = '+919850000009' where id = ${id}`));
+    expect(await enter(phone, "123456")).toMatchObject({ status: "invalid", contact_id: null });
+    await ask("+919850000009");
+    await t.admin.execute(sql`update course_enrollments set status = 'revoked' where contact_id = ${id}`);
+    expect(await enter("+919850000009", "123456")).toMatchObject({ status: "invalid", contact_id: null });
+  });
+
+  it("waits a minute and allows 5 in 15 minutes per number, and counts one IP over email and WhatsApp together", async () => {
+    const phone = "+919860000001";
+    expect((await ask(phone)).status).toBe("sent");
+    expect(await ask(phone)).toMatchObject({ status: "cooldown", is_member: false });
+    for (let i = 2; i <= 5; i++) {
+      await age(phone, "61 seconds");
+      expect((await ask(phone)).status).toBe("sent");
+    }
+    await age(phone, "61 seconds");
+    expect((await ask(phone)).status).toBe("rate_limited");
+    await age(phone, "15 minutes");
+    expect((await ask(phone)).status).toBe("sent");
+
+    const ip = hex("8.8.4.4");
+    for (let i = 0; i < 10; i++) {
+      expect((await issue(subId, `both-${i}@example.com`, { ip })).status).toBe("sent");
+      expect((await ask(`+9198700000${String(i).padStart(2, "0")}`, { ip })).status).toBe("sent");
+    }
+    expect((await ask("+919870000099", { ip })).status).toBe("rate_limited");
+    expect((await issue(subId, "both-99@example.com", { ip })).status).toBe("rate_limited");
+  });
+
+  it("a number a signed-out visitor puts on a member can't sign in as them, until the team enters one", async () => {
+    const victim = await contact("+919880000001", { email: "victim@example.com" });
+    const form = (phone: string) => t.admin.execute(sql`select app.upsert_public_contact(${agencyId}, ${subId}, ${JSON.stringify({ email: "victim@example.com", phone })}::jsonb, '{}', 'Form', false)`);
+    // Their own number typed another way changes nothing.
+    await form("98800 00001");
+    expect(await signsIn("+919880000001")).toBe(victim);
+    await form("+91 98800 00666");
+    expect(await one(sql`select phone from contacts where id = ${victim}`)).toEqual({ phone: "+91 98800 00666" });
+    expect(await signsIn("+919880000666")).toBeNull();
+    await form("9880000666");
+    expect(await signsIn("+919880000666")).toBeNull();
+    const team = (phone: string) => withUser(t.admin, { sub: owner }, (tx) => tx.execute(sql`update contacts set phone = ${phone} where id = ${victim}`));
+    await team("+919880000002");
+    expect(await signsIn("+919880000002")).toBe(victim);
+    expect(await signsIn("+919880000666")).toBeNull();
+  });
+
+  it("a first phone on a member without one is held too, but not on a lead who joins afterwards", async () => {
+    const form = (email: string, phone: string) => t.admin.execute(sql`select app.upsert_public_contact(${agencyId}, ${subId}, ${JSON.stringify({ email, phone })}::jsonb, '{}', 'Form', false)`);
+    await contact(null, { email: "nophone@example.com" });
+    await form("nophone@example.com", "+919890000001");
+    expect(await signsIn("+919890000001")).toBeNull();
+    const lead = await contact(null, { email: "lead2@example.com", course: null });
+    await form("lead2@example.com", "+919890000002");
+    await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${main}, ${lead})`);
+    expect(await signsIn("+919890000002")).toBe(lead);
+  });
+
+  it("two members with one number: the older contact", async () => {
+    const older = await contact("+919810000001");
+    await t.admin.execute(sql`update contacts set created_at = now() - interval '1 day' where id = ${older}`);
+    await contact("9810000001");
+    expect(await signsIn("+919810000001")).toBe(older);
+  });
+});

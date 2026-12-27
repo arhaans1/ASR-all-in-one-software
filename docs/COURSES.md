@@ -39,7 +39,33 @@ Codes follow the security model of `/login`'s (docs/ARCHITECTURE.md "Sign-in cod
 - A right code opens the same 30-day session as a link (`openStudentSession` in `apps/web/src/lib/learn.ts`), starts the "Signed
   in to the student portal" automations, and lands on the share link they came with (`safePortalNext`) or the portal's home.
 - Code: `packages/core/src/portal-login.ts`, `sendStudentCode` in `courses.ts`, `sendPortalCodeAction` / `verifyPortalCodeAction` in
-  `apps/web/src/app/learn/[subAccountId]/actions.ts`, `_ui/email-sign-in.tsx`. e2e: `312-portal-sign-in-codes.spec.ts`.
+  `apps/web/src/app/learn/[subAccountId]/actions.ts`, `_ui/code-sign-in.tsx`. e2e: `312-portal-sign-in-codes.spec.ts`.
+
+### WhatsApp codes
+
+With `OTP_WHATSAPP_CHANNEL_ID` set (`whatsAppSignInEnabled()`, the same switch as `/login`), every portal of every account
+shows an **Email / WhatsApp** choice above the code form, on the sign-in page, the About page and portal domains. WhatsApp takes
+a phone number (India `+91` unless another country is picked) and has no sign-in link. While it's unset nothing shows and the
+server refuses both steps.
+
+- Codes go out from the platform's own number with its `asr_login_otp` template (`sendWhatsAppOtp`), for all accounts, so the
+  sender is ASR's number, not the business's. They're paid for on that WhatsApp account. Nothing is kept in Conversations.
+- Same codes, limits, wording and session as by email: rows in `portal_login_otps` with `channel` `whatsapp` and the E.164 number in
+  `email` (migration 1528), so the limit per IP counts both kinds together. `app.portal_login_phone_issue` / `_verify` are
+  `app_service` only. A number that isn't a member's gets the same answer and no message at all.
+- **Which member** (`app.portal_phone_members`): contacts of this account only, with access to this portal
+  (`app.student_has_access`), whose saved phone is the same number with its country code (`app.phone_digits`): spaces, dashes,
+  `+91`, `91`, `0091`, a leading 0 or just the 10 digits all match. A number saved without a country code is Indian, as
+  everywhere in the app; the last 10 digits alone never match, so `+1 98765 43210` isn't `+91 98765 43210`. When several
+  members share a number, it signs in the oldest contact. Checked again when the code is typed.
+- **Numbers from public forms are held.** Forms, bookings and checkouts find a contact by email and save the phone typed with
+  it, so anyone who knows a member's email could put their own number on them. When a phone changes on a contact who already
+  has portal access, a paid order or a document, and no signed-in team member changed it, the new number is kept in
+  `portal_phone_holds` (trigger `hold_portal_phone` on `contacts`) and can't sign in: that member uses their email or Google. The
+  contact shows the new number as before. The team allows a number by entering it: if the contact already shows it, clear the
+  phone, save, then enter it again. A lead's phone (nothing behind the sign-in yet) isn't held.
+- Code: `portalLoginPhone` in `portal-login.ts`, `sendPortalWhatsAppCodeAction` in the portal's `actions.ts`. e2e:
+  `342-portal-whatsapp-codes.spec.ts`.
 
 ## Inviting students
 

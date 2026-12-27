@@ -1,4 +1,4 @@
-import { communityFeedV2, feedFilters, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
+import { communityFeedV2, feedFilters, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext, whatsAppSignInEnabled } from "@asr/core";
 import type { Metadata } from "next";
 import { Suspense, type CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -17,7 +17,7 @@ import { WelcomeCard } from "./_ui/welcome";
 import { EngagementFeedWidgets } from "./_ui/engagement/feed-widgets";
 import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
-import { EmailSignIn } from "./_ui/email-sign-in";
+import { CodeSignIn } from "./_ui/code-sign-in";
 import { EmptyState, PortalCanvas, sectionTitle } from "./_ui/ui";
 import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
@@ -73,6 +73,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       console.error("about page failed", error);
       return null;
     });
+    // Codes on WhatsApp too, for every portal, once the platform's number is set (docs/COURSES.md "WhatsApp codes").
+    const whatsapp = whatsAppSignInEnabled();
     const logo = (
           <div className="flex flex-col items-center text-center">
             {brand.logoUrl ? (
@@ -84,7 +86,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             )}
             {about ? <h1 className="mt-5 text-2xl font-bold tracking-tight">{brand.businessName}</h1> : <h1 className="mt-5 text-xl font-bold tracking-tight">Sign in to {brand.businessName}</h1>}
             {brand.tagline ? <p className="mt-1 text-sm font-medium text-[var(--text-soft)]">{brand.tagline}</p> : null}
-            {about ? null : <p className="mt-1 text-sm text-[var(--muted)]">Use the Google account or email address you signed up with.</p>}
+            {about ? null : <p className="mt-1 text-sm text-[var(--muted)]">{whatsapp ? "Use the Google account, email address or WhatsApp number you signed up with." : "Use the Google account or email address you signed up with."}</p>}
           </div>
     );
     const signIn = (
@@ -109,7 +111,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             </svg>
             Continue with Google
           </a>
-          <EmailSignIn sub={subAccountId} next={next} />
+          <CodeSignIn sub={subAccountId} next={next} whatsapp={whatsapp} />
       </>
     );
     const background = brand.loginBackgroundUrl ? (

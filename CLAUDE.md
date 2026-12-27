@@ -59,7 +59,9 @@ designs where usage (AI, sending) is billed to the client.
   never make it an app host, and never give `allow-same-origin` to a `srcdoc` frame or a frame on the app's address.
 - The member portal's 6-digit sign-in codes (docs/COURSES.md "Signing in") are apart from `/login`'s: `portal_login_otps` has no rights for
   anon or authenticated, and only `app_service` records and checks them (`app.portal_login_otp_issue`, `app.portal_login_otp_pending`,
-  `app.portal_login_otp_verify`, with the portal named in the transaction). A right code opens the signed student session for that
+  `app.portal_login_otp_verify`, and for WhatsApp numbers `app.portal_login_phone_issue`, `app.portal_login_phone_verify`, with the portal
+  named in the transaction). Phones on contacts can come from signed-out visitors, so only `app.portal_phone_members` decides whom a number
+  signs in: it leaves out numbers held in `portal_phone_holds` (docs/COURSES.md "WhatsApp codes"). A right code opens the signed student session for that
   portal's contact, never a Supabase session.
 - Team Chat and the Client Hub call three functions on Supabase straight from the browser, with the person's own session: `public.comm_seen`, `public.comm_read` and `public.comm_delivered` (docs/COMM-HUB.md "Called straight from the browser"; `apps/web/src/components/comm-hub/browser-rpc.ts`). They write only the person's own last-seen time and read markers, are granted to `authenticated` alone, and start with `app.comm_direct_ok(p_me)` (the session is the person the page shows, not "Log in as", two-step sign-in done). Any other function in `public` for the browser needs the same check and grants.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted

@@ -197,7 +197,7 @@ They lose every course and every community and group in this account, however th
 
 ## The member portal (student portal)
 
-Your portal is at `/learn/<account>`; copy the link from the **Student portal** card. Students sign in with **Continue with Google**, or with their email: they enter it, click **Email me a code**, and type the 6-digit code they get from the account's email (it works once, for 10 minutes). Under it, **Send a sign-in link** emails a link instead (it works for a day). Either way they stay signed in for 30 days. Only people with access to a published course or group can sign in.
+Your portal is at `/learn/<account>`; copy the link from the **Student portal** card. Students sign in with **Continue with Google**, or with their email: they enter it, click **Email me a code**, and type the 6-digit code they get from the account's email (it works once, for 10 minutes). Under it, **Send a sign-in link** emails a link instead (it works for a day). Where **WhatsApp** is shown next to **Email**, they can enter their phone number instead and get the code on WhatsApp; it must be the number saved on their contact. Either way they stay signed in for 30 days. Only people with access to a published course or group can sign in.
 
 In the portal, students see:
 
@@ -357,7 +357,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - **"That address is taken. Try another one."** Another account already uses that portal address name. Pick a different one on the **Domain** tab.
 - **The portal domain stays on "Waiting for DNS"**: check the record's name and value, turn off Cloudflare's proxy (DNS only) and wait; DNS can take up to 24 hours.
 
-- **A student can't sign in**: they need access to a published course or group, and to use the same email you gave access to. A sign-in code works once, for 10 minutes, and only the newest one works; a sign-in link works for a day. They can ask for a new one after a minute, and should check spam.
+- **A student can't sign in**: they need access to a published course or group, and to use the same email you gave access to. A sign-in code works once, for 10 minutes, and only the newest one works; a sign-in link works for a day. They can ask for a new one after a minute, and should check spam. For a code on WhatsApp, the number must be the one on their contact. If the number came from a form, booking or checkout after they became a member, it can't be used to sign in until your team enters it: on the contact, clear the phone, save, then type it again. Until then they can sign in with their email or Google.
 - **Students can't see the course**: set **Visibility** to **Published**. Also check whether a module is still dripping ("Opens on ...") or **Lessons in order** is on.
 - **"Mark as complete" is missing**: the lesson has a required quiz or assignment, or **Watch to the end, then mark complete** is on.
 - **"That's a lot of tries for one day. Rewatch the lesson and try again tomorrow."** A student hit 20 quiz tries on a lesson today.

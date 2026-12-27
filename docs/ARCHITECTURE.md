@@ -246,6 +246,8 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   button. The code fills the body's `{{1}}` and the button (Meta's URL-type button at index 0). Set it only once the
   number is on a verified WABA with the template approved: until then WhatsApp sends fail (logged as "sign-in code not
   sent").
+- The same switch, number and template also send the member portal's WhatsApp codes, for every account
+  (docs/COURSES.md "WhatsApp codes"), kept apart from these in `portal_login_otps`.
 - A person's sign-in WhatsApp number comes from their invitation or signup (see "Phone numbers on invitations"), or
   they save it themselves: My profile → Sign-in & security → **Sign in with WhatsApp**
   sends a code to the number (`purpose` `verify_phone`), and the number is stored in `login_phones` (one person per
