@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 const MOCKUPS = "cam-digital-product-mockup-creator";
 const DESIGNER = "cam-image-ad-designer";
@@ -63,6 +63,7 @@ test("AI skills: the owner saves the agency's own version of a skill (its layout
   await page.getByRole("button", { name: "Invite" }).click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

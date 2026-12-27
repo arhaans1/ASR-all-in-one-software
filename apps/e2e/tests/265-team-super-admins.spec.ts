@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { AUTH_URL } from "../servers/env";
-import { db, eventually, newWorkspace, sentTo, signUp, unique } from "./helpers";
+import { db, eventually, newWorkspace, sentTo, signUp, unique, uniquePhone } from "./helpers";
 
 /** The copyable link an action shows after it runs. */
 async function linkIn(scope: Locator, pattern: RegExp) {
@@ -21,6 +21,7 @@ test("agency team: owners rename people, the only owner can't be demoted or remo
   await page.getByRole("button", { name: "Invite" }).click();
   let inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(mateEmail);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const mateLink = await linkIn(inv, /\/invite\/[\w-]{20,}/);
   await page.keyboard.press("Escape");
@@ -37,6 +38,7 @@ test("agency team: owners rename people, the only owner can't be demoted or remo
   await page.getByRole("button", { name: "Invite" }).click();
   inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(waitingEmail);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   await linkIn(inv, /\/invite\/[\w-]{20,}/);
   await page.keyboard.press("Escape");
@@ -120,6 +122,7 @@ test("super admins: list, add someone with an account, invite someone new who ac
   // Add with an account: straight in.
   const add = page.getByRole("main").locator("form").filter({ has: page.getByRole("button", { name: "Add", exact: true }) });
   await add.getByLabel("Email").fill(helperEmail);
+  await add.getByLabel("Phone number").fill(uniquePhone());
   await add.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByTestId("super-admin-row").filter({ hasText: helperEmail.toLowerCase() })).toBeVisible();
   await helper.goto("/admin/super-admins");
@@ -129,6 +132,7 @@ test("super admins: list, add someone with an account, invite someone new who ac
   const newEmail = `${unique("fresh")}@e2e.test`;
   const before = (await sentTo("resend")).length;
   await add.getByLabel("Email").fill(newEmail);
+  await add.getByLabel("Phone number").fill(uniquePhone());
   await add.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText(`the invitation was emailed to ${newEmail}`)).toBeVisible();
   const firstLink = await linkIn(page.getByRole("main"), /\/admin\/join\/[\w-]{20,}/);
@@ -164,6 +168,7 @@ test("super admins: list, add someone with an account, invite someone new who ac
   const nopeEmail = `${unique("nope")}@e2e.test`;
   await page.goto("/admin/super-admins");
   await add.getByLabel("Email").fill(nopeEmail);
+  await add.getByLabel("Phone number").fill(uniquePhone());
   await add.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText(`the invitation was emailed to ${nopeEmail}`)).toBeVisible();
   await page.reload();

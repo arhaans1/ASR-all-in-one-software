@@ -2,6 +2,7 @@ import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmai
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
+import { InvitePhoneField } from "@/components/invite-phone-field";
 import { FormDialog } from "@/components/form-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
@@ -81,6 +82,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               title="3–48 lowercase letters, numbers or dashes"
             />
             <Field label="Owner's email" name="ownerEmail" type="email" required />
+            <InvitePhoneField label="Owner's phone" name="ownerPhone" help="Once they join, they can sign in with a WhatsApp code sent to this number." />
           </FormDialog>
           </div>
         }

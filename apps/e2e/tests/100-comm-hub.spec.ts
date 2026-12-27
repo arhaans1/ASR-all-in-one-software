@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 // Communication Hub Phase A (docs/COMM-HUB.md): the agency's Client Hub and the client's Team Chat, at desktop (1440)
 // and phone (390) width. Screenshots go to test-results/comm-hub/.
@@ -25,6 +25,7 @@ test("Client Hub: topics, threads, moves the client never sees, chat files saved
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

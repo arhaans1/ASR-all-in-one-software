@@ -342,6 +342,7 @@ A client account's admins (`users.manage_users` there) keep their own role templ
 | `roles.data_scope` | The records setting the role fills in (null: set per person) |
 | `roles.pushed_from`, `roles.push_default` | A client account's copy of an agency client role; agency client roles copied into every client account |
 | `invitations.role_id`, `invitations.data_scope` | The role picked in an invite |
+| `invitations.phone` | The invited person's phone, their sign-in WhatsApp number once they accept (docs/ARCHITECTURE.md "Phone numbers on invitations") |
 
 | Function | What |
 |---|---|
@@ -431,7 +432,7 @@ Every path runs `app.onboard_client_internal`, which:
 
 | Path | How |
 |---|---|
-| Manual | Agency → Client accounts → **New client account**: name, client or own workspace, time zone, plan, template, owner's email and name (`app.onboard_client`; needs `sub_accounts.create`, checks the agency's account limit) |
+| Manual | Agency → Client accounts → **New client account**: name, client or own workspace, time zone, plan, template, owner's email, phone and name (email and phone together or neither; `app.onboard_client`; needs `sub_accounts.create`, checks the agency's account limit) |
 | From a template | The same form with a template picked |
 | After checkout | In the agency's own (**internal**) account, a product can **sell a client plan** (`products.saas_plan_id`; only people with `saas_plans.manage`, only in internal accounts). When its order becomes paid on a **live** payment account (`test_mode = 0`), the `onboard_on_order_paid` trigger creates the account. The webhook or return page then issues the owner's invitation once (`app.onboarding_issue_invite`, `app.subscription_onboarding_invite` for subscriptions) and emails it, linking to the agency's own app domain once it's live (otherwise `APP_URL`), like every other invite (1204). |
 

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { brandedEmail, PLATFORM_EMAIL_NAME as PLATFORM_NAME } from "./auth-emails";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
+import { invitePhone } from "./invite-phone";
 import type { PlatformEmail } from "./platform-email";
 
 /**
@@ -11,7 +12,7 @@ import type { PlatformEmail } from "./platform-email";
  * at least one (docs/HIERARCHY.md "Super admins").
  */
 export type SuperAdmin = { userId: string; name: string | null; email: string; addedAt: Date };
-export type SuperAdminInvite = { id: string; email: string; invitedBy: string | null; createdAt: Date; expiresAt: Date; expired: boolean };
+export type SuperAdminInvite = { id: string; email: string; phone: string | null; invitedBy: string | null; createdAt: Date; expiresAt: Date; expired: boolean };
 export type AddSuperAdminResult = { status: "added"; userId: string } | { status: "invited"; inviteId: string; email: string; token: string };
 
 const NOT_ALLOWED = "Only super admins can change the super admins.";
@@ -43,16 +44,21 @@ export async function listSuperAdmins(tx: UserTx): Promise<SuperAdmin[]> {
 
 export async function listSuperAdminInvites(tx: UserTx): Promise<SuperAdminInvite[]> {
   const rows = await call(() =>
-    tx.execute<{ id: string; email: string; invited_by: string | null; created_at: string | Date; expires_at: string | Date }>(sql`select * from app.platform_super_admin_invites()`),
+    tx.execute<{ id: string; email: string; phone: string | null; invited_by: string | null; created_at: string | Date; expires_at: string | Date }>(sql`select * from app.platform_super_admin_invites()`),
   );
   const now = Date.now();
-  return rows.map((r) => ({ id: r.id, email: r.email, invitedBy: r.invited_by, createdAt: new Date(r.created_at), expiresAt: new Date(r.expires_at), expired: new Date(r.expires_at).getTime() < now }));
+  return rows.map((r) => ({ id: r.id, email: r.email, phone: r.phone, invitedBy: r.invited_by, createdAt: new Date(r.created_at), expiresAt: new Date(r.expires_at), expired: new Date(r.expires_at).getTime() < now }));
 }
 
-/** Someone with a team account becomes a super admin now; anyone else gets an invitation (the token is for the link). */
-export async function addSuperAdmin(tx: UserTx, email: string): Promise<AddSuperAdminResult> {
+/**
+ * Someone with a team account becomes a super admin now; anyone else gets an invitation (the token is for the link). The
+ * phone is required: an invited person signs in with it on WhatsApp once they accept; for someone with an account it's
+ * their profile's phone if that's empty (it only signs them in after they confirm it themselves).
+ */
+export async function addSuperAdmin(tx: UserTx, email: string, rawPhone: string): Promise<AddSuperAdminResult> {
+  const phone = invitePhone().parse(rawPhone);
   const token = newToken();
-  const rows = await call(() => tx.execute<{ r: { status: string; user_id?: string; invite_id?: string; email?: string } }>(sql`select app.platform_add_super_admin(${email}, ${token}) as r`));
+  const rows = await call(() => tx.execute<{ r: { status: string; user_id?: string; invite_id?: string; email?: string } }>(sql`select app.platform_add_super_admin(${email}, ${token}, ${phone}) as r`));
   const r = rows[0]!.r;
   return r.status === "added" ? { status: "added", userId: r.user_id! } : { status: "invited", inviteId: r.invite_id!, email: r.email!, token };
 }

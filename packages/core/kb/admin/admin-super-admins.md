@@ -15,11 +15,13 @@ and everyone else get a "page not found".
 
 ## Add a super admin
 
-1. On **Super admins**, type their **Email** under **Add a super admin** and click **Add**.
+1. On **Super admins**, type their **Email** and **Phone number** under **Add a super admin** and click **Add**.
+   Both are needed.
 2. If they already have a team account with that email, they're a super admin straight away ("Added. They're a super
    admin now.").
 3. If they don't, they're emailed an invitation, and the link is shown so you can send it yourself too. They create an
    account (or sign in) with that exact email, open the link and click **Accept invitation**. The link works for 7 days.
+   The phone number then becomes their WhatsApp sign-in number, unless they already have one.
 
 Add only people you trust completely: a super admin can change everything on the platform, including the super admins.
 
@@ -40,7 +42,7 @@ another super admin.
 ## Use it from AI apps (MCP)
 
 - `list_super_admins`: the super admins and open invitations.
-- `add_super_admin`: add someone by email (an invitation for people without an account).
+- `add_super_admin`: add someone by email and phone number (an invitation for people without an account).
 - `resend_super_admin_invite`, `cancel_super_admin_invite`: manage open invitations.
 - `remove_super_admin`: remove someone (the last one stays).
 
@@ -50,6 +52,8 @@ All are for super admins only. Ask before adding or removing anyone.
 
 - **"Only super admins can change the super admins."** You're platform staff but not a super admin.
 - **"They're already a super admin."** Nothing to do.
+- **"This phone number is already used for sign-in by another account."** (or it's on another pending invitation) Each
+  person needs their own number.
 - **"The platform must keep at least one super admin."** Add another super admin before removing this one.
 - **"This invitation is for …, but you're signed in as …"** Sign out and sign in (or create an account) with the invited
   email.

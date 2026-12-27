@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { db, longPress, newWorkspace, signUp, unique } from "./helpers";
+import { db, longPress, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 // Communication Hub Phase B (docs/COMM-HUB.md "Tickets" and "Meetings"): turning a client's message into a ticket the
 // client can follow, the Projects & Tasks list with its link back to the message, scheduling a meeting without a
@@ -27,6 +27,7 @@ test("Client Hub: Turn into Ticket, the client follows it, the Tickets tab links
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

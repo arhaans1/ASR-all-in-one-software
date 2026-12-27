@@ -66,7 +66,8 @@ name. You see "<n> of <total>", or "No agencies match "<words>"." Click **Clear*
 3. Optionally fill in **URL name**: 3 to 48 lowercase letters, numbers or dashes, starting and ending with a letter or
    number. Leave it empty and one is made from the agency name. If that's taken, a number is added (for example
    `sunrise-agency-2`).
-4. Fill in **Owner's email**.
+4. Fill in **Owner's email** and **Owner's phone** (both needed). The owner can sign in with a WhatsApp code sent to
+   that phone once they accept.
 5. Click **Create agency**.
 
 The agency is created without you joining it, and an owner invitation is made for that email. The dialog stays open and
@@ -195,7 +196,7 @@ sees each as **On** or **Off**. See [Agency team and roles](/help/agency-team-an
   whether it's deleted.
 - `get_platform_agency`: one agency with its plan and limits, branding, emails this month and (for the owner) its client
   accounts.
-- `create_agency`: create an agency and email its owner the invite link.
+- `create_agency`: create an agency (with its owner's email and phone) and email its owner the invite link.
 - `set_agency_plan`, `admin_update_agency`: change its plan, or its name, logo and brand colour.
 - `delete_agency`, `restore_agency`: delete (type its exact name) and bring back within 7 days.
 - `list_owner_visits`, `open_agency_as_owner`, `close_owner_visit`: the owner's 4-hour visits.

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 test("Client Hub team side: an Internal Team message with an unread count; team notes keep what was typed when you switch away; delete asks first", async ({ page, browser }) => {
   test.setTimeout(180_000);
@@ -9,6 +9,7 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

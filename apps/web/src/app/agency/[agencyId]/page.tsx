@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowUpRight, Building2, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { AccountMenu, OnboardingLockField } from "@/components/account-menu";
+import { OwnerContactFields } from "@/components/invite-phone-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { LiveSearch } from "@/components/live-search";
@@ -113,11 +114,8 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
           ))}
         </SelectField>
       ) : null}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Owner's email" name="ownerEmail" type="email" hint="optional" placeholder="owner@clinic.com" />
-        <Field label="Owner's name" name="ownerName" hint="optional" />
-      </div>
-      <p className="text-xs text-muted">A managed client account gets its project straight away: named after the funnel type, in Onboarding, with its tasks, managed by you (it shows in Projects). The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
+      <OwnerContactFields />
+      <p className="text-xs text-muted">A managed client account gets its project straight away: named after the funnel type, in Onboarding, with its tasks, managed by you (it shows in Projects). The owner gets an invitation email and signs in with Google, a password, a magic link or a WhatsApp code as Account owner.</p>
     </FormDialog>
   ) : null;
 

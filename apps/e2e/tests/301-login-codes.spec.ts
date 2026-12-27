@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { db, newWorkspace, sentTo, unique } from "./helpers";
+import { db, newWorkspace, sentTo, unique, uniquePhone } from "./helpers";
 
 // Passwordless sign-in with a 6-digit code (docs/ARCHITECTURE.md "Sign-in codes"): by email (sent as a sign-in email
 // through Resend here), checked on the server, then a normal Supabase session (admin generate_link + verifyOtp against
@@ -102,4 +102,36 @@ test("WhatsApp codes stay hidden while OTP_WHATSAPP_CHANNEL_ID isn't set", async
     await expect(visitor.getByLabel("WhatsApp number")).toHaveCount(0);
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+});
+
+test("Open signup needs a phone number: it becomes the sign-in WhatsApp number, and another account can't take it", async ({ browser }) => {
+  const phone = uniquePhone();
+  const signup = async (email: string, typed: string) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    await page.goto("/login?mode=signup");
+    await page.getByLabel("Your name").fill("Phone Person");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill("e2e-password-1");
+    if (typed) await page.getByLabel("Phone number").fill(typed);
+    await page.getByRole("button", { name: "Create account" }).click();
+    return page;
+  };
+  const phones = async (email: string) => (await db`select lp.phone, u.prefs ->> 'phone' as profile from login_phones lp join profiles p on p.id = lp.user_id left join user_preferences u on u.user_id = p.id where lower(p.email) = ${email}`).map((r) => ({ ...r }));
+  const first = `${unique("phone-first")}@e2e.test`;
+
+  // Without one the browser stops the form; the country starts as India, and the page fits a phone.
+  const page = await signup(first, "");
+  expect(await page.getByLabel("Phone number").evaluate((el) => (el as HTMLInputElement).validity.valueMissing)).toBe(true);
+  await expect(page.getByLabel("Country")).toHaveValue("IN");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Typed the Indian way, without the country code.
+  await page.getByLabel("Phone number").fill(`0${phone.slice(3)}`);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+  expect(await phones(first)).toEqual([{ phone, profile: phone }]);
+
+  const second = `${unique("phone-second")}@e2e.test`;
+  const other = await signup(second, phone);
+  await expect(other.getByText("This phone number is already used for sign-in by another account.")).toBeVisible();
+  expect(await db`select 1 from auth.users where lower(email) = ${second}`).toHaveLength(0);
 });

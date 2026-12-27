@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createClientAccount, db, newWorkspace, signUp, unique } from "./helpers";
+import { createClientAccount, db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 // docs/COMM-HUB.md "Projects in the Client Hub": projects moved into the Client Hub. The old Projects page redirects;
 // Clients has the stage chips (each a filter) and warning counts, each client row its project's status, and the
@@ -101,6 +101,7 @@ test("an agency teammate assigned to one client sees just that client in the Cli
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

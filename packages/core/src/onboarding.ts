@@ -4,6 +4,7 @@ import { z } from "zod";
 import { agencyAppOrigin } from "./agency-domain";
 import { UserFacingError } from "./errors";
 import { guarded } from "./permissions";
+import { invitePhone } from "./invite-phone";
 
 /** "Snapshots" are called Templates in the app; the database's messages still say snapshot. */
 async function templateGuarded<T>(run: () => Promise<T>): Promise<T> {
@@ -158,6 +159,7 @@ export const setPlanSnapshot = (tx: UserTx, planId: string, snapshotId: string |
 
 // ── Onboarding ──────────────────────────────────────────────────────────────────────────
 const optionalId = z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable().default(null));
+const OWNER_PHONE_REQUIRED = "Enter the owner's phone number too. They can sign in with a WhatsApp code sent to it.";
 export const onboardInput = z.object({
   name: z.string().trim().min(2, "Name is too short").max(100),
   kind: z.enum(["client", "internal"]).default("client"),
@@ -165,11 +167,16 @@ export const onboardInput = z.object({
   planId: optionalId,
   snapshotId: optionalId,
   ownerEmail: z.preprocess((v) => (v === "" ? null : v), z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")).nullable().default(null)),
+  /** Goes with ownerEmail: an owner is invited with both or not at all (docs/ARCHITECTURE.md "Phone numbers on invitations"). */
+  ownerPhone: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), invitePhone(OWNER_PHONE_REQUIRED).nullable().default(null)),
   ownerName: z.string().trim().max(100).optional(),
   /** Managed by the agency (default) or self-managed by the client (docs/ONBOARDING-REVAMP.md §6). */
   management: z.enum(["managed", "self"]).default("managed"),
   /** Keep the client on the Onboarding tab until onboarding is complete (managed client accounts; docs/ONBOARDING-REVAMP.md "Onboarding lock"). */
   onboardingLock: z.enum(["open", "locked"]).default("open"),
+}).superRefine((d, c) => {
+  if (d.ownerEmail && !d.ownerPhone) c.addIssue({ code: "custom", path: ["ownerPhone"], message: OWNER_PHONE_REQUIRED });
+  if (d.ownerPhone && !d.ownerEmail) c.addIssue({ code: "custom", path: ["ownerEmail"], message: "Enter the owner's email too: their invitation is sent there." });
 });
 
 export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAccountId: string | null; invitationId: string | null; token: string | null };
@@ -184,7 +191,7 @@ export async function onboardClient(tx: UserTx, agencyId: string, input: z.input
   const r = await templateGuarded(async () =>
     (await tx.execute<{ r: { status: OnboardResult["status"]; sub_account_id?: string; invitation_id?: string } }>(sql`
       select app.onboard_client(${agencyId}::uuid, ${d.name}, ${d.timezone}, ${d.kind}, ${d.planId}::uuid, ${d.snapshotId}::uuid,
-        ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}) as r`))[0]!.r,
+        ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}, ${d.ownerPhone}) as r`))[0]!.r,
   );
   await tx.execute(sql`select set_config('app.new_account_management', '', true)`);
   if (r.status === "created" && r.sub_account_id && d.onboardingLock === "locked" && d.management === "managed" && d.kind === "client") {

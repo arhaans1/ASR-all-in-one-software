@@ -90,13 +90,14 @@ export function platformAdminTools(tool: ToolFn, ctx: McpCtx) {
       name: z.string().trim().min(2).max(100),
       slug: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(60).optional().describe("Its URL name (made from the name when left out)"),
       owner_email: z.email().describe("The new agency owner's email"),
+      owner_phone: z.string().max(40).describe("The owner's WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept"),
     },
-    async ({ name, slug, owner_email }) => {
+    async ({ name, slug, owner_email, owner_phone }) => {
       await admin();
       const email = owner_email.trim().toLowerCase();
       const { agencyId, token } = await ctx.as(async (tx) => {
         const agencyId = await adminCreateAgency(tx, { name, slug });
-        const invite = await inviteToAgency(tx, { agencyId, userId: ctx.userId }, { email, role: "owner" });
+        const invite = await inviteToAgency(tx, { agencyId, userId: ctx.userId }, { email, phone: owner_phone, role: "owner" });
         return { agencyId, token: invite.token };
       });
       const link = `${ctx.origin}/invite/${token}`;

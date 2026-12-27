@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createAgency, db, signUp, unique } from "./helpers";
+import { createAgency, db, signUp, unique, uniquePhone } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md "Onboarding lock": a managed client account locked until onboarding is complete keeps the
 // client's own logins on the Onboarding tab, Team Chat and the Library (every other page sends them back with a note; the menu shows the rest
@@ -39,6 +39,7 @@ test("onboarding lock: the client only reaches Onboarding, Team Chat and the Lib
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
   await inv.getByRole("checkbox", { name: "Project Studio", exact: true }).check();

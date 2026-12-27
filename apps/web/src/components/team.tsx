@@ -1,4 +1,4 @@
-import { MODULES } from "@asr/core";
+import { formatPhone, MODULES } from "@asr/core";
 import { Clock } from "lucide-react";
 import { renewInvitationAction, resendInvitationAction, revokeInvitationAction } from "@/app/team-actions";
 import { ActionForm, SubmitButton } from "./action-form";
@@ -8,6 +8,7 @@ import { Badge, Checkbox, formatDate } from "./ui";
 type PendingInvite = {
   id: string;
   email: string;
+  phone: string | null;
   agencyRole: string | null;
   subAccountRole: string | null;
   /** The role picked in the invite, by name (custom roles included); null for a plain Owner / Admin invite. */
@@ -47,6 +48,7 @@ export function PendingInvites({ invites, path, canManage }: { invites: PendingI
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-ink">{i.email}</p>
+                {i.phone ? <p className="truncate text-xs text-muted">{formatPhone(i.phone)}</p> : null}
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   {i.roleName && i.agencyRole !== "owner" ? <Badge tone="neutral">{i.roleName}</Badge> : <RoleBadge role={i.agencyRole ?? i.subAccountRole ?? ""} />}
                   {i.subAccountRole === "user" && i.modules.length > 0 ? <span>{moduleLabels(i.modules).join(", ")}</span> : null}

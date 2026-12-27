@@ -1,8 +1,9 @@
-import { isPlatformOwner, listSuperAdminInvites, listSuperAdmins } from "@asr/core";
+import { formatPhone, isPlatformOwner, listSuperAdminInvites, listSuperAdmins } from "@asr/core";
 import { notFound } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { InvitePhoneField } from "@/components/invite-phone-field";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge, Card, Field, formatDate, PageHeader, table } from "@/components/ui";
 import { asSuperAdmin } from "@/lib/session";
@@ -79,6 +80,7 @@ export default async function SuperAdminsPage() {
               <li key={i.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3" data-testid="super-admin-invite">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-ink">{i.email}</p>
+                  {i.phone ? <p className="truncate text-xs text-muted">{formatPhone(i.phone)}</p> : null}
                   <p className="mt-1 text-xs text-muted">
                     {i.invitedBy ? `Invited by ${i.invitedBy} · ` : ""}
                     {i.expired ? <Badge tone="danger">Link expired</Badge> : `expires ${formatDate(i.expiresAt)}`}
@@ -111,8 +113,9 @@ export default async function SuperAdminsPage() {
           If they already have a team account they&apos;re added straight away. If not, they get an email invitation to create one with this
           address; it works for 7 days.
         </p>
-        <ActionForm action={addSuperAdminAction} resetOnSuccess className="flex flex-wrap items-end gap-3">
-          <Field label="Email" name="email" type="email" required className="min-w-64" />
+        <ActionForm action={addSuperAdminAction} resetOnSuccess className="space-y-4">
+          <Field label="Email" name="email" type="email" required />
+          <InvitePhoneField help="Once they accept, they can sign in with a WhatsApp code sent to this number. If they already have an account, it's added to their profile and they confirm it themselves before it signs them in." />
           <SubmitButton>Add</SubmitButton>
         </ActionForm>
       </Card>

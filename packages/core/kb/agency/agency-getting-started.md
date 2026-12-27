@@ -90,13 +90,14 @@ Work through these once, in roughly this order:
 1. **Brand your agency.** In **Settings**, set your agency name, colour and logo. They show to your team and on every
    client account's screens. Optionally connect a custom app domain so people sign in on your own address. See
    [Agency settings and white-label](/help/agency-settings-and-white-label).
-2. **Invite your team.** In **Team**, click **Invite**, choose **Owner** or **Admin**, and send the link. Then use
+2. **Invite your team.** In **Team**, click **Invite**, enter their email and phone number, choose **Owner** or
+   **Admin**, and send the link. Then use
    **Client accounts** on each person's row if they should work only in some clients.
 3. **Create your own workspace.** On **Client accounts**, click **New client account** and set **Kind** to **Our own
    workspace**. This is where your agency's own marketing lives, and where you sell client accounts if you use
    SaaS mode.
 4. **Add your first client.** Click **New client account** again, keep **Kind** as **Client business**, and add the
-   owner's email if you want to invite them now. See [Client accounts](/help/client-accounts).
+   owner's email and phone if you want to invite them now. See [Client accounts](/help/client-accounts).
 5. **Decide what clients get.** In **Plans & features**, create client plans (for example "Starter" and "Growth") and
    choose which features each includes. Assign a plan to each account.
 6. **Set up delivery.** In **Client delivery**, copy the starter or start blank to define the Library folders new

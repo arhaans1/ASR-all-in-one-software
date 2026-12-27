@@ -58,7 +58,7 @@ The Team page's **Owner** matches the Agency owner role, and **Admin** matches A
 ## Invite someone to the agency
 
 1. Go to **Team** and click **Invite**.
-2. Enter their **Email**.
+2. Enter their **Email** and **Phone number** (both needed). They can sign in with a WhatsApp code sent to it, so make sure it's their own.
 3. Pick a **Role**:
    - **Owner**: also manages the agency and team.
    - **Admin: every agency section**: works in every client account and sees every agency section except the owners'
@@ -68,7 +68,8 @@ The Team page's **Owner** matches the Agency owner role, and **Admin** matches A
 4. Click **Create invite link**.
 
 The invitation is emailed to them, and the link is shown so you can also send it yourself (handy if the email lands in
-spam). They must sign in with the same email address to join. The link works for 7 days.
+spam). They must sign in with the same email address to join. The link works for 7 days. The phone
+number becomes their WhatsApp sign-in number when they accept, unless they already have one.
 
 Pending invitations are listed under **Pending invitations** with their expiry date. For each one you can:
 
@@ -286,7 +287,7 @@ staff are listed as well. See [Account team](/help/account-team).
 - `rename_agency_member`, `set_agency_member_role`, `remove_agency_member`: rename someone, make them an owner or
   admin (or give them another agency role with `role_id`), or remove them. Agency owners only; the agency always keeps
   an owner.
-- `invite_agency_member` takes `role_id` (from `list_agency_roles`) to invite staff with an agency role other than
+- `invite_agency_member` needs their email and phone number, and takes `role_id` (from `list_agency_roles`) to invite staff with an agency role other than
   Agency admin. `create_agency_role` and `update_agency_role` switch the `agency_sections.*` permissions on or off.
 - Agency tools check the same sections as the menu: a tool for a section the person's role doesn't include refuses
   with "You don't have access to this part of the agency."
@@ -302,6 +303,8 @@ staff are listed as well. See [Account team](/help/account-team).
   address, or ask support.
 - **"Your … plan allows … team members (including pending invitations). Ask your platform admin to upgrade."** Cancel
   invitations you don't need or remove people, or ask for a bigger plan.
+- **"This phone number is already used for sign-in by another account."** or **"This phone number is already on another
+  pending invitation."** Each person needs their own number. Check it, or cancel the other invitation first.
 - **"This invitation was sent to a different email address."** The person signed in with another email. They need to
   sign in with the invited address, or you invite the address they use.
 - **"This invitation link is no longer valid. Ask for a new one."** Use **Copy new link** or **Resend**.

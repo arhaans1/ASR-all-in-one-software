@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 test("roles: a client account's own role that sees only assigned records; an invite with it; deleting it moves its people", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Roles");
@@ -33,6 +33,7 @@ test("roles: a client account's own role that sees only assigned records; an inv
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByLabel("Role").selectOption({ label: "Front desk" });
   await expect(inv.getByLabel("Records they see")).toHaveValue("assigned");
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();

@@ -6,7 +6,7 @@
  * magic-link token for that account and verifies it in the person's browser session, so everything after sign-in
  * (two-step sign-in, session refresh, sign-out) is Supabase's own.
  */
-import { createHmac, randomBytes, randomInt } from "node:crypto";
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { loginPhones, type UserTx } from "@asr/db";
 import { decryptSecret } from "./ai";
@@ -353,6 +353,56 @@ export async function ensureInvitedAccount(email: string, env: Env = process.env
   if (res.status === 422 && /email_exists|already (been )?registered/i.test(text)) return;
   console.warn("login code: invited account not made", res.status, text.trim().slice(0, 200));
   throw new UserFacingError("Couldn't sign you in just now. Try again, or sign in with Google.");
+}
+
+// ── Phone numbers from invitations and signups ───────────────────────────────────────
+// docs/ARCHITECTURE.md "Phone numbers on invitations". All app_service: the person isn't signed in yet.
+
+/** After ensureInvitedAccount: the invitation's phone signs its new account in from now on (nothing if it has none). */
+export async function saveInvitedLoginPhone(tx: UserTx, invite: LoginInviteRef): Promise<void> {
+  await tx.execute(sql`select app.save_invited_login_phone(${invite.kind}, ${invite.token})`);
+}
+
+export const PHONE_TAKEN = "This phone number is already used for sign-in by another account.";
+
+/** Whether another account (not `email`'s own) signs in with this number. */
+export async function loginPhoneTaken(tx: UserTx, phone: string, email: string): Promise<boolean> {
+  const [r] = await tx.execute<{ v: boolean }>(sql`select app.login_phone_taken(${phone}, ${email}) as v`);
+  return !!r?.v;
+}
+
+/** Saves the number someone signed up with, unless they have one already or someone else took it meanwhile. */
+export async function saveSignupLoginPhone(tx: UserTx, userId: string, phone: string): Promise<void> {
+  await tx.execute(sql`select app.save_signup_login_phone(${userId}::uuid, ${phone})`);
+}
+
+const SIGNUP_PHONE_MS = 2 * 86_400_000;
+const signSignupPhone = (body: string, env: Env) => createHmac("sha256", otpSecret(env)).update(`signup-phone:${body}`).digest("base64url");
+
+/**
+ * The email and phone of a signup, signed, for its confirmation email's link (/auth/signup-phone). Only that link saves
+ * the number: whoever opens it reads the email signed up with. Nothing is kept on the account, so signing in to it
+ * another way never picks up a number that a stranger typed with someone else's email.
+ */
+export function signupPhoneToken(p: { email: string; phone: string }, env: Env = process.env, now = Date.now()): string {
+  const body = Buffer.from(JSON.stringify([p.email, p.phone, now + SIGNUP_PHONE_MS])).toString("base64url");
+  return `${body}.${signSignupPhone(body, env)}`;
+}
+
+export function readSignupPhoneToken(token: string | null | undefined, env: Env = process.env, now = Date.now()): { email: string; phone: string } | null {
+  const [body, sig, extra] = String(token ?? "").split(".");
+  if (!body || !sig || extra !== undefined) return null;
+  const given = Buffer.from(sig);
+  const expected = Buffer.from(signSignupPhone(body, env));
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  const [email, phone, exp] = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as [string, string, number];
+  return exp > now ? { email, phone } : null;
+}
+
+/** The number a pending invitation will sign the signed-in, invited person in with; null when it won't be used. */
+export async function invitationSignInPhone(tx: UserTx, invite: LoginInviteRef): Promise<string | null> {
+  const [r] = await tx.execute<{ v: string | null }>(sql`select app.invitation_sign_in_phone(${invite.kind}, ${invite.token}) as v`);
+  return r?.v ?? null;
 }
 
 // ── The person's own sign-in WhatsApp number ──────────────────────────────────────

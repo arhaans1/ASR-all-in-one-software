@@ -1,7 +1,7 @@
 import { agencies, platformAdmins, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   addNote,
   assertWithinMeter,
@@ -52,8 +52,8 @@ describe("plan limits", () => {
 
   it("seats include pending invitations", async () => {
     // owner + client admin = 2 seats; one invite makes 3 (the Free limit).
-    await as(owner, (tx) => inviteToAgency(tx, { agencyId, userId: owner }, { email: "a@example.com", role: "staff" }));
-    await expect(as(owner, (tx) => inviteToAgency(tx, { agencyId, userId: owner }, { email: "b@example.com", role: "staff" }))).rejects.toThrow(
+    await as(owner, (tx) => inviteToAgency(tx, { agencyId, userId: owner }, { email: "a@example.com", phone: testPhone(), role: "staff" }));
+    await expect(as(owner, (tx) => inviteToAgency(tx, { agencyId, userId: owner }, { email: "b@example.com", phone: testPhone(), role: "staff" }))).rejects.toThrow(
       "team members",
     );
   });

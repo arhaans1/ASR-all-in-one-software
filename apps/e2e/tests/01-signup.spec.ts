@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAgency, createClientAccount, db, newWorkspace, signUp, unique, cleanUpPlatformAdmin } from "./helpers";
+import { createAgency, createClientAccount, db, newWorkspace, signUp, unique, cleanUpPlatformAdmin, uniquePhone } from "./helpers";
 
 test("sign up, create an agency, then a client account", async ({ page, browser }) => {
   const email = `${unique("owner")}@e2e.test`;
@@ -38,6 +38,7 @@ async function inviteToAccount(owner: Page, member: Page, subAccountId: string, 
   await owner.getByRole("button", { name: "Invite" }).first().click();
   const inv = owner.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;

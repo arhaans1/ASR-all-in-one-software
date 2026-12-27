@@ -117,7 +117,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       "A managed client account gets its project launched from the funnel type straight away (\"<Type> Funnel\", in Onboarding, with its tasks, managed by you); " +
       "the funnel type and project are skipped when the account has no Projects module. " +
       "onboarding_lock: locked keeps the client on the Onboarding tab, Team Chat and the Library until onboarding is complete (managed client accounts). " +
-      "owner_email (and owner_name) invites the account's owner as Account owner and emails them the invitation; the link is returned too. " +
+      "owner_email and owner_phone, always both, (and owner_name) invite the account's owner as Account owner and email them the invitation; the link is returned too. " +
       "plan_id puts the account on one of the agency's client plans (list_client_plans), template_id starts it from a template (list_templates).",
     {
       agency_id: z.uuid(),
@@ -129,11 +129,12 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       project_template: z.enum(["VSL", "Webinar", "CAM"]).optional().describe("Deprecated: use funnel_type."),
       onboarding_lock: z.enum(["open", "locked"]).default("open"),
       owner_email: z.email().optional(),
+      owner_phone: z.string().max(40).describe("The owner's WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept").optional(),
       owner_name: z.string().max(100).optional(),
       plan_id: z.uuid().optional(),
       template_id: z.uuid().optional(),
     },
-    async ({ agency_id, name, timezone, management, kind, funnel_type, project_template, onboarding_lock, owner_email, owner_name, plan_id, template_id }) => {
+    async ({ agency_id, name, timezone, management, kind, funnel_type, project_template, onboarding_lock, owner_email, owner_phone, owner_name, plan_id, template_id }) => {
       const access = await agency(agency_id);
       const r = await ctx.as((tx) =>
         createClientAccount(tx, { agencyId: agency_id, userId: ctx.userId }, {
@@ -145,6 +146,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
           planId: plan_id ?? null,
           snapshotId: template_id ?? null,
           ownerEmail: owner_email ?? null,
+          ownerPhone: owner_phone ?? null,
           ownerName: owner_name,
           funnelType: funnel_type ?? project_template ?? null,
         }),

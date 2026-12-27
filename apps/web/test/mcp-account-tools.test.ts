@@ -81,7 +81,7 @@ describe("MCP client account tools", () => {
     expect(
       await t.run("create_client_account", {
         agency_id: AGENCY, name: "Bakery", timezone: "Asia/Kolkata", management: "managed", kind: "client", funnel_type: "vsl_call",
-        onboarding_lock: "locked", owner_email: "Owner@Bakery.test", owner_name: "Asha",
+        onboarding_lock: "locked", owner_email: "Owner@Bakery.test", owner_phone: "+919845012345", owner_name: "Asha",
       }),
     ).toEqual({
       id: SUB,
@@ -95,7 +95,7 @@ describe("MCP client account tools", () => {
     expect(calls).toEqual([
       ["create", { agencyId: AGENCY, userId: "u" }, {
         name: "Bakery", kind: "client", timezone: "Asia/Kolkata", management: "managed", onboardingLock: "locked",
-        planId: null, snapshotId: null, ownerEmail: "Owner@Bakery.test", ownerName: "Asha", funnelType: "vsl_call",
+        planId: null, snapshotId: null, ownerEmail: "Owner@Bakery.test", ownerPhone: "+919845012345", ownerName: "Asha", funnelType: "vsl_call",
       }],
       ["email", "owner@bakery.test"],
     ]);

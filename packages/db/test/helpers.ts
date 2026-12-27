@@ -63,6 +63,10 @@ async function ensureTemplate(server: postgres.Sql, baseUrl: string): Promise<st
 }
 
 /** Creates a fresh, migrated database for one test file (a copy of the migrated template) and drops it afterwards. */
+let phones = 0;
+/** A new valid Indian mobile number (E.164) each call: invitations and signups need one, and no two people share it. */
+export const testPhone = () => `+9198${String(10_000_000 + ++phones)}`;
+
 export async function createTestDb(): Promise<TestDb> {
   const baseUrl = process.env.TEST_DATABASE_URL;
   if (!baseUrl) {
