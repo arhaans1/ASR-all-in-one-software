@@ -45,6 +45,8 @@ async function finger(p: Page) {
         await send("touchMove", [{ x: at.x + (dx * i) / 8, y: at.y + (dy * i) / 8 }]);
         await p.waitForTimeout(16);
       }
+      // Rests before lifting, as a finger does: lifted at full speed Chrome starts a fling, which swallows the next tap.
+      await p.waitForTimeout(120);
       await send("touchEnd", []);
     },
   };
