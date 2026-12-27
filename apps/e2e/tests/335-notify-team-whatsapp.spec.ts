@@ -30,6 +30,8 @@ async function saveAndTurnOn(page: Page) {
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByText("Workflow is on. New events will enroll contacts.")).toBeVisible();
 }
+/** Someone who joined before invitations and signups asked for a phone: none on their profile. */
+const clearPhone = (email: string) => db`update user_preferences set prefs = prefs - 'phone' where user_id = (select id from profiles where lower(email) = ${email})`;
 const counts = async (sub: string) =>
   (await db<{ contacts: number; conversations: number; messages: number }[]>`select (select count(*)::int from contacts where sub_account_id = ${sub}) as contacts,
     (select count(*)::int from conversations where sub_account_id = ${sub}) as conversations, (select count(*)::int from messages where sub_account_id = ${sub}) as messages`)[0]!;
@@ -37,7 +39,7 @@ const counts = async (sub: string) =>
 test("Notify team on WhatsApp: QR numbers, the official API with a template and a backup, phone numbers and warnings", async ({ page, browser }) => {
   test.slow();
   const { agencyId, subAccountId } = await newWorkspace(page, "NotifyWA");
-  await inviteTeammate(page, browser, subAccountId, "Punith Rao");
+  await clearPhone(await inviteTeammate(page, browser, subAccountId, "Punith Rao"));
 
   // The Team page shows who has no number, and an admin adds it.
   await page.goto(`/s/${subAccountId}/team`);
@@ -45,7 +47,7 @@ test("Notify team on WhatsApp: QR numbers, the official API with a template and 
   await page.getByRole("dialog").getByLabel("Phone number").fill("98111 12222");
   await page.getByRole("dialog").getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("+919811112222")).toBeVisible();
-  await inviteTeammate(page, browser, subAccountId, "Neha Iyer");
+  await clearPhone(await inviteTeammate(page, browser, subAccountId, "Neha Iyer"));
 
   const channel = async (kind: string, address: string, settings: Record<string, string>, isDefault = false) =>
     (await db<{ id: string }[]>`insert into messaging_channels (agency_id, sub_account_id, kind, address, settings, encrypted_secret, is_default)
