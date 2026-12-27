@@ -16,7 +16,7 @@ export async function createAgencyWithOwnerAction(_: ActionState, form: FormData
     const slug = formText(form, "slug") || undefined;
     const token = await asUser(async (tx, user) => {
       const agencyId = await adminCreateAgency(tx, { name, slug });
-      const invite = await inviteToAgency(tx, { agencyId, userId: user.sub }, { email: formText(form, "ownerEmail"), role: "owner" });
+      const invite = await inviteToAgency(tx, { agencyId, userId: user.sub }, { email: formText(form, "ownerEmail"), phone: formText(form, "ownerPhone"), role: "owner" });
       return invite.token;
     });
     revalidatePath("/admin");
@@ -156,7 +156,7 @@ async function emailSuperAdminInvite(email: string, token: string, invitedBy: st
 export async function addSuperAdminAction(_: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const me = await requireUser();
-    const result = await asUser((tx) => addSuperAdmin(tx, formText(form, "email")));
+    const result = await asUser((tx) => addSuperAdmin(tx, formText(form, "email"), formText(form, "phone")));
     revalidatePath("/admin/super-admins");
     if (result.status === "added") return { message: "Added. They're a super admin now." };
     const { link, sent } = await emailSuperAdminInvite(result.email, result.token, inviterName(me));

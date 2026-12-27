@@ -8,6 +8,7 @@ import { cn, Field } from "@/components/ui";
 import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, signUp } from "./actions";
 import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
+import { InvitePhoneField } from "@/components/invite-phone-field";
 import { appDomainBrand } from "@/lib/app-domain";
 import { requestHost } from "@/lib/hosts";
 import { nativeApp } from "@/lib/native-app";
@@ -249,6 +250,8 @@ export default async function LoginPage({
                 <input type="hidden" name="next" value={next} />
                 <Field label="Your name" name="fullName" autoComplete="name" required />
                 <Field label="Email" name="email" type="email" autoComplete="email" required {...lockedEmail} />
+                {/* From an invitation, the number is the one they were invited with. */}
+                {invite ? null : <InvitePhoneField help="You can sign in with a WhatsApp code sent to this number." />}
                 <Field label="Password" name="password" type="password" autoComplete="new-password" minLength={8} required hint="8+ characters" />
                 <SubmitButton className="w-full">Create account</SubmitButton>
               </ActionForm>

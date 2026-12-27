@@ -10,6 +10,8 @@ import {
   issueLoginCode,
   inviteFromNext,
   invitePath,
+  readSignupPhoneToken,
+  signupPhoneToken,
   isInvitedEmail,
   issueMessage,
   loginInvitation,
@@ -25,6 +27,7 @@ import {
   whatsAppOtpMessage,
   whatsAppSignInEnabled,
 } from "../src/login-otp";
+import { invitePhone, THEIR_PHONE_REQUIRED } from "../src/invite-phone";
 import { normalizePhone } from "../src/phone";
 
 // Sign-in codes (docs/ARCHITECTURE.md "Sign-in codes"): the codes and their hashes, the inputs, the WhatsApp template
@@ -259,6 +262,30 @@ describe("issuing and checking (database calls recorded)", () => {
     expect(verifyMessage({ status: "locked", attemptsLeft: 0 })).toMatch(/Too many wrong tries/);
     expect(verifyMessage({ status: "expired", attemptsLeft: 0 })).toMatch(/expired/);
     expect(verifyMessage({ status: "invalid", attemptsLeft: 0 })).toMatch(/isn't valid/);
+  });
+});
+
+describe("phone numbers from signups and invitations", () => {
+  it("reads the number as India's unless it has another country's code, and says what's missing", () => {
+    const phone = invitePhone();
+    expect(phone.parse(" 098765 43210 ")).toBe("+919876543210");
+    expect(phone.parse("+971 50 123 4567")).toBe("+971501234567");
+    for (const bad of ["", "   "]) expect(phone.safeParse(bad).error?.issues[0]?.message).toBe(THEIR_PHONE_REQUIRED);
+    expect(phone.safeParse(undefined).error?.issues[0]?.message).toBe(THEIR_PHONE_REQUIRED);
+    expect(phone.safeParse("12345").error?.issues[0]?.message).toMatch(/10-digit/);
+    expect(invitePhone("Enter your phone number.").safeParse("").error?.issues[0]?.message).toBe("Enter your phone number.");
+  });
+
+  it("a signup's phone travels signed in its confirmation link: changed, foreign or old links give nothing", () => {
+    const p = { email: "new@example.com", phone: "+919876543210" };
+    const now = Date.now();
+    const token = signupPhoneToken(p, ENV, now);
+    expect(readSignupPhoneToken(token, ENV, now)).toEqual(p);
+    expect(readSignupPhoneToken(token, ENV, now + 3 * 86_400_000)).toBeNull();
+    expect(readSignupPhoneToken(token, { APP_ENCRYPTION_KEY: "x".repeat(44) }, now)).toBeNull();
+    const forged = Buffer.from(JSON.stringify(["victim@example.com", p.phone, now + 1000])).toString("base64url");
+    expect(readSignupPhoneToken(`${forged}.${token.split(".")[1]}`, ENV, now)).toBeNull();
+    for (const bad of [null, "", "x", "a.b", `${token}.c`]) expect(readSignupPhoneToken(bad, ENV, now)).toBeNull();
   });
 });
 

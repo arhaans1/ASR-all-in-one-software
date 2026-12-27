@@ -55,7 +55,7 @@ Permissions marked as **sensitive** (deleting, exporting, refunds, billing, inte
 ## Invite someone
 
 1. On **Team**, click **Invite**.
-2. Enter their **Email**.
+2. Enter their **Email** and **Phone number** (both needed). India is picked as the country; choose another if needed. They can sign in with a WhatsApp code sent to it, so make sure it's their own.
 3. Pick a **Role**. The list is grouped into **Built in**, **Agency roles** and **This account's roles**, and shows only roles no higher than your own. **Team member** is selected by default.
 4. Check **Records they see**.
 5. Under **Can open**, tick or untick modules. They're filled in from the role; untick a module to leave it out for this person, or tick one to add it. Some names cover more than one menu item:
@@ -70,7 +70,7 @@ Permissions marked as **sensitive** (deleting, exporting, refunds, billing, inte
 
 You see "Invitation emailed to [email]. You can also send them this link:" with the link to copy. If the email couldn't be sent, you still get the link to send yourself.
 
-They sign in (or sign up) **with the invited email** to join. The link is valid for 7 days.
+They sign in (or sign up) **with the invited email** to join. The invitation shows them the phone number, which becomes their WhatsApp sign-in number when they accept (unless they already have one). They can change it in **My profile** › **Sign-in & security**. The link is valid for 7 days.
 
 ### Pending invitations
 
@@ -201,7 +201,7 @@ The session ends by itself after one hour. Every change you make while logged in
 - `set_team_member_phone`: add, change or remove a team member's phone number (admins).
 - `list_roles`: roles you can give in this account (built in, agency and this account's own).
 - `create_role`: create a role template for this account (admins).
-- `invite_team_member`: invite someone with a role (admins).
+- `invite_team_member`: invite someone by email and phone number, with a role (admins).
 - `copy_team_member_permissions`: give someone the same role, records setting and permission changes as another team member (admins).
 - `list_account_people`: everyone who can open the account (for owners and assignees).
 
@@ -212,6 +212,7 @@ The session ends by itself after one hour. Every change you make while logged in
 - **"Pick a role for this client account."**: choose a role from the list.
 - **"This invitation was sent to a different email address."**: the person must sign in with the exact email you invited. Invite their other email if needed.
 - **"This invitation link is no longer valid. Ask for a new one."**: the link expired (after 7 days), was replaced or was cancelled. Use **Resend** or **Copy new link**.
+- **"This phone number is already used for sign-in by another account."** or **"This phone number is already on another pending invitation."**: each person needs their own number. Check it, or cancel the other invitation first.
 - **"You can't remove yourself. Ask another admin to do it."**
 - **"You can't change this person's access."**: they rank above you, or it's your own access.
 - **"You can only log in as someone below your role"** or **"You can't log in as this person"**: pick someone whose role ranks below yours.

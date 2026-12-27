@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, signUp, unique } from "./helpers";
+import { db, eventually, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 test("log in as: the owner sees the app as a teammate with Contacts only, a change is logged under both names, and Exit returns", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "LogInAs");
@@ -12,6 +12,7 @@ test("log in as: the owner sees the app as a teammate with Contacts only, a chan
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;

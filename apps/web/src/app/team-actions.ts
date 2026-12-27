@@ -68,6 +68,7 @@ export async function inviteAgencyMemberAction(agencyId: string, _: ActionState,
     const { token } = await asUser((tx) =>
       inviteToAgency(tx, { agencyId, userId: ctx.userId }, {
         email,
+        phone: formText(form, "phone"),
         role: choice === "owner" ? "owner" : "staff",
         roleId: choice === "owner" || choice === "staff" ? null : choice,
       }),
@@ -134,6 +135,7 @@ export async function inviteSubAccountMemberAction(subAccountId: string, _: Acti
     const { token } = await asUser((tx) =>
       inviteToSubAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
         email,
+        phone: formText(form, "phone"),
         role: formText(form, "role") === "admin" ? "admin" : "user",
         modules: checkedModules(form) as never,
         roleId: formText(form, "roleId") || null,

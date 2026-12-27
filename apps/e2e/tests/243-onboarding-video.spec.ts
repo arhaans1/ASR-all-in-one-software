@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createAgency, signUp, unique } from "./helpers";
+import { createAgency, signUp, unique, uniquePhone } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md "Onboarding video": the agency's explainer plays over the app (blurred behind) the first
 // time a client of a locked account opens it; "Continue to onboarding" dismisses it for good (for that person), and the
@@ -42,6 +42,7 @@ test("onboarding video: shown once to a locked client, then replayable from Onbo
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;

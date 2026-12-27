@@ -1,7 +1,7 @@
 import { agencies, withAnon, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   acceptInvitation,
   addDomain,
@@ -35,7 +35,7 @@ beforeAll(async () => {
   other = await t.createUser("other@example.com");
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "Bright Agency", slug: "bright" }));
   otherAgency = await as(other, (tx) => createAgency(tx, { name: "Other", slug: "other" }));
-  const { token } = await as(owner, (tx) => inviteToAgency(tx, { agencyId, userId: owner }, { email: "staff@example.com", role: "staff" }));
+  const { token } = await as(owner, (tx) => inviteToAgency(tx, { agencyId, userId: owner }, { email: "staff@example.com", phone: testPhone(), role: "staff" }));
   await as(staff, (tx) => acceptInvitation(tx, token));
 });
 

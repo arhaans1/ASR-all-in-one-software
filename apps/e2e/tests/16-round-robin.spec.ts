@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, openBooking } from "./helpers";
+import { db, newWorkspace, signUp, unique, openBooking, uniquePhone } from "./helpers";
 
 async function bookAt(browser: Browser, calendarId: string, startsAt: string, name: string) {
   const v = await browser.newPage();
@@ -18,6 +18,7 @@ test("round robin: two visitors at the same time go to different team members; a
   await page.getByRole("button", { name: "Invite" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(staffEmail);
+  await dialog.getByLabel("Phone number").fill(uniquePhone());
   await dialog.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

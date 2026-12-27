@@ -60,6 +60,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         planId: formText(form, "planId"),
         snapshotId: formText(form, "snapshotId"),
         ownerEmail: formText(form, "ownerEmail"),
+        ownerPhone: formText(form, "ownerPhone"),
         ownerName: formText(form, "ownerName") || undefined,
         management,
         onboardingLock: formText(form, "onboardingLock") === "locked" ? "locked" : "open",

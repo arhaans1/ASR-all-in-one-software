@@ -331,10 +331,10 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "add_super_admin",
-    "Super admins only: make someone a super admin by email. With a team account already, they're added at once; otherwise they're emailed an invitation link (7 days) to create an account with that email and accept. Super admins can change everything on the platform: ask the user first.",
-    { email: z.email() },
-    async ({ email }) => {
-      const result = await ctx.as((tx) => addSuperAdmin(tx, email));
+    "Super admins only: make someone a super admin by email and phone (both required). With a team account already, they're added at once; otherwise they're emailed an invitation link (7 days) to create an account with that email and accept. Super admins can change everything on the platform: ask the user first.",
+    { email: z.email(), phone: z.string().max(40).describe("Their WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). An invited person can sign in with a WhatsApp code sent to it once they accept; someone with an account gets it on their profile and confirms it themselves first") },
+    async ({ email, phone }) => {
+      const result = await ctx.as((tx) => addSuperAdmin(tx, email, phone));
       if (result.status === "added") return { status: "added", userId: result.userId };
       return { status: "invited", inviteId: result.inviteId, ...(await sendSuperAdminInvite(result.email, result.token)) };
     },

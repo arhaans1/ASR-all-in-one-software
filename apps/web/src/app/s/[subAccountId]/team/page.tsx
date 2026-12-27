@@ -8,6 +8,7 @@ import { InviteRoleFields } from "@/components/permissions/invite-role-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
+import { InvitePhoneField } from "@/components/invite-phone-field";
 import { TeamPhone } from "@/components/team-phone";
 import { Avatar, Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { AccountSettingsTabs } from "../account-settings-tabs";
@@ -85,6 +86,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
       keepOpenOnSuccess
     >
       <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
+      <InvitePhoneField help="Once they join, they can sign in with a WhatsApp code sent to this number." />
       <InviteRoleFields
         roles={inviteRoles.map((r) => ({ id: r.id, key: r.key, name: r.name, place: r.place, dataScope: r.dataScope, permissions: r.permissions }))}
         modules={MODULES.filter((m) => m.available).map((m) => ({ key: m.key, label: m.label }))}

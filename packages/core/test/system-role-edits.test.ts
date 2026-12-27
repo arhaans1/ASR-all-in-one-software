@@ -1,7 +1,7 @@
 import { memberships, rolePermissions, roles, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   AGENCY_OWNER_LOCKED_KEYS,
   acceptInvitation,
@@ -73,7 +73,7 @@ describe("editing a system role", () => {
     const subAdmin = await roleId("sub_admin");
     const keys = (await builtIn(subAdmin)).filter((k) => k !== "contacts.delete");
     await as(u.owner, (tx) => saveSystemRole(tx, agencyId, subAdmin, { permissions: keys }));
-    const { token } = await as(u.owner, (tx) => inviteToSubAccount(tx, { agencyId, subAccountId: sub, userId: u.owner }, { email: "invited-sysrole@example.com", role: "admin", roleId: subAdmin }));
+    const { token } = await as(u.owner, (tx) => inviteToSubAccount(tx, { agencyId, subAccountId: sub, userId: u.owner }, { email: "invited-sysrole@example.com", phone: testPhone(), role: "admin", roleId: subAdmin }));
     await as(u.invited, (tx) => acceptInvitation(tx, token));
     const [m] = await t.admin.select().from(memberships).where(and(eq(memberships.userId, u.invited), eq(memberships.subAccountId, sub)));
     expect(m!.roleId).toBe(subAdmin);

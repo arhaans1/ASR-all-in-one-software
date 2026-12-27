@@ -18,6 +18,7 @@ import {
   listSnapshots,
   listUpgradeRequests,
   loadSnapshot,
+  myLoginPhone,
   onboardClient,
   requestUpgrade,
   resolveOnboarding,
@@ -53,8 +54,8 @@ const rzp = (async (url: string, init?: RequestInit) => {
 }) as unknown as typeof fetch;
 
 /** A buyer checks out a product in the agency's own account and the payment is confirmed (as the webhook would). */
-async function buy(productId: string, customer: { name: string; email: string }) {
-  const { orderId } = await server((tx) => startCheckout(tx, productId, { ...customer, phone: "" }, "https://app.test", rzp));
+async function buy(productId: string, customer: { name: string; email: string; phone?: string }) {
+  const { orderId } = await server((tx) => startCheckout(tx, productId, { phone: "", ...customer }, "https://app.test", rzp));
   const [o] = await t.admin.select().from(orders).where(eq(orders.id, orderId));
   await server((tx) => tx.execute(sql`select app.mark_order_paid(${o!.subAccountId}, 'razorpay', ${o!.providerRef}, 'pay_1')`));
   return orderId;
@@ -163,9 +164,17 @@ describe("loading a template into an existing account", () => {
 });
 
 describe("manual onboarding", () => {
+  it("needs the owner's email and phone together, or neither", async () => {
+    const make = (o: { ownerEmail?: string; ownerPhone?: string }) => as(u.staff, (tx) => onboardClient(tx, agencyId, { name: "Half Owner", ...o }));
+    await expect(make({ ownerEmail: "half@example.com", ownerPhone: "" })).rejects.toThrow(/owner's phone number too/);
+    await expect(make({ ownerEmail: "", ownerPhone: "98450 12345" })).rejects.toThrow(/owner's email too/);
+    await expect(make({ ownerEmail: "half@example.com", ownerPhone: "123" })).rejects.toThrow(/10-digit/);
+    expect(await t.admin.select().from(subAccounts).where(eq(subAccounts.name, "Half Owner"))).toEqual([]);
+  });
+
   it("creates a client account on a plan from a snapshot (drafts, fresh ids) and invites the owner as Account owner", async () => {
     await as(u.owner, (tx) => setPlanSnapshot(tx, planId, snapshotId));
-    const r = await as(u.staff, (tx) => onboardClient(tx, agencyId, { name: "Dr. Mehta Clinic", planId, ownerEmail: "Mehta@Example.com", ownerName: "Dr Mehta" }));
+    const r = await as(u.staff, (tx) => onboardClient(tx, agencyId, { name: "Dr. Mehta Clinic", planId, ownerEmail: "Mehta@Example.com", ownerPhone: "98450 12345", ownerName: "Dr Mehta" }));
     expect(r).toMatchObject({ status: "created" });
     expect(r.token).toBeTruthy();
     const sub = r.subAccountId!;
@@ -252,7 +261,7 @@ describe("onboarding after checkout", () => {
 
   it("a live paid order creates the account once, invites the owner once, and normal products are unchanged", async () => {
     await t.admin.execute(sql`update payment_accounts set test_mode = 0 where sub_account_id = ${internalSub}`);
-    const orderId = await buy(saasProduct, { name: "Priya Shah", email: "Priya@Example.com" });
+    const orderId = await buy(saasProduct, { name: "Priya Shah", email: "Priya@Example.com", phone: "98450 33333" });
     const onb = await onboardingFor(orderId);
     expect(onb).toMatchObject({ status: "created", source: "checkout", ownerEmail: "priya@example.com", planId });
     const [sub] = await t.admin.select().from(subAccounts).where(eq(subAccounts.id, onb!.subAccountId!));
@@ -271,6 +280,8 @@ describe("onboarding after checkout", () => {
     expect(await server((tx) => issueCheckoutInvite(tx, orderId))).toBeNull();
     const priya = await t.createUser("priya@example.com");
     await as(priya, (tx) => tx.execute(sql`select app.accept_invitation(${invite!.token})`));
+    // The phone typed at the checkout signs them in from now on.
+    expect((await as(priya, (tx) => myLoginPhone(tx)))?.phone).toBe("+919845033333");
     expect(await as(priya, (tx) => getSubAccountAccess(tx, priya, sub!.id))).not.toBeNull();
 
     // A normal product: no account, the buyer is a contact as before.
@@ -278,6 +289,15 @@ describe("onboarding after checkout", () => {
     expect(await onboardingFor(plain)).toBeUndefined();
     expect((await t.admin.select().from(orders).where(eq(orders.id, plain)))[0]!.status).toBe("paid");
     expect(await t.admin.select().from(contacts).where(and(eq(contacts.subAccountId, internalSub), eq(contacts.email, "arjun@example.com")))).toHaveLength(1);
+  });
+
+  it("a checkout phone that's no number, or someone else's, is left off the invitation, which is still sent", async () => {
+    for (const [email, phone] of [["leela@example.com", "+919845033333"], ["omar@example.com", "0000000"], ["nina@example.com", ""]] as const) {
+      const orderId = await buy(saasProduct, { name: email.split("@")[0]!, email, phone });
+      expect(await server((tx) => issueCheckoutInvite(tx, orderId))).toMatchObject({ email });
+      const [inv] = await t.admin.execute<{ phone: string | null }>(sql`select phone from invitations where email = ${email}`);
+      expect(inv).toEqual({ phone: null });
+    }
   });
 
   it("the invitation links to the agency's own app domain once it's live", async () => {

@@ -1,6 +1,7 @@
 import { platformAdmins, subAccountMembers, supportGrants, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   acceptInvitation,
   adminCreateAgency,
@@ -51,10 +52,10 @@ afterAll(async () => {
 describe("client team", () => {
   it("invite → accept → appears in the team with only the chosen modules", async () => {
     const { token } = await as(u.owner, (tx) =>
-      inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.owner }, { email: "Client@Example.com", role: "user", modules: ["contacts"] }),
+      inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.owner }, { email: "Client@Example.com", phone: "098450 11111", role: "user", modules: ["contacts"] }),
     );
     const pending = await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId, subAccountId }));
-    expect(pending).toEqual([expect.objectContaining({ email: "client@example.com", subAccountRole: "user", expired: false })]);
+    expect(pending).toEqual([expect.objectContaining({ email: "client@example.com", phone: "+919845011111", subAccountRole: "user", expired: false })]);
 
     const details = await as(u.client, (tx) => getInvitation(tx, token));
     expect(details).toMatchObject({ agencyName: "ASR", subAccountName: "Clinic", role: "user", roleName: null, status: "pending" });
@@ -80,7 +81,7 @@ describe("client team", () => {
   it("rejects unknown module names", async () => {
     await expect(
       as(u.owner, (tx) =>
-        inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.owner }, { email: "x@example.com", role: "user", modules: ["hacking" as never] }),
+        inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.owner }, { email: "x@example.com", phone: testPhone(), role: "user", modules: ["hacking" as never] }),
       ),
     ).rejects.toThrow();
   });
@@ -90,7 +91,7 @@ describe("client team", () => {
     await expect(as(u.client, (tx) => removeSubAccountMember(tx, subAccountId, u.owner, u.client))).rejects.toThrow(UserFacingError);
     await expect(
       as(u.client, (tx) =>
-        inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.client }, { email: "y@example.com", role: "admin", modules: [] }),
+        inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.client }, { email: "y@example.com", phone: testPhone(), role: "admin", modules: [] }),
       ),
     ).rejects.toThrow("permission");
   });
@@ -112,8 +113,28 @@ describe("client team", () => {
 });
 
 describe("invitation links", () => {
+  it("need a phone number, and refuse one that's taken with a plain message", async () => {
+    const scope = { agencyId, userId: u.owner };
+    const invite = (email: string, phone?: string) => as(u.owner, (tx) => inviteToAgency(tx, scope, { email, phone: phone as string, role: "staff" }));
+    await expect(invite("p1@example.com")).rejects.toThrow(/Enter their phone number too/);
+    await expect(invite("p1@example.com", "")).rejects.toThrow(/Enter their phone number too/);
+    await expect(invite("p1@example.com", "12345")).rejects.toThrow(/10-digit/);
+    const phone = testPhone();
+    const { id } = await invite("p1@example.com", phone);
+    // Not a double full stop: the database's sentence is used as it is.
+    await expect(invite("p2@example.com", phone)).rejects.toThrow(/^This phone number is already on another pending invitation\.$/);
+    // Renewing keeps the number.
+    await as(u.owner, (tx) => renewInvitation(tx, id));
+    expect(await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }))).toEqual([expect.objectContaining({ id, email: "p1@example.com", phone })]);
+    // An expired invitation whose number someone else took meanwhile isn't renewed.
+    await t.admin.execute(sql`update invitations set expires_at = now() - interval '1 hour' where id = ${id}`);
+    const { id: other } = await invite("p2@example.com", phone);
+    await expect(as(u.owner, (tx) => renewInvitation(tx, id))).rejects.toThrow(/^This phone number is already on another pending invitation\.$/);
+    await t.admin.execute(sql`delete from invitations where id in (${id}, ${other})`);
+  });
+
   it("renewing gives a new link and kills the old one; revoking kills it too", async () => {
-    const first = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "staff@example.com", role: "staff" }));
+    const first = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "staff@example.com", phone: testPhone(), role: "staff" }));
     const fresh = await as(u.owner, (tx) => renewInvitation(tx, first.id));
     await expect(as(u.staff, (tx) => acceptInvitation(tx, first.token))).rejects.toThrow("no longer valid");
 
@@ -127,14 +148,14 @@ describe("invitation links", () => {
       ["staff@example.com", "staff"],
     ]);
 
-    const other = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "z@example.com", role: "staff" }));
+    const other = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "z@example.com", phone: testPhone(), role: "staff" }));
     await as(u.owner, (tx) => revokeInvitation(tx, other.id));
     expect(await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }))).toHaveLength(0);
   });
 
   it("staff can't invite to the agency team or change roles", async () => {
     await expect(
-      as(u.staff, (tx) => inviteToAgency(tx, { agencyId, userId: u.staff }, { email: "q@example.com", role: "owner" })),
+      as(u.staff, (tx) => inviteToAgency(tx, { agencyId, userId: u.staff }, { email: "q@example.com", phone: testPhone(), role: "owner" })),
     ).rejects.toThrow("permission");
     await expect(as(u.staff, (tx) => setAgencyMemberRole(tx, agencyId, u.staff, "owner"))).rejects.toThrow(UserFacingError);
   });
@@ -149,7 +170,7 @@ describe("super admin", () => {
   it("creates an agency, invites its owner, and sees every agency", async () => {
     const newAgency = await as(u.admin, (tx) => adminCreateAgency(tx, { name: "Partner Agency", slug: "partner" }));
     const { token } = await as(u.admin, (tx) =>
-      inviteToAgency(tx, { agencyId: newAgency, userId: u.admin }, { email: "new-owner@example.com", role: "owner" }),
+      inviteToAgency(tx, { agencyId: newAgency, userId: u.admin }, { email: "new-owner@example.com", phone: testPhone(), role: "owner" }),
     );
     await as(u.newOwner, (tx) => acceptInvitation(tx, token));
     expect(await as(u.newOwner, (tx) => getAgencyAccess(tx, u.newOwner, newAgency))).toMatchObject({ role: "owner" });

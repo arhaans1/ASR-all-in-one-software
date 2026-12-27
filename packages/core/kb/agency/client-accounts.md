@@ -43,7 +43,8 @@ Your agency's plan sets how many client accounts you can have (see [Plan and usa
      everything your agency has.
    - **Start from a template** (shown once you have templates): copies a saved setup into the new account. **Blank**
      uses the plan's template if the plan has one, otherwise starts empty.
-   - **Owner's email** and **Owner's name** (optional): the client's main login.
+   - **Owner's email**, **Owner's phone** and **Owner's name** (optional): the client's main login. The email and phone
+     go together: fill in both, or neither. They can sign in with a WhatsApp code sent to it, so make sure it's their own.
 3. Click **Create**.
 
 What happens next:
@@ -53,7 +54,8 @@ What happens next:
   If the template has no pipeline, a starter pipeline is added.
 - New accounts also get your agency's Library folders from [Client delivery](/help/client-delivery).
 - If you gave an owner's email, they get an invitation email and you land on the account's **Team** page, where the
-  invitation shows as pending. They sign in with Google, a password or a magic link and become the **Account owner**.
+  invitation shows as pending. They sign in with Google, a password or an email code and become the **Account owner**.
+  From then on they can also sign in with a WhatsApp code sent to their phone.
   The invitation link works for 7 days.
 - A managed client account gets its project at once: named after the funnel type, in **Onboarding**, with the type's
   tasks, and managed by you. It shows on [Projects](/help/agency-board-chat-and-projects). Self-managed accounts and
@@ -152,8 +154,8 @@ plan's client account limit.
 
 - `list_agency_clients`: the agency's client accounts.
 - `create_client_account`: creates a client account the way the **New client account** dialog does, in one call:
-  name, time zone, kind, who manages it, app access lock, funnel type, plan, template, and the owner's email and name
-  (the owner gets the invitation email). A managed client account gets its project straight away. Plan limits apply.
+  name, time zone, kind, who manages it, app access lock, funnel type, plan, template, and the owner's email, phone and
+  name (email and phone together; the owner gets the invitation email). A managed client account gets its project straight away. Plan limits apply.
 - `update_client_account`: renames an account, changes its time zone or its kind.
 - `delete_client_account`: deletes (archives) an account. Needs the exact name as confirmation. Restorable for 7 days.
 - `list_deleted_client_accounts`: deleted accounts that can still be restored, with the date each is removed for good.
@@ -175,6 +177,8 @@ plan's client account limit.
 - **"Only client accounts can be paused."** Your own workspace can't be paused.
 - **The owner never got the invitation.** Open the account's **Team** page and use **Resend** or **Copy new link** on
   the pending invitation, then send the link yourself.
+- **"This phone number is already used for sign-in by another account."** (or it's on another pending invitation) Each
+  person needs their own number. Check the owner's phone.
 - **"Needs attention" at the top of the page.** It lists checkouts that were paid but didn't create an account (for
   example, the buyer was already a client, or your account limit was reached) and client requests for locked features.
   Handle each one, then click **Dismiss** or **Done**.

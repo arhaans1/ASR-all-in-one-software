@@ -1,6 +1,6 @@
 import { createDecipheriv, createECDH, createHmac, randomBytes } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { db, newWorkspace, sentTo, signUp, unique } from "./helpers";
+import { db, newWorkspace, sentTo, signUp, unique, uniquePhone } from "./helpers";
 
 // Chat and DM pushes (docs/COMM-HUB.md "Push"): sent the moment a message is posted (no tick runs in these tests), with
 // high urgency, to every device of the person, even while they have that very chat open on another device. Each push
@@ -43,6 +43,7 @@ async function clientPerson(page: Page, browser: Browser, subAccountId: string, 
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

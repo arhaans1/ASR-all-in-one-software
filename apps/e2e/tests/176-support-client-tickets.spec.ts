@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, cleanUpPlatformAdmin } from "./helpers";
+import { db, newWorkspace, signUp, unique, cleanUpPlatformAdmin, uniquePhone } from "./helpers";
 
 // Client tickets (docs/SUPPORT.md "Who answers what"): a client account's own person raises a ticket from Help; it goes
 // to the agency (Agency › Tickets and its support email), never to ASR. The agency answers in the app; the client
@@ -40,6 +40,7 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
   await page.getByRole("button", { name: "Invite" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(clientEmail);
+  await dialog.getByLabel("Phone number").fill(uniquePhone());
   await dialog.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

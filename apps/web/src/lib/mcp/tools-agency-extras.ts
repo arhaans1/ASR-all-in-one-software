@@ -824,12 +824,12 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "invite_agency_member",
-    "Invite someone to the agency's team: role staff (an admin: works in every client account) or owner (also manages the agency, team and billing). For staff, role_id gives another agency role instead of Agency admin (Agency manager, Agency staff or one of the agency's own roles, from list_agency_roles): they work in every client account with it and see only the agency sections it includes. Emails them the invitation and returns the link too. Agency owners; plan seat limits apply.",
-    { agency_id: z.uuid(), email: z.email(), role: z.enum(["staff", "owner"]).default("staff"), role_id: z.uuid().optional().describe("Staff only: an agency role from list_agency_roles (not Agency owner)") },
-    async ({ agency_id, email, role, role_id }) => {
+    "Invite someone to the agency's team by email and phone (both required): role staff (an admin: works in every client account) or owner (also manages the agency, team and billing). For staff, role_id gives another agency role instead of Agency admin (Agency manager, Agency staff or one of the agency's own roles, from list_agency_roles): they work in every client account with it and see only the agency sections it includes. Emails them the invitation and returns the link too. Agency owners; plan seat limits apply.",
+    { agency_id: z.uuid(), email: z.email(), phone: z.string().max(40).describe("Their WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept"), role: z.enum(["staff", "owner"]).default("staff"), role_id: z.uuid().optional().describe("Staff only: an agency role from list_agency_roles (not Agency owner)") },
+    async ({ agency_id, email, phone, role, role_id }) => {
       const a = await teamOwner(agency_id);
       if (role === "owner" && role_id) throw new UserFacingError("role_id is for staff; owners get Agency owner.");
-      const { token } = await ctx.as((tx) => inviteToAgency(tx, { agencyId: agency_id, userId: ctx.userId }, { email, role, roleId: role_id ?? null }));
+      const { token } = await ctx.as((tx) => inviteToAgency(tx, { agencyId: agency_id, userId: ctx.userId }, { email, phone, role, roleId: role_id ?? null }));
       const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
       const emailed = await sendInvite(email.trim().toLowerCase(), link, null, a.agency);
       return { invited: email, role, ...(role_id ? { roleId: role_id } : {}), emailed, link, expiresInDays: INVITE_VALID_DAYS };
@@ -838,12 +838,12 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_agency_invitations",
-    "Invitations to the agency's team not accepted yet: email, role (owner or staff), roleName (the agency role picked, custom roles included), when sent, when the link expires. Agency owners.",
+    "Invitations to the agency's team not accepted yet: email, phone, role (owner or staff), roleName (the agency role picked, custom roles included), when sent, when the link expires. Agency owners.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       await teamOwner(agency_id);
       const rows = await ctx.as((tx) => listPendingInvitations(tx, { agencyId: agency_id }));
-      return rows.map((r) => ({ id: r.id, email: r.email, role: r.agencyRole, roleName: r.roleName, sentAt: iso(r.createdAt), expiresAt: iso(r.expiresAt), expired: r.expired }));
+      return rows.map((r) => ({ id: r.id, email: r.email, phone: r.phone, role: r.agencyRole, roleName: r.roleName, sentAt: iso(r.createdAt), expiresAt: iso(r.expiresAt), expired: r.expired }));
     },
     { readOnly: true },
   );

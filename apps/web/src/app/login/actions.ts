@@ -1,11 +1,11 @@
 "use server";
 
-import { INVITED_EMAIL_ONLY, isInvitedEmail, UserFacingError } from "@asr/core";
+import { INVITED_EMAIL_ONLY, invitePhone, isInvitedEmail, signupPhoneToken, UserFacingError } from "@asr/core";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { invitationFor } from "@/lib/login-codes";
+import { assertSignupPhoneFree, invitationFor, saveSignupPhone } from "@/lib/login-codes";
 import { agencySignupAllowed } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -44,7 +44,9 @@ const SIGNUP_BY_INVITATION = "New accounts are made by invitation. Open the invi
 
 /**
  * Creating an account with a password. Open signup only with ALLOW_AGENCY_SIGNUP=true; otherwise only from a pending
- * invitation's /login (next=/invite/<token> or /admin/join/<token>), and only for the invited email.
+ * invitation's /login (next=/invite/<token> or /admin/join/<token>), and only for the invited email. Open signup needs a
+ * phone number, saved as the person's sign-in WhatsApp number: at once when they're signed in at once, else when they
+ * open the confirmation email's link (/auth/signup-phone). An invitation brings its own number.
  */
 export async function signUp(_: ActionState, form: FormData): Promise<ActionState> {
   let signedIn = false;
@@ -55,6 +57,10 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
     if (invite && !isInvitedEmail(invite, email)) throw new UserFacingError(INVITED_EMAIL_ONLY);
     const fullName = formText(form, "fullName").trim().slice(0, 100);
     if (fullName.length < 2) throw new UserFacingError("Enter your name");
+    const phone = invite ? null : invitePhone("Enter your phone number.").parse(formText(form, "phone"));
+    if (phone) await assertSignupPhoneFree(phone, email);
+    const after = safeNext(formText(form, "next"));
+    const landing = phone ? `/auth/signup-phone?${new URLSearchParams({ t: signupPhoneToken({ email: email.trim().toLowerCase(), phone }), next: after })}` : after;
 
     const origin = (await headers()).get("origin") ?? "";
     const supabase = await createSupabaseServerClient();
@@ -63,12 +69,13 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
       password,
       options: {
         data: { full_name: fullName },
-        emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(safeNext(formText(form, "next")))}`,
+        emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(landing)}`,
       },
     });
     if (error) throw new UserFacingError(error.message);
     // With email confirmation on (Supabase default) there is no session until they click the link.
     signedIn = Boolean(data.session);
+    if (phone && data.session && data.user) await saveSignupPhone(data.user.id, phone);
   });
   if (result?.ok && signedIn) redirect(safeNext(formText(form, "next")));
   return result;

@@ -1,16 +1,18 @@
 import { agencyMembers, platformAdmins, profiles, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   acceptSuperAdminInvite,
   addSuperAdmin,
   cancelSuperAdminInvite,
   createAgency,
   getSuperAdminInvite,
+  invitationSignInPhone,
   listAgencyTeam,
   listSuperAdminInvites,
   listSuperAdmins,
+  myLoginPhone,
   removeAgencyMember,
   removeSuperAdmin,
   renewSuperAdminInvite,
@@ -40,7 +42,7 @@ afterAll(async () => {
 describe("super admins", () => {
   it("only super admins list, add and remove them", async () => {
     await expect(as(u.stranger, (tx) => listSuperAdmins(tx))).rejects.toThrow("Only super admins");
-    await expect(as(u.stranger, (tx) => addSuperAdmin(tx, "second@example.com"))).rejects.toThrow("Only super admins");
+    await expect(as(u.stranger, (tx) => addSuperAdmin(tx, "second@example.com", testPhone()))).rejects.toThrow("Only super admins");
     // Support staff aren't super admins either.
     await as(u.root, (tx) => setSupportStaff(tx, "helper@example.com", "admin"));
     await expect(as(u.helper, (tx) => listSuperAdmins(tx))).rejects.toThrow("Only super admins");
@@ -48,19 +50,24 @@ describe("super admins", () => {
   });
 
   it("someone with an account is added straight away (support staff are promoted)", async () => {
-    expect(await as(u.root, (tx) => addSuperAdmin(tx, " Second@Example.com "))).toEqual({ status: "added", userId: u.second });
-    expect(await as(u.root, (tx) => addSuperAdmin(tx, "helper@example.com"))).toEqual({ status: "added", userId: u.helper });
-    await expect(as(u.root, (tx) => addSuperAdmin(tx, "second@example.com"))).rejects.toThrow("already a super admin");
-    await expect(as(u.root, (tx) => addSuperAdmin(tx, "not an email"))).rejects.toThrow("valid email");
+    expect(await as(u.root, (tx) => addSuperAdmin(tx, " Second@Example.com ", testPhone()))).toEqual({ status: "added", userId: u.second });
+    expect(await as(u.root, (tx) => addSuperAdmin(tx, "helper@example.com", testPhone()))).toEqual({ status: "added", userId: u.helper });
+    await expect(as(u.root, (tx) => addSuperAdmin(tx, "second@example.com", testPhone()))).rejects.toThrow("already a super admin");
+    await expect(as(u.root, (tx) => addSuperAdmin(tx, "not an email", testPhone()))).rejects.toThrow("valid email");
     const list = await as(u.second, (tx) => listSuperAdmins(tx));
     expect(list.map((a) => a.email).sort()).toEqual(["helper@example.com", "root@example.com", "second@example.com"]);
+    // They accepted nothing, so the number is only on their profile: it signs them in once they confirm it themselves.
+    expect(await as(u.second, (tx) => myLoginPhone(tx))).toBeNull();
+    const [prefs] = await t.admin.execute<{ phone: string | null }>(sql`select prefs ->> 'phone' as phone from user_preferences where user_id = ${u.second}`);
+    expect(prefs?.phone).toMatch(/^\+9198/);
     // The new one can now do what super admins do.
     await as(u.helper, (tx) => removeSuperAdmin(tx, u.helper));
     expect((await as(u.root, (tx) => listSuperAdmins(tx))).map((a) => a.userId)).not.toContain(u.helper);
   });
 
   it("someone without an account gets an invitation, accepted only with that email", async () => {
-    const r = await as(u.root, (tx) => addSuperAdmin(tx, "new.admin@example.com"));
+    await expect(as(u.root, (tx) => addSuperAdmin(tx, "new.admin@example.com", ""))).rejects.toThrow(/Enter their phone number too/);
+    const r = await as(u.root, (tx) => addSuperAdmin(tx, "new.admin@example.com", "98450 22222"));
     expect(r.status).toBe("invited");
     if (r.status !== "invited") return;
     const [row] = await t.admin.execute<{ token_hash: string }>(sql`select token_hash from platform_admin_invites where id = ${r.inviteId}`);
@@ -68,16 +75,22 @@ describe("super admins", () => {
     expect((await as(u.root, (tx) => listSuperAdminInvites(tx))).map((i) => i.email)).toEqual(["new.admin@example.com"]);
     await expect(as(u.stranger, (tx) => listSuperAdminInvites(tx))).rejects.toThrow("Only super admins");
 
-    // A new link replaces the old one.
+    expect((await as(u.root, (tx) => listSuperAdminInvites(tx)))[0]!.phone).toBe("+919845022222");
+    await expect(as(u.root, (tx) => addSuperAdmin(tx, "other.admin@example.com", "+919845022222"))).rejects.toThrow("already on another pending invitation");
+
+    // A new link replaces the old one, and keeps the phone.
     const renewed = await as(u.root, (tx) => renewSuperAdminInvite(tx, r.inviteId));
     expect(renewed.email).toBe("new.admin@example.com");
+    expect((await as(u.root, (tx) => listSuperAdminInvites(tx)))[0]!.phone).toBe("+919845022222");
     expect(await as(u.stranger, (tx) => getSuperAdminInvite(tx, r.token))).toBeNull();
     expect(await as(u.stranger, (tx) => getSuperAdminInvite(tx, renewed.token))).toMatchObject({ email: "new.admin@example.com", status: "pending" });
 
     // Someone else can't accept it; the invited person can, once.
     await expect(as(u.stranger, (tx) => acceptSuperAdminInvite(tx, renewed.token))).rejects.toThrow("different email");
     const invited = await t.createUser("new.admin@example.com");
+    expect(await as(invited, (tx) => invitationSignInPhone(tx, { kind: "super_admin", token: renewed.token }))).toBe("+919845022222");
     await as(invited, (tx) => acceptSuperAdminInvite(tx, renewed.token));
+    expect((await as(invited, (tx) => myLoginPhone(tx)))?.phone).toBe("+919845022222");
     expect((await as(invited, (tx) => listSuperAdmins(tx))).map((a) => a.userId)).toContain(invited);
     await expect(as(invited, (tx) => acceptSuperAdminInvite(tx, renewed.token))).rejects.toThrow("already been used");
     expect(await as(u.root, (tx) => listSuperAdminInvites(tx))).toEqual([]);
@@ -85,7 +98,7 @@ describe("super admins", () => {
   });
 
   it("cancelled invitations stop working", async () => {
-    const r = await as(u.root, (tx) => addSuperAdmin(tx, "later@example.com"));
+    const r = await as(u.root, (tx) => addSuperAdmin(tx, "later@example.com", testPhone()));
     if (r.status !== "invited") throw new Error("expected an invitation");
     await as(u.root, (tx) => cancelSuperAdminInvite(tx, r.inviteId));
     const later = await t.createUser("later@example.com");
@@ -100,7 +113,7 @@ describe("super admins", () => {
     await expect(t.admin.update(platformAdmins).set({ role: "admin" }).where(eq(platformAdmins.userId, u.root))).rejects.toThrow();
     await expect(t.admin.delete(platformAdmins).where(eq(platformAdmins.userId, u.root))).rejects.toThrow();
     // With a second one in place, the first can leave.
-    await as(u.root, (tx) => addSuperAdmin(tx, "second@example.com"));
+    await as(u.root, (tx) => addSuperAdmin(tx, "second@example.com", testPhone()));
     await as(u.root, (tx) => removeSuperAdmin(tx, u.root));
     expect((await as(u.second, (tx) => listSuperAdmins(tx))).map((a) => a.userId)).toEqual([u.second]);
     await expect(as(u.second, (tx) => removeSuperAdmin(tx, u.root))).rejects.toThrow("aren't a super admin");

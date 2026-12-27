@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 // Direct messages with clients (docs/COMM-HUB.md "Direct messages with clients"): the agency opens a person's card in
 // the client's chat and messages them privately; the client answers from Team Chat → Messages; the client's other
@@ -17,6 +17,7 @@ async function clientPerson(page: Page, browser: Browser, subAccountId: string, 
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

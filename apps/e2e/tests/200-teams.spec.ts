@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 test("teams: someone limited to team records sees their teammates' contacts once they share a team, and not after it's deleted", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Teams");
@@ -18,6 +18,7 @@ test("teams: someone limited to team records sees their teammates' contacts once
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByLabel("Records they see").selectOption("team");
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();

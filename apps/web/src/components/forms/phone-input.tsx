@@ -2,7 +2,7 @@
 
 import { countryOptions, flag, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../ui/cn";
 
 let COUNTRIES: ReturnType<typeof countryOptions> | null = null;
@@ -77,6 +77,7 @@ export function PhoneInput({
   required,
   defaultCountry,
   defaultValue,
+  onValue,
 }: {
   id: string;
   name?: string;
@@ -88,10 +89,28 @@ export function PhoneInput({
   defaultCountry?: CountryCode | null;
   /** A number to start with (e.g. +919876543210 from the form before the checkout). */
   defaultValue?: string;
+  /** Told what's typed, for a form where another field depends on it. */
+  onValue?: (value: string) => void;
 }) {
   const [country, setCountry] = useVisitorCountry(defaultCountry);
   const [value, setValue] = useState(defaultValue ?? "");
   const [hint, setHint] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const start = defaultValue ?? "";
+  // A form that's reset after sending (resetOnSuccess) clears this field too: its value lives in state.
+  const told = useRef(onValue);
+  told.current = onValue;
+  useEffect(() => {
+    const form = input.current?.form;
+    if (!form) return;
+    const clear = () => {
+      setValue(start);
+      setHint(null);
+      told.current?.(start);
+    };
+    form.addEventListener("reset", clear);
+    return () => form.removeEventListener("reset", clear);
+  }, [start]);
   const dial = `+${getCountryCallingCode(country)}`;
   const parsed = value.trim() ? normalizePhone(value, country) : null;
   const submitted = parsed ? (parsed.ok ? parsed.e164 : value.trim()) : "";
@@ -110,6 +129,7 @@ export function PhoneInput({
           className={cn(inputClassName, "mt-0 w-auto focus-within:ring-2")}
         />
         <input
+          ref={input}
           id={id}
           type="tel"
           inputMode="tel"
@@ -121,6 +141,7 @@ export function PhoneInput({
           placeholder={country === "IN" ? "98765 43210" : `Number without ${dial}`}
           onChange={(e) => {
             setValue(e.target.value);
+            onValue?.(e.target.value.trim());
             if (hint) setHint(null);
           }}
           onBlur={() => {

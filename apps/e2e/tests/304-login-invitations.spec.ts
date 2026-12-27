@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Browser } from "@playwright/test";
 import { runtimeEnv } from "../servers/env";
-import { createInviteLink, db, newWorkspace, sentTo, signUp, unique } from "./helpers";
+import { createInviteLink, db, newWorkspace, sentTo, signUp, unique, uniquePhone } from "./helpers";
 
 // Invitations on /login (docs/ARCHITECTURE.md "Invitations on /login"): /login?next=/invite/<token> shows "Accept your
 // invitation" with the invited email locked, in every way in (Google keeps next; an email code that works even before the
@@ -87,7 +87,8 @@ test("Plain /login: no open signup without ALLOW_AGENCY_SIGNUP, and the server r
 test("Invitation /login: the email is locked, and a first-time invitee signs in with an email code and joins", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Joincode");
   const invited = `${unique("first-timer")}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, invited);
+  const phone = uniquePhone();
+  const path = await createInviteLink(page, subAccountId, invited, phone);
   expect(await db`select 1 from auth.users where lower(email) = ${invited}`).toHaveLength(0);
 
   // Opening the link signed out lands on its /login (on the closed app too: the invitation is the way in).
@@ -119,14 +120,20 @@ test("Invitation /login: the email is locked, and a first-time invitee signs in 
   await expect(them).toHaveURL(new RegExp(`${path}$`));
   // The account was made for exactly that email, already confirmed.
   expect(await db`select 1 from auth.users u join profiles p on p.id = u.id where lower(u.email) = ${invited}`).toHaveLength(1);
+  // The invitation's phone is its sign-in WhatsApp number already, and the page says so before they accept.
+  const loginPhone = async () => (await db`select lp.phone from login_phones lp join profiles p on p.id = lp.user_id where lower(p.email) = ${invited}`).map((r) => r.phone);
+  expect(await loginPhone()).toEqual([phone]);
+  await expect(them.getByTestId("invited-phone")).toContainText(phone.slice(3, 8));
   await them.getByRole("button", { name: "Accept invitation" }).click();
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
+  expect(await loginPhone()).toEqual([phone]);
 });
 
 test("Invitation /login: creating a password takes only the invited email, and the password form is locked too", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Joinpw");
   const invited = `${unique("pw-invitee")}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, invited);
+  const phone = uniquePhone();
+  const path = await createInviteLink(page, subAccountId, invited, phone);
 
   const them = await freshPage(browser);
   await them.goto(path);
@@ -135,6 +142,8 @@ test("Invitation /login: creating a password takes only the invited email, and t
   const email = them.getByLabel("Email");
   await expect(email).toHaveValue(invited);
   await expect(email).not.toBeEditable();
+  // The number is the invitation's: nothing to type.
+  await expect(them.getByLabel("Phone number")).toHaveCount(0);
 
   // A changed email (the lock taken off in the page) is refused by the server.
   const other = `${unique("someone-else")}@e2e.test`;
@@ -156,6 +165,7 @@ test("Invitation /login: creating a password takes only the invited email, and t
   await expect(them).toHaveURL(new RegExp(`${path}$`));
   await them.getByRole("button", { name: "Accept invitation" }).click();
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
+  expect((await db`select lp.phone from login_phones lp join profiles p on p.id = lp.user_id where lower(p.email) = ${invited}`).map((r) => r.phone)).toEqual([phone]);
 
   // Someone who already has an account: "Use your password instead", with the invited email locked there too.
   const member = `${unique("has-account")}@e2e.test`;

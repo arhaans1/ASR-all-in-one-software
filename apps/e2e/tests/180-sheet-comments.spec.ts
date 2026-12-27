@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newLibraryFile, newWorkspace, signUp, unique } from "./helpers";
+import { db, newLibraryFile, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 // Sheet comments (docs/SHEETS.md "Comments"): a comment on a cell with a mention, a view-only teammate reads it and
 // replies (the grid stays read-only for them), the owner sees the reply without reloading, the comment moves with its
@@ -20,6 +20,7 @@ test("Sheet comments: mention, a view-only teammate replies, live update, moves 
   await page.getByRole("button", { name: "Invite" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(email);
+  await dialog.getByLabel("Phone number").fill(uniquePhone());
   await dialog.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

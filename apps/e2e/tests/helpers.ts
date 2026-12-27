@@ -7,11 +7,15 @@ export const db = postgres(e2eDatabaseUrl(), { max: 2, onnotice: () => {} });
 
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
+/** A new Indian mobile number (E.164) each call: signups and invitations need one, and no two people share it. */
+export const uniquePhone = () => `+919${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+
 /** Signs up through the login page (the fake Supabase Auth returns a session straight away). */
 export async function signUp(page: Page, name: string, email: string, password = "e2e-password-1") {
   await page.goto("/login?mode=signup");
   await page.getByLabel("Your name").fill(name);
   await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Phone number").fill(uniquePhone());
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
@@ -182,11 +186,12 @@ export async function studentSignIn(page: Page, subAccountId: string, email: str
 
 /** Invites someone to the client's team and signs them up through the invite link; returns their email. */
 /** Invites `email` to a client account's team ("Create invite link") and returns the link's path (/invite/<token>). */
-export async function createInviteLink(page: Page, subAccountId: string, email: string) {
+export async function createInviteLink(page: Page, subAccountId: string, email: string, phone = uniquePhone()) {
   await page.goto(`/s/${subAccountId}/team`);
   await page.getByRole("button", { name: "Invite" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(email);
+  await dialog.getByLabel("Phone number").fill(phone);
   await dialog.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

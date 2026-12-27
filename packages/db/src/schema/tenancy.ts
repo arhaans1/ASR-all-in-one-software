@@ -222,6 +222,8 @@ export const platformAdminInvites = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     email: text("email").notNull(),
+    /** The invited person's phone (E.164): their sign-in WhatsApp number once they accept (login_phones). Null on older invitations. */
+    phone: text("phone"),
     tokenHash: text("token_hash").notNull().unique(),
     invitedBy: uuid("invited_by").references(() => profiles.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -232,6 +234,7 @@ export const platformAdminInvites = pgTable(
   },
   (t) => [
     check("platform_admin_invites_email_check", sql`${t.email} = lower(btrim(${t.email})) and char_length(${t.email}) between 3 and 320`),
+    check("platform_admin_invites_phone_check", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`),
     uniqueIndex("platform_admin_invites_open_email_key").on(t.email).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
   ],
 );
@@ -250,6 +253,8 @@ export const invitations = pgTable(
       .references(() => agencies.id, { onDelete: "cascade" }),
     subAccountId: uuid("sub_account_id"),
     email: text("email").notNull(),
+    /** The invited person's phone (E.164): their sign-in WhatsApp number once they accept (login_phones). Null on older invitations. */
+    phone: text("phone"),
     agencyRole: agencyRole("agency_role"),
     subAccountRole: subAccountRole("sub_account_role"),
     modules: text("modules").array().notNull().default(sql`'{}'::text[]`),
@@ -278,6 +283,7 @@ export const invitations = pgTable(
         or (${t.subAccountId} is not null and ${t.subAccountRole} is not null and ${t.agencyRole} is null)`,
     ),
     check("invitations_data_scope_check", sql`${t.dataScope} is null or ${t.dataScope} in ('all', 'team', 'assigned')`),
+    check("invitations_phone_check", sql`${t.phone} ~ '^\\+[1-9][0-9]{7,14}$'`),
     index("invitations_agency_idx").on(t.agencyId),
     index("invitations_sub_account_idx").on(t.subAccountId),
   ],

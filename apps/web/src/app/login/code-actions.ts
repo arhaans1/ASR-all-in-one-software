@@ -4,7 +4,7 @@ import { ensureInvitedAccount, INVITED_EMAIL_ONLY, isInvitedEmail, UserFacingErr
 import { after } from "next/server";
 import { z } from "zod";
 import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
-import { checkCode, invitationFor, issueCode, loginIdentifier, sendCode, sessionTokenFor } from "@/lib/login-codes";
+import { checkCode, invitationFor, issueCode, loginIdentifier, saveInvitePhone, sendCode, sessionTokenFor } from "@/lib/login-codes";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -48,7 +48,7 @@ export async function sendLoginCodeAction(input: { channel: OtpChannel; value: s
  * token for that account, verified here). People with two-step sign-in go on to their authenticator code.
  *
  * An invitation's code (pending invitation in `next`, its own email): an invited email with no account yet gets one
- * (confirmed: they just proved the address), then the same session, and goes on to the invitation to accept it.
+ * (confirmed: they just proved the address) with the invitation's phone as its sign-in number, then the same session, and goes on to the invitation to accept it.
  */
 export async function verifyLoginCodeAction(input: { channel: OtpChannel; identifier: string; code: string; next?: string }): Promise<DataResult<{ next: string }>> {
   return runDataAction(async () => {
@@ -60,7 +60,10 @@ export async function verifyLoginCodeAction(input: { channel: OtpChannel; identi
     const found = invite
       ? await checkCode(channel, "invite", identifier, String(input?.code ?? ""), null, invite)
       : await checkCode(channel, "login", identifier, String(input?.code ?? ""));
-    if (invite && !found.userId && found.email) await ensureInvitedAccount(found.email);
+    if (invite && !found.userId && found.email) {
+      await ensureInvitedAccount(found.email);
+      await saveInvitePhone(invite);
+    }
     const tokenHash = await sessionTokenFor(found.email);
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.verifyOtp({ type: "magiclink", token_hash: tokenHash });

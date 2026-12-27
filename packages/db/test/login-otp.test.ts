@@ -269,3 +269,142 @@ describe("invitation codes on /login", () => {
     expect(await verify("email", "login", "stranger@example.com", "909090")).toMatchObject({ status: "wrong" });
   });
 });
+
+describe("phone numbers on invitations (1527)", () => {
+  const token = (s: string) => `${s}-${"y".repeat(30)}`;
+  let agencyId: string;
+  /** Asha (the agency's owner) invites someone; resolves to nothing, or fails with the database's message. */
+  const invite = (tok: string, email: string, phone: string | null, by = u.asha) =>
+    as(by, (tx) => tx.execute(sql`insert into invitations (agency_id, email, phone, agency_role, token_hash, invited_by, expires_at) values (${agencyId}, ${email}, ${phone}, 'staff', ${hex(token(tok))}, ${by}, now() + interval '7 days')`));
+  const accept = (user: string, tok: string) => as(user, (tx) => tx.execute(sql`select app.accept_invitation(${token(tok)})`));
+  const phoneOf = async (user: string) => (await t.admin.execute<{ phone: string }>(sql`select phone from login_phones where user_id = ${user}`))[0]?.phone ?? null;
+  const profilePhone = async (user: string) => (await t.admin.execute<{ phone: string | null }>(sql`select prefs ->> 'phone' as phone from user_preferences where user_id = ${user}`))[0]?.phone ?? null;
+  const signInPhone = (user: string, kind: string, tok: string) =>
+    as(user, async (tx) => (await tx.execute<{ v: string | null }>(sql`select app.invitation_sign_in_phone(${kind}, ${token(tok)}) as v`))[0]!.v);
+
+  beforeAll(async () => {
+    agencyId = await as(u.asha, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Phone Agency', 'phone-agency') as id`))[0]!.id);
+    await t.admin.execute(sql`delete from login_phones`);
+  });
+
+  it("keeps the helpers on the server", async () => {
+    for (const q of [
+      sql`select app.login_phone_taken('+919800000001', 'x@example.com')`,
+      sql`select app.invitation_phone_conflict('+919800000001', 'x@example.com')`,
+      sql`select app.checkout_invitation_phone('+919800000001', 'x@example.com')`,
+      sql`select app.save_login_phone(${u.ravi}::uuid, '+919800000001')`,
+      sql`select app.save_invited_login_phone('team', 'x')`,
+      sql`select app.save_signup_login_phone(${u.ravi}::uuid, '+919800000001')`,
+    ]) {
+      await fails(as(u.ravi, (tx) => tx.execute(q)), /permission denied/);
+      await fails(withAnon(t.admin, (tx) => tx.execute(q)), /permission denied/);
+    }
+    await fails(withAnon(t.admin, (tx) => tx.execute(sql`select app.invitation_sign_in_phone('team', 'x')`)), /permission denied/);
+    await fails(withAnon(t.admin, (tx) => tx.execute(sql`select app.onboard_client(${agencyId}::uuid, 'X Co', null, 'client', null, null, null, null, null, null)`)), /permission denied/);
+  });
+
+  it("only takes E.164 numbers, and none is still fine for the app deployed before this", async () => {
+    await fails(invite("bad", "bad@example.com", "98000 00001"), /invitations_phone_check/);
+    await invite("none", "none@example.com", null);
+  });
+
+  it("accepting saves the number as their sign-in number and their profile's phone, and a WhatsApp code then signs them in", async () => {
+    await invite("meera", "meera@example.com", "+919800000011");
+    const meera = await t.createUser("Meera@Example.com");
+    // They see the number first; nobody else does.
+    expect(await signInPhone(meera, "team", "meera")).toBe("+919800000011");
+    expect(await signInPhone(u.ravi, "team", "meera")).toBeNull();
+    expect(await phoneOf(meera)).toBeNull();
+    await accept(meera, "meera");
+    expect(await phoneOf(meera)).toBe("+919800000011");
+    expect(await profilePhone(meera)).toBe("+919800000011");
+    expect(await issue("whatsapp", "login", "+919800000011", { code: "121212", ip: null })).toMatchObject({ status: "sent", user_id: meera });
+    expect(await verify("whatsapp", "login", "+919800000011", "121212")).toMatchObject({ status: "ok", user_id: meera });
+  });
+
+  it("refuses a number another account signs in with, but takes the invited person's own", async () => {
+    await fails(invite("clash", "someone@example.com", "+919800000011"), /already used for sign-in by another account/);
+    await invite("own", "MEERA@example.com", "+919800000011");
+  });
+
+  it("refuses a number on another open invitation, of either kind, until that one is used, cancelled or expired", async () => {
+    await invite("first", "first@example.com", "+919800000012");
+    await fails(invite("second", "second@example.com", "+919800000012"), /already on another pending invitation/);
+    // The same person invited again keeps their number.
+    await invite("again", "First@example.com", "+919800000012");
+    await fails(t.admin.execute(sql`insert into platform_admin_invites (email, phone, token_hash, expires_at) values ('second@example.com', '+919800000012', 'h1', now() + interval '1 day')`), /already on another pending invitation/);
+    await t.admin.execute(sql`update invitations set revoked_at = now() where token_hash = ${hex(token("first"))}`);
+    await t.admin.execute(sql`update invitations set expires_at = now() - interval '1 minute' where token_hash = ${hex(token("again"))}`);
+    await invite("second", "second@example.com", "+919800000012");
+    // Renewing the expired one would put the number on two invitations.
+    await fails(t.admin.execute(sql`update invitations set expires_at = now() + interval '7 days' where token_hash = ${hex(token("again"))}`), /already on another pending invitation/);
+    // A new link for one that's still open keeps its phone.
+    await t.admin.execute(sql`update invitations set token_hash = ${hex(token("second-new"))}, expires_at = now() + interval '7 days' where token_hash = ${hex(token("second"))}`);
+    const [r] = await t.admin.execute<{ phone: string }>(sql`select phone from invitations where token_hash = ${hex(token("second-new"))}`);
+    expect(r!.phone).toBe("+919800000012");
+  });
+
+  it("two people can't be given one number at the same moment", async () => {
+    const both = await Promise.allSettled([invite("race-a", "race-a@example.com", "+919800000013"), invite("race-b", "race-b@example.com", "+919800000013")]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("never replaces a sign-in number or a profile phone they already have", async () => {
+    const kiran = await t.createUser("kiran@example.com");
+    await t.admin.execute(sql`insert into login_phones (user_id, phone) values (${kiran}, '+919800000021')`);
+    await t.admin.execute(sql`insert into user_preferences (user_id, prefs) values (${kiran}, '{"phone": "+91 98000 00022", "theme": "dark"}')`);
+    await invite("kiran", "kiran@example.com", "+919800000023");
+    expect(await signInPhone(kiran, "team", "kiran")).toBeNull();
+    await accept(kiran, "kiran");
+    expect(await phoneOf(kiran)).toBe("+919800000021");
+    expect(await profilePhone(kiran)).toBe("+91 98000 00022");
+  });
+
+  it("accepting still works when someone else verified the number meanwhile", async () => {
+    await invite("late", "late@example.com", "+919800000031");
+    await t.admin.execute(sql`insert into login_phones (user_id, phone) values (${u.ravi}, '+919800000031')`);
+    const late = await t.createUser("late@example.com");
+    expect(await signInPhone(late, "team", "late")).toBeNull();
+    await accept(late, "late");
+    expect(await phoneOf(late)).toBeNull();
+    expect(await phoneOf(u.ravi)).toBe("+919800000031");
+  });
+
+  it("the server saves it as soon as it makes the invited account, only while the invitation is open", async () => {
+    const save = (kind: string, tok: string) => withService(t.admin, (tx) => tx.execute(sql`select app.save_invited_login_phone(${kind}, ${token(tok)})`));
+    await invite("made", "made@example.com", "+919800000041");
+    await save("team", "made"); // no account yet: nothing to save
+    const made = await t.createUser("made@example.com");
+    await save("super_admin", "made"); // the wrong kind of link
+    expect(await phoneOf(made)).toBeNull();
+    await save("team", "made");
+    expect(await phoneOf(made)).toBe("+919800000041");
+
+    await invite("cancelled", "cancelled@example.com", "+919800000042");
+    await t.admin.execute(sql`update invitations set revoked_at = now() where token_hash = ${hex(token("cancelled"))}`);
+    const cancelled = await t.createUser("cancelled@example.com");
+    await save("team", "cancelled");
+    expect(await phoneOf(cancelled)).toBeNull();
+  });
+
+  it("saves a signup's number, and tells whose number it is", async () => {
+    const taken = (phone: string, email: string) => withService(t.admin, async (tx) => (await tx.execute<{ v: boolean }>(sql`select app.login_phone_taken(${phone}, ${email}) as v`))[0]!.v);
+    const signup = await t.createUser("signup@example.com");
+    expect(await taken("+919800000051", "signup@example.com")).toBe(false);
+    await withService(t.admin, (tx) => tx.execute(sql`select app.save_signup_login_phone(${signup}::uuid, '+919800000051')`));
+    expect(await phoneOf(signup)).toBe("+919800000051");
+    expect(await taken("+919800000051", " SignUp@Example.com")).toBe(false);
+    expect(await taken("+919800000051", "other@example.com")).toBe(true);
+  });
+
+  it("the new-account function wants the owner's email and phone together", async () => {
+    const onboard = (email: string | null, phone: string | null) =>
+      as(u.asha, (tx) => tx.execute(sql`select app.onboard_client(${agencyId}::uuid, 'Owned Co', null, 'client', null, null, ${email}, null, ${email ? hex(`onb-${email}`) : null}, ${phone})`));
+    await fails(onboard("owned@example.com", null), /both the owner's email and phone/);
+    await fails(onboard(null, "+919800000061"), /both the owner's email and phone/);
+    await fails(onboard("owned@example.com", "98000"), /country code/);
+    await onboard("owned@example.com", "+919800000061");
+    const [r] = await t.admin.execute<{ phone: string }>(sql`select phone from invitations where email = 'owned@example.com'`);
+    expect(r!.phone).toBe("+919800000061");
+  });
+});

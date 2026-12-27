@@ -87,9 +87,9 @@ describe("platform admin tools", () => {
   });
 
   it("creates an agency and emails its owner the invite link", async () => {
-    const r = (await setup()("create_agency")({ name: "New Co", owner_email: " Boss@Example.test " })) as { inviteLink: string; invitationEmailed: boolean };
+    const r = (await setup()("create_agency")({ name: "New Co", owner_email: " Boss@Example.test ", owner_phone: "+919845012345" })) as { inviteLink: string; invitationEmailed: boolean };
     expect(called("adminCreateAgency")[0]!.args[0]).toEqual({ name: "New Co", slug: undefined });
-    expect(called("inviteToAgency")[0]!.args).toEqual([{ agencyId: "new-agency", userId: U1 }, { email: "boss@example.test", role: "owner" }]);
+    expect(called("inviteToAgency")[0]!.args).toEqual([{ agencyId: "new-agency", userId: U1 }, { email: "boss@example.test", phone: "+919845012345", role: "owner" }]);
     expect(called("sendPlatformEmail")[0]!.args).toEqual(["boss@example.test"]);
     expect(r.inviteLink).toBe("https://crm.example.test/invite/tok");
     expect(r.invitationEmailed).toBe(true);

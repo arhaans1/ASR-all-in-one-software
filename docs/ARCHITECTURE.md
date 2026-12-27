@@ -106,7 +106,8 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - Super admins are rows in `platform_admins` (added in the database, never from the app). In the
   security rules a super admin counts as an owner of every agency.
 - People join by **invitation link**: the inviter gets a link to send (WhatsApp, email…). It
-  works once, expires after 7 days, and only for the email it was sent to. Only a hash of the
+  works once, expires after 7 days, and only for the email it was sent to. It carries their phone number too
+  (see "Phone numbers on invitations"). Only a hash of the
   link is stored. Emailing invitations automatically comes later with Amazon SES.
 - Agency self-signup is off unless `ALLOW_AGENCY_SIGNUP=true`. Without it, plain `/login` has no "Create an account"
   either (`?mode=signup` goes back to `/login`, and the `signUp` action refuses): new accounts start from an
@@ -245,9 +246,10 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   button. The code fills the body's `{{1}}` and the button (Meta's URL-type button at index 0). Set it only once the
   number is on a verified WABA with the template approved: until then WhatsApp sends fail (logged as "sign-in code not
   sent").
-- A WhatsApp number signs in only after its owner saved it: My profile → Sign-in & security → **Sign in with WhatsApp**
+- A person's sign-in WhatsApp number comes from their invitation or signup (see "Phone numbers on invitations"), or
+  they save it themselves: My profile → Sign-in & security → **Sign in with WhatsApp**
   sends a code to the number (`purpose` `verify_phone`), and the number is stored in `login_phones` (one person per
-  number, E.164 via `normalizePhone`) only once that code is typed back. People read their own row and can remove it
+  number, E.164 via `normalizePhone`) once that code is typed back. This is also how a number is changed. People read their own row and can remove it
   (`app.remove_my_login_phone`); nobody writes it directly, and not during "Log in as".
 - A right code opens a normal Supabase session: the server asks Supabase Auth for a one-time magic-link token for that
   account (admin `generate_link` type `magiclink` with `SUPABASE_SECRET_KEY`; nothing is sent) and verifies it at once
@@ -282,6 +284,33 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `ensureInvitedAccount`), opens the session the same way (magic-link token + `verifyOtp`) and goes on to the
   invitation to accept it. A plain `/login` code (`purpose` `login`) still never makes an account and answers the same
   for unknown addresses.
+
+### Phone numbers on invitations
+Everyone who is invited or signs up gives a phone number with the email, so they can sign in with a WhatsApp code from
+the start (migration 1527).
+
+- Required, in the app, the core schemas (`invitePhone` in `packages/core/src/invite-phone.ts`) and the MCP tools:
+  agency team, client account team, a new agency's owner, super admins, and open signup with email and password. A new
+  client account may still have no owner yet, but its owner's email and phone go together (`onboardInput`, and the
+  10-argument `app.onboard_client`). The country box starts at India; numbers are stored as E.164.
+- `invitations.phone` and `platform_admin_invites.phone` are nullable: invitations made before this have none, and a
+  checkout may not have one. Their `check_phone` trigger (`app.check_invitation_phone`) refuses a number another account
+  signs in with, or one on another open invitation of either kind. The same person (same email) may keep one number
+  across invitations. Renewing an invitation keeps its phone; an expired one is checked again first.
+- The number becomes the person's `login_phones` row, and `user_preferences.prefs.phone` when that's empty, when they
+  accept (`app.accept_invitation`, `app.accept_platform_invite`), or already when a right invitation code makes their
+  account (`app.save_invited_login_phone`, `app_service`). It never replaces a sign-in number they have, is left out if
+  someone else saved it meanwhile (accepting still works), and isn't saved during "Log in as".
+- The inviter typed the number and no code was sent to it. Whoever holds that phone can sign in as the person once they
+  accept, so the invitation page shows the number and what it's for before they do (`app.invitation_sign_in_phone`,
+  only to the invited person). They change or remove it under Sign-in & security.
+- Someone added as super admin who already has a team account accepts nothing: the number goes only to their profile's
+  phone (if empty), and signs them in once they confirm it themselves.
+- Open signup saves the number at once when Supabase opens a session. When the email has to be confirmed first, the
+  number travels signed (2 days) in the confirmation link and `/auth/signup-phone` saves it for that email's session
+  (`app.save_signup_login_phone`). Continue with Google asks for no phone.
+- After a checkout that sells a client plan, the order's or subscription's `customer.phone` goes on the owner's
+  invitation. One that isn't a valid number, or is someone else's, is left off and the invitation still goes out.
 
 ### Changing your sign-in email
 - People change only their own sign-in email: My profile (and Sign-in & security) → "Change email" → the new address →

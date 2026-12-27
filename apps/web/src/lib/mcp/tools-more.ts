@@ -472,23 +472,24 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "invite_team_member",
-    "Invite someone to this client account's team (admins). Pass role_id from list_roles: it sets their permissions and records setting; " +
+    "Invite someone to this client account's team by email and phone, both required (admins). Pass role_id from list_roles: it sets their permissions and records setting; " +
       "modules can add or leave out modules for this person (default: exactly the role's). Emails them an invitation and returns the link too.",
     {
       ...subArg,
       email: z.email(),
+      phone: z.string().max(40).describe("Their WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept"),
       role_id: z.uuid().describe("Role id from list_roles"),
       data_scope: z.enum(["all", "team", "assigned"]).optional().describe("Default: the role's records setting, else all"),
       modules: z.array(z.enum(MODULE_KEYS)).optional().describe("Modules they can open; default: the role's"),
     },
-    async ({ sub_account_id, email, role_id, data_scope, modules }) => {
+    async ({ sub_account_id, email, phone, role_id, data_scope, modules }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can invite people to this team.");
       const { token, scope } = await ctx.as(async (tx) => {
         const role = (await listSubAccountRoles(tx, a.scope.agencyId, a.scope.subAccountId)).find((r) => r.id === role_id && r.level === "sub_account");
         if (!role) throw new UserFacingError("Pick a role from list_roles.");
         const dataScope = data_scope ?? role.dataScope ?? "all";
-        const inv = await inviteToSubAccount(tx, a.scope, { email, role: "user", roleId: role_id, dataScope, modules });
+        const inv = await inviteToSubAccount(tx, a.scope, { email, phone, role: "user", roleId: role_id, dataScope, modules });
         return { token: inv.token, scope: dataScope };
       });
       const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
@@ -512,13 +513,13 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_team_invitations",
-    "Invitations to this client account's team that haven't been accepted yet (admins): email, when sent, when the link expires and whether it already has.",
+    "Invitations to this client account's team that haven't been accepted yet (admins): email, phone, when sent, when the link expires and whether it already has.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can see this team's invitations.");
       const rows = await ctx.as((tx) => listPendingInvitations(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }));
-      return rows.map((r) => ({ id: r.id, email: r.email, sentAt: r.createdAt, expiresAt: r.expiresAt, expired: r.expired }));
+      return rows.map((r) => ({ id: r.id, email: r.email, phone: r.phone, sentAt: r.createdAt, expiresAt: r.expiresAt, expired: r.expired }));
     },
     { readOnly: true },
   );

@@ -1,5 +1,5 @@
 import "server-only";
-import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, magicLinkTokenHash, normalizeEmail, sendWhatsAppOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, whatsAppSignInEnabled, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
+import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendWhatsAppOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, whatsAppSignInEnabled, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
 import { isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { getDatabase, withService } from "@asr/db";
 import { headers } from "next/headers";
@@ -74,4 +74,19 @@ export async function sessionTokenFor(email: string | null): Promise<string> {
 export async function invitationFor(next: string | null | undefined): Promise<LoginInvitation | null> {
   if (!next) return null;
   return withService(getDatabase(), (tx) => loginInvitation(tx, next));
+}
+
+/** Right after the invitation's account was made: the phone it was sent with signs them in from now on. Signing in never fails over it (accepting saves it too). */
+export async function saveInvitePhone(invite: LoginInviteRef): Promise<void> {
+  await withService(getDatabase(), (tx) => saveInvitedLoginPhone(tx, invite)).catch((error) => console.error("invited sign-in phone not saved", error));
+}
+
+/** Open signup: refuses a phone number another account signs in with. */
+export async function assertSignupPhoneFree(phone: string, email: string): Promise<void> {
+  if (await withService(getDatabase(), (tx) => loginPhoneTaken(tx, phone, email))) throw new UserFacingError(PHONE_TAKEN);
+}
+
+/** Open signup: the number someone signed up with, for the account just made or just confirmed. */
+export async function saveSignupPhone(userId: string, phone: string): Promise<void> {
+  await withService(getDatabase(), (tx) => saveSignupLoginPhone(tx, userId, phone)).catch((error) => console.error("signup phone not saved", error));
 }

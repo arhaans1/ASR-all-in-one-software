@@ -1,7 +1,7 @@
 import { rolePermissions, roles, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   AGENCY_SECTION_KEYS,
   AGENCY_SECTION_PATHS,
@@ -79,7 +79,7 @@ describe("a custom limited agency role", () => {
   });
 
   it("an invite with the role gives it on accepting, with every client account", async () => {
-    const { token } = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "limited-sections@example.com", role: "staff", roleId: limitedRole }));
+    const { token } = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "limited-sections@example.com", phone: testPhone(), role: "staff", roleId: limitedRole }));
     // Team → Pending invitations names the role picked, not "Admin".
     const pending = await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }));
     expect(pending.find((i) => i.email === "limited-sections@example.com")).toMatchObject({ agencyRole: "staff", roleName: "Agency staff (limited)" });
@@ -134,10 +134,10 @@ describe("a custom limited agency role", () => {
 
   it("refuses an invite that would make an owner through a role, or a role of another agency", async () => {
     const owner = await roleId("agency_owner");
-    expect(await errorOf(as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "x-sections@example.com", role: "staff", roleId: owner })))).not.toBeNull();
+    expect(await errorOf(as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "x-sections@example.com", phone: testPhone(), role: "staff", roleId: owner })))).not.toBeNull();
     const otherAgency = await as(u.other, (tx) => createAgency(tx, { name: "Other", slug: "agency-sections-other" }));
     const theirs = await as(u.other, async (tx) => createRole(tx, otherAgency, "Theirs", await roleId("agency_staff")));
-    expect(await errorOf(as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "y-sections@example.com", role: "staff", roleId: theirs })))).not.toBeNull();
+    expect(await errorOf(as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "y-sections@example.com", phone: testPhone(), role: "staff", roleId: theirs })))).not.toBeNull();
     expect(await errorOf(as(u.owner, (tx) => setAgencyMemberAgencyRole(tx, agencyId, u.limited, theirs)))).toMatch(/isn't one of this agency's roles/);
   });
 

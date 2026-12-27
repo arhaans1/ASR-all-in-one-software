@@ -1,7 +1,8 @@
-import { getInvitation } from "@asr/core";
+import { getInvitation, invitationSignInPhone } from "@asr/core";
 import { AlertCircle, Building2, MailCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { InvitedPhoneNote } from "@/components/invited-phone-note";
 import { moduleLabels, RoleBadge } from "@/components/team";
 import { Badge, Card } from "@/components/ui";
 import { asUser, requireUser } from "@/lib/session";
@@ -43,6 +44,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (!invite) return <Problem title="Invitation not found">Check the link, or ask the person who invited you for a new one.</Problem>;
   if (invite.status !== "pending") return <Problem title="Invitation not valid">{STATUS_MESSAGE[invite.status]} Ask for a new link.</Problem>;
 
+  const signInPhone = await asUser((tx) => invitationSignInPhone(tx, { kind: "team", token }));
   const emailMatches = user.email?.toLowerCase() === invite.email.toLowerCase();
   return (
     <Frame>
@@ -61,6 +63,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
       {emailMatches ? (
         <ActionForm action={acceptInvitationAction.bind(null, token)} className="mt-8">
+          {signInPhone ? <InvitedPhoneNote phone={signInPhone} /> : null}
           <SubmitButton className="w-full">Accept invitation</SubmitButton>
         </ActionForm>
       ) : (

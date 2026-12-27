@@ -5468,6 +5468,13 @@
       "when": 1798287418118,
       "tag": "1526_chat_receipts_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 783,
+      "version": "7",
+      "when": 1798349471987,
+      "tag": "1527_invite_login_phones",
+      "breakpoints": true
     }
   ]
 }

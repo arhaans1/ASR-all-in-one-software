@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createClientAccount, db, newWorkspace, signUp, unique, gotoSettled } from "./helpers";
+import { createClientAccount, db, newWorkspace, signUp, unique, gotoSettled, uniquePhone } from "./helpers";
 
 test("agency team: invite an admin, limit them to chosen client accounts, make them an owner, keep at least one owner, and remove them", async ({ page, browser }) => {
   const { agencyId, subAccountId: clinic } = await newWorkspace(page, "Crew");
@@ -12,6 +12,7 @@ test("agency team: invite an admin, limit them to chosen client accounts, make t
   await page.getByRole("button", { name: "Invite" }).click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { newWorkspace } from "./helpers";
+import { newWorkspace, uniquePhone } from "./helpers";
 
 // Someone who works in exactly one agency (and isn't platform staff) has no chooser: "/" and /workspaces open the
 // agency's dashboard (Client accounts), and neither the sidebar, the user menu nor the account switcher offers
@@ -80,6 +80,7 @@ test("one agency: lands on its dashboard, no Workspaces links, /workspaces goes 
   await other.getByRole("button", { name: "Invite" }).click();
   const inv = other.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();

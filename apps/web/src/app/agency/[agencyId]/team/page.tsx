@@ -4,6 +4,7 @@ import { StaffAccess } from "@/components/permissions/staff-access";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
+import { InvitePhoneField } from "@/components/invite-phone-field";
 import { TeamPhone } from "@/components/team-phone";
 import { Avatar, Badge, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
@@ -55,6 +56,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
               keepOpenOnSuccess
             >
               <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
+              <InvitePhoneField help="Once they join, they can sign in with a WhatsApp code sent to this number." />
               <div>
                 <SelectField label="Role" name="role" defaultValue={assignable.find((r) => r.key === "agency_admin")?.id ?? "staff"}>
                   <option value="owner">Owner: also manages the agency and team</option>

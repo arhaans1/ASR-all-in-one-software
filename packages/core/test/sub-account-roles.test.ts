@@ -1,7 +1,7 @@
 import { invitations, memberships, membershipOverrides, rolePermissions, roles, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { createTestDb, testPhone, type TestDb } from "../../db/test/helpers";
 import {
   acceptInvitation,
   createAgency,
@@ -99,7 +99,7 @@ describe("a client account's own roles", () => {
 
 describe("inviting with a role", () => {
   it("the role fills permissions and records; module ticks add or leave out modules", async () => {
-    const inv = await invite(u.clientAdmin, subA, { email: "closer1@example.com", role: "user", roleId: closer, dataScope: "assigned", modules: ["contacts", "conversations", "calendars"] });
+    const inv = await invite(u.clientAdmin, subA, { email: "closer1@example.com", phone: testPhone(), role: "user", roleId: closer, dataScope: "assigned", modules: ["contacts", "conversations", "calendars"] });
     await as(u.closer1, (tx) => acceptInvitation(tx, inv.token));
     const m = await membershipOf(u.closer1, subA);
     expect(m.roleId).toBe(closer);
@@ -115,7 +115,7 @@ describe("inviting with a role", () => {
   });
 
   it("without module ticks (MCP), they get exactly the role", async () => {
-    const inv = await invite(u.clientAdmin, subA, { email: "closer2@example.com", role: "user", roleId: closer });
+    const inv = await invite(u.clientAdmin, subA, { email: "closer2@example.com", phone: testPhone(), role: "user", roleId: closer });
     const [row] = await t.admin.select().from(invitations).where(eq(invitations.email, "closer2@example.com"));
     expect([...row!.modules].sort()).toEqual(["contacts", "conversations", "opportunities"]);
     await as(u.closer2, (tx) => acceptInvitation(tx, inv.token));
@@ -125,12 +125,12 @@ describe("inviting with a role", () => {
   });
 
   it("refuses a role from another account, a role above the inviter, and a role with keys they lack", async () => {
-    expect(await errorOf(invite(u.otherAdmin, subB, { email: "x@example.com", role: "user", roleId: closer }))).toMatch(/role/i);
-    expect(await errorOf(invite(u.clientAdmin, subA, { email: "y@example.com", role: "user", roleId: await roleId("sub_owner") }))).toMatch(/above your own/);
+    expect(await errorOf(invite(u.otherAdmin, subB, { email: "x@example.com", phone: testPhone(), role: "user", roleId: closer }))).toMatch(/role/i);
+    expect(await errorOf(invite(u.clientAdmin, subA, { email: "y@example.com", phone: testPhone(), role: "user", roleId: await roleId("sub_owner") }))).toMatch(/above your own/);
     // An agency client role with a key the client admin doesn't hold.
     const rich = await as(u.owner, async (tx) => createRole(tx, agencyId, "Billing clerk", await roleId("sub_admin")));
     await as(u.owner, (tx) => setRolePermission(tx, rich, "settings.billing", true));
-    expect(await errorOf(invite(u.clientAdmin, subA, { email: "z@example.com", role: "user", roleId: rich }))).toMatch(/permissions you don't have/);
+    expect(await errorOf(invite(u.clientAdmin, subA, { email: "z@example.com", phone: testPhone(), role: "user", roleId: rich }))).toMatch(/permissions you don't have/);
     // Same rule when changing someone's role in the Permissions sheet.
     const m = await membershipOf(u.member, subA);
     expect(await errorOf(as(u.clientAdmin, (tx) => setMembership(tx, m.id, { roleId: rich, dataScope: "all" })))).toMatch(/permissions you don't have/);
@@ -157,7 +157,7 @@ describe("editing and deleting a role", () => {
   });
 
   it("deleting a role in use needs a replacement; holders and pending invites move to it", async () => {
-    await invite(u.clientAdmin, subA, { email: "later@example.com", role: "user", roleId: closer });
+    await invite(u.clientAdmin, subA, { email: "later@example.com", phone: testPhone(), role: "user", roleId: closer });
     expect(await errorOf(as(u.clientAdmin, (tx) => deleteRole(tx, closer)))).toMatch(/pick a role for the people/i);
     expect(await errorOf(as(u.clientAdmin, async (tx) => deleteRole(tx, closer, await roleId("sub_owner"))))).toMatch(/above your own/);
     const memberRole = await roleId("sub_member");

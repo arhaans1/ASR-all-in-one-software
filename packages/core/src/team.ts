@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { MODULE_KEYS } from "./modules";
+import { invitePhone } from "./invite-phone";
 import { assertWithinLimit } from "./plans";
 import { roleKeysOf, setAgencyWide } from "./permissions";
 
@@ -24,6 +25,8 @@ const modules = z.array(z.enum(MODULE_KEYS)).max(MODULE_KEYS.length).default([])
 
 export const agencyInviteInput = z.object({
   email,
+  /** Their sign-in WhatsApp number once they accept (docs/ARCHITECTURE.md "Phone numbers on invitations"). */
+  phone: invitePhone(),
   role: z.enum(["owner", "staff"]),
   /**
    * Staff only: an agency role other than Agency admin (Agency manager, Agency staff or one of the agency's own roles;
@@ -34,6 +37,8 @@ export const agencyInviteInput = z.object({
 
 export const subAccountInviteInput = z.object({
   email,
+  /** As for agency invitations. */
+  phone: invitePhone(),
   role: z.enum(["admin", "user"]),
   modules,
   /** A role from listSubAccountRoles. Picking one fills the modules (still tweakable) and the records setting. */
@@ -49,7 +54,7 @@ export type CreatedInvite = { id: string; token: string };
 function rethrowInviteError(error: unknown): never {
   const cause = (error as { cause?: { code?: string; message?: string } }).cause;
   if ((cause?.code === "42501" || cause?.code === "22023") && cause.message && cause.message !== "not allowed" && !/row-level security/.test(cause.message)) {
-    throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + (cause.message.endsWith(".") ? "" : "."));
   }
   if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to invite people here.");
   throw error;
@@ -70,6 +75,7 @@ export async function inviteToAgency(
       .values({
         agencyId: scope.agencyId,
         email: data.email,
+        phone: data.phone,
         agencyRole: data.role,
         roleId: data.role === "staff" ? (data.roleId ?? null) : null,
         tokenHash: hashToken(token),
@@ -114,6 +120,7 @@ export async function inviteToSubAccount(
         agencyId: scope.agencyId,
         subAccountId: scope.subAccountId,
         email: data.email,
+        phone: data.phone,
         subAccountRole: role,
         modules: picked ? data.modules : role === "admin" ? [] : data.modules,
         roleId: picked,
@@ -129,14 +136,16 @@ export async function inviteToSubAccount(
   }
 }
 
-/** Issue a fresh link for a pending invitation (the old link stops working). */
+/** Issue a fresh link for a pending invitation (the old link stops working). Its email, phone and role stay. */
 export async function renewInvitation(tx: UserTx, invitationId: string): Promise<string> {
   const token = newToken();
   const rows = await tx
     .update(invitations)
     .set({ tokenHash: hashToken(token), expiresAt: expiry() })
     .where(and(eq(invitations.id, invitationId), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)))
-    .returning({ id: invitations.id });
+    .returning({ id: invitations.id })
+    // An expired invitation's number may be someone else's by now (app.check_invitation_phone).
+    .catch(rethrowInviteError);
   if (rows.length === 0) throw new UserFacingError("That invitation can't be renewed.");
   return token;
 }
@@ -167,6 +176,7 @@ export async function listPendingInvitations(tx: UserTx, scope: { agencyId: stri
     .select({
       id: invitations.id,
       email: invitations.email,
+      phone: invitations.phone,
       agencyRole: invitations.agencyRole,
       subAccountRole: invitations.subAccountRole,
       modules: invitations.modules,

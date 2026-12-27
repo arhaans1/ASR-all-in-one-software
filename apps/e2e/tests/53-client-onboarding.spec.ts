@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace, signUp, unique } from "./helpers";
+import { newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 test("client onboarding: the client sees what's waiting on them, ticks it off (and undoes it); can't tick the team's tasks; the team sees it", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Kickoff");
@@ -41,6 +41,7 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await page.getByRole("button", { name: "Invite" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
+  await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;

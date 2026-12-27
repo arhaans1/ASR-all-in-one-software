@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, sentTo, unique } from "./helpers";
+import { db, eventually, newWorkspace, sentTo, unique, uniquePhone } from "./helpers";
 
 test("Platform owner: create an agency with its owner's invite, change its plan and name, open it (a logged 4-hour visit) and end the visit, open one client account, delete and restore, ASR's GST details", async ({ page, browser }) => {
   const { email } = await newWorkspace(page, "Owner");
@@ -24,6 +24,12 @@ test("Platform owner: create an agency with its owner's invite, change its plan 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Agency name").fill(agencyName);
   await dialog.getByLabel("Owner's email").fill(ownerEmail);
+  await dialog.getByLabel("Owner's phone").fill("98765 4321"); // not a full number: refused, nothing made
+  await dialog.getByRole("button", { name: "Create agency" }).click();
+  await expect(dialog.getByText("Enter a 10-digit Indian mobile number").first()).toBeVisible();
+  expect(await db`select 1 from agencies where name = ${agencyName}`).toHaveLength(0);
+  const ownerPhone = uniquePhone();
+  await dialog.getByLabel("Owner's phone").fill(ownerPhone);
   await dialog.getByRole("button", { name: "Create agency" }).click();
   await expect(dialog.getByText(`Agency "${agencyName}" created and the invitation emailed to ${ownerEmail}.`)).toBeVisible();
   await expect(dialog.getByLabel("Link to copy")).toHaveValue(/\/invite\/[A-Za-z0-9_-]+$/);
@@ -32,6 +38,7 @@ test("Platform owner: create an agency with its owner's invite, change its plan 
   const [{ id: newAgency }] = (await db`select id from agencies where name = ${agencyName}`) as unknown as [{ id: string }];
   const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: agencyName, exact: true }) });
   await expect(row.getByText("Owner not joined yet")).toBeVisible();
+  expect((await db`select phone from invitations where agency_id = ${newAgency}`)[0]!.phone).toBe(ownerPhone);
 
   // Its plan and name.
   await row.getByRole("button", { name: `Change plan for ${agencyName}` }).click();
