@@ -253,4 +253,45 @@ describe("WhatsApp onboarding", () => {
     by = Object.fromEntries((await server((tx) => whatsappSetupChecks(tx, subB, fakeMeta))).map((c) => [c.step, c]));
     expect(by.secret).toMatchObject({ status: "todo", detail: expect.stringContaining("doesn't match") });
   });
+
+  it("app-level webhook: matches the hand-connected sign-in code channel, no other manual one, and logs every status", async () => {
+    // subB's manual channel from the test above.
+    const [ch] = (await as(owner, (tx) => listChannels(tx, subB))).filter((c) => c.kind === "whatsapp");
+    await t.admin.execute(`update messaging_channels set settings = settings || '{"wabaId":"555000111"}' where id = '${ch!.id}'` as never);
+    const body = (phone: string) =>
+      JSON.stringify({
+        entry: [{ id: "555000111", changes: [{ field: "messages", value: { metadata: { phone_number_id: phone }, statuses: [
+          { id: "wamid.otp1", status: "failed", timestamp: "1798349471", recipient_id: "919811122233", errors: [{ code: 131042, title: "Payment issue", message: "Payment issue", error_data: { details: "Add a payment method" } }] },
+          { id: "wamid.otp2", status: "delivered", timestamp: "1798349472", recipient_id: "919811122233", pricing: { category: "authentication" }, conversation: { origin: { type: "authentication" } } },
+        ] } }] }],
+      });
+    const seen = async () => (await as(owner, (tx) => listChannels(tx, subB))).find((c) => c.id === ch!.id)!.settings.lastWebhookAt;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const post = (raw: string, e: Record<string, string>) => server((tx) => handleWhatsAppAppWebhook(tx, raw, sign(raw), e));
+    try {
+      const otpEnv = { ...env, OTP_WHATSAPP_CHANNEL_ID: ch!.id };
+      // Not the sign-in code channel, or another number: no match, but the statuses are still logged.
+      expect(await post(body("1234567890"), env)).toBe(true);
+      expect(await post(body("999"), otpEnv)).toBe(true);
+      expect(await seen()).toBeUndefined();
+      expect(warn.mock.calls.filter((c) => c[0] === "whatsapp message status")).toHaveLength(2);
+
+      warn.mockClear();
+      info.mockClear();
+      expect(await post(body("1234567890"), otpEnv)).toBe(true);
+      expect(await seen()).toEqual(expect.any(String));
+      expect(warn.mock.calls.map((c) => c[0])).toEqual(["whatsapp message status"]);
+      expect(JSON.parse(warn.mock.calls[0]![1] as string)).toEqual({
+        phoneNumberId: "1234567890", id: "wamid.otp1", status: "failed", timestamp: "1798349471", recipientLast4: "2233",
+        errors: [{ code: 131042, title: "Payment issue", message: "Payment issue", details: "Add a payment method" }], pricing: null, conversation: null,
+      });
+      const ok = info.mock.calls.find((c) => c[0] === "whatsapp message status")!;
+      expect(JSON.parse(ok[1] as string)).toMatchObject({ id: "wamid.otp2", status: "delivered", errors: [], pricing: "authentication", conversation: "authentication" });
+      expect(JSON.stringify([...warn.mock.calls, ...info.mock.calls])).not.toContain("919811122233");
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
+  });
 });

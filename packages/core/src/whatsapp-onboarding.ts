@@ -5,6 +5,7 @@ import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { applyWhatsAppEvents, saveMessagingChannel, type ChannelRow } from "./conversations";
 import { UserFacingError } from "./errors";
+import { otpWhatsAppConfig } from "./login-otp";
 import { ChannelError, parseWhatsAppWebhook, verifyMetaSignature, verifyWhatsApp } from "./messaging-providers";
 import { graphVersion } from "./meta-capi";
 
@@ -502,9 +503,49 @@ async function onRegistrationEvent(serviceTx: UserTx, wabaId: string, field: str
 }
 
 /**
- * The app-level webhook (/api/channels/whatsapp) for numbers connected with Embedded Signup: checks
- * Meta's signature with ASR's app secret, then hands each change to the channel it's for. False when the
- * signature doesn't check out.
+ * The sign-in code channel (OTP_WHATSAPP_CHANNEL_ID), when an app-level event is for its number (or, with no number,
+ * its business account). It's on ASR's own Meta app but connected by hand, so it has no `mode: "embedded"`. Other
+ * manual channels are never matched here: their settings are the client's own to edit, so they prove nothing.
+ */
+async function otpChannelFor(serviceTx: UserTx, phone: string | null, wabaId: string | null, env: Record<string, string | undefined>): Promise<ChannelRow[]> {
+  const cfg = otpWhatsAppConfig(env);
+  if (!cfg) return [];
+  const rows = await serviceTx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(${cfg.channelId}::uuid, null, null)`);
+  return rows.filter((ch) => ch.kind === "whatsapp" && (phone ? ch.settings.phoneNumberId === phone : !!wabaId && ch.settings.wabaId === wabaId));
+}
+
+type RawStatus = {
+  id?: string;
+  status?: string;
+  timestamp?: string;
+  recipient_id?: string;
+  errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
+  pricing?: { category?: string };
+  conversation?: { origin?: { type?: string } };
+};
+
+/** One log line per delivery status, with Meta's error codes; only the last 4 digits of the recipient's number. */
+function logStatuses(phoneNumberId: string | null, statuses: RawStatus[] | undefined) {
+  for (const s of statuses ?? []) {
+    const line = JSON.stringify({
+      phoneNumberId,
+      id: s.id ?? null,
+      status: s.status ?? null,
+      timestamp: s.timestamp ?? null,
+      recipientLast4: s.recipient_id ? String(s.recipient_id).slice(-4) : null,
+      errors: (s.errors ?? []).map((e) => ({ code: e.code, title: e.title, message: e.message, details: e.error_data?.details })),
+      pricing: s.pricing?.category ?? null,
+      conversation: s.conversation?.origin?.type ?? null,
+    });
+    if (s.status === "failed" || s.errors?.length) console.warn("whatsapp message status", line);
+    else console.info("whatsapp message status", line);
+  }
+}
+
+/**
+ * The app-level webhook (/api/channels/whatsapp) for numbers on ASR's own Meta app (Embedded Signup, and the
+ * sign-in code channel): checks Meta's signature with ASR's app secret, then hands each change to the channel
+ * it's for. False when the signature doesn't check out.
  */
 export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: string, signature: string | null, env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Promise<boolean> {
   const secret = env.META_APP_SECRET;
@@ -514,7 +555,7 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
   } catch {
     return false;
   }
-  let body: { entry?: { id?: string; changes?: { field?: string; value?: RegistrationEventValue & { metadata?: { phone_number_id?: string } } }[] }[] };
+  let body: { entry?: { id?: string; changes?: { field?: string; value?: RegistrationEventValue & { metadata?: { phone_number_id?: string }; statuses?: RawStatus[] } }[] }[] };
   try {
     body = JSON.parse(rawBody);
   } catch {
@@ -526,10 +567,12 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
         if (entry.id) await onRegistrationEvent(serviceTx, entry.id, change.field!, change.value ?? {}, f);
         continue;
       }
+      const phone = change.value?.metadata?.phone_number_id ?? null;
+      logStatuses(phone, change.value?.statuses);
       const parsed = parseWhatsAppWebhook(JSON.stringify({ entry: [{ id: entry.id, changes: [change] }] }));
       if (!parsed.messages.length && !parsed.statuses.length && !parsed.templates.length) continue;
-      const phone = change.value?.metadata?.phone_number_id ?? null;
-      const channels = await serviceTx.execute<ChannelRow>(sql`select * from app.whatsapp_embedded_channels(${phone}, ${entry.id ?? null})`);
+      let channels: ChannelRow[] = await serviceTx.execute<ChannelRow>(sql`select * from app.whatsapp_embedded_channels(${phone}, ${entry.id ?? null})`);
+      if (!channels.length) channels = await otpChannelFor(serviceTx, phone, entry.id ?? null, env);
       // One line per change (ids and counts only, no message text or sender), so a missing message can be traced.
       const summary = JSON.stringify({ field: change.field ?? null, wabaId: entry.id ?? null, phoneNumberId: phone, messages: parsed.messages.length, statuses: parsed.statuses.length, templates: parsed.templates.length, channels: channels.map((c) => c.id) });
       if (channels.length) console.info("whatsapp app webhook", summary);
