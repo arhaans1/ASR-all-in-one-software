@@ -24,10 +24,12 @@ import {
   setDomainSiteSettings,
   setDomainStatus,
   setRobotsTxt,
+  sslJustTried,
   UserFacingError,
   vercelDomainsConfigured,
   wwwCompanion,
   type DnsRecord,
+  type WwwSsl,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
@@ -70,21 +72,26 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
     return d;
   }
 
-  function out(d: Domain) {
-    const records = domainDnsReady(d.status) ? [] : dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []);
+  function out(d: Domain, www?: WwwSsl) {
+    const records = domainDnsReady(d.status, d.sslLastError) ? [] : dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []);
     return {
       id: d.id,
       hostname: d.hostname,
       status: d.status,
       detail: d.statusDetail,
+      statusDetail: d.statusDetail,
+      sslAttempts: d.sslAttempts ?? 0,
+      nextRetryAt: d.sslNextRetryAt ?? null,
       checkedAt: d.checkedAt,
       registrableDomain: registrableDomain(d.hostname),
       // "name" is relative to the registrable domain, as registrars ask for it ("@" = the domain itself).
       dnsRecords: records.map((r) => ({ ...r, fqdn: r.name === "@" ? registrableDomain(d.hostname) : `${r.name}.${registrableDomain(d.hostname)}` })),
-      dns: domainDnsReady(d.status) ? "configured" : "waiting",
+      dns: domainDnsReady(d.status, d.sslLastError) ? "configured" : "waiting",
       ssl: d.status === "active" ? "active" : "pending",
       // Set up with a root domain; it redirects there once www points to the root domain or cname.vercel-dns.com.
       ...(vercelDomainsConfigured() && wwwCompanion(d.hostname) ? { www: wwwCompanion(d.hostname) } : {}),
+      // Only from a check just made: the www. address's own certificate.
+      ...(www ? { wwwSsl: { status: www.status, detail: www.detail } } : {}),
       purpose: d.purpose,
       ...(d.purpose === "portal" ? { portalId: d.portalId } : { homePageId: d.homePageId, homePage: d.homePageTitle }),
       url: `https://${d.hostname}/`,
@@ -108,9 +115,10 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
     return page_id === null ? null : undefined;
   }
 
-  async function check(sub: string, d: Domain) {
-    const result = await checkClientDomain(ctx.as, d);
+  async function check(sub: string, d: Domain, forceCertIssue = false) {
+    const result = await checkClientDomain(ctx.as, d, { forceCertIssue });
     if (result) await ctx.as((tx) => setDomainStatus(tx, sub, d.id, result));
+    return result?.www;
   }
 
   tool(
@@ -152,15 +160,21 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "verify_domain",
-    "Check a connected domain now: status pending (waiting for DNS), issuing_ssl (DNS is verified, the SSL certificate usually takes 1–5 minutes) or active (DNS and HTTPS both work). Returns any DNS records still missing.",
-    { ...subArg, domain_id: z.uuid().optional(), hostname: z.string().max(253).optional() },
-    async ({ sub_account_id, domain_id, hostname }) => {
+    "Check a connected domain now: status pending (waiting for DNS), issuing_ssl (DNS is verified, the SSL certificate usually takes 1–5 minutes and is retried automatically), active (DNS and HTTPS both work) or error (statusDetail says in plain words what to fix). Pass force_cert_issue: true to ask for the SSL certificate again at once when a domain is on issuing_ssl or error, e.g. after the DNS was fixed (at most once every 45 seconds; sooner than that it only looks again and replies triedMomentsAgo: true). Returns any DNS records still missing, ssl, statusDetail, sslAttempts, nextRetryAt (the next automatic try) and, for a root domain, wwwSsl (its www. address: active, issuing_ssl or not_pointed).",
+    {
+      ...subArg,
+      domain_id: z.uuid().optional(),
+      hostname: z.string().max(253).optional(),
+      force_cert_issue: z.boolean().optional().describe("true: ask for the SSL certificate now instead of waiting for the next automatic try"),
+    },
+    async ({ sub_account_id, domain_id, hostname, force_cert_issue }) => {
       const a = await adminAny(sub_account_id);
       const sub = a.scope.subAccountId;
       const before = await ctx.as((tx) => find(tx, sub, { domain_id, hostname }));
-      await check(sub, before);
+      const www = await check(sub, before, force_cert_issue === true);
       const d = await ctx.as((tx) => find(tx, sub, { domain_id: before.id }));
-      return out(d);
+      // Asked for moments ago: it was only looked at, no second certificate requested.
+      return { ...out(d, www), ...(force_cert_issue && d.status !== "active" && sslJustTried(before) ? { triedMomentsAgo: true } : {}) };
     },
   );
 

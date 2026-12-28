@@ -4,6 +4,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import { CopyText } from "@/components/copy-text";
+import { DomainCheckButton, DomainMoveTip, DomainStatusNote } from "@/components/domain-progress";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, Card, CardBody, EmptyState, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
 import { WwwNote } from "@/components/www-note";
@@ -60,7 +61,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
         <div className="space-y-4">
           {list.map((d) => {
             const status = domainStatus(d.status);
-            const records = domainDnsReady(d.status) ? [] : dnsRecordsFor(d.hostname, d.verification as DnsRecord[]);
+            const records = domainDnsReady(d.status, d.sslLastError) ? [] : dnsRecordsFor(d.hostname, d.verification as DnsRecord[]);
             return (
               <Card key={d.id}>
                 <CardBody className="space-y-4">
@@ -81,9 +82,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                       <Link href={`/s/${subAccountId}/pages/domains/${d.id}`} className={buttonClass("secondary", "sm")} aria-label={d.purpose === "portal" ? `Redirects for ${d.hostname}` : `Redirects and SEO for ${d.hostname}`}>
                         {d.purpose === "portal" ? "Redirects" : <>Redirects &amp; SEO</>}
                       </Link>
-                      <ActionForm action={checkDomainAction.bind(null, subAccountId, d.id)}>
-                        <SubmitButton size="sm" variant="secondary" aria-label={`Check ${d.hostname} now`}>Check now</SubmitButton>
-                      </ActionForm>
+                      <DomainCheckButton domain={d} check={checkDomainAction.bind(null, subAccountId, d.id)} />
                       <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)} successMessage="Domain removed.">
                         <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${d.hostname}`} confirm={`Remove ${d.hostname}? Pages on it stop opening at this address.`}>
                           Remove
@@ -91,7 +90,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                       </ActionForm>
                     </div>
                   </div>
-                  {d.statusDetail ? <p className="text-sm text-muted">{d.statusDetail}</p> : null}
+                  <DomainStatusNote domain={d} />
                   {d.purpose === "portal" ? <p className="text-sm text-muted">Opens your member portal (Courses &amp; Community → Domain), not pages.</p> : null}
                   {d.purpose === "portal" ? null : <ActionForm action={setHomePageAction.bind(null, subAccountId, d.id)} successMessage="Home page updated." className="flex max-w-md items-center gap-2 text-sm">
                     <label htmlFor={`home-${d.id}`} className="shrink-0 text-muted">Home page</label>
@@ -133,6 +132,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                       </div>
                       <p className="mt-2 text-xs text-muted">DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically once it's connected.</p>
                       {automatic ? <WwwNote hostname={d.hostname} /> : null}
+                      {automatic ? <DomainMoveTip /> : null}
                     </div>
                   ) : null}
                   {d.checkedAt ? <p className="text-xs text-subtle">Last checked {formatDate(d.checkedAt)}</p> : null}

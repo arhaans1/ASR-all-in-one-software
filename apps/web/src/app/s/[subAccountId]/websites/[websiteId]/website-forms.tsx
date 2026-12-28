@@ -2,12 +2,14 @@
 
 import { domainStatus } from "@/lib/domain-status";
 import { Globe, Loader2, Rocket, Trash2 } from "lucide-react";
+import { DomainCheckButton, DomainStatusNote, type ShownDomain } from "@/components/domain-progress";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
+import { checkDomainAction } from "../../pages/domains/actions";
 import { deleteWebsiteAction, publishWebsiteAction, unpublishWebsiteAction, updateWebsiteAction } from "../actions";
 
 export function useRun() {
@@ -254,7 +256,7 @@ export function DomainForm({
   websiteId: string;
   domainId: string | null;
   home: { title: string } | null;
-  domains: { id: string; hostname: string; status: string }[];
+  domains: (ShownDomain & { id: string })[];
   edit: boolean;
 }) {
   const { busy, run } = useRun();
@@ -282,6 +284,12 @@ export function DomainForm({
           ) : (
             <p className="text-sm text-muted">No domain connected. Pages are live on the app&apos;s address until you connect one.</p>
           )}
+          {current && current.status !== "active" ? (
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <DomainStatusNote domain={current} />
+              {edit ? <DomainCheckButton domain={current} check={checkDomainAction.bind(null, subAccountId, current.id)} /> : null}
+            </div>
+          ) : null}
           {edit ? (
             <form
               className="flex flex-wrap items-end gap-2"
@@ -302,7 +310,7 @@ export function DomainForm({
                     .map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.hostname}
-                        {d.status === "active" ? "" : d.status === "issuing_ssl" ? " (issuing SSL certificate)" : " (waiting for DNS)"}
+                        {d.status === "active" ? "" : d.status === "issuing_ssl" ? " (issuing SSL certificate)" : d.status === "error" ? " (problem: see Domains)" : " (waiting for DNS)"}
                       </option>
                     ))}
                 </Select>

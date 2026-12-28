@@ -3,7 +3,7 @@
  *
  * The tick used to ask the database for all of its ~60 kinds of work every minute, and nearly every answer was "nothing".
  * On a small database that alone took a good part of the CPU, all of it at the top of the minute. What someone waits
- * for (automations, messages, bookings, notifications) still runs every minute and isn't listed here; the rest runs on
+ * for (automations, messages, bookings, notifications, domains' certificates) still runs every minute and isn't listed here; the rest runs on
  * the minutes below, spread out so no minute gets them all.
  *
  * `every` and `at` are minutes of the UTC day: due when (minute of the day) % every === at. Each job finds its own due
@@ -27,7 +27,6 @@ export const TICK_SCHEDULE = {
   supportEmails: { every: 5, at: 4 },
   bookingHolds: { every: 5, at: 3 },
   sendingDomains: { every: 5, at: 4 },
-  customDomains: { every: 5, at: 0 },
   waRegistrations: { every: 5, at: 1 },
   agencyOtpChecks: { every: 5, at: 2 },
   socialInsights: { every: 5, at: 4 },

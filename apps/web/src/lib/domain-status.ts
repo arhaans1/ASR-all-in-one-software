@@ -7,3 +7,10 @@ export const DOMAIN_STATUS: Record<string, { label: string; tone: "success" | "w
 };
 
 export const domainStatus = (status: string) => DOMAIN_STATUS[status] ?? DOMAIN_STATUS.pending!;
+
+/** When a certificate is tried again by itself (rounded, in words that need no time zone). */
+export function retryText(next: Date | null, now = Date.now()): string {
+  const minutes = next ? Math.ceil((next.getTime() - now) / 60_000) : 0;
+  if (minutes <= 1) return "Tried again automatically in about a minute.";
+  return minutes < 90 ? `Tried again automatically in about ${minutes} minutes.` : `Tried again automatically in about ${Math.round(minutes / 60)} hours.`;
+}

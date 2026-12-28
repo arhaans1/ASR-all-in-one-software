@@ -2,22 +2,29 @@ import { withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { addDomain, checkClientDomain, connectClientDomain, createAgency, createSubAccount, disconnectClientDomain, listDomains, removeDomain, runCustomDomainChecks, setAgencyAppDomain, setDomainStatus } from "../src";
+import { addDomain, checkClientDomain as checkNow, connectClientDomain as connect, createAgency, createSubAccount, disconnectClientDomain, listDomains, removeDomain, runCustomDomainChecks as runChecks, runDomainSslAlerts, setAgencyAlertEmails, setAgencyAppDomain, setDomainStatus, type CheckedDomain, type DomainCheckOptions } from "../src";
 
 let t: TestDb;
 let owner: string;
 let agencyId: string;
 let subAccountId: string;
 const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+// No pause between a certificate being issued and the second look.
+const runCustomDomainChecks = (r: typeof run) => runChecks(r, 10, { waitMs: 0 });
+const checkClientDomain = (r: typeof run, d: CheckedDomain, opts: DomainCheckOptions = {}) => checkNow(r, d, { waitMs: 0, ...opts });
+const connectClientDomain = (r: typeof run, host: string) => connect(r, host, { waitMs: 0 });
 const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
 
 /** A pretend Vercel project: which domains it has, whether each is verified and whether its DNS points here. */
 type FakeDomain = { verified: boolean; misconfigured: boolean; redirect?: string | null; redirectStatusCode?: number };
 /** What https://<host>/ does; a valid certificate unless a test says otherwise. */
-type FakeHttps = "ok" | "no_certificate" | "timeout" | number;
+type FakeHttps = "ok" | "no_certificate" | "timeout" | "old_host" | number;
 const https = new Map<string, FakeHttps>();
 /** Hosts that belong to another Vercel project. */
 const elsewhere = new Set<string>();
+/** What asking for a certificate does: "issued" makes the host answer over HTTPS; left out, it's accepted but nothing changes yet. */
+type FakeCert = "issued" | { status: number; code: string; message: string; retryAfter?: number };
+const certs = new Map<string, FakeCert>();
 function fakeVercel(project: Map<string, FakeDomain>) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
@@ -28,7 +35,8 @@ function fakeVercel(project: Map<string, FakeDomain>) {
       const answer = https.get(url.hostname) ?? "ok";
       if (answer === "no_certificate") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ERR_TLS_CERT_ALTNAME_INVALID" } });
       if (answer === "timeout") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
-      return new Response(null, { status: answer === "ok" ? 200 : answer });
+      if (answer === "old_host") return new Response(null, { status: 200, headers: { server: "nginx" } });
+      return new Response(null, { status: answer === "ok" ? 200 : answer, headers: { server: "Vercel", "x-vercel-id": "bom1::abc" } });
     }
     expect(url.searchParams.get("teamId")).toBe("team_test");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer tok_test");
@@ -46,6 +54,15 @@ function fakeVercel(project: Map<string, FakeDomain>) {
       }
       if (method === "PATCH") Object.assign(d, JSON.parse(String(init?.body)));
       return json(200, { name: m[1], redirect: d.redirect ?? null, redirectStatusCode: d.redirectStatusCode ?? null, verified: d.verified, verification: d.verified ? [] : [{ type: "TXT", domain: `_vercel.${m[1]!.split(".").slice(1).join(".")}`, value: "vc-domain-verify=abc" }] });
+    }
+    if (url.pathname === "/v8/certs" && method === "POST") {
+      const [cn, ...more] = (JSON.parse(String(init?.body)) as { cns: string[] }).cns;
+      expect(more).toEqual([]);
+      calls.push(`cert ${cn}`);
+      const cert = certs.get(cn!);
+      if (cert && cert !== "issued") return new Response(JSON.stringify({ error: { code: cert.code, message: cert.message } }), { status: cert.status, headers: cert.retryAfter ? { "retry-after": String(cert.retryAfter) } : {} });
+      if (cert === "issued") https.set(cn!, "ok");
+      return json(200, { id: "cert_1", cns: [cn] });
     }
     if (url.pathname === "/v10/projects/prj_test/domains" && method === "POST") {
       const { name, ...redirect } = JSON.parse(String(init?.body)) as { name: string; redirect?: string; redirectStatusCode?: number };
@@ -73,6 +90,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   https.clear();
   elsewhere.clear();
+  certs.clear();
   delete process.env.VERCEL_API_TOKEN;
   delete process.env.VERCEL_PROJECT_ID;
   delete process.env.VERCEL_TEAM_ID;
@@ -151,10 +169,10 @@ describe("background checks for custom domains", () => {
 });
 
 describe("SSL certificate before a domain is connected", () => {
-  const due = (hostname: string, age: string) => t.admin.execute(sql`update domains set checked_at = now() - ${age}::interval where hostname = ${hostname}`);
+  const due = (hostname: string) => t.admin.execute(sql`update domains set ssl_next_retry_at = now() - interval '1 second' where hostname = ${hostname}`);
   const live: FakeDomain = { verified: true, misconfigured: false };
 
-  it("stays on issuing_ssl with DNS verified, is polled every 5 minutes however old it is, then turns active", async () => {
+  it("stays on issuing_ssl with DNS verified, is tried again however old it is, then turns active", async () => {
     setup();
     const host = "ssl.example.net";
     const { id } = await as((tx) => addDomain(tx, { agencyId, subAccountId }, host));
@@ -168,18 +186,19 @@ describe("SSL certificate before a domain is connected", () => {
 
     await t.admin.execute(sql`update domains set checked_at = now() where hostname <> ${host}`);
     await t.admin.execute(sql`update domains set created_at = now() - interval '30 days' where hostname = ${host}`);
-    await due(host, "4 minutes");
+    // The first attempt was made as it was added; the next is due 2 minutes later.
+    expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 0 });
     expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 0 });
     // Still no certificate, or no answer at all: keeps waiting.
     for (const answer of ["no_certificate", "timeout", 526] as const) {
       https.set(host, answer);
-      await due(host, "6 minutes");
+      await due(host);
       expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1, active: 0 });
       expect((await statusOf(host)).status).toBe("issuing_ssl");
     }
     // Any answer over valid HTTPS will do, even a 404 (no home page yet).
     https.set(host, 404);
-    await due(host, "6 minutes");
+    await due(host);
     expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1, active: 1 });
     expect(await statusOf(host)).toMatchObject({ status: "active", statusDetail: null });
   });
@@ -197,6 +216,185 @@ describe("SSL certificate before a domain is connected", () => {
     calls.length = 0;
     expect(await checkClientDomain(as, { hostname: host, status: "issuing_ssl" })).toMatchObject({ status: "pending" });
     expect(calls).not.toContain(`HEAD https://${host}/`);
+  });
+});
+
+describe("asking for certificates", () => {
+  const live: FakeDomain = { verified: true, misconfigured: false };
+  const CAA: FakeCert = { status: 400, code: "conflicting_caa_record", message: "CAA record prevents issuance" };
+  const due = (hostname: string) => t.admin.execute(sql`update domains set ssl_next_retry_at = now() - interval '1 second' where hostname = ${hostname}`);
+  const ordered = (calls: string[]) => calls.filter((c) => c.startsWith("cert "));
+  /** A domain whose DNS was only just pointed, days after it was added. */
+  async function pointed(host: string, purpose: "site" | "portal" = "site", portalId?: string) {
+    setup();
+    const { id } = await as((tx) => addDomain(tx, { agencyId, subAccountId, portalId }, host, null, purpose));
+    await t.admin.execute(sql`update domains set checked_at = now(), ssl_next_retry_at = now() + interval '1 day' where hostname <> ${host}`);
+    const project = new Map<string, FakeDomain>([[host, { ...live }]]);
+    https.set(host, "no_certificate");
+    return { id, project, calls: fakeVercel(project) };
+  }
+  const minutesToNext = async (host: string) => Math.round(((await statusOf(host)).sslNextRetryAt!.getTime() - Date.now()) / 60_000);
+  const alertedAt = async (host: string) => (await t.admin.execute<{ a: string | null }>(sql`select ssl_alerted_at as a from domains where hostname = ${host}`))[0]!.a;
+
+  it.each([["lp.coach-one.com", "site"], ["course.coach-one.com", "site"], ["coach-two.com", "site"], ["community.coach-one.com", "portal"]] as const)("%s (%s) is asked for as soon as DNS is verified, and is live in the same check", async (host, purpose) => {
+    const { id, calls } = await pointed(host, purpose);
+    certs.set(host, "issued");
+    expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1, active: 1 });
+    expect(ordered(calls)).toEqual([`cert ${host}`]);
+    expect(await statusOf(host)).toMatchObject({ status: "active", statusDetail: null, sslAttempts: 0, sslNextRetryAt: null, sslLastError: null });
+    await as((tx) => removeDomain(tx, subAccountId, id));
+  });
+
+  it("no certificate is asked for before DNS is right, or for a domain that already works", async () => {
+    const { project, calls } = await pointed("quiet.example.net");
+    project.get("quiet.example.net")!.misconfigured = true;
+    await runCustomDomainChecks(run);
+    https.set("quiet.example.net", "ok");
+    project.get("quiet.example.net")!.misconfigured = false;
+    expect(await checkClientDomain(as, await statusOf("quiet.example.net"))).toMatchObject({ status: "active" });
+    expect(ordered(calls)).toEqual([]);
+  });
+
+  it("waits 2, 5, 15, 30 and 60 minutes, then it's a problem, the agency is emailed once, and it still recovers by itself", async () => {
+    const host = "slow.example.net";
+    const { calls } = await pointed(host);
+    certs.set(host, { status: 400, code: "dns_error", message: "NXDOMAIN looking up A for slow.example.net" });
+    for (const [i, minutes] of [2, 5, 15, 30, 60].entries()) {
+      expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1 });
+      expect(await statusOf(host)).toMatchObject({ status: "issuing_ssl", sslAttempts: i + 1, statusDetail: expect.stringContaining("can't see the new DNS record") });
+      expect(await minutesToNext(host)).toBe(minutes);
+      expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 0 });
+      await due(host);
+    }
+    const mails: { to: string; subject: string; text: string }[] = [];
+    const alerts = () => runDomainSslAlerts(run, { origin: "https://app.example.test", send: async (m) => void mails.push(m as never) });
+    expect(await alerts()).toMatchObject({ domains: 0 });
+    await as((tx) => setAgencyAlertEmails(tx, agencyId, ["ops@asr.example"]));
+    await runCustomDomainChecks(run);
+    expect(ordered(calls)).toHaveLength(6);
+    expect(await statusOf(host)).toMatchObject({ status: "error", sslAttempts: 6, statusDetail: expect.stringContaining("Try again now"), sslLastError: expect.stringContaining("NXDOMAIN") });
+    expect(await alerts()).toEqual({ domains: 1, sent: 2, failed: 0 });
+    expect(mails.map((m) => m.to).sort()).toEqual(["ops@asr.example", "owner@example.com"]);
+    expect(mails[0]!.subject).toBe("Demo Clinic: slow.example.net needs attention");
+    expect(mails[0]!.text).toContain("can't see the new DNS record");
+    expect(mails[0]!.text).toContain(`https://app.example.test/s/${subAccountId}/pages/domains`);
+    expect(await alertedAt(host)).not.toBeNull();
+
+    // Tried again a day later: still a problem, no second email.
+    await due(host);
+    expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1 });
+    expect((await statusOf(host)).status).toBe("error");
+    expect(await alerts()).toMatchObject({ domains: 0 });
+    // And once it works, everything starts fresh.
+    certs.set(host, "issued");
+    await due(host);
+    expect(await runCustomDomainChecks(run)).toMatchObject({ active: 1 });
+    expect(await statusOf(host)).toMatchObject({ status: "active", statusDetail: null, sslAttempts: 0, sslLastError: null });
+    expect(await alertedAt(host)).toBeNull();
+  });
+
+  it("a CAA record is a problem at once; Try again now starts over after it's fixed, at most every 45 seconds", async () => {
+    const host = "caa.example.net";
+    const { id, calls } = await pointed(host);
+    certs.set(host, CAA);
+    await runCustomDomainChecks(run);
+    expect(await statusOf(host)).toMatchObject({ status: "error", sslAttempts: 1, statusDetail: expect.stringContaining("letsencrypt.org") });
+    expect(await runDomainSslAlerts(run, { origin: null, send: async () => {} })).toMatchObject({ domains: 1 });
+
+    const again = async () => {
+      const check = (await checkClientDomain(as, await statusOf(host), { forceCertIssue: true }))!;
+      await as((tx) => setDomainStatus(tx, subAccountId, id, check));
+      return check;
+    };
+    // Straight away: looked at, but nothing asked for.
+    calls.length = 0;
+    expect(await again()).toMatchObject({ status: "error" });
+    expect(ordered(calls)).toEqual([]);
+    certs.delete(host);
+    await t.admin.execute(sql`update domains set ssl_last_attempt_at = now() - interval '1 minute' where hostname = ${host}`);
+    expect(await again()).toMatchObject({ status: "issuing_ssl", ssl: { attempts: 1 } });
+    expect(ordered(calls)).toEqual([`cert ${host}`]);
+    // Told about already: not again until it was connected.
+    expect(await alertedAt(host)).not.toBeNull();
+    // Pressing it while it's being issued doesn't use up an automatic attempt.
+    await t.admin.execute(sql`update domains set ssl_last_attempt_at = now() - interval '1 minute' where hostname = ${host}`);
+    const next = (await statusOf(host)).sslNextRetryAt;
+    expect((await again()).ssl).toMatchObject({ attempts: 1, nextRetryAt: next });
+  });
+
+  it("an old website that still answers over HTTPS doesn't count, and no second certificate is asked for meanwhile", async () => {
+    const host = "moved.example.net";
+    const { calls } = await pointed(host);
+    https.set(host, "old_host");
+    await runCustomDomainChecks(run);
+    expect(await statusOf(host)).toMatchObject({ status: "issuing_ssl", statusDetail: expect.stringContaining("old website") });
+    await due(host);
+    await runCustomDomainChecks(run);
+    expect(ordered(calls)).toEqual([`cert ${host}`]);
+    // Already connected: a missing header alone doesn't take it offline.
+    expect(await checkClientDomain(as, { hostname: host, status: "active" })).toMatchObject({ status: "active" });
+    https.set(host, "ok");
+    await due(host);
+    expect(await runCustomDomainChecks(run)).toMatchObject({ active: 1 });
+  });
+
+  it("says what's wrong for a rate limit (and waits as long as told) and Cloudflare's proxy", async () => {
+    const host = "limits.example.net";
+    await pointed(host);
+    certs.set(host, { status: 429, code: "rate_limited", message: "Too many requests", retryAfter: 3600 });
+    await runCustomDomainChecks(run);
+    expect((await statusOf(host)).statusDetail).toContain("limiting new requests");
+    expect(await minutesToNext(host)).toBe(60);
+    https.set(host, 526);
+    certs.delete(host);
+    await due(host);
+    await runCustomDomainChecks(run);
+    expect((await statusOf(host)).statusDetail).toContain("orange cloud");
+  });
+
+  it("a failed connection to Vercel keeps a domain where it was, and an unanswered DNS check never makes it live", async () => {
+    const host = "blip.example.net";
+    const { calls } = await pointed(host);
+    await runCustomDomainChecks(run);
+    await due(host);
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("getaddrinfo ENOTFOUND api.vercel.com");
+    });
+    expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1 });
+    expect(await statusOf(host)).toMatchObject({ status: "issuing_ssl", sslAttempts: 1 });
+    https.set(host, "ok");
+    calls.length = 0;
+    vi.stubGlobal("fetch", async (input: string | URL) => (String(input).includes("/config") ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ verified: true }), { status: 200, headers: { server: "Vercel" } })));
+    expect(await checkClientDomain(as, await statusOf(host))).toMatchObject({ status: "issuing_ssl" });
+  });
+
+  it("www. gets its own certificate when it points here, and never holds the root domain back", async () => {
+    const host = "rooted.com";
+    const { project, calls } = await pointed(host);
+    certs.set(host, "issued");
+    const www = "www.rooted.com";
+    project.set(www, { ...live, misconfigured: true, redirect: host, redirectStatusCode: 308 });
+    https.set(www, "no_certificate");
+    expect(await checkClientDomain(as, await statusOf(host))).toMatchObject({ status: "active", detail: null, www: { hostname: www, status: "not_pointed" } });
+    expect(ordered(calls)).toEqual([`cert ${host}`]);
+
+    project.get(www)!.misconfigured = false;
+    certs.set(www, CAA);
+    await runCustomDomainChecks(run);
+    expect(ordered(calls)).toEqual([`cert ${host}`, `cert ${www}`]);
+    expect(await statusOf(host)).toMatchObject({ status: "active", statusDetail: expect.stringContaining(`${www} isn't ready yet`) });
+    // Tried hourly until it works.
+    certs.set(www, "issued");
+    await t.admin.execute(sql`update domains set checked_at = now() - interval '61 minutes', ssl_last_attempt_at = now() - interval '61 minutes' where hostname = ${host}`);
+    expect(await runCustomDomainChecks(run)).toMatchObject({ checked: 1, active: 1 });
+    expect(await statusOf(host)).toMatchObject({ status: "active", statusDetail: null });
+  });
+
+  it("only the server saves attempts and claims alerts", async () => {
+    for (const call of [sql`select * from app.domain_ssl_alerts_claim(5)`, sql`select app.set_custom_domain_check(gen_random_uuid(), 'active', null, '[]'::jsonb, '{}'::jsonb)`]) {
+      const error = await as((tx) => tx.execute(call)).catch((e: unknown) => e);
+      expect((error as { cause?: { code?: string } }).cause?.code).toBe("42501");
+    }
   });
 });
 

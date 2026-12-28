@@ -308,7 +308,7 @@ Show your published pages on your own domain, such as offers.yourclinic.com.
 
 For a root domain like yourclinic.com, www.yourclinic.com is handled for you: it opens yourclinic.com. If your registrar has no www record yet, add a CNAME named www with the value cname.vercel-dns.com.
 
-Statuses: **Waiting for DNS**, **Issuing SSL certificate** (DNS is verified; wait a few minutes), **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
+Statuses: **Waiting for DNS**, **Issuing SSL certificate** (DNS is verified; wait a few minutes, it's tried again automatically), **Connected** or **Problem** (the message says what to fix, then click **Try again now**). **Remove** disconnects a domain (pages on it stop opening there).
 
 Once a domain is **Connected**, the links your contacts get also open on it: unsubscribe, booking and reschedule, webinar, checkout, invoice, document and review links. Until then, or if it shows **Problem**, they use the app's own address. Links you already sent there keep working. If you **Remove** a domain, links already sent on it stop working.
 

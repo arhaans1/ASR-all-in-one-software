@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // registering for HTTPS outside the transaction, the funnel's first page as home, the SSL state from that check, admin-only.
 vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
-type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null; purpose: string };
+type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null; purpose: string; sslAttempts?: number; sslNextRetryAt?: Date | null; sslLastError?: string | null };
 let domains: D[] = [];
 let robots: string | null = null;
 let site: { notFoundPageId: string | null; faviconUrl: string | null } = { notFoundPageId: null, faviconUrl: null };
-let vercel: { status: "pending" | "issuing_ssl" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]} | null = null;
+let vercel: { status: "pending" | "issuing_ssl" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]; ssl?: { attempts: number; nextRetryAt: Date | null; lastError: string | null }; www?: { hostname: string; status: string; detail: string | null } } | null = null;
 const PAGE = "66666666-6666-4666-8666-666666666666";
 const FUNNEL = "77777777-7777-4777-8777-777777777777";
 vi.mock("@asr/core", async (importOriginal) => {
@@ -24,10 +24,10 @@ vi.mock("@asr/core", async (importOriginal) => {
       return { id: "d1", hostname: host };
     },
     connectClientDomain: async (_run: unknown, host: string) => (calls.push(["vercel_add", host]), vercel),
-    checkClientDomain: async (_run: unknown, d: { hostname: string }) => (calls.push(["vercel_check", d.hostname]), vercel),
-    setDomainStatus: async (_tx: unknown, _s: string, id: string, check: { status: string; detail: string | null; records: unknown }) => {
+    checkClientDomain: async (_run: unknown, d: { hostname: string }, opts?: { forceCertIssue?: boolean }) => (calls.push(["vercel_check", d.hostname, ...(opts?.forceCertIssue ? ["force"] : [])]), vercel),
+    setDomainStatus: async (_tx: unknown, _s: string, id: string, check: { status: string; detail: string | null; records: unknown; ssl?: { attempts: number; nextRetryAt: Date | null; lastError: string | null } }) => {
       calls.push(["status", id, check.status]);
-      Object.assign(domains.find((d) => d.id === id)!, { status: check.status, statusDetail: check.detail, verification: check.records });
+      Object.assign(domains.find((d) => d.id === id)!, { status: check.status, statusDetail: check.detail, verification: check.records, sslAttempts: check.ssl?.attempts ?? 0, sslNextRetryAt: check.ssl?.nextRetryAt ?? null, sslLastError: check.ssl?.lastError ?? null });
     },
     setDomainHomePage: async (_tx: unknown, _s: string, id: string, page: string | null) => void (calls.push(["home", id, page]), (domains.find((d) => d.id === id)!.homePageId = page)),
     getPage: async (_tx: unknown, _s: string, id: string) => (id === PAGE ? { id } : null),
@@ -120,6 +120,22 @@ describe("MCP domain tools", () => {
     vercel = { status: "active", detail: null, records: [] };
     expect(await verify({ domain_id: "d1" })).toMatchObject({ status: "active", dns: "configured", ssl: "active", dnsRecords: [] });
     await expect(verify({ hostname: "other.example.com" })).rejects.toThrow("isn't connected to this client account");
+  });
+
+  it("verify_domain with force_cert_issue asks for the certificate now and reports the attempts and the www. address", async () => {
+    await setup("admin")("add_domain")({ hostname: "example.com" });
+    calls.length = 0;
+    const next = new Date("2027-01-01T10:00:00Z");
+    vercel = { status: "issuing_ssl", detail: "DNS is verified.", records: [], ssl: { attempts: 2, nextRetryAt: next, lastError: "dns: 400" }, www: { hostname: "www.example.com", status: "not_pointed", detail: null } };
+    const verify = setup("admin")("verify_domain");
+    expect(await verify({ hostname: "example.com", force_cert_issue: true })).toMatchObject({ status: "issuing_ssl", ssl: "pending", statusDetail: "DNS is verified.", sslAttempts: 2, nextRetryAt: next, www: "www.example.com", wwwSsl: { status: "not_pointed", detail: null } });
+    expect(calls).toEqual([["vercel_check", "example.com", "force"], ["status", "d1", "issuing_ssl"]]);
+    Object.assign(domains[0]!, { sslLastAttemptAt: new Date() });
+    expect(await verify({ hostname: "example.com", force_cert_issue: true })).toMatchObject({ triedMomentsAgo: true });
+    // Only its certificate failed: there's nothing left to add at the registrar.
+    vercel = { status: "error", detail: "Add a CAA record.", records: [], ssl: { attempts: 1, nextRetryAt: null, lastError: "caa: 400" } };
+    expect(await verify({ hostname: "example.com" })).toMatchObject({ status: "error", statusDetail: "Add a CAA record.", dns: "configured", ssl: "pending", dnsRecords: [] });
+    expect(calls.at(-2)).toEqual(["vercel_check", "example.com"]);
   });
 
   it("attach_domain sets a page, a funnel's first page, or clears it", async () => {

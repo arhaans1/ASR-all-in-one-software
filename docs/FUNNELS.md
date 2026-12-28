@@ -1508,13 +1508,31 @@ home page isn't published shows a warning: its root is Not Found until the page 
 `checkClientDomain`, `disconnectClientDomain`; agencies' app domains use the plain Vercel steps):
 
 - **Status** (`domains.status`): `pending` (Waiting for DNS) → `issuing_ssl` (Issuing SSL certificate: Vercel has verified the
-  DNS, but `https://<domain>/` doesn't answer with a valid certificate yet) → `active` (Connected). The jobs tick checks the
-  first for a week and the second until HTTPS works, both every 5 minutes, and connected domains daily. Links use a domain
-  only while it's `active`. A timeout doesn't take a connected domain back to `issuing_ssl`; a wrong certificate does.
+  DNS, but `https://<domain>/` doesn't answer with a valid certificate yet) → `active` (Connected), or `error` (Problem). The
+  jobs tick (`app.custom_domains_to_check`) checks the first every 5 minutes for a week, then every 6 hours for 90 days, the
+  second when its next certificate attempt is due, and connected domains daily. Links use a domain only while it's `active`.
+- **Connected means seen working:** Vercel must say the DNS is right, and `https://<domain>/` must answer with a valid
+  certificate and Vercel's own headers, so an old host that still answers while a DNS change spreads doesn't count. A timeout
+  or a missing header doesn't take a connected domain back to `issuing_ssl`; a wrong certificate does.
+- **SSL certificates** (`packages/core/src/domain-ssl.ts`): Vercel asks for one itself when a domain is added, but gives up when
+  DNS is only pointed days later. So once DNS is right and HTTPS isn't ready, `issueCertOnVercel` asks for it
+  (`POST /v8/certs`) and the domain is looked at again. Attempts: at once, then after 2, 5, 15, 30 and 60 minutes, or later when
+  Vercel says so (`retry-after`). After the sixth, or at once for a CAA record that blocks Let's Encrypt, the domain turns
+  `error` with what to do in plain words (`status_detail`; the raw error is in `ssl_last_error`) and is still tried daily.
+  A certificate that was issued isn't asked for again while only the address still has to change over (Let's Encrypt allows
+  5 identical ones a week). `domains.ssl_*` keep the count; it starts again once the domain is connected or waits for DNS.
+- **Agency alert:** a domain that turns `error` over its certificate is emailed once (`ssl_alerted_at`) to the agency's own
+  address and its alert emails (`runDomainSslAlerts`, `app.domain_ssl_alerts_claim`), with a link to its page.
+- **Try again now** (Domains, Courses & Community → Domain, a website's Domain tab; `verify_domain` with `force_cert_issue`)
+  asks for the certificate at once, at most every 45 seconds. It doesn't use up the automatic attempts, and on a domain with
+  a problem it starts them again.
+- **Before DNS is switched:** Vercel can make a certificate early from a `_acme-challenge` TXT record, but only through its
+  dashboard and CLI (its REST API documents no way to get the record), so the page shows a tip instead: lower the TTL first.
 - **www.:** a root domain (`isApexDomain`: example.com, example.co.in) also gets `www.<domain>` on the Vercel project as a 308
   redirect to it, when it's added and again at any later check that finds it missing. It's left alone if it's already on the
   project, is a domain here itself (`app.hostname_in_use`), or the root domain redirects; if another Vercel project owns it,
-  that's logged. It's removed with the root domain. Adding `www.<domain>` as a domain of its own turns the redirect off; only
+  that's logged. When its DNS points here its certificate is asked for along with the root domain's; one that isn't ready never
+  holds the root domain back: it's said in `status_detail` and tried hourly. It's removed with the root domain. Adding `www.<domain>` as a domain of its own turns the redirect off; only
   the account with the root domain (or its agency, as its app domain) can.
 
 ## Sitemap, robots.txt and redirects
