@@ -14,7 +14,9 @@ const set: Cookie[] = [];
 const removed: Cookie[] = [];
 const later: (() => Promise<void>)[] = [];
 const sends: unknown[] = [];
-const state = { headers: {} as Record<string, string>, issued: {} as Record<string, unknown>, verified: {} as Record<string, unknown>, automations: true };
+const whatsapps: unknown[] = [];
+const asked: unknown[] = [];
+const state = { headers: {} as Record<string, string>, issued: {} as Record<string, unknown>, verified: {} as Record<string, unknown>, automations: true, whatsapp: true };
 
 vi.mock("next/navigation", () => ({ redirect: () => undefined, unstable_rethrow: () => undefined, notFound: () => undefined }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
@@ -31,8 +33,13 @@ vi.mock("@/lib/team-portal", () => ({ appUserId: async () => null }));
 vi.mock("@asr/db", async (real) => ({ ...(await real<typeof import("@asr/db")>()), getDatabase: () => ({}), withService: async (_db: unknown, fn: (tx: unknown) => unknown) => fn({ execute: async () => [] }) }));
 vi.mock("@asr/core", async (real) => ({
   ...(await real<typeof import("@asr/core")>()),
-  issuePortalCode: async () => state.issued,
-  checkPortalCode: async () => state.verified,
+  issuePortalCode: async (_tx: unknown, scope: unknown, input: unknown) => (asked.push([scope, input]), state.issued),
+  checkPortalCode: async (_tx: unknown, scope: unknown, input: unknown) => (asked.push([scope, input]), state.verified),
+  sendWhatsAppOtp: async (_tx: unknown, to: string, code: string) => {
+    if (!state.whatsapp) throw new Error("template not approved");
+    whatsapps.push([to, code]);
+    return "wamid.1";
+  },
   sendStudentCode: async (_tx: unknown, scope: unknown, input: unknown) => (sends.push([scope, input]), "sent"),
   studentSignedIn: async () => {
     if (!state.automations) throw new Error("automations down");
@@ -40,15 +47,16 @@ vi.mock("@asr/core", async (real) => ({
 }));
 
 const { verifyStudentToken } = await import("@asr/core");
-const { sendPortalCodeAction, verifyPortalCodeAction } = await import("../src/app/learn/[subAccountId]/actions");
+const { sendPortalCodeAction, sendPortalWhatsAppCodeAction, verifyPortalCodeAction } = await import("../src/app/learn/[subAccountId]/actions");
 const { LEARN_COOKIE, PORTAL_HEADER, PORTAL_ID_HEADER, PORTAL_SLUG_HEADER } = await import("../src/lib/edge-routes");
 
 const onApp = { host: "app.test", "x-forwarded-proto": "https", [PORTAL_ID_HEADER]: PORTAL };
 const onDomain = { host: "members.client.test", "x-forwarded-proto": "https", [PORTAL_ID_HEADER]: PORTAL, [PORTAL_HEADER]: PORTAL };
 
 beforeEach(() => {
-  for (const list of [set, removed, later, sends]) list.length = 0;
-  Object.assign(state, { headers: onApp, issued: { status: "sent", waitSeconds: 0, code: "048213" }, verified: { status: "ok", contactId: MEMBER, attemptsLeft: 0 }, automations: true });
+  for (const list of [set, removed, later, sends, whatsapps, asked]) list.length = 0;
+  Object.assign(state, { headers: onApp, issued: { status: "sent", waitSeconds: 0, code: "048213" }, verified: { status: "ok", contactId: MEMBER, attemptsLeft: 0 }, automations: true, whatsapp: true });
+  process.env.OTP_WHATSAPP_CHANNEL_ID = "4a4f7a3e-0000-4000-8000-000000000001";
 });
 
 describe("sendPortalCodeAction", () => {
@@ -76,6 +84,46 @@ describe("sendPortalCodeAction", () => {
   });
 });
 
+describe("sendPortalWhatsAppCodeAction", () => {
+  const scope = { subAccountId: SUB, portalId: PORTAL };
+
+  it("answers the same for a member and anyone else, and messages only the member, after the reply", async () => {
+    const member = await sendPortalWhatsAppCodeAction(SUB, { phone: "98765 43210", country: "IN" });
+    expect(whatsapps).toEqual([]);
+    state.issued = { status: "sent", waitSeconds: 0, code: null };
+    expect(await sendPortalWhatsAppCodeAction(SUB, { phone: "+91 98765-43210" })).toEqual(member);
+    expect(member).toEqual({ ok: true, data: { phone: "+919876543210" } });
+    expect(asked).toEqual([[scope, { phone: "+919876543210", ip: null }], [scope, { phone: "+919876543210", ip: null }]]);
+    expect(later).toHaveLength(2);
+    for (const fn of later) await fn();
+    expect(whatsapps).toEqual([["+919876543210", "048213"]]);
+    expect(sends).toEqual([]);
+  });
+
+  it("doesn't tell when WhatsApp refused the message, says how long to wait, and refuses a bad number", async () => {
+    state.whatsapp = false;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await sendPortalWhatsAppCodeAction(SUB, { phone: "9876543210" })).toMatchObject({ ok: true });
+    await later[0]!();
+    expect(JSON.stringify(log.mock.calls)).toContain("template not approved");
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/048213|9876543210/);
+    log.mockRestore();
+    state.issued = { status: "rate_limited", waitSeconds: 600, code: null };
+    expect(await sendPortalWhatsAppCodeAction(SUB, { phone: "9876543210" })).toEqual({ error: "Too many codes asked for. Try again in 10 minutes, or sign in another way." });
+    expect(await sendPortalWhatsAppCodeAction(SUB, { phone: "12345" })).toEqual({ error: "Enter a 10-digit Indian mobile number (it starts with 6, 7, 8 or 9)." });
+    expect(await sendPortalWhatsAppCodeAction(SUB, undefined as never)).toEqual({ error: "Enter your phone number." });
+  });
+
+  it("refuses both steps while WhatsApp sign-in is off", async () => {
+    delete process.env.OTP_WHATSAPP_CHANNEL_ID;
+    const off = { error: "Signing in with WhatsApp isn't available. Use your email instead." };
+    expect(await sendPortalWhatsAppCodeAction(SUB, { phone: "9876543210" })).toEqual(off);
+    expect(await verifyPortalCodeAction(SUB, { phone: "+919876543210", code: "048213" })).toEqual(off);
+    expect(asked).toEqual([]);
+    expect(set).toEqual([]);
+  });
+});
+
 describe("verifyPortalCodeAction", () => {
   const typed = { email: "priya@example.com", code: "048213" };
 
@@ -95,6 +143,16 @@ describe("verifyPortalCodeAction", () => {
     state.headers = { ...onApp, [PORTAL_SLUG_HEADER]: `${PORTAL} glow` };
     expect(await verifyPortalCodeAction(SUB, typed)).toEqual({ ok: true, data: { next: "/learn/glow" } });
     expect(set.at(-1)).toMatchObject({ path: "/learn/glow" });
+  });
+
+  it("opens the same session for a WhatsApp code, on a portal domain too", async () => {
+    const byPhone = { phone: "+919876543210", code: "048 213" };
+    expect(await verifyPortalCodeAction(SUB, { ...byPhone, next: "/c/abc" })).toEqual({ ok: true, data: { next: `/learn/${PORTAL}/c/abc` } });
+    expect(asked).toEqual([[{ subAccountId: SUB, portalId: PORTAL }, { phone: "+919876543210", code: "048213" }]]);
+    expect(verifyStudentToken(set[0]!.value, PORTAL)).toBe(MEMBER);
+    state.headers = onDomain;
+    expect(await verifyPortalCodeAction(SUB, { ...byPhone, next: "//evil.test" })).toEqual({ ok: true, data: { next: "/" } });
+    expect(set.at(-1)).toMatchObject({ path: "/", secure: true });
   });
 
   it("never leaves the portal", async () => {

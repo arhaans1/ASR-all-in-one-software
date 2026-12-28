@@ -51,6 +51,7 @@ import {
   sendReplyNotice,
   sendStudentChat,
   sendStudentCode,
+  sendWhatsAppOtp,
   sendStudentLink,
   checkPortalCode,
   clientIp,
@@ -58,6 +59,7 @@ import {
   portalIssueMessage,
   portalLoginCode,
   portalLoginEmail,
+  portalLoginPhone,
   portalVerifyMessage,
   safePortalNext,
   studentSignedIn,
@@ -139,16 +141,42 @@ export async function sendPortalCodeAction(subAccountId: string, input: { email:
 }
 
 /**
+ * The same on WhatsApp (docs/COURSES.md "WhatsApp codes"): from ASR's own number and template, like /login's. Only a member with
+ * that number gets a message, after the reply; anyone else gets the same answer and nothing is sent.
+ */
+export async function sendPortalWhatsAppCodeAction(subAccountId: string, input: { phone: string; country?: string }): Promise<DataResult<{ phone: string }>> {
+  return runDataAction(async () => {
+    const phone = portalLoginPhone(input?.phone, input?.country);
+    const scope = { subAccountId, portalId: await portalIdOf(subAccountId) };
+    const ip = clientIp(await headers());
+    const issued = await withService(getDatabase(), (tx) => issuePortalCode(tx, scope, { phone, ip }));
+    const refused = portalIssueMessage(issued);
+    if (refused) throw new UserFacingError(refused);
+    const code = issued.code;
+    after(async () => {
+      if (!code) return;
+      try {
+        await withService(getDatabase(), (tx) => sendWhatsAppOtp(tx, phone, code));
+      } catch (error) {
+        console.error("portal sign-in code not sent on WhatsApp", subAccountId, error instanceof Error ? error.message.slice(0, 300) : error);
+      }
+    });
+    return { phone };
+  }, "sendPortalWhatsAppCode");
+}
+
+/**
  * Checks the code and, when it's right, opens the same 30-day session as a sign-in link, for this portal only. `next`: the
  * share link they opened signed out (a path inside the portal, checked again here).
  */
-export async function verifyPortalCodeAction(subAccountId: string, input: { email: string; code: string; next?: string | null }): Promise<DataResult<{ next: string }>> {
+export async function verifyPortalCodeAction(subAccountId: string, input: { email?: string; phone?: string; code: string; next?: string | null }): Promise<DataResult<{ next: string }>> {
   return runDataAction(async () => {
-    const email = portalLoginEmail(String(input?.email ?? ""));
+    // The number comes back in E.164 from the send step.
+    const id = input?.phone ? { phone: portalLoginPhone(input.phone) } : { email: portalLoginEmail(String(input?.email ?? "")) };
     const code = portalLoginCode(String(input?.code ?? ""));
     const portalId = await portalIdOf(subAccountId);
     // Thrown only after the transaction, so a wrong try is counted.
-    const r = await withService(getDatabase(), (tx) => checkPortalCode(tx, { subAccountId, portalId }, { email, code }));
+    const r = await withService(getDatabase(), (tx) => checkPortalCode(tx, { subAccountId, portalId }, { ...id, code }));
     const contactId = r.contactId;
     if (r.status !== "ok" || !contactId) throw new UserFacingError(portalVerifyMessage(r));
     // "Signed in to the student portal" automations; a failure here never blocks the sign-in.

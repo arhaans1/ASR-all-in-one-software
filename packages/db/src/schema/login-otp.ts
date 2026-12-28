@@ -83,9 +83,11 @@ export const portalLoginOtps = pgTable(
     agencyId: uuid("agency_id").notNull(),
     subAccountId: uuid("sub_account_id").notNull(),
     portalId: uuid("portal_id").notNull(),
-    /** Lower-case email, as typed. */
+    /** How the code is sent: "email" or "whatsapp" (migration 1528). */
+    channel: text("channel").notNull().default("email"),
+    /** Who asked: the lower-case email, as typed, or for a WhatsApp code the phone number in E.164 (+919800000000). */
     email: text("email").notNull(),
-    /** The member the code signs in; null when no member of this portal has that email. */
+    /** The member the code signs in; null when no member of this portal has that email or number. */
     contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
     codeHash: text("code_hash").notNull(),
     salt: text("salt").notNull(),
@@ -105,5 +107,33 @@ export const portalLoginOtps = pgTable(
     index("portal_login_otps_ip_idx").on(t.ipHash, t.createdAt),
     index("portal_login_otps_created_idx").on(t.createdAt),
     index("portal_login_otps_contact_idx").on(t.contactId),
+    check("portal_login_otps_channel_check", sql`${t.channel} IN ('email', 'whatsapp')`),
+  ],
+);
+
+/**
+ * Phone numbers that can't sign in to the member portal with a WhatsApp code (docs/COURSES.md "WhatsApp codes"). Public
+ * forms, bookings and checkouts match a contact by email and save the phone typed with it, so without this anyone who
+ * knows a member's email could put their own number on that member and sign in as them. When a phone changes on a contact
+ * who is already a member and no signed-in team member made the change, the new number is held here; a number the team
+ * enters clears it. The contact itself is never changed or blocked.
+ *
+ * Server-only like portal_login_otps: written by a trigger on contacts, read by app.portal_phone_members.
+ */
+export const portalPhoneHolds = pgTable(
+  "portal_phone_holds",
+  {
+    contactId: uuid("contact_id")
+      .primaryKey()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    /** The held number, digits with the country code (app.phone_digits). */
+    phoneDigits: text("phone_digits").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "portal_phone_holds_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("portal_phone_holds_sub_account_idx").on(t.subAccountId),
   ],
 );

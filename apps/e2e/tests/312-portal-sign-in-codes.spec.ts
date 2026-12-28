@@ -36,6 +36,8 @@ test("a member signs in to the portal with a code: sign-in page, About page and 
   const top = async (l: typeof ask) => (await l.boundingBox())!.y;
   expect(await top(google)).toBeLessThan(await top(ask));
   expect(await top(ask)).toBeLessThan(await top(link));
+  // WhatsApp codes stay hidden until OTP_WHATSAPP_CHANNEL_ID is set, which this run doesn't.
+  await expect(member.getByRole("button", { name: "WhatsApp" })).toHaveCount(0);
   await shot(member, "portal-ask");
   // The sign-in link is still there, one tap away, and keeps the email typed.
   await member.getByLabel("Email").fill(email);

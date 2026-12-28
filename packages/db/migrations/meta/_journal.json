@@ -5475,6 +5475,13 @@
       "when": 1798349471987,
       "tag": "1527_invite_login_phones",
       "breakpoints": true
+    },
+    {
+      "idx": 784,
+      "version": "7",
+      "when": 1798387931866,
+      "tag": "1528_portal_whatsapp_codes",
+      "breakpoints": true
     }
   ]
 }
