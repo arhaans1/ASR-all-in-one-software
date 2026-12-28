@@ -1,6 +1,6 @@
 import { clientOriginsForRun, textOnClientDomain } from "./client-origin";
 import { deliverSocialMessage } from "./social-engage";
-import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
+import { contacts, metaDatasets, poolMax, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
@@ -41,6 +41,8 @@ import { documentLink } from "./documents";
 import { recipientFields, sendTeamWhatsApps, type TeamWhatsAppOutcome, type TeamWhatsAppPerson } from "./team-whatsapp";
 import { formatValue } from "./formatter";
 import { pushAppointment } from "./calendar-sync";
+import { withTimeout } from "./timeout";
+import { inParallel, keyedLimit, limitTransactions, RUN_BUDGET_MS, statementByStatement, timedFetch, timedTransport, WORKFLOW_TIMEOUTS, workflowConcurrency, type Runner } from "./workflow-runner";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -548,10 +550,11 @@ type Claimed = {
   location_phone?: string | null;
   location_address?: string | null;
   custom_values: Record<string, string>;
+  /** A test run: its waits are skipped. */
+  test: boolean;
 };
 
-export type RunDeps = { ai?: (credential: AiCredential) => AiClient; fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number; random?: () => number };
-type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+export type RunDeps = { ai?: (credential: AiCredential) => AiClient; fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number; random?: () => number; timeouts?: Partial<typeof WORKFLOW_TIMEOUTS> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -610,7 +613,7 @@ export async function runAiPrompt(run: Runner, enrollmentId: string, prompt: str
   const ai = deps.ai ? deps.ai(credential) : createAiClient(credential);
   let out;
   try {
-    out = await ai.generate({ system: AI_STEP_SYSTEM, prompt: prompt.slice(0, 8000), schema: aiAnswerSchema, name: "answer" });
+    out = await withTimeout(ai.generate({ system: AI_STEP_SYSTEM, prompt: prompt.slice(0, 8000), schema: aiAnswerSchema, name: "answer" }), deps.timeouts?.ai ?? WORKFLOW_TIMEOUTS.ai);
   } catch (error) {
     return { skip: `the AI couldn't answer: ${error instanceof UserFacingError ? error.message : "the AI service didn't answer"}` };
   }
@@ -736,8 +739,35 @@ function zoneOrIndia(timeZone?: string): string {
 /** Steps that only wait: a test run goes straight past them (docs/AUTOMATIONS-MCP.md "Test run"). */
 const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window", "manual_action"]);
 
-/** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
-async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false, originsFor = clientOriginsForRun(run)): Promise<"waiting" | "completed" | "failed"> {
+/**
+ * How many of a client account's runs may be sending through the same thing at once. A client's own mail server refuses
+ * too many connections from one mailbox, and a number linked by QR code that sends in bursts gets banned: those keep
+ * their pace however many runs go at once. Null: no limit of its own.
+ */
+async function sendingLimit(step: WorkflowStep, e: Claimed, batch: Batch): Promise<{ key: string; max: number } | null> {
+  const channel = step.type === "send_email" ? "email" : step.type === "request_review" ? step.channel : step.type === "send_whatsapp" && step.channel === "qr" ? "whatsapp_qr" : null;
+  if (channel === "whatsapp_qr" || (step.type === "notify_team" && step.channel !== "email" && (step.whatsappVia === "qr" || step.whatsappBackup === "qr"))) return { key: `qr:${e.sub_account_id}`, max: 1 };
+  return channel === "email" && (await batch.ownMailbox(e.sub_account_id)) ? { key: `mail:${e.sub_account_id}`, max: 2 } : null;
+}
+
+/** One transaction at a time per key, over every server: for steps that count first and then write. */
+const oneAtATime = (tx: UserTx, key: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+
+/** What the runs of one batch share. */
+type Batch = {
+  originsFor: ReturnType<typeof clientOriginsForRun>;
+  /** Whether the account sends email through its own mail server (else Amazon SES). */
+  ownMailbox: (subAccountId: string) => Promise<boolean>;
+  sending: ReturnType<typeof keyedLimit>;
+  /** No step starts after this time (Date.now()). */
+  deadline: number;
+};
+
+/** Runs one claimed enrollment until it waits, finishes, fails or is out of time. A test run skips the waits. */
+async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batch, timeZone?: string): Promise<"waiting" | "completed" | "failed"> {
+  const testRun = e.test;
+  const began = Date.now();
+  const timeouts = { ...WORKFLOW_TIMEOUTS, ...deps.timeouts };
   // A funnel workflow's "stop when they pay" goal is also reached by a payment for the funnel's product made before this
   // run started (a buyer who registers again gets no "payment not finished" reminders): the run ends here, before any step.
   if (!testRun) {
@@ -758,7 +788,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   const links = JSON.stringify(e.steps).includes("trigger_link.") ? await run((tx) => loadTriggerLinks(tx, e.sub_account_id)).catch(() => new Map<string, string>()) : new Map<string, string>();
   // The contact's links open on the client's own working domain, else the app's address; links to the team's side of the
   // app ("Open the contact") always stay on the app's.
-  const origins = await originsFor(e.sub_account_id);
+  const origins = await batch.originsFor(e.sub_account_id);
   const origin = origins.links;
   const onDomain = (t: string) => textOnClientDomain(t, origins, e.sub_account_id);
   // {{funnel.*}}: the settings of the funnel this workflow belongs to (and the contact's own room link).
@@ -944,6 +974,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       }
     }
   }
+  let stepsDone = 0;
   for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
     const op = program[i];
     if (!op) {
@@ -972,7 +1003,22 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       continue;
     }
     const step = op.step;
+    const pace = skipMessages ? null : await sendingLimit(step, e, batch);
+    const release = pace ? await batch.sending.acquire(pace.key, pace.max) : null;
     try {
+      // Out of time (an AI answer needs more of it): the run goes on from this step in the next tick. A run that has had
+      // its share goes on in the next batch, so one with many slow steps doesn't keep the others waiting. Never while
+      // messages are being skipped: only this run knows that.
+      const lastStart = batch.deadline - (step.type === "ai_prompt" ? Math.max(0, timeouts.ai - timeouts.send) : 0);
+      const outOfTime = Date.now() > lastStart;
+      if (!skipMessages && (outOfTime || (stepsDone > 0 && Date.now() - began > RUN_BUDGET_MS))) {
+        await advance(i, "active", outOfTime ? new Date(batch.deadline + 1000) : null, null, "paused", "Continuing on the next run");
+        return "waiting";
+      }
+      stepsDone += 1;
+      // Fresh for each step: a service that didn't answer in this one is tried again by the next.
+      const http = timedFetch(deps.fetch, timeouts.send);
+      const sendDeps = { ...deps, fetch: http, transport: timedTransport(deps.transport, timeouts.send) };
       let kind = "step";
       let detail = describeStep(step);
       // The workflow's "Time window": a message reached outside it waits until it opens (a test run sends straight away).
@@ -1135,7 +1181,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             break;
           }
           // A cancel takes the event off the connected Google / Outlook calendar, as when the team cancels.
-          if (step.status === "cancelled") await run((tx) => pushAppointment(tx, row.id!, deps.fetch ?? fetch)).catch((error) => console.error("appointment sync", error));
+          if (step.status === "cancelled") await pushAppointment(statementByStatement(run), row.id!, http).catch((error) => console.error("appointment sync", error));
           detail = `${describeStep(step)}: done`;
           break;
         }
@@ -1194,7 +1240,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           break;
         }
         case "assign_owner": {
-          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_assign_owner(${e.id}, ${textArray(step.userIds.filter((u) => UUID.test(u)))}::uuid[], ${step.keepExisting}) as r`));
+          // One at a time per account: it picks whoever has the fewest contacts, so two at once would pick the same person.
+          const [row] = await run(async (tx) => (await oneAtATime(tx, `workflow-owner:${e.sub_account_id}`), tx.execute<{ r: string }>(sql`select app.workflow_assign_owner(${e.id}, ${textArray(step.userIds.filter((u) => UUID.test(u)))}::uuid[], ${step.keepExisting}) as r`)));
           const r = row?.r ?? "none";
           if (r === "none") kind = "skipped";
           detail = `${describeStep(step)}: ${r.startsWith("to:") ? `assigned to ${r.slice(3)}` : r === "kept" ? "they already have an owner" : "nobody on the team to assign"}`;
@@ -1287,7 +1334,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             for (const { to, person } of emailTo.values()) {
               try {
                 const say = sayTo(person);
-                await (deps.notify ?? sendPlatformEmail)({ to, subject: say(step.subject), text: textFor(say), brand });
+                const mail = { to, subject: say(step.subject), text: textFor(say), brand };
+                await (deps.notify ? deps.notify(mail) : sendPlatformEmail(mail, http));
                 sent += 1;
               } catch (error) {
                 console.error("notify team failed", error);
@@ -1305,7 +1353,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
               ...people.map((p) => ({ userId: p.user_id, name: p.name, phone: p.phone, say: sayTo(p) })),
               ...(who.includes("phones") ? parseNotifyPhones(step.phones).valid.map((phone) => ({ userId: null, name: phone, phone, say: sayTo({ name: "", phone }) })) : []),
             ];
-            wa = await sendTeamWhatsApps(run, { enrollmentId: e.id, subAccountId: e.sub_account_id, stepIndex: i, timeZone, settings: step, people: team, text: textFor }, { fetch: deps.fetch, now: deps.now }).catch((error) => {
+            wa = await sendTeamWhatsApps(run, { enrollmentId: e.id, subAccountId: e.sub_account_id, stepIndex: i, timeZone, settings: step, people: team, text: textFor }, { fetch: http, now: deps.now }).catch((error) => {
               console.error("notify team WhatsApp failed", error);
               return { sent: 0, failed: 1, notes: ["WhatsApp couldn't be sent: something went wrong on our side"] };
             });
@@ -1362,7 +1410,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
               custom_fields: c.custom_fields ?? {},
             },
           };
-          const res = await sendWebhook(step.url, payload, step.secret, { fetch: deps.fetch, lookup: deps.lookup, now: deps.now });
+          const res = await sendWebhook(step.url, payload, step.secret, { fetch: deps.fetch, lookup: deps.lookup, now: deps.now, timeoutMs: timeouts.webhook });
           if (!res.ok) {
             kind = "send_failed";
             detail = `${describeStep(step)}: ${res.error}`;
@@ -1382,7 +1430,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             }
           }
           const headers = step.headers.map((h) => ({ key: h.key, value: render(h.value) }));
-          const res = await sendCustomWebhook({ method: step.method, url, headers, body, contentType: step.contentType }, { fetch: deps.fetch, lookup: deps.lookup });
+          const res = await sendCustomWebhook({ method: step.method, url, headers, body, contentType: step.contentType }, { fetch: deps.fetch, lookup: deps.lookup, timeoutMs: timeouts.webhook });
           await run((tx) => tx.execute(sql`select app.workflow_webhook_response(${e.id}, ${JSON.stringify(res.response)}::jsonb)`));
           (ctx as Record<string, unknown>).webhook_response = res.response;
           if (!res.ok) {
@@ -1653,10 +1701,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const body = reviewMessage(r.message || DEFAULT_REVIEW_MESSAGE, { firstName: e.contact.first_name, business: r.business || "us", link: `${origin}${reviewLinkPath(token)}` });
           const limit = queueLimit(e.plan, channel);
           const messageId = await run(async (tx) => {
+            if (limit !== null) await oneAtATime(tx, `workflow-queue:${e.agency_id}`); // the plan's monthly limit is counted, then used
             const [m] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             return m!.id;
           });
-          const result = await run((tx) => deliverMessage(tx, { messageId, subAccountId: e.sub_account_id, channel, to, subject, body }, deps));
+          const result = await deliverMessage(statementByStatement(run), { messageId, subAccountId: e.sub_account_id, channel, to, subject, body }, sendDeps);
           if (result === "failed") {
             kind = "send_failed";
             detail = `${describeStep(step)}: couldn't send (see the conversation)`;
@@ -1679,7 +1728,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             detail = `${describeStep(step)}: ${row?.r?.skip ?? "couldn't queue it"}`;
             break;
           }
-          const sent = await run((tx) => deliverSocialMessage(tx, messageId, { fetch: deps.fetch }));
+          const sent = await deliverSocialMessage(statementByStatement(run), messageId, { fetch: http });
           if (sent === "failed") {
             kind = "send_failed";
             detail = `${describeStep(step)}: couldn't send (see the conversation)`;
@@ -1753,6 +1802,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : design ? renderEmailText(design) : render((step as { body: string }).body);
           const limit = queueLimit(e.plan, channel);
           const messageId = await run(async (tx) => {
+            if (limit !== null) await oneAtATime(tx, `workflow-queue:${e.agency_id}`); // the plan's monthly limit is counted, then used
             const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             // Which automation email this is ("Email opened or link clicked" triggers can pick it).
             if (channel === "email" && step.type === "send_email") await tx.execute(sql`select app.workflow_email_source(${row!.id}, ${e.id}, ${step.id}, ${step.templateId ?? null})`);
@@ -1772,7 +1822,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
                   ? { channelId: qrFrom }
                   : undefined;
           const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin, publicOrigin: origin }, design } : {}), ...(qr ? { qr } : {}) };
-          const result = await run((tx) => deliverMessage(tx, q, deps));
+          const result = await deliverMessage(statementByStatement(run), q, sendDeps);
           if (result === "failed") {
             kind = "send_failed";
             detail = `${describeStep(step)}: couldn't send (see the conversation)`;
@@ -1788,6 +1838,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       console.error("workflow step failed", error);
       await advance(i, "failed", null, message, "failed", `${describeStep(step)}: ${message}`);
       return "failed";
+    } finally {
+      release?.();
     }
   }
   // Very long chains continue on the next run.
@@ -1795,32 +1847,57 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   return "waiting";
 }
 
-/** Claims due enrollments and runs them. Each database step is its own short transaction. */
-export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 50) {
-  const due = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_due_enrollments(${limit})`));
-  // Test runs of automations that aren't on (docs/AUTOMATIONS-MCP.md "Test run"); a few at a time.
-  const tests = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_test_enrollments(10)`)).catch((error) => {
-    console.error("claim test runs", error);
-    return [] as Claimed[];
-  });
-  due.push(...tests);
-  const testIds = new Set(
-    due.length
-      ? ((await run((tx) => tx.execute<{ ids: string[] | null }>(sql`select app.test_enrollment_ids(${textArray(due.map((e) => e.id))}::uuid[]) as ids`)).catch(() => []))[0]?.ids ?? [])
-      : [],
-  );
-  const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0 };
+/**
+ * Claims a batch of due runs and works on several at once (workflowConcurrency), each database step its own short
+ * transaction. A claimed run is locked in the database (locked_until, 5 minutes: longer than any request lives) until the
+ * whole batch is done, so no other tick can take it meanwhile, whatever makes it due. One contact's runs go one after
+ * another. After `deadline` (Date.now()) no step starts: runs not begun are given back, due at once.
+ */
+export async function runDueWorkflows(pool: Runner, deps: RunDeps = {}, limit = 50, opts: { concurrency?: number; deadline?: number } = {}) {
+  const run = limitTransactions(pool, Math.max(1, poolMax() - 1));
+  const deadline = opts.deadline ?? Number.MAX_SAFE_INTEGER;
+  const due = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_workflow_runs(${limit})`));
+  const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0, released: 0 };
+  if (!due.length) return results;
   const accounts = await accountMergeDetails(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
-  const zones = new Map([...accounts].map(([id, a]) => [id, a.timezone]));
-  for (const e of due) Object.assign(e, { location_phone: accounts.get(e.sub_account_id)?.phone, location_address: accounts.get(e.sub_account_id)?.address });
-  const originsFor = clientOriginsForRun(run);
+  const mailboxes = new Map<string, Promise<boolean>>();
+  const batch: Batch = {
+    originsFor: clientOriginsForRun(run),
+    ownMailbox: (id) => {
+      const known = mailboxes.get(id);
+      if (known) return known;
+      const asked = run((tx) => tx.execute<{ provider: string }>(sql`select provider from app.email_sender(${id}::uuid, '')`)).then(([row]) => row?.provider === "custom_smtp", () => true);
+      mailboxes.set(id, asked);
+      return asked;
+    },
+    sending: keyedLimit(),
+    deadline,
+  };
+  const byContact = new Map<string, Claimed[]>();
   for (const e of due) {
-    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id), testIds.has(e.id), originsFor).catch((error) => {
-      console.error("workflow run crashed", error);
-      return "failed" as const;
-    });
-    results[r] += 1;
+    const account = accounts.get(e.sub_account_id);
+    Object.assign(e, { location_phone: account?.phone, location_address: account?.address });
+    byContact.set(e.contact_id, [...(byContact.get(e.contact_id) ?? []), e]);
   }
+  const done: string[] = [];
+  const unstarted: string[] = [];
+  await inParallel([...byContact.values()], opts.concurrency ?? workflowConcurrency(), async (e) => {
+    if (Date.now() > deadline) {
+      unstarted.push(e.id);
+      return;
+    }
+    try {
+      results[await runEnrollment(run, e, deps, batch, accounts.get(e.sub_account_id)?.timezone)] += 1;
+      done.push(e.id);
+    } catch (error) {
+      // What it last did may not be written down (the database was out of reach): it stays locked, and is tried again
+      // when the lock runs out rather than at once.
+      console.error("workflow run crashed", error);
+      results.failed += 1;
+    }
+  });
+  results.released = unstarted.length;
+  await run((tx) => tx.execute(sql`select app.release_workflow_runs(${textArray(done)}::uuid[], ${textArray(unstarted)}::uuid[])`)).catch((error) => console.error("releasing workflow runs failed", error));
   return results;
 }
 

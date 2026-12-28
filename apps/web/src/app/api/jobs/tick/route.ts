@@ -69,8 +69,11 @@ async function tick(request: Request) {
   if (callRecordings) await kickCallTranscripts();
   const started = Date.now();
   const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0, emails: 0 };
-  while (Date.now() - started < 40_000) {
-    const r = await runDueWorkflows(run);
+  // Several runs at once (docs/ARCHITECTURE.md "Runner"). No step starts after the deadline, counted from the request's own
+  // start, and a call to an outside service is over within 20 s: one begun just before it still ends under maxDuration.
+  const deadline = Math.max(started + 5_000, Math.min(started + 40_000, now.getTime() + 38_000));
+  while (Date.now() < deadline) {
+    const r = await runDueWorkflows(run, {}, 50, { deadline });
     total.batches += 1;
     total.claimed += r.claimed;
     total.completed += r.completed;
