@@ -32,17 +32,34 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       coverImageUrl: courses.coverImageUrl,
       /** The community (member portal) it's in (docs/MULTI-PORTAL.md). */
       portalId: courses.portalId,
-      lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
-      students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
+      lessons: sql<number>`coalesce(stats.lessons, 0)`,
+      students: sql<number>`coalesce(stats.students, 0)`,
       /** Average share of lessons students with access have done (0-1); null without students or lessons. */
-      completion: sql<number | null>`(select avg(least(
-          (select count(*) from ${lessonProgress} p join ${courseLessons} l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = courses.id)::numeric
-          / nullif((select count(*) from ${courseLessons} l where l.course_id = courses.id), 0), 1))::float8
-        from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
+      completion: sql<number | null>`stats.completion`,
       /** Courses this one includes when it's a bundle (0 = a normal course). */
       bundleCourses: sql<number>`(select count(*)::int from ${courseBundleItems} b where b.bundle_id = courses.id)`,
     })
     .from(courses)
+    // Lessons, students and progress are each counted once for the whole account, never per student.
+    .leftJoin(
+      sql`(
+        with l as (select course_id, count(*)::int as n from ${courseLessons} where sub_account_id = ${subAccountId} group by course_id),
+        e as (select id, course_id from ${courseEnrollments} where sub_account_id = ${subAccountId} and status = 'active' and source <> 'team'),
+        done as (
+          select p.enrollment_id, x.course_id, count(*)::numeric as n
+          from ${lessonProgress} p join ${courseLessons} x on x.id = p.lesson_id
+          where p.sub_account_id = ${subAccountId}
+          group by p.enrollment_id, x.course_id
+        ),
+        s as (
+          select e.course_id, count(*)::int as n, avg(least(coalesce(done.n, 0) / l.n, 1)) filter (where l.n > 0)::float8 as completion
+          from e left join l on l.course_id = e.course_id left join done on done.enrollment_id = e.id and done.course_id = e.course_id
+          group by e.course_id
+        )
+        select course_id, l.n as lessons, s.n as students, s.completion from l full join s using (course_id)
+      ) stats`,
+      sql`stats.course_id = ${courses.id}`,
+    )
     // A team page for one portal (setPortalScope, docs/MULTI-PORTAL.md "In the CRM") lists that portal's; else all.
     .where(and(eq(courses.subAccountId, subAccountId), sql`app.in_portal(${courses.portalId})`))
     .orderBy(desc(courses.updatedAt));

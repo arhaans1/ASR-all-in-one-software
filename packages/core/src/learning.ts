@@ -35,8 +35,8 @@ export type LearningOverview = {
 
 export async function learningOverview(tx: UserTx, subAccountId: string): Promise<LearningOverview> {
   const [r] = rows<{
-    members: number;
-    active: number;
+    members: number | null;
+    active: number | null;
     courses: number;
     published: number;
     average: number | null;
@@ -49,31 +49,36 @@ export async function learningOverview(tx: UserTx, subAccountId: string): Promis
     people: { members: number; team: number; active: number } | null;
   }>(
     await tx.execute(sql`
-    with e as (
-      select e.id, e.contact_id, e.course_id, e.last_seen_at from course_enrollments e join courses co on co.id = e.course_id
-      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team' and app.in_portal(co.portal_id)
+    with enrolled as materialized (
+      select e.id, e.contact_id, e.course_id, e.last_seen_at from course_enrollments e
+      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team'
     ),
+    e as (select e.* from enrolled e join courses co on co.id = e.course_id where app.in_portal(co.portal_id)),
     m as (
       select m.contact_id from community_members m join communities x on x.id = m.community_id
       where m.sub_account_id = ${subAccountId} and m.status = 'active' and m.source <> 'team' and app.in_portal(x.portal_id)
     ),
     people as (select contact_id from e union select contact_id from m),
-    per as (
-      select e.id,
-        (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::numeric as done,
-        (select count(*) from course_lessons l where l.course_id = e.course_id)::numeric as total
-      from e
+    counts as materialized (select app.team_portal_counts(${subAccountId}) as people),
+    -- Lessons counted once per course and progress once per enrollment, then joined: never a query per enrollment.
+    lessons as (select l.course_id, count(*)::numeric as n from course_lessons l where l.sub_account_id = ${subAccountId} group by l.course_id),
+    done as (
+      select p.enrollment_id, l.course_id, count(*)::numeric as n
+      from lesson_progress p join course_lessons l on l.id = p.lesson_id
+      where p.sub_account_id = ${subAccountId}
+      group by p.enrollment_id, l.course_id
     )
     select
-      (select count(*)::int from people) as members,
-      (select count(*)::int from people pp where
-        exists (select 1 from e where e.contact_id = pp.contact_id and e.last_seen_at > now() - interval '7 days')
-        or exists (select 1 from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id = pp.contact_id and p.created_at > now() - interval '7 days')
-        or exists (select 1 from community_comments c where c.sub_account_id = ${subAccountId} and c.author_contact_id = pp.contact_id and c.created_at > now() - interval '7 days')
-      ) as active,
+      -- Only read without app.team_portal_counts (below).
+      case when (select people from counts) is null then (select count(*)::int from people) end as members,
+      case when (select people from counts) is null then (select count(*)::int from people pp where pp.contact_id in (
+        select e.contact_id from e where e.last_seen_at > now() - interval '7 days'
+        union all select p.author_contact_id from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id is not null and p.created_at > now() - interval '7 days'
+        union all select c.author_contact_id from community_comments c where c.sub_account_id = ${subAccountId} and c.author_contact_id is not null and c.created_at > now() - interval '7 days'
+      )) end as active,
       (select count(*)::int from courses where sub_account_id = ${subAccountId} and app.in_portal(portal_id)) as courses,
       (select count(*)::int from courses where sub_account_id = ${subAccountId} and status = 'published' and app.in_portal(portal_id)) as published,
-      (select avg(least(done / total, 1))::float8 from per where total > 0) as average,
+      (select avg(least(coalesce(done.n, 0) / lessons.n, 1))::float8 from e join lessons on lessons.course_id = e.course_id left join done on done.enrollment_id = e.id and done.course_id = e.course_id) as average,
       (select count(*)::int from community_pending_posts w join communities x on x.id = w.community_id where w.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id)) as waiting,
       (select count(*)::int from community_join_requests j join communities x on x.id = j.community_id where j.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id)) as requests,
       (select count(*)::int from assignment_submissions a join course_lessons l on l.id = a.lesson_id join courses co on co.id = l.course_id
@@ -84,7 +89,7 @@ export async function learningOverview(tx: UserTx, subAccountId: string): Promis
       exists (select 1 from communities where sub_account_id = ${subAccountId} and status = 'published' and app.in_portal(portal_id)) as community_live,
       exists (select 1 from community_posts p join communities x on x.id = p.community_id
         where p.sub_account_id = ${subAccountId} and x.kind = 'general' and p.author_user_id is not null and app.in_portal(x.portal_id)) as welcome,
-      app.team_portal_counts(${subAccountId}) as people
+      (select people from counts) as people
   `),
   );
   // The same people as the portal's Members tab (app.portal_people); the older student-only count without access to it.
@@ -166,7 +171,9 @@ export const portalMemberFilters = z.object({
 });
 export type PortalMemberFilters = z.infer<typeof portalMemberFilters>;
 
-/** Most people the list loads; the page says when there are more. */
+/** People on one page of the Members table. */
+export const PORTAL_MEMBERS_PAGE = 100;
+/** Most people one call lists when it doesn't say how many. */
 export const PORTAL_MEMBERS_MAX = 2000;
 /** Most people the CSV export has. */
 export const PORTAL_MEMBERS_EXPORT_MAX = 10_000;
@@ -176,18 +183,197 @@ export const PORTAL_MEMBERS_EXPORT_MAX = 10_000;
  * community role; someone with points first, then the most recently active. Null when there's none.
  */
 export async function normalPortalMember(tx: UserTx, subAccountId: string): Promise<string | null> {
-  const { members } = await listPortalMembers(tx, subAccountId);
-  const seen = (m: PortalMember) => m.lastActive?.getTime() ?? 0;
-  const [first] = members
-    .filter((m) => !m.team && !m.blocked && !m.roles.length)
-    .sort((a, b) => Number(b.stats.points > 0) - Number(a.stats.points > 0) || seen(b) - seen(a));
-  return first?.contactId ?? null;
+  const { ids } = await memberIds(tx, subAccountId, { everyday: true }, await portalInView(tx, subAccountId), new Date(), 1, 0);
+  return ids[0] ?? null;
+}
+
+/** The portal in view and its main community (as the person: without the community module there's none to see). */
+async function portalInView(tx: UserTx, subAccountId: string) {
+  const [r] = rows<{ portal: string | null; main_id: string | null; main_name: string | null }>(
+    await tx.execute(sql`
+      with s as (select coalesce(app.current_portal(), app.portal_or_first(${subAccountId})) as portal)
+      select s.portal, x.id as main_id, x.name as main_name
+      from s left join lateral (
+        select x.id, x.name from communities x where x.sub_account_id = ${subAccountId} and x.portal_id = s.portal and x.kind = 'general' order by x.created_at limit 1
+      ) x on true`),
+  );
+  return { portal: r?.portal ?? null, main: r?.main_id ? { id: r.main_id, name: r.main_name ?? "" } : null };
+}
+type PortalInView = Awaited<ReturnType<typeof portalInView>>;
+
+const NOTHING = sql``;
+const idArray = (ids: string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
+
+/**
+ * What the Members table counts, each as one grouped query of (contact_id, n), read as the person (RLS: empty without its
+ * module). `ids` narrows them to those contacts; without it they cover the whole account, for sorting.
+ */
+function memberCounts(sub: string, ids?: string[]) {
+  const only = (column: string) => (ids ? sql` and ${sql.raw(column)} = any(${idArray(ids)})` : NOTHING);
+  return {
+    // Posts and comments by the contact in the portal, and the team's own written in the app (by their login,
+    // author_user_id), counted for their team contact.
+    written: (table: "community_posts" | "community_comments") => sql`
+      select w.author_contact_id as contact_id, w.id, w.created_at
+      from ${sql.raw(table)} w where w.sub_account_id = ${sub} and w.author_contact_id is not null${only("w.author_contact_id")}
+      union all
+      select c.id, w.id, w.created_at
+      from ${sql.raw(table)} w join contacts c on c.sub_account_id = w.sub_account_id and c.team_user_id = w.author_user_id
+      where w.sub_account_id = ${sub} and w.author_contact_id is null and w.author_user_id is not null${only("c.id")}`,
+    visits: sql`select v.contact_id, max(v.last_at) as last from portal_visits v where v.sub_account_id = ${sub}${only("v.contact_id")} group by v.contact_id`,
+    watch: sql`
+      select e.contact_id, sum(w.seconds_watched)::int as n
+      from lesson_watch_stats w join course_enrollments e on e.id = w.enrollment_id
+      where w.sub_account_id = ${sub}${only("e.contact_id")}
+      group by e.contact_id`,
+    // Days with any activity, in the account's time zone: a portal visit, a post, a comment or a finished lesson
+    // (the team's own portal visits aren't recorded, so their posts count). Reads post_rows and comment_rows.
+    days: sql`
+      select d.contact_id, count(distinct d.day)::int as n from (
+        select v.contact_id, v.day from portal_visits v where v.sub_account_id = ${sub}${only("v.contact_id")}
+        union all
+        select contact_id, (created_at at time zone (select z from tz))::date from post_rows
+        union all
+        select contact_id, (created_at at time zone (select z from tz))::date from comment_rows
+        union all
+        select e.contact_id, (p.completed_at at time zone (select z from tz))::date
+        from lesson_progress p join course_enrollments e on e.id = p.enrollment_id where p.sub_account_id = ${sub}${only("e.contact_id")}
+      ) d group by d.contact_id`,
+    tz: sql`select coalesce((select nullif(s.timezone, '') from sub_accounts s where s.id = ${sub}), 'Asia/Kolkata') as z`,
+    // The points ledger's totals in the portal in view (docs/COMMUNITY.md "Points"), as the portal shows them.
+    points: sql`
+      select t.contact_id, t.points as n from community_points_totals t
+      where t.sub_account_id = ${sub} and t.portal_id = coalesce(app.current_portal(), app.portal_or_first(${sub}))${only("t.contact_id")}`,
+  };
+}
+
+const memberName = sql`coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, 'Contact')`;
+
+/**
+ * One page of the portal's people, filtered and sorted in the database: only their ids, with how many there are in all
+ * (`total`) and how many match the filters (`matching`). Only what the filters and the sort need is counted.
+ * `everyday`: for {@link normalPortalMember}, with its own order.
+ */
+async function memberIds(
+  tx: UserTx,
+  subAccountId: string,
+  filters: PortalMemberFilters & { everyday?: boolean },
+  view: PortalInView,
+  now: Date,
+  limit: number,
+  offset: number,
+): Promise<{ ids: string[]; total: number; matching: number }> {
+  const counts = memberCounts(subAccountId);
+  const sort = filters.sort ?? "lastActive";
+  const down = (filters.dir ?? (sort === "name" ? "asc" : "desc")) === "desc";
+  const needs = {
+    lessons: sort === "progress" || sort === "lessons" || !!filters.notStarted,
+    comments: sort === "posts" || sort === "activeDays",
+    points: sort === "level" || !!filters.everyday,
+  };
+  const key = {
+    name: sql`lower(p.name)`,
+    progress: sql`p.progress`,
+    lessons: sql`p.lessons`,
+    watch: sql`p.n`,
+    activeDays: sql`p.n`,
+    posts: sql`p.n`,
+    level: sql`p.n`,
+    joined: sql`p.joined`,
+    lastActive: sql`p.seen`,
+  }[sort];
+  // Empty values go last either way; ties by name.
+  const order = filters.everyday
+    ? sql`(p.n > 0) desc, p.seen desc nulls last, lower(p.name), p.id`
+    : sql`${key} ${down ? sql`desc` : sql`asc`} nulls last, lower(p.name), p.id`;
+  const roleIn = sql`exists (select 1 from community_roles r join communities x on x.id = r.community_id where r.contact_id = p.id and r.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id))`;
+  const q = filters.q?.toLowerCase();
+  const where = [
+    q ? sql`(strpos(lower(p.name), ${q}) > 0 or strpos(lower(p.email), ${q}) > 0)` : null,
+    // Everyone in the portal is in its main community.
+    filters.group && filters.group !== view.main?.id ? sql`p.id in (select contact_id from g where community_id = ${filters.group})` : null,
+    filters.course ? sql`p.id in (select contact_id from e where course_id = ${filters.course})` : null,
+    filters.role === "moderator" ? roleIn : filters.role ? sql`p.team = ${filters.role === "team"}` : null,
+    filters.notStarted ? sql`p.with_lessons > 0 and p.lessons = 0` : null,
+    filters.inactive ? sql`(p.seen is null or p.seen < ${new Date(now.getTime() - 30 * 86_400_000).toISOString()}::timestamptz)` : null,
+    filters.joined?.from ? sql`p.joined >= ${filters.joined.from.toISOString()}::timestamptz` : null,
+    filters.joined?.to ? sql`p.joined < ${filters.joined.to.toISOString()}::timestamptz` : null,
+    filters.everyday ? sql`not p.team and not p.blocked and not ${roleIn}` : null,
+  ].filter((w) => w !== null);
+  const sorted =
+    sort === "watch" ? counts.watch
+    : sort === "activeDays" ? counts.days
+    : sort === "posts" ? sql`select contact_id, count(*)::int as n from (select contact_id from post_rows union all select contact_id from comment_rows) w group by contact_id`
+    : needs.points ? counts.points
+    : null;
+
+  const [r] = rows<{ total: number; matching: number; ids: string[] }>(
+    await tx.execute(sql`
+      with enrolled as materialized (
+        select e.id, e.contact_id, e.course_id, e.last_seen_at, e.enrolled_at
+        from course_enrollments e where e.sub_account_id = ${subAccountId} and e.status = 'active'
+      ), joined as materialized (
+        select m.contact_id, m.community_id, m.joined_at
+        from community_members m where m.sub_account_id = ${subAccountId} and m.status = 'active'
+      ), e as (
+        select e.* from enrolled e join courses co on co.id = e.course_id where app.in_portal(co.portal_id)
+      ), g as (
+        select g.* from joined g join communities x on x.id = g.community_id where app.in_portal(x.portal_id)
+      ), post_rows as (${counts.written("community_posts")})
+      ${needs.comments ? sql`, tz as (${counts.tz}), comment_rows as (${counts.written("community_comments")})` : NOTHING}
+      ${needs.lessons
+        ? sql`, totals as (
+          select l.course_id, count(*)::int as n from course_lessons l where l.sub_account_id = ${subAccountId} group by l.course_id
+        ), done as (
+          select p.enrollment_id, l.course_id, count(*)::int as n
+          from lesson_progress p join course_lessons l on l.id = p.lesson_id
+          where p.sub_account_id = ${subAccountId}
+          group by p.enrollment_id, l.course_id
+        )`
+        : NOTHING}
+      -- Everything known about a person as rows of one shape, grouped once: joining the parts to each other instead left
+      -- the planner guessing their sizes, and a wrong guess compared every person with every row.
+      , facts as (
+        select contact_id, true as here, last_seen_at as seen, enrolled_at as joined, null::bigint as n, null::int as total, null::int as done from e
+        union all
+        select contact_id, true, null, joined_at, null, null, null from g
+        union all
+        select contact_id, false, created_at, null, null, null, null from post_rows
+        union all
+        select k.author_contact_id, false, k.created_at, null, null, null, null from community_comments k where k.sub_account_id = ${subAccountId} and k.author_contact_id is not null
+        union all
+        select contact_id, false, last, null, null, null, null from (${counts.visits}) v
+        ${needs.lessons
+          ? sql`union all
+        select e.contact_id, false, null, null, null, totals.n, coalesce(done.n, 0)
+        from e join totals on totals.course_id = e.course_id left join done on done.enrollment_id = e.id and done.course_id = e.course_id`
+          : NOTHING}
+        ${sorted ? sql`union all select contact_id, false, null, null, n, null, null from (${sorted}) s` : NOTHING}
+      ), people as (
+        select contact_id, max(seen) as seen, min(joined) as joined, coalesce(max(n), 0) as n,
+          count(total) as with_lessons, coalesce(sum(least(done, total)), 0) as lessons, avg(least(done::numeric / total, 1)) filter (where total is not null) as progress
+        from facts group by contact_id having bool_or(here)
+      ), p as materialized (
+        select c.id, ${memberName} as name, c.email, c.team_user_id is not null as team, c.portal_blocked_at is not null as blocked,
+          f.seen, f.joined, f.n, f.with_lessons, f.lessons, f.progress
+        from people f join contacts c on c.id = f.contact_id and c.sub_account_id = ${subAccountId}
+      ), matched as materialized (
+        select * from p ${where.length ? sql`where ${sql.join(where, sql` and `)}` : NOTHING}
+      )
+      select (select count(*)::int from p) as total, (select count(*)::int from matched) as matching,
+        (select coalesce(json_agg(x.id order by x.rn), '[]') from (
+          select p.id, row_number() over (order by ${order}) as rn from matched p order by rn limit ${limit} offset ${offset}
+        ) x) as ids
+    `),
+  );
+  return { ids: r?.ids ?? [], total: r?.total ?? 0, matching: r?.matching ?? 0 };
 }
 
 /**
  * Everyone in the portal: each contact with active course access or an active group membership, with their courses
  * (and lessons done), groups, progress and when they were last active. Team contacts are included with `team` (the
- * role filter tells them apart). Filters run here; `total` is before them.
+ * role filter tells them apart). The database filters, sorts and picks the page (`max` people after the first `offset`),
+ * then only those people's details are read. `total` is before the filters, `matching` after them; `capped` says more follow.
  */
 export async function listPortalMembers(
   tx: UserTx,
@@ -195,201 +381,150 @@ export async function listPortalMembers(
   filters: PortalMemberFilters = {},
   now = new Date(),
   max = PORTAL_MEMBERS_MAX,
-): Promise<{ members: PortalMember[]; total: number; capped: boolean }> {
-  const enrolled = rows<{ contact_id: string; course_id: string; title: string; source: string; last_seen_at: string | null; enrolled_at: string; done: number; total: number }>(
-    await tx.execute(sql`
-      select e.contact_id, e.course_id, co.title, e.source, e.last_seen_at, e.enrolled_at,
-        (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::int as done,
-        (select count(*) from course_lessons l where l.course_id = e.course_id)::int as total
-      from course_enrollments e join courses co on co.id = e.course_id
-      where e.sub_account_id = ${subAccountId} and e.status = 'active' and app.in_portal(co.portal_id)
-      order by co.title
-      limit 20000
-    `),
+  offset = 0,
+): Promise<{ members: PortalMember[]; total: number; matching: number; capped: boolean }> {
+  const view = await portalInView(tx, subAccountId);
+  const { ids, total, matching } = await memberIds(tx, subAccountId, filters, view, now, max, offset);
+  if (!ids.length) return { members: [], total, matching, capped: false };
+  const picked = idArray(ids);
+  const enrolled = byContact(
+    rows<{ contact_id: string; course_id: string; title: string; source: string; last_seen_at: string | null; enrolled_at: string; done: number; total: number }>(
+      await tx.execute(sql`
+        with e as (
+          select e.id, e.contact_id, e.course_id, co.title, e.source, e.last_seen_at, e.enrolled_at
+          from course_enrollments e join courses co on co.id = e.course_id
+          where e.sub_account_id = ${subAccountId} and e.contact_id = any(${picked}) and e.status = 'active' and app.in_portal(co.portal_id)
+        ), totals as (
+          select l.course_id, count(*)::int as n from course_lessons l where l.sub_account_id = ${subAccountId} group by l.course_id
+        ), done as (
+          select e.id, count(*)::int as n
+          from e join lesson_progress p on p.enrollment_id = e.id join course_lessons l on l.id = p.lesson_id and l.course_id = e.course_id
+          group by e.id
+        )
+        select e.contact_id, e.course_id, e.title, e.source, e.last_seen_at, e.enrolled_at, coalesce(done.n, 0) as done, coalesce(totals.n, 0) as total
+        from e left join totals on totals.course_id = e.course_id left join done on done.id = e.id
+        order by e.title`),
+    ),
   );
-  const grouped = rows<{ contact_id: string; community_id: string; name: string; kind: string; source: string; joined_at: string }>(
-    await tx.execute(sql`
-      select m.contact_id, m.community_id, x.name, x.kind, m.source, m.joined_at
-      from community_members m join communities x on x.id = m.community_id
-      where m.sub_account_id = ${subAccountId} and m.status = 'active' and app.in_portal(x.portal_id)
-      order by x.kind, x.name
-      limit 20000
-    `),
+  const grouped = byContact(
+    rows<{ contact_id: string; community_id: string; name: string; kind: string; source: string; joined_at: string }>(
+      await tx.execute(sql`
+        select m.contact_id, m.community_id, x.name, x.kind, m.source, m.joined_at
+        from community_members m join communities x on x.id = m.community_id
+        where m.sub_account_id = ${subAccountId} and m.contact_id = any(${picked}) and m.status = 'active' and app.in_portal(x.portal_id)
+        order by x.kind, x.name`),
+    ),
   );
   // Without the community module RLS shows no roles.
-  const roled = rows<{ contact_id: string; community_id: string; name: string; role: string }>(
-    await tx.execute(sql`
-      select r.contact_id, r.community_id, x.name, r.role
-      from community_roles r join communities x on x.id = r.community_id
-      where r.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id)
-      order by x.kind, x.name
-      limit 5000
-    `),
+  const roled = byContact(
+    rows<{ contact_id: string; community_id: string; name: string; role: string }>(
+      await tx.execute(sql`
+        select r.contact_id, r.community_id, x.name, r.role
+        from community_roles r join communities x on x.id = r.community_id
+        where r.sub_account_id = ${subAccountId} and r.contact_id = any(${picked}) and app.in_portal(x.portal_id)
+        order by x.kind, x.name`),
+    ),
   );
-  const ids = [...new Set([...enrolled.map((e) => e.contact_id), ...grouped.map((g) => g.contact_id)])];
-  if (!ids.length) return { members: [], total: 0, capped: false };
-  const people = rows<{ id: string; name: string; email: string | null; team: boolean; blocked: boolean; posted_at: string | null }>(
-    await tx.execute(sql`
-      select c.id,
-        coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, 'Contact') as name,
-        c.email, c.team_user_id is not null as team, c.portal_blocked_at is not null as blocked,
-        greatest(
-          (select max(p.created_at) from community_posts p where p.sub_account_id = c.sub_account_id and p.author_contact_id = c.id),
-          (select max(k.created_at) from community_comments k where k.sub_account_id = c.sub_account_id and k.author_contact_id = c.id)
-        ) as posted_at
-      from contacts c
-      where c.sub_account_id = ${subAccountId} and c.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
-    `),
+  const people = new Map(
+    rows<{ id: string; name: string; email: string | null; team: boolean; blocked: boolean; posted_at: string | null }>(
+      await tx.execute(sql`
+        select c.id, ${memberName} as name,
+          c.email, c.team_user_id is not null as team, c.portal_blocked_at is not null as blocked,
+          greatest(
+            (select max(p.created_at) from community_posts p where p.sub_account_id = c.sub_account_id and p.author_contact_id = c.id),
+            (select max(k.created_at) from community_comments k where k.sub_account_id = c.sub_account_id and k.author_contact_id = c.id)
+          ) as posted_at
+        from contacts c
+        where c.sub_account_id = ${subAccountId} and c.id = any(${picked})`),
+    ).map((p) => [p.id, p]),
   );
-  const stats = await memberStatsFor(tx, subAccountId);
+  const stats = await memberStatsFor(tx, subAccountId, ids);
   // Levels as the portal in view names and counts them (its own levels, else the default nine).
-  const [scope] = rows<{ portal: string | null }>(await tx.execute(sql`select coalesce(app.current_portal(), app.portal_or_first(${subAccountId})) as portal`));
-  const levels = scope?.portal ? (await getLevels(tx, subAccountId, scope.portal)).levels : null;
+  const levels = view.portal ? (await getLevels(tx, subAccountId, view.portal)).levels : null;
   // Everyone in the portal is in its main community, with or without a membership row (members join groups; the main
   // community is the portal's own), so it's listed with their groups.
-  const [main] = scope?.portal
-    ? rows<{ id: string; name: string }>(await tx.execute(sql`select x.id, x.name from communities x where x.sub_account_id = ${subAccountId} and x.portal_id = ${scope.portal} and x.kind = 'general' order by x.created_at limit 1`))
-    : [];
-  const monthAgo = now.getTime() - 30 * 86_400_000;
+  const main = view.main;
   const time = (d: string | null | undefined) => (d ? new Date(d).getTime() : null);
-  const all: PortalMember[] = people.map((p) => {
-    const mine = enrolled.filter((e) => e.contact_id === p.id);
-    const own = grouped.filter((g) => g.contact_id === p.id);
-    const groups = main && !own.some((g) => g.community_id === main.id) ? [{ contact_id: p.id, community_id: main.id, name: main.name, kind: "general", source: p.team ? "team" : "portal", joined_at: "" }, ...own] : own;
+  const members = ids.flatMap((id): PortalMember[] => {
+    const p = people.get(id);
+    if (!p) return [];
+    const mine = enrolled.get(id) ?? [];
+    const own = grouped.get(id) ?? [];
+    const groups = main && !own.some((g) => g.community_id === main.id) ? [{ community_id: main.id, name: main.name, kind: "general", source: p.team ? "team" : "portal" }, ...own] : own;
     const withLessons = mine.filter((e) => e.total > 0);
-    const s = stats.get(p.id);
+    const s = stats.get(id);
     const seen = [p.posted_at, s?.posted_at, s?.visited_at, ...mine.map((e) => e.last_seen_at)].map(time).filter((t): t is number => t != null);
     const joined = [...mine.map((e) => e.enrolled_at), ...own.map((g) => g.joined_at)].map(time).filter((t): t is number => t != null);
-    const lessonsCompleted = mine.reduce((n, e) => n + Math.min(e.done, e.total), 0);
     // The points ledger's total (team profiles never earn), so the level matches the portal's.
     const points = s?.points ?? 0;
-    return {
-      contactId: p.id,
-      name: p.name,
-      email: p.email,
-      team: p.team,
-      blocked: p.blocked,
-      courses: mine.map((e) => ({ id: e.course_id, title: e.title, source: e.source, done: Math.min(e.done, e.total), total: e.total })),
-      groups: groups.map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source })),
-      roles: roled.filter((r) => r.contact_id === p.id).map((r) => ({ communityId: r.community_id, name: r.name, role: r.role })),
-      progress: withLessons.length ? withLessons.reduce((n, e) => n + Math.min(e.done / e.total, 1), 0) / withLessons.length : null,
-      lastActive: seen.length ? new Date(Math.max(...seen)) : null,
-      stats: {
-        coursesCompleted: withLessons.filter((e) => e.done >= e.total).length,
-        modulesCompleted: s?.modules ?? 0,
-        lessonsCompleted,
-        watchSeconds: s?.watch ?? 0,
-        activeDays: s?.days ?? 0,
-        posts: s?.posts ?? 0,
-        comments: s?.comments ?? 0,
-        likesReceived: s?.likes ?? 0,
-        level: levels ? levelOf(levels, points) : levelFor(points).level,
-        points,
-        joinedAt: joined.length ? new Date(Math.min(...joined)) : null,
-        lastPostAt: s?.posted_at ? new Date(s.posted_at) : null,
+    return [
+      {
+        contactId: id,
+        name: p.name,
+        email: p.email,
+        team: p.team,
+        blocked: p.blocked,
+        courses: mine.map((e) => ({ id: e.course_id, title: e.title, source: e.source, done: Math.min(e.done, e.total), total: e.total })),
+        groups: groups.map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source })),
+        roles: (roled.get(id) ?? []).map((r) => ({ communityId: r.community_id, name: r.name, role: r.role })),
+        progress: withLessons.length ? withLessons.reduce((n, e) => n + Math.min(e.done / e.total, 1), 0) / withLessons.length : null,
+        lastActive: seen.length ? new Date(Math.max(...seen)) : null,
+        stats: {
+          coursesCompleted: withLessons.filter((e) => e.done >= e.total).length,
+          modulesCompleted: s?.modules ?? 0,
+          lessonsCompleted: mine.reduce((n, e) => n + Math.min(e.done, e.total), 0),
+          watchSeconds: s?.watch ?? 0,
+          activeDays: s?.days ?? 0,
+          posts: s?.posts ?? 0,
+          comments: s?.comments ?? 0,
+          likesReceived: s?.likes ?? 0,
+          level: levels ? levelOf(levels, points) : levelFor(points).level,
+          points,
+          joinedAt: joined.length ? new Date(Math.min(...joined)) : null,
+          lastPostAt: s?.posted_at ? new Date(s.posted_at) : null,
+        },
       },
-    };
+    ];
   });
-  const q = filters.q?.toLowerCase();
-  const members = all
-    .filter((m) => !q || m.name.toLowerCase().includes(q) || (m.email ?? "").toLowerCase().includes(q))
-    .filter((m) => !filters.group || m.groups.some((g) => g.id === filters.group))
-    .filter((m) => !filters.course || m.courses.some((c) => c.id === filters.course))
-    .filter((m) => !filters.role || (filters.role === "moderator" ? m.roles.length > 0 : (filters.role === "team") === m.team))
-    .filter((m) => !filters.notStarted || (m.courses.some((c) => c.total > 0) && m.courses.every((c) => c.done === 0)))
-    .filter((m) => !filters.inactive || !m.lastActive || m.lastActive.getTime() < monthAgo)
-    .filter((m) => !(filters.joined?.from || filters.joined?.to) || (!!m.stats.joinedAt && (!filters.joined.from || m.stats.joinedAt >= filters.joined.from) && (!filters.joined.to || m.stats.joinedAt < filters.joined.to)))
-    .sort(memberOrder(filters.sort ?? "lastActive", filters.dir));
-  return { members: members.slice(0, max), total: all.length, capped: members.length > max };
+  return { members, total, matching, capped: matching > offset + ids.length };
 }
 
-/** The Members table's sort: names A to Z by default, everything else highest (or latest) first; ties by name. */
-function memberOrder(sort: MemberSort, dir: "asc" | "desc" | undefined) {
-  const key = (m: PortalMember): number | string | null => {
-    switch (sort) {
-      case "name":
-        return m.name.toLowerCase();
-      case "progress":
-        return m.progress;
-      case "lessons":
-        return m.stats.lessonsCompleted;
-      case "watch":
-        return m.stats.watchSeconds;
-      case "activeDays":
-        return m.stats.activeDays;
-      case "posts":
-        return m.stats.posts + m.stats.comments;
-      case "level":
-        return m.stats.points;
-      case "joined":
-        return m.stats.joinedAt?.getTime() ?? null;
-      default:
-        return m.lastActive?.getTime() ?? null;
-    }
-  };
-  const sign = (dir ?? (sort === "name" ? "asc" : "desc")) === "asc" ? 1 : -1;
-  return (a: PortalMember, b: PortalMember) => {
-    const x = key(a);
-    const y = key(b);
-    // Empty values go last either way.
-    if (x == null || y == null) return x == null && y == null ? a.name.localeCompare(b.name) : x == null ? 1 : -1;
-    const c = typeof x === "string" ? x.localeCompare(String(y)) : x - (y as number);
-    return c * sign || a.name.localeCompare(b.name);
-  };
+/** Rows by contact, each person's in the order they came. */
+function byContact<T extends { contact_id: string }>(list: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const r of list) {
+    const mine = map.get(r.contact_id);
+    if (mine) mine.push(r);
+    else map.set(r.contact_id, [r]);
+  }
+  return map;
 }
 
-type StatRow = { contact_id: string; modules: number; lessons_ever: number; watch: number; days: number; visited_at: string | null; posts: number; comments: number; likes: number; posted_at: string | null; points: number | null };
+type StatRow = { contact_id: string; modules: number; watch: number; days: number; visited_at: string | null; posts: number; comments: number; likes: number; posted_at: string | null; points: number | null };
 
 /**
- * Per contact in the account: modules completed, lessons ever completed (for points), watch time, portal days, posts,
- * comments and likes received. One query read as the person (RLS): each part is empty without its module.
+ * For these contacts: modules completed, watch time, portal days, posts, comments and likes received. One query read as the
+ * person (RLS): each part is empty without its module.
  */
-async function memberStatsFor(tx: UserTx, subAccountId: string): Promise<Map<string, StatRow>> {
+async function memberStatsFor(tx: UserTx, subAccountId: string, ids: string[]): Promise<Map<string, StatRow>> {
+  const counts = memberCounts(subAccountId, ids);
+  const picked = idArray(ids);
   const r = rows<StatRow>(
     await tx.execute(sql`
-      with tz as (
-        select coalesce((select nullif(s.timezone, '') from sub_accounts s where s.id = ${subAccountId}), 'Asia/Kolkata') as z
-      ), modules as (
+      with tz as (${counts.tz}), modules as (
         select x.contact_id, count(*)::int as n from (
           select e.contact_id
           from course_enrollments e
           join course_lessons l on l.course_id = e.course_id
           left join lesson_progress p on p.enrollment_id = e.id and p.lesson_id = l.id
-          where e.sub_account_id = ${subAccountId} and e.status = 'active'
+          where e.sub_account_id = ${subAccountId} and e.contact_id = any(${picked}) and e.status = 'active'
           group by e.id, e.contact_id, l.module_id
           having count(*) = count(p.lesson_id)
         ) x group by x.contact_id
-      ), lessons as (
-        select e.contact_id, count(*)::int as n
-        from lesson_progress p join course_enrollments e on e.id = p.enrollment_id
-        where p.sub_account_id = ${subAccountId}
-        group by e.contact_id
-      ), watch as (
-        select e.contact_id, sum(w.seconds_watched)::int as n
-        from lesson_watch_stats w join course_enrollments e on e.id = w.enrollment_id
-        where w.sub_account_id = ${subAccountId}
-        group by e.contact_id
-      ), visits as (
-        select v.contact_id, max(v.last_at) as last
-        from portal_visits v where v.sub_account_id = ${subAccountId}
-        group by v.contact_id
-      ), post_rows as (
-        -- Posts and comments by the contact in the portal, and the team's own written in the app (by their login,
-        -- author_user_id), counted for their team contact.
-        select p.author_contact_id as contact_id, p.id, p.created_at
-        from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id is not null
-        union all
-        select c.id, p.id, p.created_at
-        from community_posts p join contacts c on c.sub_account_id = p.sub_account_id and c.team_user_id = p.author_user_id
-        where p.sub_account_id = ${subAccountId} and p.author_contact_id is null and p.author_user_id is not null
-      ), comment_rows as (
-        select k.author_contact_id as contact_id, k.id, k.created_at
-        from community_comments k where k.sub_account_id = ${subAccountId} and k.author_contact_id is not null
-        union all
-        select c.id, k.id, k.created_at
-        from community_comments k join contacts c on c.sub_account_id = k.sub_account_id and c.team_user_id = k.author_user_id
-        where k.sub_account_id = ${subAccountId} and k.author_contact_id is null and k.author_user_id is not null
-      ), posts as (
+      ), watch as (${counts.watch}), visits as (${counts.visits}),
+      post_rows as (${counts.written("community_posts")}),
+      comment_rows as (${counts.written("community_comments")}),
+      posts as (
         select contact_id, count(*)::int as n, max(created_at) as last from post_rows group by contact_id
       ), comments as (
         select contact_id, count(*)::int as n from comment_rows group by contact_id
@@ -402,35 +537,14 @@ async function memberStatsFor(tx: UserTx, subAccountId: string): Promise<Map<str
           select cr.contact_id from community_reactions r join comment_rows cr on cr.id = r.comment_id
           where r.sub_account_id = ${subAccountId} and r.contact_id <> cr.contact_id
         ) x group by x.contact_id
-      ), days as (
-        -- Days with any activity, in the account's time zone: a portal visit, a post, a comment or a finished lesson
-        -- (the team's own portal visits aren't recorded, so their posts count).
-        select d.contact_id, count(distinct d.day)::int as n from (
-          select v.contact_id, v.day from portal_visits v where v.sub_account_id = ${subAccountId}
-          union all
-          select contact_id, (created_at at time zone (select z from tz))::date from post_rows
-          union all
-          select contact_id, (created_at at time zone (select z from tz))::date from comment_rows
-          union all
-          select e.contact_id, (p.completed_at at time zone (select z from tz))::date
-          from lesson_progress p join course_enrollments e on e.id = p.enrollment_id where p.sub_account_id = ${subAccountId}
-        ) d group by d.contact_id
-      ), points as (
-        -- The points ledger's totals in the portal in view (docs/COMMUNITY.md "Points"), as the portal shows them.
-        select t.contact_id, t.points from community_points_totals t
-        where t.sub_account_id = ${subAccountId} and t.portal_id = coalesce(app.current_portal(), app.portal_or_first(${subAccountId}))
-      ), ids as (
-        select contact_id from modules union select contact_id from lessons union select contact_id from watch
-        union select contact_id from visits union select contact_id from posts union select contact_id from comments
-        union select contact_id from likes union select contact_id from days union select contact_id from points
-      )
+      ), days as (${counts.days}), points as (${counts.points})
       select ids.contact_id,
-        coalesce(modules.n, 0) as modules, coalesce(lessons.n, 0) as lessons_ever, coalesce(watch.n, 0) as watch,
+        coalesce(modules.n, 0) as modules, coalesce(watch.n, 0) as watch,
         coalesce(days.n, 0) as days, visits.last as visited_at,
         coalesce(posts.n, 0) as posts, coalesce(comments.n, 0) as comments, coalesce(likes.n, 0) as likes, posts.last as posted_at,
-        points.points as points
-      from ids
-      left join modules using (contact_id) left join lessons using (contact_id) left join watch using (contact_id)
+        points.n as points
+      from unnest(${picked}) as ids(contact_id)
+      left join modules using (contact_id) left join watch using (contact_id)
       left join visits using (contact_id) left join posts using (contact_id) left join comments using (contact_id)
       left join likes using (contact_id) left join days using (contact_id) left join points using (contact_id)
     `),

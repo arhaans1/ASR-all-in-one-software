@@ -45,17 +45,34 @@ export type LearningOverviewStats = {
   heatmap: number[][];
 };
 
+/**
+ * CTEs ending in `per`: each student's active course access (the team left out) with the course's lessons, how many of
+ * them are done and when they last finished one. Lessons and progress are each grouped once, never read per enrollment.
+ */
+const studentProgress = (subAccountId: string, courseId?: string) => sql`
+    students as materialized (
+      select e.id, e.course_id, e.enrolled_at
+      from public.course_enrollments e join public.contacts c on c.id = e.contact_id and c.team_user_id is null
+      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team'${courseId ? sql` and e.course_id = ${courseId}` : sql``}
+    ),
+    course_totals as (select l.course_id, count(*)::numeric as n from public.course_lessons l where l.sub_account_id = ${subAccountId} group by l.course_id),
+    finished_lessons as (
+      select s.id, count(*) filter (where l.course_id = s.course_id)::numeric as n, max(p.completed_at) as last_done
+      from students s join public.lesson_progress p on p.enrollment_id = s.id left join public.course_lessons l on l.id = p.lesson_id
+      where p.sub_account_id = ${subAccountId}
+      group by s.id
+    ),
+    per as (
+      select s.id, s.course_id, s.enrolled_at, coalesce(t.n, 0) as lessons, coalesce(d.n, 0) as done, d.last_done
+      from students s left join course_totals t on t.course_id = s.course_id left join finished_lessons d on d.id = s.id
+    )`;
+
 export async function learningOverviewStats(tx: UserTx, subAccountId: string, timeZone: string): Promise<LearningOverviewStats> {
   const tz = timeZone || "Asia/Kolkata";
   const [t] = await rows<{ members: number; new_members: number; new_before: number; active7: number; active30: number; active_before: number; average: number | null }>(tx, sql`
     with ${membersCte(subAccountId)},
     v as (select contact_id, day from public.portal_visits where sub_account_id = ${subAccountId} and day > (now() at time zone ${tz})::date - 60),
-    per as (
-      select e.id, (select count(*) from public.course_lessons l where l.course_id = e.course_id)::numeric as lessons,
-        (select count(*) from public.lesson_progress p join public.course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::numeric as done
-      from public.course_enrollments e join public.contacts c on c.id = e.contact_id and c.team_user_id is null
-      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team'
-    )
+    ${studentProgress(subAccountId)}
     select
       (select count(*)::int from members) as members,
       (select count(*)::int from members where since > now() - interval '30 days') as new_members,
@@ -127,20 +144,13 @@ export async function courseAnalytics(tx: UserTx, subAccountId: string): Promise
     id: string; title: string; status: string; enrolled: number; started: number; completed: number; average: number | null; days: number | null;
     enrolled30: number; enrolled_before: number; completed30: number; completed_before: number;
   }>(tx, sql`
-    with per as (
-      select e.course_id, e.enrolled_at,
-        (select count(*) from public.course_lessons l where l.course_id = e.course_id)::numeric as lessons,
-        (select count(*) from public.lesson_progress p join public.course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::numeric as done,
-        (select max(p.completed_at) from public.lesson_progress p where p.enrollment_id = e.id) as last_done
-      from public.course_enrollments e join public.contacts c on c.id = e.contact_id and c.team_user_id is null
-      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team'
-    ),
+    with ${studentProgress(subAccountId)},
     f as (select *, lessons > 0 and done >= lessons as finished from per)
     select co.id, co.title, co.status,
       count(f.course_id)::int as enrolled,
       count(f.course_id) filter (where f.done > 0)::int as started,
       count(f.course_id) filter (where f.finished)::int as completed,
-      avg(least(f.done / nullif(f.lessons, 0), 1))::float8 as average,
+      avg(least(f.done / nullif(f.lessons, 0), 1)) filter (where f.lessons > 0)::float8 as average, -- least() skips a null, so no lessons would count as 100%
       avg(extract(epoch from f.last_done - f.enrolled_at) / 86400) filter (where f.finished)::float8 as days,
       count(f.course_id) filter (where f.enrolled_at > now() - interval '30 days')::int as enrolled30,
       count(f.course_id) filter (where f.enrolled_at > now() - interval '60 days' and f.enrolled_at <= now() - interval '30 days')::int as enrolled_before,
@@ -192,12 +202,7 @@ export type CourseWatchReport = {
 /** One course's completion bands and per-lesson watch numbers (Analytics → Courses → a course). Needs Courses. */
 export async function courseWatchReport(tx: UserTx, subAccountId: string, courseId: string): Promise<CourseWatchReport> {
   const bands = await safe<{ band: number; n: number }>(tx, sql`
-    with per as (
-      select (select count(*) from public.course_lessons l where l.course_id = e.course_id)::numeric as lessons,
-        (select count(*) from public.lesson_progress p join public.course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::numeric as done
-      from public.course_enrollments e join public.contacts c on c.id = e.contact_id and c.team_user_id is null
-      where e.sub_account_id = ${subAccountId} and e.course_id = ${courseId} and e.status = 'active' and e.source <> 'team'
-    ),
+    with ${studentProgress(subAccountId, courseId)},
     pct as (select case when lessons = 0 then 0 else least(done / lessons, 1) * 100 end as p from per)
     select case when p = 0 then 0 when p <= 25 then 1 when p <= 50 then 2 when p <= 75 then 3 when p < 100 then 4 else 5 end as band, count(*)::int as n
     from pct group by 1`);

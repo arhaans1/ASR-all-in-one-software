@@ -125,6 +125,51 @@ describe("community event reminders", () => {
   });
 });
 
+describe("reminders for big accounts (1533)", () => {
+  const checks = (event: string) => t.admin.execute<{ kind: string }>(sql`select kind from community_event_reminder_checks where event_id = ${event}`);
+
+  it("leave an event alone once everyone is reminded, look again after 10 minutes, and at once when it moves", async () => {
+    const id = await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "Big call", startsAt: inMinutes(50), durationMinutes: 60, reminders: ["1h"] }));
+    const mine = async () => (await due()).filter((r) => r.event_id === id).map((r) => r.contact_id);
+    expect(await mine()).toEqual([priya]);
+    // Not sent yet: still due, and not noted as finished.
+    expect(await mine()).toEqual([priya]);
+    expect(await checks(id)).toEqual([]);
+    await runCommunityEventReminders(server, { transport });
+    expect(await mine()).toEqual([]);
+    expect(await checks(id)).toEqual([{ kind: "1h" }]);
+
+    // Someone who joins now is found at the next look, at most 10 minutes later.
+    const [course] = await t.admin.execute<{ id: string }>(sql`select course_id as id from communities where id = ${groupId}`);
+    const late = await as((tx) => enrollByEmail(tx, scope(), course!.id, { email: "late@example.com", name: "Late" }));
+    expect(await mine()).toEqual([]);
+    await t.admin.execute(sql`update community_event_reminder_checks set checked_at = checked_at - interval '11 minutes' where event_id = ${id}`);
+    expect(await mine()).toEqual([late]);
+    // The limit is on people, across events: the rest come next time.
+    await as((tx) => saveCommunityEvent(tx, scope(), groupId, { id, title: "Big call", startsAt: inMinutes(40), durationMinutes: 60, reminders: ["1h"] }));
+    expect((await mine()).sort()).toEqual([priya, late].sort());
+    expect(await checks(id)).toEqual([]);
+    expect(await server((tx) => tx.execute(sql`select contact_id from app.community_event_reminders_due(1)`))).toHaveLength(1);
+
+    await t.admin.execute(sql`delete from community_events where id = ${id}`);
+    expect(await checks(id)).toEqual([]);
+    await t.admin.execute(sql`update contacts set unsubscribed_at = now() where id = ${late}`);
+  });
+
+  it("run one at a time: a second run gets nothing instead of waiting", async () => {
+    const id = await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "Overlap", startsAt: inMinutes(50), durationMinutes: 60, reminders: ["1h"] }));
+    const [first, second] = await server(async (tx) => {
+      const a = await tx.execute<{ event_id: string }>(sql`select event_id from app.community_event_reminders_due(100)`);
+      return [a.some((r) => r.event_id === id), await due()] as const;
+    });
+    expect(first).toBe(true);
+    expect(second).toEqual([]);
+    // The first run is over (its transaction ended): the next one works again.
+    expect((await due()).some((r) => r.event_id === id)).toBe(true);
+    await t.admin.execute(sql`delete from community_events where id = ${id}`);
+  });
+});
+
 describe("repeating event reminders", () => {
   it("remind once per date, and not on skipped days", async () => {
     // Every day at this time + 30 minutes, from yesterday: today's date is due for "an hour before".
@@ -145,6 +190,7 @@ describe("repeating event reminders", () => {
 
     // A reminder for an earlier date doesn't count for today's; marking is once per date.
     await t.admin.execute(sql`update community_event_reminders set occurs_at = occurs_at - interval '1 day' where event_id = ${daily}`);
+    await t.admin.execute(sql`delete from community_event_reminder_checks where event_id = ${daily}`); // as if today wasn't looked at yet
     expect(await mine()).toHaveLength(1);
     const mark = (when: Date) => server((tx) => tx.execute<{ ok: boolean }>(sql`select app.community_event_mark_reminder(${daily}, ${priya}, '1h', ${when.toISOString()}::timestamptz) as ok`));
     expect(await mark(new Date(at.getTime() - 2 * 86_400_000))).toEqual([{ ok: false }]);

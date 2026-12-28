@@ -1951,6 +1951,17 @@ describe("community", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.community_event_reminders (agency_id, sub_account_id, event_id, contact_id, kind) values (${ids.agencyA}, ${ids.subA1}, ${ev!.id}, ${ids.subA1}, '1h')`)))).toBe("42501");
     expect(await pgError(anon((tx) => tx.execute(sql`select * from public.community_event_reminders`)))).toBe("42501");
     expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
+    // Which events the reminders were finished for (1533): the account's team reads it, only the server writes it.
+    await t.admin.execute(sql`insert into public.community_event_reminder_checks (agency_id, sub_account_id, event_id, kind, occurs_at) values (${ids.agencyA}, ${ids.subA1}, ${ev!.id}, '1h', now())`);
+    const checks = sql`select event_id from public.community_event_reminder_checks`;
+    expect(await as(ids.clientAdmin, (tx) => tx.execute(checks))).toEqual([{ event_id: ev!.id }]);
+    expect(await as(ids.ownerB, (tx) => tx.execute(checks))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.execute(checks)))).toBe("42501");
+    for (const q of [sql`insert into public.community_event_reminder_checks (agency_id, sub_account_id, event_id, kind, occurs_at) values (${ids.agencyA}, ${ids.subA1}, ${ev!.id}, '1d', now())`, sql`update public.community_event_reminder_checks set checked_at = now()`, sql`delete from public.community_event_reminder_checks`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // An account's id with another agency's: refused by the composite foreign key.
+    expect(await pgError(t.admin.execute(sql`insert into public.community_event_reminder_checks (agency_id, sub_account_id, event_id, kind, occurs_at) values (${ids.agencyB}, ${ids.subA1}, ${ev!.id}, '1d', now())`))).toBe("23503");
   });
 
   it("module unlock notices: the team reads them; only the jobs runner finds and records them", async () => {

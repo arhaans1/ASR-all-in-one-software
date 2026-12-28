@@ -94,12 +94,26 @@ export async function asRealUser<T>(fn: (tx: UserTx, user: UserClaims) => Promis
 }
 
 /**
+ * The client account whose page (or server action) this request is, from the address the proxy names. Only a hint that makes
+ * big accounts' reads faster (withUser's `pageAccount`); what the person may see is still decided by the database.
+ */
+const pageAccount = cache(async (): Promise<string | undefined> => {
+  let path: string | null = null;
+  try {
+    path = (await headers()).get(REQUEST_PATH_HEADER);
+  } catch {
+    // No request around it (a test, a script): no hint.
+  }
+  return /^\/s\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[/?]|$)/i.exec(path ?? "")?.[1];
+});
+
+/**
  * Run database work as the signed-in user. Row-level security applies to everything inside,
  * so a query can never return another tenant's rows.
  */
 export async function asUser<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
   const user = await requireUser();
-  return withUser(getDatabase(), user, (tx) => fn(tx, user));
+  return withUser(getDatabase(), user, (tx) => fn(tx, user), await pageAccount());
 }
 
 export type SubAccountContext = SubAccountAccess & { userId: string };

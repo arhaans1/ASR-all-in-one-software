@@ -813,6 +813,12 @@ module, nobody writes it directly). The tick calls `app.community_event_reminder
 `app.community_event_mark_reminder` (withService only); the `community_event_moved` trigger clears records when
 `starts_at` changes.
 
+For big communities (migration 1533) the first function finds the events with a reminder due now before it reads anyone (with none due it
+stops there), then reads each one's people once (`app.community_audience`) until its limit. An event with nobody left to remind is noted in
+`community_event_reminder_checks` and looked at again after 10 minutes, so someone who joins or RSVPs after everyone was reminded gets
+theirs within about 10 minutes. Moving the event starts it again at once. Only one run works at a time (an advisory lock for its
+transaction): another gets nothing instead of waiting.
+
 ## Admin tools (team side, `/s/<sub>/learning/community`)
 
 - **Community page:** the main community and every group, plus **Recent activity**: the latest 15

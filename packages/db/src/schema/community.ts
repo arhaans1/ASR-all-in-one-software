@@ -590,6 +590,31 @@ export const communityEventReminders = pgTable(
 );
 
 /**
+ * When the jobs tick last found nobody left to remind for an event's start, so it doesn't read the whole audience again
+ * every minute (docs/COMMUNITY.md "Events"): one row per event and kind. Written only by app.community_event_reminders_due.
+ */
+export const communityEventReminderChecks = pgTable(
+  "community_event_reminder_checks",
+  {
+    ...tenantColumns,
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => communityEvents.id, { onDelete: "cascade" }),
+    /** '1d' or '1h'. */
+    kind: text("kind").notNull(),
+    /** The start everyone was reminded of. */
+    occursAt: timestamp("occurs_at", { withTimezone: true }).notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.kind] }),
+    index("community_event_reminder_checks_sub_account_idx").on(t.subAccountId),
+    foreignKey({ name: "community_event_reminder_checks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("community_event_reminder_checks_kind_check", sql`${t.kind} in ('1d', '1h')`),
+  ],
+);
+
+/**
  * Member chat (docs/COMMUNITY.md "Member chat"): one conversation per pair of portal members, `contact_a` < `contact_b`.
  * Private to the two members: the team can't read it (no RLS policy grants it); the portal functions do the work.
  */

@@ -522,8 +522,9 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       sort: z.enum(MEMBER_SORTS).optional(),
       direction: z.enum(["asc", "desc"]).optional(),
       limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
+      offset: z.number().int().min(0).max(1_000_000).optional().describe("Skip this many, for the next page (while `more` is true)."),
     },
-    async ({ sub_account_id, q, group_id, course_id, role, not_started, inactive, sort, direction, limit }) => {
+    async ({ sub_account_id, q, group_id, course_id, role, not_started, inactive, sort, direction, limit, offset }) => {
       const a = await ctx.account(sub_account_id);
       try {
         requireModuleAccess(a, "courses");
@@ -537,10 +538,11 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const max = limit ?? 100;
       const list = await ctx.as((tx) =>
-        listPortalMembers(tx, sub, { q, group: group_id, course: course_id, role, notStarted: not_started, inactive, sort, dir: direction }, new Date(), max),
+        listPortalMembers(tx, sub, { q, group: group_id, course: course_id, role, notStarted: not_started, inactive, sort, dir: direction }, new Date(), max, offset),
       );
       return {
         total: list.total,
+        matching: list.matching,
         shown: list.members.length,
         more: list.capped,
         members: list.members.map((m) => ({

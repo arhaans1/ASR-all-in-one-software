@@ -152,8 +152,12 @@ async function begin<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T
  * JWT claims Supabase's own API would, then switches to the `authenticated` role, so
  * `auth.uid()` works in policies and nobody can read another tenant's rows even if app
  * code has a bug. The claims MUST come from a verified token, never from user input.
+ *
+ * `pageAccount`: the client account the work is about, when known. It only makes reads of big accounts faster (the policies
+ * check that account once per query instead of once per row: app.module_accounts, migration 1533) and never opens anything,
+ * so it may come from the address.
  */
-export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: UserTx) => Promise<T>, pageAccount?: string): Promise<T> {
   if (!claims.sub) throw new Error("withUser: claims.sub is required");
   return begin(db, async (tx) => {
     // One statement (one round trip fewer): set_config('role', ..., true) is the same as SET LOCAL ROLE.
@@ -162,7 +166,7 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
     // cost about twice as much. Nothing a person can call changes the claims inside this transaction: the one function
     // that does is app.resolve_api_token, which only anon can run (withAnon). packages/db/test/claim-sub.test.ts checks this.
     await tx.execute(
-      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('request.jwt.claim.sub', ${claims.sub}, true), set_config('role', 'authenticated', true)${limitColumns(defaultLimits("user"))}`,
+      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('request.jwt.claim.sub', ${claims.sub}, true), set_config('app.page_account', ${pageAccount ?? ""}, true), set_config('role', 'authenticated', true)${limitColumns(defaultLimits("user"))}`,
     );
     // An impersonated request only runs while its session is live (checked in the database).
     if (claims.imp) await tx.execute(sql`select app.assert_impersonation()`);
