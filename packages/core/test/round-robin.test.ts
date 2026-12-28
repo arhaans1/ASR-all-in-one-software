@@ -85,10 +85,10 @@ describe("team availability (pure)", () => {
 });
 
 describe("round-robin calendars", () => {
-  it("only the client's or agency's team can be members, and a team needs someone", async () => {
+  it("only the client's team (and people already on its calendars) can be members, and a team needs someone", async () => {
     expect((await as(owner, (tx) => listHostCandidates(tx, subAccountId))).map((c) => c.email).sort()).toEqual(["asha@example.com", "owner@example.com", "ravi@example.com"]);
     await expect(as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [] }))).rejects.toThrow("at least one");
-    await expect(as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [{ userId: stranger }] }))).rejects.toThrow("client's team or the agency's team");
+    await expect(as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [{ userId: stranger }] }))).rejects.toThrow("must be on this client's team");
     // A team member without admin rights can't change the team.
     await expect(as(asha, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [{ userId: asha }] }))).rejects.toThrow("Only admins");
   });

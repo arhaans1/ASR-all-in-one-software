@@ -69,7 +69,7 @@ active one-time product), `seats_per_slot`, `max_per_day` (most bookings a day, 
 host" on the booking page; `null` removes them), `color` (the calendar's colour in the Calendar view, `"#rrggbb"`; `null` = automatic), `event_title` (the title of the event in the host's connected calendar and of the Zoom meeting, with `{{contact.name}}`, `{{contact.first_name}}`, `{{contact.last_name}}`, `{{contact.email}}`, `{{contact.phone}}`, `{{calendar.name}}`; `null` = "calendar name: contact name"), `status` (active / paused), and:
 
 - `team`: `kind` single (one `host`), round_robin or collective (everyone attends), with `members` given by user
-  id or email (client or agency team), `priority` 1–3 and their own `weekly_hours`; `distribution`,
+  id or email (the client's team, or someone already on one of its calendars), `priority` 1–3 and their own `weekly_hours`; `distribution`,
   `assign_lead`, `lead_pipeline_id`, `visitors_pick_host` (round robin: visitors choose who they meet, or anyone
   available; left as it is when not passed). Replaces the team.
 - `notifications`: `email`, `whatsapp` (off / qr / api with `confirm_template` / `reminder_template`),

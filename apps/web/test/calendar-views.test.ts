@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AppointmentSearchRow } from "@asr/core";
-import { gridOpenMinute, hourLabel, parseCalendarViewParams, parseListParams } from "@asr/core/appointment-view";
+import { gridOpenMinute, hourLabel, parseCalendarViewParams, parseListParams, withKnownPerson } from "@asr/core/appointment-view";
 
 // The Calendars page's Calendar view and Appointment list, rendered as the server sends them (no database).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, replace: () => undefined, refresh: () => undefined }), usePathname: () => "/s/s1/calendars", useSearchParams: () => new URLSearchParams("view=week") }));
@@ -55,6 +55,22 @@ const rows = [
 ];
 const grid = (sp: Record<string, string>) =>
   renderToStaticMarkup(createElement(CalendarGrid, { subAccountId: "s1", tz, viewerId: "u1", rows, params: parseCalendarViewParams(sp, tz), calendars: cals, users, truncated: false }));
+
+describe("person filter", () => {
+  const agencyAdmin = "44444444-4444-4444-8444-444444444444";
+  it("starts on Everyone, also for a viewer who isn't in the menu", () => {
+    expect(parseCalendarViewParams({}, tz).user).toBe("");
+    const html = renderToStaticMarkup(createElement(CalendarGrid, { subAccountId: "s1", tz, viewerId: agencyAdmin, rows, params: withKnownPerson(parseCalendarViewParams({ date: "2026-12-08" }, tz), users), calendars: cals, users, truncated: false }));
+    expect(html).toContain('<option value="" selected="">Everyone</option>');
+    expect(html).not.toContain(agencyAdmin);
+  });
+  it("drops someone the menu doesn't offer, and keeps people it does and no one assigned", () => {
+    expect(withKnownPerson(parseCalendarViewParams({ user: agencyAdmin, view: "day" }, tz), users)).toMatchObject({ user: "", view: "day" });
+    expect(withKnownPerson(parseListParams({ user: agencyAdmin }), users).user).toBe("");
+    expect(withKnownPerson(parseCalendarViewParams({ user: users[0]!.userId }, tz), users).user).toBe(users[0]!.userId);
+    expect(withKnownPerson(parseCalendarViewParams({ user: "none" }, tz), users).user).toBe("none");
+  });
+});
 
 describe("calendar view", () => {
   it("week view: one column per day, overlapping bookings side by side, filters kept in links", () => {

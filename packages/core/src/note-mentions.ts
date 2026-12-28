@@ -1,6 +1,6 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
-import { listHostCandidates } from "./calendars";
+import { listAccountTeam } from "./calendars";
 
 /**
  * @mentions in internal notes (docs/CONVERSATIONS.md "Mention a teammate in a note"), like GoHighLevel's internal
@@ -36,7 +36,7 @@ export function mentionedTeam(body: string, team: { userId: string; name: string
  */
 export async function notifyNoteMentions(tx: UserTx, subAccountId: string, messageId: string, body: string): Promise<number> {
   if (!body.includes("@")) return 0;
-  const ids = mentionedTeam(body, await listHostCandidates(tx, subAccountId));
+  const ids = mentionedTeam(body, await listAccountTeam(tx, subAccountId));
   if (!ids.length) return 0;
   const rows = await tx.execute<{ n: number }>(sql`select app.notify_note_mentions(${messageId}::uuid, ${`{${ids.join(",")}}`}::uuid[]) as n`);
   return Number(rows[0]?.n ?? 0);

@@ -438,8 +438,7 @@ export function TeamCard({
               </div>
             ) : (
               <p className="text-xs text-muted">
-                Everyone on this client&apos;s team and the agency team is
-                added. Invite more people under Team.
+                Everyone on this client&apos;s team is added. Invite more people under Team.
               </p>
             )}
           </>

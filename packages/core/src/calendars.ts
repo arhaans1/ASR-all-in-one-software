@@ -1,5 +1,5 @@
 import { agencyMembers, appointments, type BookingAnswer, type BookingQuestion, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
-import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { bookingLengths, countSeats, DEFAULT_WEEKLY_HOURS, everyoneFreeAt, isSlotOpen, membersFreeAt, WEEKDAYS, withLength, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
@@ -644,13 +644,27 @@ export const calendarTeamInput = z.object({
   if (new Set(v.members.map((m) => m.userId)).size !== v.members.length) ctx.addIssue({ code: "custom", message: "Each person can be added once" });
 });
 
-/** People who can host bookings on a client's calendars: the client team and the agency team. */
-export async function listHostCandidates(tx: UserTx, subAccountId: string) {
-  const client = await tx
+type Person = { userId: string; name: string | null; email: string | null };
+/** One row per person, by name. */
+function peopleByName(rows: Person[]) {
+  const seen = new Map<string, { userId: string; name: string; email: string }>();
+  for (const p of rows) if (!seen.has(p.userId)) seen.set(p.userId, { userId: p.userId, name: p.name || p.email || "Team member", email: p.email ?? "" });
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const clientTeam = (tx: UserTx, subAccountId: string): Promise<Person[]> =>
+  tx
     .select({ userId: subAccountMembers.userId, name: profiles.fullName, email: profiles.email })
     .from(subAccountMembers)
     .innerJoin(profiles, eq(profiles.id, subAccountMembers.userId))
     .where(eq(subAccountMembers.subAccountId, subAccountId));
+
+/**
+ * Everyone who works in a client account: the client team and the whole agency team. For assigning conversations,
+ * mentions, form notifications and WhatsApp numbers; calendars use `listHostCandidates`.
+ */
+export async function listAccountTeam(tx: UserTx, subAccountId: string) {
+  const client = await clientTeam(tx, subAccountId);
   const agency = await tx
     .select({ userId: agencyMembers.userId, name: profiles.fullName, email: profiles.email })
     .from(agencyMembers)
@@ -658,9 +672,35 @@ export async function listHostCandidates(tx: UserTx, subAccountId: string) {
     .innerJoin(profiles, eq(profiles.id, agencyMembers.userId))
     .where(eq(subAccounts.id, subAccountId))
     .catch(() => []);
-  const seen = new Map<string, { userId: string; name: string; email: string }>();
-  for (const p of [...client, ...agency]) if (!seen.has(p.userId)) seen.set(p.userId, { userId: p.userId, name: p.name || p.email || "Team member", email: p.email ?? "" });
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return peopleByName([...client, ...agency]);
+}
+
+/**
+ * People who can host bookings on a client's calendars: the client's own team, plus anyone already on one of its
+ * calendars or appointments (often someone from the agency), so those keep their host. The rest of the agency's team
+ * isn't listed (docs/CALENDARS.md "Who can host").
+ */
+export async function listHostCandidates(tx: UserTx, subAccountId: string) {
+  const client = await clientTeam(tx, subAccountId);
+  const known = new Set(client.map((p) => p.userId));
+  const extra = new Set<string>();
+  const add = (rows: { userId: string | null }[]) => {
+    for (const { userId } of rows) if (userId && !known.has(userId)) extra.add(userId);
+  };
+  add(await tx.selectDistinct({ userId: calendars.ownerUserId }).from(calendars).where(eq(calendars.subAccountId, subAccountId)));
+  add(await tx.selectDistinct({ userId: calendarMembers.userId }).from(calendarMembers).where(eq(calendarMembers.subAccountId, subAccountId)));
+  // Only appointments of people not found yet, so a busy account's bookings aren't all read.
+  const found = [...known, ...extra];
+  add(
+    await tx
+      .selectDistinct({ userId: appointments.assignedUserId })
+      .from(appointments)
+      .where(and(eq(appointments.subAccountId, subAccountId), isNotNull(appointments.assignedUserId), found.length ? notInArray(appointments.assignedUserId, found) : undefined)),
+  );
+  if (!extra.size) return peopleByName(client);
+  const profile = new Map((await tx.select({ userId: profiles.id, name: profiles.fullName, email: profiles.email }).from(profiles).where(inArray(profiles.id, [...extra]))).map((p) => [p.userId, p]));
+  // Someone who has left both teams may have no profile the viewer can read; they stay listed as "Team member".
+  return peopleByName([...client, ...[...extra].map((userId) => profile.get(userId) ?? { userId, name: null, email: null })]);
 }
 
 export async function listCalendarMembers(tx: UserTx, calendarId: string) {
@@ -672,13 +712,15 @@ export async function listCalendarMembers(tx: UserTx, calendarId: string) {
     .orderBy(asc(calendarMembers.priority), asc(calendarMembers.createdAt));
 }
 
+const TEAM_ONLY = "Team members must be on this client's team.";
+
 /** Saves a calendar's type, how bookings are shared out, and its team (replacing the old team). */
 export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; subAccountId: string }, calendarId: string, input: z.input<typeof calendarTeamInput>) {
   const d = calendarTeamInput.parse(input);
   try {
-    if (d.ownerUserId && !(await listHostCandidates(tx, scope.subAccountId)).some((c) => c.userId === d.ownerUserId)) {
-      throw new UserFacingError("The host must be on this client's team or the agency's team.");
-    }
+    // Read before anything is saved, so people already on this calendar still count.
+    const allowed = new Set(d.ownerUserId || d.members.length ? (await listHostCandidates(tx, scope.subAccountId)).map((c) => c.userId) : []);
+    if (d.ownerUserId && !allowed.has(d.ownerUserId)) throw new UserFacingError("The host must be on this client's team.");
     const rows = await tx
       .update(calendars)
       .set({
@@ -692,6 +734,7 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
       .where(and(eq(calendars.subAccountId, scope.subAccountId), eq(calendars.id, calendarId)))
       .returning({ id: calendars.id });
     if (!rows.length) throw new UserFacingError("Only admins can change calendar settings.");
+    if (d.members.some((m) => !allowed.has(m.userId))) throw new UserFacingError(TEAM_ONLY);
     const keep = d.members.map((m) => m.userId);
     await tx
       .delete(calendarMembers)
@@ -706,7 +749,7 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
     if (error instanceof UserFacingError) throw error;
     if (isSeatsCheck(error)) throw new UserFacingError(SEATS_ROUND_ROBIN);
     if (isLeadPipelineMissing(error)) throw new UserFacingError("Choose one of this client's pipelines.");
-    if (isPermissionDenied(error)) throw new UserFacingError("Team members must be on this client's team or the agency's team.");
+    if (isPermissionDenied(error)) throw new UserFacingError(TEAM_ONLY);
     throw error;
   }
 }

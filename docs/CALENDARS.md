@@ -579,6 +579,22 @@ bookings** → **Visitors pick who they meet**). It's off by default.
 - `app.get_public_calendar` adds each member's `name` (from `profiles.full_name`) only when it's on. Tests:
   `packages/core/test/calendar-host-pick.test.ts`.
 
+## Who can host
+
+The calendar view's and appointment list's person menus, "Book appointment", "Block off time" and a calendar's host and
+team pickers list the client account's own team (`sub_account_members`), not the agency's. Someone from outside it is
+listed only when they are already on one of the account's calendars (its host, or on its team) or appointments, so
+nothing loses its host. To let another person from the agency host, add them under the account's Team first.
+
+- `listHostCandidates` (`packages/core/src/calendars.ts`) is that list; `saveCalendarTeam`, `addCalendarBlock` and MCP
+  `create_calendar` / `update_calendar` / `block_off_time` refuse anyone else. Whoever creates a calendar is its first
+  host, so an agency admin who does stays listed until the host is changed.
+- The person menus start on **Everyone**. A `user=` in the address for someone not in the menu is ignored
+  (`withKnownPerson`).
+- Conversations, note mentions, form notifications and WhatsApp numbers still offer the agency's team too
+  (`listAccountTeam`).
+- Tests: `packages/core/test/calendar-host-candidates.test.ts`, `apps/web/test/calendar-views.test.ts`.
+
 ## Collective calendars
 
 A meeting with the whole team, for example a treatment-planning call with the doctor and the

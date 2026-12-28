@@ -56,6 +56,14 @@ function sharedFilters(p: Params): AppointmentFilters {
   return { calendarIds, user: user === "none" || isUuid(user) ? user : "", statuses: [...new Set(statuses)] };
 }
 
+/**
+ * The person filter, kept only for someone the person menu offers: an address with anyone else's id (an old bookmark, an
+ * agency admin who hosts nothing here) shows everyone, rather than an empty calendar under a menu that says "Everyone".
+ */
+export function withKnownPerson<T extends AppointmentFilters>(p: T, users: { userId: string }[]): T {
+  return !p.user || p.user === "none" || users.some((u) => u.userId === p.user) ? p : { ...p, user: "" };
+}
+
 export type CalendarViewParams = AppointmentFilters & { view: CalendarView; date: string; color: "calendar" | "user" };
 export function parseCalendarViewParams(p: Params, tz: string, now = new Date()): CalendarViewParams {
   const date = one(p, "date");
