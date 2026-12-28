@@ -17,6 +17,7 @@ import {
   loginInvitation,
   magicLinkTokenHash,
   newOtpSalt,
+  NO_LOGIN_ACCOUNT,
   normalizeEmail,
   otpSecret,
   otpWhatsAppConfig,
@@ -199,7 +200,7 @@ describe("issuing and checking (database calls recorded)", () => {
   it("stores the code's hash and salt (never the code) and returns the code only when an account matched", async () => {
     const { tx, calls } = fakeTx([[{ status: "sent", otp_id: "o1", user_id: "u1", wait_seconds: 0 }]]);
     const r = await issueLoginCode(tx, { channel: "email", purpose: "login", identifier: "asha@example.com", ip: "1.2.3.4" }, { env: ENV, generate: () => "314159" });
-    expect(r).toEqual({ status: "sent", waitSeconds: 0, deliver: { userId: "u1", to: "asha@example.com", code: "314159" } });
+    expect(r).toEqual({ status: "sent", waitSeconds: 0, matched: true, deliver: { userId: "u1", to: "asha@example.com", code: "314159" } });
     const [channel, purpose, identifier, ipHash, codeHash, salt, user] = calls[0]!.params;
     expect([channel, purpose, identifier, user]).toEqual(["email", "login", "asha@example.com", null]);
     expect(calls[0]!.text).toContain("app.login_otp_issue");
@@ -208,9 +209,9 @@ describe("issuing and checking (database calls recorded)", () => {
     expect(JSON.stringify(calls)).not.toContain("314159");
 
     const none = fakeTx([[{ status: "sent", otp_id: "o2", user_id: null, wait_seconds: 0 }]]);
-    expect(await issueLoginCode(none.tx, { channel: "email", purpose: "login", identifier: "nobody@example.com" }, { env: ENV })).toEqual({ status: "sent", waitSeconds: 0, deliver: null });
+    expect(await issueLoginCode(none.tx, { channel: "email", purpose: "login", identifier: "nobody@example.com" }, { env: ENV })).toEqual({ status: "sent", waitSeconds: 0, matched: false, deliver: null });
     const wait = fakeTx([[{ status: "cooldown", otp_id: null, user_id: null, wait_seconds: 42 }]]);
-    expect(await issueLoginCode(wait.tx, { channel: "whatsapp", purpose: "login", identifier: "+919812345678" }, { env: { ...ENV, OTP_WHATSAPP_CHANNEL_ID: "11111111-2222-3333-4444-555555555555" } })).toEqual({ status: "cooldown", waitSeconds: 42, deliver: null });
+    expect(await issueLoginCode(wait.tx, { channel: "whatsapp", purpose: "login", identifier: "+919812345678" }, { env: { ...ENV, OTP_WHATSAPP_CHANNEL_ID: "11111111-2222-3333-4444-555555555555" } })).toEqual({ status: "cooldown", waitSeconds: 42, matched: false, deliver: null });
   });
 
   it("hashes the typed code with the pending code's salt and passes the result to the check", async () => {
@@ -236,6 +237,7 @@ describe("issuing and checking (database calls recorded)", () => {
     expect(await issueLoginCode(tx, { channel: "email", purpose: "invite", identifier: "new@example.com", invite }, { env: ENV, generate: () => "271828" })).toEqual({
       status: "sent",
       waitSeconds: 0,
+      matched: false,
       deliver: { userId: null, to: "new@example.com", code: "271828" },
     });
     expect(calls[0]!.params.slice(0, 3)).toEqual(["email", "invite", "new@example.com"]);
@@ -252,7 +254,9 @@ describe("issuing and checking (database calls recorded)", () => {
     expect(check.calls[1]!.params).toEqual(["o3", hashOtp("271828", salt, otpSecret(ENV)), null, "team", token]);
   });
 
-  it("says what happened without saying whether an account exists", () => {
+  it("doesn't say whether an account exists when the limits refused, and has a clear answer for one that doesn't", () => {
+    expect(NO_LOGIN_ACCOUNT.email).toBe("No account found for that email. Double-check for typos or ask your admin for an invite.");
+    expect(NO_LOGIN_ACCOUNT.whatsapp).toBe("No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.");
     expect(issueMessage({ status: "sent", waitSeconds: 0 })).toBeNull();
     expect(issueMessage({ status: "cooldown", waitSeconds: 42 })).toBe("Please wait 42 seconds before asking for another code.");
     expect(issueMessage({ status: "cooldown", waitSeconds: 1 })).toBe("Please wait 1 second before asking for another code.");

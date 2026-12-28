@@ -1,11 +1,11 @@
 "use server";
 
-import { INVITED_EMAIL_ONLY, invitePhone, isInvitedEmail, signupPhoneToken, UserFacingError } from "@asr/core";
+import { INVITED_EMAIL_ONLY, invitePhone, isInvitedEmail, NO_LOGIN_ACCOUNT, signupPhoneToken, UserFacingError } from "@asr/core";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { assertSignupPhoneFree, invitationFor, saveSignupPhone } from "@/lib/login-codes";
+import { assertSignupPhoneFree, invitationFor, issueCode, saveSignupPhone } from "@/lib/login-codes";
 import { agencySignupAllowed } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -114,13 +114,17 @@ export async function sendPasswordReset(_: ActionState, form: FormData): Promise
 
 /**
  * "Email me a sign-in link": a one-time link that signs an existing person in (no password), back to `next`.
- * Always answers the same way, so it doesn't tell anyone which emails have accounts.
+ * An email with no account gets a clear message. Supabase doesn't limit those requests per visitor, so each one first
+ * counts against the sign-in codes' limits (issueCode, which also finds the account; the code it makes is never sent).
  */
 export async function sendSignInLinkAction(_: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const email = z.email("Enter a valid email").parse(formText(form, "email").trim().toLowerCase());
+    await issueCode("email", "login", email);
     const r = await sendSignInLink(email, safeNext(formText(form, "next")));
     if (r === "rate_limited") throw new UserFacingError("Please wait a minute before asking again.");
-    return { message: "If that email has an account, a sign-in link is on its way. Check your inbox (and spam)." };
+    if (r === "no_account") throw new UserFacingError(NO_LOGIN_ACCOUNT.email);
+    if (r === "failed") throw new UserFacingError("The link couldn't be sent. Try again in a minute, or sign in another way.");
+    return { message: "A sign-in link is on its way. Check your inbox (and spam)." };
   });
 }

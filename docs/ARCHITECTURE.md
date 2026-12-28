@@ -232,9 +232,12 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   functions `app.login_otp_issue`, `app.login_otp_pending`, `app.login_otp_verify`). A code lasts 10 minutes, works once,
   is replaced by the next one and locks after 5 wrong tries. Limits: one code a minute and 5 per 15 minutes per address
   or number, 20 per 15 minutes per IP (an HMAC of the first `X-Forwarded-For` address; the IP itself isn't kept).
-- The answer never says whether an account exists: a row is written for every send (no account: no user, a hash that
-  nothing matches), so limits, messages and wrong-try counts are the same, and the code is sent after the reply
-  (`after()`), only when an account matched. Rows older than a day are deleted on the next send.
+- An address or number with no account gets a clear error (`NO_LOGIN_ACCOUNT`) and stays on the first step, instead of
+  waiting for a code that never comes. It's a deliberate choice for this private CRM, and it does tell a visitor whether
+  an address has an account, so the limits above come first and count those requests too (a row is written for every
+  send), and the sign-in link (`?mode=link`) counts against the same limits: at most 20 addresses per 15 minutes per IP.
+  Asking for a link therefore also replaces an unused code for that address. "Forgot password?" and the member portal
+  still answer the same for everyone. The code is sent after the reply (`after()`). Rows older than a day are deleted on the next send.
 - Email codes go out as a branded sign-in email (`email_action_type` `login_code` through `deliverAuthEmails`): the
   agency's look and sending domain on its own app domain, exactly like the other sign-in emails.
 - WhatsApp codes are **off until `OTP_WHATSAPP_CHANNEL_ID` is set** to a connected Cloud API channel's id (a UUID;

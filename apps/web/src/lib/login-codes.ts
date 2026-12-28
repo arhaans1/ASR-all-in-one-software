@@ -1,5 +1,5 @@
 import "server-only";
-import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendRoutedOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
+import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, NO_LOGIN_ACCOUNT, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendRoutedOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
 import { isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { getDatabase, withService } from "@asr/db";
 import { headers } from "next/headers";
@@ -30,8 +30,9 @@ export async function loginIdentifier(channel: OtpChannel, raw: string, country?
 }
 
 /**
- * Records a new code and returns what to send (only when an account matched). Limits and refusals become the person's
- * message; the answer is otherwise the same whether or not an account exists.
+ * Records a new code and returns what to send. Limits and refusals become the person's message, and so does signing in
+ * with an address or number that has no account. The limits come first and count those requests too, so /login can't be
+ * used to try out many addresses. Null when nothing is to be sent (the app reviewers' demo email).
  */
 export async function issueCode(channel: OtpChannel, purpose: OtpPurpose, identifier: string, userId: string | null = null, invite: LoginInviteRef | null = null) {
   const ip = clientIp(await headers());
@@ -39,6 +40,7 @@ export async function issueCode(channel: OtpChannel, purpose: OtpPurpose, identi
   const r = await withService(getDatabase(), (tx) => issueLoginCode(tx, { channel, purpose, identifier, ip, userId, invite }, { whatsappOn }));
   const msg = issueMessage(r);
   if (msg) throw new UserFacingError(msg);
+  if (purpose === "login" && !r.matched) throw new UserFacingError(NO_LOGIN_ACCOUNT[channel]);
   return r.deliver;
 }
 

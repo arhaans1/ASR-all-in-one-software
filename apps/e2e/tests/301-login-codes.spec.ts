@@ -1,11 +1,12 @@
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { R2_APP_URL } from "../servers/env";
 import { db, newWorkspace, sentTo, unique, uniquePhone } from "./helpers";
 
 // Passwordless sign-in with a 6-digit code (docs/ARCHITECTURE.md "Sign-in codes"): by email (sent as a sign-in email
 // through Resend here), checked on the server, then a normal Supabase session (admin generate_link + verifyOtp against
 // fake-auth). /login: Google on top, then the email code form; a sign-in link and the password form are links below.
-// The same answer for an address with no account; wrong codes count down. WhatsApp codes stay hidden and refused until
-// OTP_WHATSAPP_CHANNEL_ID is set, which the e2e run doesn't (core tests cover the switch).
+// An address or number with no account gets an error and stays on the first step; wrong codes count down. WhatsApp codes
+// stay hidden and refused until OTP_WHATSAPP_CHANNEL_ID is set, which only the app with R2 has.
 
 const codeEmails = async (email: string) =>
   (await sentTo("resend")).filter((r) => {
@@ -14,16 +15,12 @@ const codeEmails = async (email: string) =>
   });
 const codeIn = (r: { body: Record<string, unknown> }) => /sign-in code: (\d{6})/.exec(JSON.stringify(r.body))?.[1] ?? null;
 
-async function askForEmailCode(browser: Browser, email: string) {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/login");
-  await page.getByLabel("Email ID").fill(email);
-  await page.getByRole("button", { name: "Email me a code" }).click();
-  await expect(page.getByText("a 6-digit code is on its way")).toBeVisible();
-  return page;
-}
+const fitsPhone = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+const shot = async (page: Page, name: string) => {
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+};
 
-test("Email code: signs in once with the right code, counts wrong tries, and says the same for an unknown address", async ({ page, browser }) => {
+test("Email code: signs in once with the right code, counts wrong tries, and refuses an unknown address", async ({ page, browser }) => {
   const { email, agencyId } = await newWorkspace(page, "Codes");
 
   // The default: Google on top, then "Email ID" and a code; a sign-in link and the password form are below.
@@ -51,13 +48,29 @@ test("Email code: signs in once with the right code, counts wrong tries, and say
   await expect(plain.getByRole("heading", { name: "Create your account" })).toBeVisible();
   await expect(plain.getByLabel("Your name")).toBeVisible();
 
-  // Nobody: the same answer, and nothing is sent.
+  // Nobody: an error on the same step (computer and phone), and nothing is sent.
   const nobody = `${unique("nobody")}@e2e.test`;
-  await askForEmailCode(browser, nobody);
-  await page.waitForTimeout(500);
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/login");
+  await visitor.getByLabel("Email ID").fill(nobody);
+  await visitor.getByRole("button", { name: "Email me a code" }).click();
+  const refused = visitor.getByText("No account found for that email. Double-check for typos or ask your admin for an invite.");
+  await expect(refused).toBeVisible();
+  await expect(visitor.getByLabel("Email ID")).toHaveValue(nobody);
+  await expect(visitor.getByLabel("6-digit code")).toHaveCount(0);
+  await shot(visitor, "login-no-email");
+  await visitor.setViewportSize({ width: 390, height: 844 });
+  await fitsPhone(visitor);
+  await shot(visitor, "login-no-email-390");
   expect(await codeEmails(nobody)).toHaveLength(0);
-
-  const visitor = await askForEmailCode(browser, email.toUpperCase());
+  // Asked again, the limits answer first; correcting the typo clears both the error and the wait.
+  await visitor.getByRole("button", { name: "Email me a code" }).click();
+  await expect(visitor.getByText(/Please wait \d+ seconds/)).toBeVisible();
+  await expect(visitor.getByRole("button", { name: /Wait \d+s/ })).toBeDisabled();
+  await visitor.getByLabel("Email ID").fill(email.toUpperCase());
+  await expect(visitor.getByText(/Please wait \d+ seconds/)).toHaveCount(0);
+  await visitor.getByRole("button", { name: "Email me a code" }).click();
+  await expect(visitor.getByText(`A 6-digit code is on its way to ${email.toLowerCase()}`)).toBeVisible();
   await expect.poll(async () => (await codeEmails(email)).length).toBe(1);
   const code = codeIn((await codeEmails(email))[0]!)!;
   expect(code).toMatch(/^\d{6}$/);
@@ -83,6 +96,41 @@ test("Email code: signs in once with the right code, counts wrong tries, and say
   await soon.getByLabel("Email ID").fill(email);
   await soon.getByRole("button", { name: "Email me a code" }).click();
   await expect(soon.getByText(/Please wait \d+ seconds/)).toBeVisible();
+});
+
+test("Sign-in link: an unknown address gets an error, an account gets its link", async ({ page, browser }) => {
+  const { email } = await newWorkspace(page, "Links");
+  const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await visitor.goto("/login?mode=link");
+  await visitor.getByLabel("Email").fill(`${unique("nobody")}@e2e.test`);
+  await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(visitor.getByText("No account found for that email. Double-check for typos or ask your admin for an invite.")).toBeVisible();
+  await expect(visitor.getByText("on its way")).toHaveCount(0);
+  await fitsPhone(visitor);
+  await shot(visitor, "login-no-link-390");
+  await visitor.getByLabel("Email").fill(email);
+  await visitor.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(visitor.getByText("A sign-in link is on its way.")).toBeVisible();
+});
+
+test("WhatsApp code: a number nobody saved gets an error on the same step, a saved one gets its code", async ({ page, browser }) => {
+  const { email } = await newWorkspace(page, "WaUnknown");
+  const phone = uniquePhone();
+  await db`insert into login_phones (user_id, phone) select id, ${phone} from profiles where lower(email) = ${email.toLowerCase()} on conflict (user_id) do update set phone = excluded.phone`;
+  const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await visitor.goto(`${R2_APP_URL}/login?method=whatsapp`);
+  await visitor.getByLabel("WhatsApp number").fill(uniquePhone());
+  await visitor.getByRole("button", { name: "Send code on WhatsApp" }).click();
+  await expect(visitor.getByText("No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.")).toBeVisible();
+  await expect(visitor.getByLabel("6-digit code")).toHaveCount(0);
+  await fitsPhone(visitor);
+  await shot(visitor, "login-no-whatsapp-390");
+  await visitor.setViewportSize({ width: 1280, height: 800 });
+  await shot(visitor, "login-no-whatsapp");
+  await visitor.getByLabel("WhatsApp number").fill(phone);
+  await visitor.getByRole("button", { name: "Send code on WhatsApp" }).click();
+  await expect(visitor.getByText(`A 6-digit code is on its way to ${phone} on WhatsApp`)).toBeVisible();
+  await expect(visitor.getByLabel("6-digit code")).toBeVisible();
 });
 
 test("WhatsApp codes stay hidden while OTP_WHATSAPP_CHANNEL_ID isn't set", async ({ page, browser }) => {
