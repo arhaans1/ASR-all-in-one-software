@@ -56,12 +56,12 @@ test("Plain /login: no open signup without ALLOW_AGENCY_SIGNUP, and the server r
   await visitor.goto(`${CLOSED}/login?mode=signup&next=%2Fsettings`);
   await expect(visitor).toHaveURL(`${CLOSED}/login?next=%2Fsettings`);
 
-  // An unknown address asking for a code: the same answer, no account made, nothing sent.
+  // An unknown address asking for a code: an error, no account made, nothing sent.
   const nobody = `${unique("closed-nobody")}@e2e.test`;
   await visitor.goto(`${CLOSED}/login`);
   await visitor.getByLabel("Email ID").fill(nobody);
   await visitor.getByRole("button", { name: "Email me a code" }).click();
-  await expect(visitor.getByText("a 6-digit code is on its way")).toBeVisible();
+  await expect(visitor.getByText("No account found for that email. Double-check for typos or ask your admin for an invite.")).toBeVisible();
   await visitor.waitForTimeout(500);
   expect(await codeEmails(nobody)).toHaveLength(0);
   expect(await db`select 1 from auth.users where lower(email) = ${nobody}`).toHaveLength(0);
