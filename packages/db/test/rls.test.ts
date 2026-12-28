@@ -4,6 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
 import {
   agencyMailboxCheckers,
+  agencyOtpSenders,
+  messagingChannels,
+  platformAdmins,
   agencyPhoneCheckers,
   forms,
   aiCredentials,
@@ -3981,6 +3984,175 @@ describe("lead validation", () => {
     await as(ids.ownerA, save(null, null, false));
     expect(await withService(t.admin, (tx) => tx.execute(forForm))).toEqual([]);
     expect(await withService(t.admin, (tx) => tx.execute(forAgency))).toEqual([row]);
+  });
+});
+
+describe("an agency's own WhatsApp number for sign-in codes", () => {
+  type Tx = Parameters<Parameters<typeof withUser>[2]>[0];
+  const own = (agency: string, waba = "700800900", phone: string | null = "300400500", secret = "v1.sealed", reg = "done") => (tx: Tx) =>
+    tx.execute<{ id: string }>(sql`select app.save_agency_otp_sender(${agency}, 'own', null, ${secret}, ${phone}, ${waba}, '+91 90000 33333', 'Agency A', 'manual', ${reg}) as id`);
+  const pick = (agency: string, channel: string) => (tx: Tx) => tx.execute(sql`select app.save_agency_otp_sender(${agency}, 'channel', ${channel}, null, null, '1', 'x', 'x', 'manual', 'done')`);
+  const sender = (agency: string | null, account: string | null = null) =>
+    withService(t.admin, async (tx) => [...(await tx.execute<Record<string, unknown>>(sql`select agency_id, source, phone_number_id, waba_id, encrypted_secret, connected, template_status from app.agency_otp_sender(${agency}, ${account})`))]);
+  const cols = { agencyId: agencyOtpSenders.agencyId, address: agencyOtpSenders.address };
+  const channel = async (subAccountId: string, agency: string, settings: Record<string, string | boolean>) =>
+    (await t.admin.insert(messagingChannels).values({ agencyId: agency, subAccountId, kind: "whatsapp", address: "+91 90000 44444", settings, encryptedSecret: "v1.channel", verifyToken: `v-${subAccountId}-${Math.random()}` }).returning())[0]!.id;
+  // Agencies and people of their own: other tests in this file change and delete the shared ones.
+  const ids = {} as Record<"ownerA" | "ownerB" | "clientUser" | "clientAdmin" | "agencyA" | "agencyB", string>;
+  const sub = {} as Record<"a1" | "a2" | "b1", string>;
+  let adminA: string;
+  const agencyAdmin = async (userId: string) => {
+    await t.admin.insert(agencyMembers).values({ agencyId: ids.agencyA, userId, role: "staff" });
+    await t.admin.execute(sql`update memberships set role_id = (select id from roles where key = 'agency_admin' and agency_id is null), data_scope = 'all' where user_id = ${userId} and agency_id = ${ids.agencyA} and sub_account_id is null`);
+  };
+
+  beforeAll(async () => {
+    for (const k of ["ownerA", "ownerB", "clientUser", "clientAdmin"] as const) ids[k] = await t.createUser(`otp-${k.toLowerCase()}@example.com`);
+    for (const [k, owner, slug] of [["agencyA", ids.ownerA, "otp-a"], ["agencyB", ids.ownerB, "otp-b"]] as const) {
+      ids[k] = (await as(owner, (tx) => tx.execute<{ id: string }>(sql`select app.create_agency(${slug}, ${slug}) as id`)))[0]!.id;
+    }
+    adminA = await t.createUser("otp-admin-a@example.com");
+    await agencyAdmin(adminA);
+    for (const [key, agencyId] of [["a1", ids.agencyA], ["a2", ids.agencyA], ["b1", ids.agencyB]] as const) {
+      sub[key] = (await t.admin.insert(subAccounts).values({ agencyId, name: `OTP ${key}` }).returning())[0]!.id;
+    }
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: sub.a1, agencyId: ids.agencyA, userId: ids.clientUser, role: "user", modules: ["contacts"] },
+      { subAccountId: sub.a1, agencyId: ids.agencyA, userId: ids.clientAdmin, role: "admin" },
+    ]);
+  });
+  afterAll(async () => {
+    await t.admin.delete(agencies).where(inArray(agencies.id, [ids.agencyA, ids.agencyB]));
+  });
+
+  it("owners and admins save it only through the function; another agency, clients and signed-out visitors can't; the token is never readable", async () => {
+    for (const who of [ids.ownerB, ids.clientAdmin, ids.clientUser]) {
+      expect(await pgError(as(who, own(ids.agencyA)))).toBe("42501");
+      expect(await pgError(as(who, (tx) => tx.execute(sql`select app.remove_agency_otp_sender(${ids.agencyA})`)))).toBe("42501");
+      expect(await pgError(as(who, (tx) => tx.execute(sql`select app.agency_otp_test_claim(${ids.agencyA})`)))).toBe("42501");
+      expect(await pgError(as(who, (tx) => tx.execute(sql`select * from app.agency_otp_channels(${ids.agencyA})`)))).toBe("42501");
+    }
+    expect(await pgError(withAnon(t.admin, own(ids.agencyA)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(cols).from(agencyOtpSenders)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, own(ids.agencyA, "700800900", "300400500", "plain-token")))).toBe("22023"); // never stored unsealed
+    expect(await pgError(as(ids.ownerA, own(ids.agencyA, "700800900", null)))).toBe("22023");
+
+    await as(adminA, own(ids.agencyA));
+    for (const who of [ids.ownerA, adminA]) expect(await as(who, (tx) => tx.select(cols).from(agencyOtpSenders))).toEqual([{ agencyId: ids.agencyA, address: "+91 90000 33333" }]);
+    for (const who of [ids.ownerB, ids.clientAdmin, ids.clientUser]) expect(await as(who, (tx) => tx.select(cols).from(agencyOtpSenders))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select({ s: agencyOtpSenders.encryptedSecret }).from(agencyOtpSenders)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencyOtpSenders).set({ templateStatus: "APPROVED" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(agencyOtpSenders)))).toBe("42501");
+    // The activity log never holds the token.
+    const logged = await t.admin.select().from(auditLog).where(eq(auditLog.agencyId, ids.agencyA));
+    expect(JSON.stringify(logged)).toContain("agency_otp_senders");
+    expect(JSON.stringify(logged)).not.toContain("v1.sealed");
+  });
+
+  it("only the server reads the token and changes what Meta said", async () => {
+    const [row] = await t.admin.select().from(agencyOtpSenders);
+    const calls = [
+      sql`select * from app.agency_otp_sender(${ids.agencyA}, null)`,
+      sql`select app.agency_otp_user_ok(${ids.agencyA}, ${ids.ownerA})`,
+      sql`select * from app.agency_otp_senders_for('300400500', null)`,
+      sql`select app.agency_otp_set_state(${row!.id}, '{}'::jsonb)`,
+      sql`select app.agency_otp_template_event('700800900', null, null, 'x', 'en', 'APPROVED', null)`,
+      sql`select * from app.agency_otp_claim_checks(1)`,
+    ];
+    for (const q of calls) {
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withService(t.admin, (tx) => tx.execute(q)))).toBeUndefined();
+    }
+    // Found by the agency or any of its client accounts, never through another agency's.
+    const mine = { agency_id: ids.agencyA, source: "own", phone_number_id: "300400500", waba_id: "700800900", encrypted_secret: "v1.sealed", connected: true, template_status: null };
+    expect(await sender(ids.agencyA)).toEqual([mine]);
+    for (const id of [sub.a1, sub.a2]) expect(await sender(null, id)).toEqual([mine]);
+    expect(await sender(ids.agencyB)).toEqual([]);
+    expect(await sender(null, sub.b1)).toEqual([]);
+    expect(await sender(null, null)).toEqual([]);
+  });
+
+  it("a review decision reaches only the template it names; a client's own Meta app speaks only for its channel", async () => {
+    const event = (waba: string | null, ch: string | null, name: string, lang: string) =>
+      withService(t.admin, async (tx) => (await tx.execute<{ n: number }>(sql`select app.agency_otp_template_event(${waba}, ${ch}, 't1', ${name}, ${lang}, 'APPROVED', null) as n`))[0]!.n);
+    const [row] = await t.admin.select().from(agencyOtpSenders);
+    await withService(t.admin, (tx) => tx.execute(sql`select app.agency_otp_set_state(${row!.id}, ${JSON.stringify({ template_name: "login_code_otp", template_lang: "en_US", template_status: "PENDING", last_error: "old" })}::jsonb)`));
+    expect(await event("999999999", null, "login_code_otp", "en_US")).toBe(0);
+    expect(await event("700800900", null, "other", "en_US")).toBe(0);
+    expect(await event("700800900", null, "login_code_otp", "en")).toBe(0);
+    expect(await event("700800900", sub.a1, "login_code_otp", "en_US")).toBe(0); // someone's channel naming this account
+    expect((await sender(ids.agencyA))[0]!.template_status).toBe("PENDING");
+    expect(await event("700800900", null, "login_code_otp", "en_US")).toBe(1);
+    expect((await sender(ids.agencyA))[0]!.template_status).toBe("APPROVED");
+    // Only the keys given change.
+    await withService(t.admin, (tx) => tx.execute(sql`select app.agency_otp_set_state(${row!.id}, '{"last_error": null}'::jsonb)`));
+    const [after] = await t.admin.select().from(agencyOtpSenders);
+    expect(after).toMatchObject({ lastError: null, lastErrorAt: null, templateStatus: "APPROVED", phoneNumberId: "300400500", encryptedSecret: "v1.sealed" });
+  });
+
+  it("a picked number must be the agency's own client account's, and stops working when that channel changes", async () => {
+    const good = await channel(sub.a1, ids.agencyA, { phoneNumberId: "111222333", wabaId: "444555666" });
+    const coex = await channel(sub.a2, ids.agencyA, { phoneNumberId: "111222334", wabaId: "444555667", coexistence: true });
+    const theirs = await channel(sub.b1, ids.agencyB, { phoneNumberId: "111222335", wabaId: "444555668" });
+    const list = await as(ids.ownerA, (tx) => tx.execute<{ id: string; usable: boolean; reason: string | null }>(sql`select id, usable, reason from app.agency_otp_channels(${ids.agencyA}) order by usable desc`));
+    expect([...list]).toEqual([{ id: good, usable: true, reason: null }, { id: coex, usable: false, reason: "coexistence" }]);
+    expect(await pgError(as(ids.ownerA, pick(ids.agencyA, theirs)))).toBe("22023");
+    expect(await pgError(as(ids.ownerA, pick(ids.agencyA, coex)))).toBe("22023");
+    await as(ids.ownerA, pick(ids.agencyA, good));
+    // The ids come from the channel, whatever the caller sent; the token stays on the channel.
+    expect(await sender(ids.agencyA)).toEqual([{ agency_id: ids.agencyA, source: "channel", phone_number_id: "111222333", waba_id: "444555666", encrypted_secret: "v1.channel", connected: true, template_status: null }]);
+    expect((await t.admin.select().from(agencyOtpSenders))[0]!.encryptedSecret).toBeNull();
+    const changed: Record<string, string | boolean>[] = [{ phoneNumberId: "999888777", wabaId: "444555666" }, { phoneNumberId: "111222333", wabaId: "444555666", coexistence: true }, { phoneNumberId: "111222333", wabaId: "444555666", registration: "pending" }];
+    for (const settings of changed) {
+      await t.admin.update(messagingChannels).set({ settings }).where(eq(messagingChannels.id, good));
+      expect((await sender(ids.agencyA))[0]).toMatchObject({ connected: false, encrypted_secret: null });
+    }
+    // Disconnecting the channel takes the agency back to the platform's number.
+    await t.admin.delete(messagingChannels).where(eq(messagingChannels.id, good));
+    expect(await sender(ids.agencyA)).toEqual([]);
+  });
+
+  it("on the agency's own sign-in page, its number is only for people of that agency alone", async () => {
+    const ok = (agency: string, user: string | null) => withService(t.admin, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.agency_otp_user_ok(${agency}, ${user}) as ok`))[0]!.ok);
+    for (const who of [ids.ownerA, adminA, ids.clientAdmin, ids.clientUser]) expect(await ok(ids.agencyA, who)).toBe(true);
+    expect(await ok(ids.agencyA, ids.ownerB)).toBe(false);
+    expect(await ok(ids.agencyA, null)).toBe(false);
+    // Someone who also works in another agency, and platform staff, get their codes from the platform's number.
+    const both = await t.createUser("otp-both@example.com");
+    await agencyAdmin(both);
+    expect(await ok(ids.agencyA, both)).toBe(true);
+    await t.admin.insert(subAccountMembers).values({ subAccountId: sub.b1, agencyId: ids.agencyB, userId: both, role: "user" });
+    expect(await ok(ids.agencyA, both)).toBe(false);
+    const staff = await t.createUser("otp-staff@example.com");
+    await agencyAdmin(staff);
+    await t.admin.insert(platformAdmins).values({ userId: staff, role: "support" });
+    expect(await ok(ids.agencyA, staff)).toBe(false);
+    for (const u of [both, staff]) await t.admin.delete(profiles).where(eq(profiles.id, u));
+  });
+
+  it("one test code every 30 seconds, checks taken once, and removing it", async () => {
+    await as(ids.ownerA, own(ids.agencyA, "700800900", null, "v1.sealed", "pending"));
+    const claim = async () => (await as(ids.ownerA, (tx) => tx.execute<{ w: number }>(sql`select app.agency_otp_test_claim(${ids.agencyA}) as w`)))[0]!.w;
+    expect(await claim()).toBe(0);
+    expect(await claim()).toBeGreaterThan(25);
+    expect((await sender(ids.agencyA))[0]!.connected).toBe(false); // still being registered
+    const due = () => withService(t.admin, async (tx) => [...(await tx.execute<{ agency_id: string }>(sql`select * from app.agency_otp_claim_checks(5)`))]);
+    expect(await due()).toEqual([]);
+    await t.admin.execute(sql`update public.agency_otp_senders set next_check_at = now() - interval '1 minute'`);
+    expect(await due()).toEqual([{ agency_id: ids.agencyA }]);
+    expect(await due()).toEqual([]);
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.remove_agency_otp_sender(${ids.agencyA})`));
+    expect(await sender(ids.agencyA)).toEqual([]);
+  });
+
+  it("platform staff see and change it only on a support visit", async () => {
+    await as(ids.ownerA, own(ids.agencyA));
+    const staff = await t.createUser("otp-support@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: staff, role: "admin" });
+    expect(await as(staff, (tx) => tx.select(cols).from(agencyOtpSenders))).toEqual([]);
+    expect(await pgError(as(staff, own(ids.agencyA)))).toBe("42501");
+    await t.admin.delete(platformAdmins).where(eq(platformAdmins.userId, staff));
   });
 });
 

@@ -10,6 +10,7 @@ import { asRealUser, asUser, requireRealUser, requireUser } from "@/lib/session"
 import { forgetNativeDevice } from "@/lib/native-app";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/app-url";
+import { requestAgency } from "@/lib/whatsapp-otp";
 
 /**
  * Two-step sign-in for the person signed in, with their own Supabase session (Supabase Auth keeps the
@@ -214,11 +215,11 @@ export async function sendLoginPhoneCodeAction(input: { phone: string; country?:
   return runDataAction(async () => {
     await notViewingAs();
     const user = await requireRealUser();
-    const phone = loginIdentifier("whatsapp", String(input?.phone ?? ""), input?.country);
+    const phone = await loginIdentifier("whatsapp", String(input?.phone ?? ""), input?.country);
     const deliver = await issueCode("whatsapp", "verify_phone", phone, user.sub);
     if (!deliver) throw new UserFacingError("Couldn't send a code just now. Try again in a minute.");
     try {
-      await sendCode("whatsapp", deliver.to, deliver.code, await requestOrigin(), user.sub);
+      await sendCode("whatsapp", deliver.to, deliver.code, await requestOrigin(), user.sub, await requestAgency());
     } catch (error) {
       console.error("sign-in WhatsApp code not sent", error instanceof Error ? error.message.slice(0, 300) : error);
       throw new UserFacingError("WhatsApp couldn't deliver the code just now. Check the number, or try again later.");
@@ -232,7 +233,7 @@ export async function confirmLoginPhoneAction(input: { phone: string; code: stri
   return runDataAction(async () => {
     await notViewingAs();
     const user = await requireRealUser();
-    const phone = loginIdentifier("whatsapp", String(input?.phone ?? ""));
+    const phone = await loginIdentifier("whatsapp", String(input?.phone ?? ""));
     await checkCode("whatsapp", "verify_phone", phone, String(input?.code ?? ""), user.sub);
     revalidatePath("/account/security");
     return true as const;

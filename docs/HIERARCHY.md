@@ -297,7 +297,8 @@ My board, Projects, Team chat and Meta Ads, plus every client account). The keys
 `board`, `projects`, `chat`, `plans` (Plans & features), `templates`, `prospecting`, `meta_ads`, `reports`, `revenue`
 (SaaS income), `activity`, `team`, `roles`, `client_tickets`, `support_access`, `help`, `ai_spend` and `usage`
 (Plan & usage). Client delivery, AI settings and AI skills keep their keys (`client_delivery.manage`,
-`ai_settings.manage`, `ai_skills.manage`); Agency settings and Email sending stay agency owners only. The Roles grid
+`ai_settings.manage`, `ai_skills.manage`); Agency settings and Email sending stay agency owners only, except the settings page's
+WhatsApp OTP card (`whatsapp_otp`, `team.manage`: owners and admins). The Roles grid
 shows them under **Agency sections**.
 
 | Piece | What |

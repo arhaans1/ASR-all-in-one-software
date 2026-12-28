@@ -9,7 +9,7 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { UserFacingError } from "./errors";
-import { cleanOtpCode, generateOtp, hashIp, hashOtp, issueMessage, newOtpSalt, normalizeEmail, otpSecret, verifyMessage, whatsAppSignInEnabled } from "./login-otp";
+import { cleanOtpCode, generateOtp, hashIp, hashOtp, issueMessage, newOtpSalt, normalizeEmail, otpSecret, verifyMessage, whatsAppCodesOn } from "./login-otp";
 import { DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { setPortalScope } from "./portal-address";
 
@@ -28,10 +28,11 @@ export const PORTAL_WHATSAPP_OFF = "Signing in with WhatsApp isn't available. Us
 
 /**
  * The WhatsApp number typed on the portal's sign-in form, in E.164, read as on /login: India unless another country was
- * picked. Refused while WhatsApp codes are off (OTP_WHATSAPP_CHANNEL_ID not set), so every WhatsApp step stops first.
+ * picked. Refused while WhatsApp codes are off (neither the platform nor the portal's agency has a number for them), so
+ * every WhatsApp step stops first.
  */
-export function portalLoginPhone(raw: string | null | undefined, country?: string | null, env?: Env): string {
-  if (!whatsAppSignInEnabled(env)) throw new UserFacingError(PORTAL_WHATSAPP_OFF);
+export function portalLoginPhone(raw: string | null | undefined, country?: string | null, env?: Env, whatsappOn?: boolean): string {
+  if (!whatsAppCodesOn({ env, whatsappOn })) throw new UserFacingError(PORTAL_WHATSAPP_OFF);
   const r = normalizePhone(String(raw ?? ""), isCountryCode(country) ? (country.toUpperCase() as CountryCode) : DEFAULT_COUNTRY);
   if (!r.ok) throw new UserFacingError(r.error);
   return r.e164;

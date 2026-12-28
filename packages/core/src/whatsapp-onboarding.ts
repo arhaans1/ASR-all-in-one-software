@@ -4,9 +4,10 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { applyWhatsAppEvents, saveMessagingChannel, type ChannelRow } from "./conversations";
+import { agencyOtpSendersFor, applyOtpTemplateEvents } from "./agency-otp";
 import { UserFacingError } from "./errors";
 import { otpWhatsAppConfig } from "./login-otp";
-import { ChannelError, parseWhatsAppWebhook, verifyMetaSignature, verifyWhatsApp } from "./messaging-providers";
+import { ChannelError, logWhatsAppStatuses, parseWhatsAppWebhook, type RawWhatsAppStatus, verifyMetaSignature, verifyWhatsApp } from "./messaging-providers";
 import { graphVersion } from "./meta-capi";
 
 /**
@@ -62,10 +63,10 @@ async function metaJson<T>(res: Response): Promise<T & { error?: MetaErrorBody }
   return (await res.json().catch(() => ({}))) as T & { error?: MetaErrorBody };
 }
 
-const redact = (s: string) => s.replace(/EAA[A-Za-z0-9]{10,}/g, "[token]");
+export const redactMetaTokens = (s: string) => s.replace(/EAA[A-Za-z0-9]{10,}/g, "[token]");
 
 const metaMessage = (json: { error?: { message?: string; error_user_msg?: string } }, status: number) =>
-  redact(json.error?.error_user_msg ?? json.error?.message ?? `Meta returned ${status}`).slice(0, 300);
+  redactMetaTokens(json.error?.error_user_msg ?? json.error?.message ?? `Meta returned ${status}`).slice(0, 300);
 
 /** Everything Meta said about a failed call that helps support (code, subcode, error_data, fbtrace_id); never a token. */
 export type GraphErrorDetail = {
@@ -85,13 +86,13 @@ export function graphErrorDetail(json: { error?: MetaErrorBody }, status: number
   const data = e.error_data === undefined || e.error_data === null ? null : typeof e.error_data === "string" ? e.error_data : JSON.stringify(e.error_data);
   return {
     status,
-    message: redact(e.message ?? `Meta returned ${status}`).slice(0, 300),
+    message: redactMetaTokens(e.message ?? `Meta returned ${status}`).slice(0, 300),
     type: e.type ?? null,
     code: typeof e.code === "number" ? e.code : null,
     subcode: typeof e.error_subcode === "number" ? e.error_subcode : null,
-    userTitle: e.error_user_title ? redact(e.error_user_title).slice(0, 200) : null,
-    userMessage: e.error_user_msg ? redact(e.error_user_msg).slice(0, 300) : null,
-    errorData: data ? redact(data).slice(0, 600) : null,
+    userTitle: e.error_user_title ? redactMetaTokens(e.error_user_title).slice(0, 200) : null,
+    userMessage: e.error_user_msg ? redactMetaTokens(e.error_user_msg).slice(0, 300) : null,
+    errorData: data ? redactMetaTokens(data).slice(0, 600) : null,
     fbtraceId: e.fbtrace_id ? String(e.fbtrace_id).slice(0, 64) : null,
   };
 }
@@ -159,7 +160,7 @@ export async function findWabaNumber(wabaId: string, token: string, f: Fetch = f
 }
 
 /** Where an Embedded Signup number is: what's done, what isn't yet (kept flat in the channel's settings). */
-type EmbeddedState = {
+export type EmbeddedState = {
   token: string;
   wabaId: string;
   phoneNumberId: string | null;
@@ -194,7 +195,7 @@ export function pendingReason(p: Pick<EmbeddedProgress, "failure" | "nameStatus"
  * Meta's answers; the first failure is returned (and logged in full, without the token). `numberTaken` refuses a
  * number another account here already uses.
  */
-async function advanceEmbedded(s: EmbeddedState, f: Fetch, numberTaken: (phoneNumberId: string) => Promise<boolean>, log: Record<string, unknown>): Promise<EmbeddedProgress> {
+export async function advanceEmbedded(s: EmbeddedState, f: Fetch, numberTaken: (phoneNumberId: string) => Promise<boolean>, log: Record<string, unknown>): Promise<EmbeddedProgress> {
   const p: EmbeddedProgress = { phoneNumberId: s.phoneNumberId, address: null, verifiedName: null, nameStatus: null, subscribed: s.subscribed, registered: false, failure: null };
   let started = Date.now();
   const done = (step: string, extra: Record<string, unknown> = {}) => stepLog({ ...log, wabaId: s.wabaId, phoneNumberId: p.phoneNumberId }, step, true, started, extra);
@@ -254,7 +255,7 @@ async function advanceEmbedded(s: EmbeddedState, f: Fetch, numberTaken: (phoneNu
 }
 
 /** How long to wait before the next automatic try (the display name review takes up to 5 working days). */
-const retryDelayMinutes = (tries: number) => [15, 60, 180, 360][tries - 1] ?? 720;
+export const retryDelayMinutes = (tries: number) => [15, 60, 180, 360][tries - 1] ?? 720;
 const MAX_TRIES = 60;
 
 /** The channel settings for a number's progress (flat: messaging_channels.settings holds plain values). */
@@ -467,6 +468,8 @@ export async function releaseEmbeddedChannel(serviceTx: UserTx, subAccountId: st
     // Other accounts here may use other numbers of the same business account: keep the subscription then.
     const shared = await serviceTx.execute<{ id: string }>(sql`select id from app.whatsapp_embedded_channels(null, ${String(ch.settings.wabaId)})`);
     if (shared.some((r) => r.id !== ch.id)) return;
+    // Nor while an agency sends its sign-in codes from its own number on it.
+    if ((await agencyOtpSendersFor(serviceTx, null, String(ch.settings.wabaId))).some((o) => o.source === "own")) return;
     const { accessToken } = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
     await f(`${graph()}/${String(ch.settings.wabaId)}/subscribed_apps`, { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10_000) });
   } catch (error) {
@@ -514,34 +517,6 @@ async function otpChannelFor(serviceTx: UserTx, phone: string | null, wabaId: st
   return rows.filter((ch) => ch.kind === "whatsapp" && (phone ? ch.settings.phoneNumberId === phone : !!wabaId && ch.settings.wabaId === wabaId));
 }
 
-type RawStatus = {
-  id?: string;
-  status?: string;
-  timestamp?: string;
-  recipient_id?: string;
-  errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
-  pricing?: { category?: string };
-  conversation?: { origin?: { type?: string } };
-};
-
-/** One log line per delivery status, with Meta's error codes; only the last 4 digits of the recipient's number. */
-function logStatuses(phoneNumberId: string | null, statuses: RawStatus[] | undefined) {
-  for (const s of statuses ?? []) {
-    const line = JSON.stringify({
-      phoneNumberId,
-      id: s.id ?? null,
-      status: s.status ?? null,
-      timestamp: s.timestamp ?? null,
-      recipientLast4: s.recipient_id ? String(s.recipient_id).slice(-4) : null,
-      errors: (s.errors ?? []).map((e) => ({ code: e.code, title: e.title, message: e.message, details: e.error_data?.details })),
-      pricing: s.pricing?.category ?? null,
-      conversation: s.conversation?.origin?.type ?? null,
-    });
-    if (s.status === "failed" || s.errors?.length) console.warn("whatsapp message status", line);
-    else console.info("whatsapp message status", line);
-  }
-}
-
 /**
  * The app-level webhook (/api/channels/whatsapp) for numbers on ASR's own Meta app (Embedded Signup, and the
  * sign-in code channel): checks Meta's signature with ASR's app secret, then hands each change to the channel
@@ -555,7 +530,7 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
   } catch {
     return false;
   }
-  let body: { entry?: { id?: string; changes?: { field?: string; value?: RegistrationEventValue & { metadata?: { phone_number_id?: string }; statuses?: RawStatus[] } }[] }[] };
+  let body: { entry?: { id?: string; changes?: { field?: string; value?: RegistrationEventValue & { metadata?: { phone_number_id?: string }; statuses?: RawWhatsAppStatus[] } }[] }[] };
   try {
     body = JSON.parse(rawBody);
   } catch {
@@ -568,14 +543,17 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
         continue;
       }
       const phone = change.value?.metadata?.phone_number_id ?? null;
-      logStatuses(phone, change.value?.statuses);
+      const otp = await agencyOtpSendersFor(serviceTx, phone, entry.id ?? null);
+      logWhatsAppStatuses(phone, change.value?.statuses, otp.map((o) => o.agency_id));
       const parsed = parseWhatsAppWebhook(JSON.stringify({ entry: [{ id: entry.id, changes: [change] }] }));
       if (!parsed.messages.length && !parsed.statuses.length && !parsed.templates.length) continue;
+      // Meta's review of an agency's own code template (docs/ARCHITECTURE.md "An agency's own WhatsApp number for codes").
+      if (otp.length) await applyOtpTemplateEvents(serviceTx, { wabaId: entry.id ?? null, channelId: null }, parsed.templates);
       let channels: ChannelRow[] = await serviceTx.execute<ChannelRow>(sql`select * from app.whatsapp_embedded_channels(${phone}, ${entry.id ?? null})`);
       if (!channels.length) channels = await otpChannelFor(serviceTx, phone, entry.id ?? null, env);
       // One line per change (ids and counts only, no message text or sender), so a missing message can be traced.
-      const summary = JSON.stringify({ field: change.field ?? null, wabaId: entry.id ?? null, phoneNumberId: phone, messages: parsed.messages.length, statuses: parsed.statuses.length, templates: parsed.templates.length, channels: channels.map((c) => c.id) });
-      if (channels.length) console.info("whatsapp app webhook", summary);
+      const summary = JSON.stringify({ field: change.field ?? null, wabaId: entry.id ?? null, phoneNumberId: phone, messages: parsed.messages.length, statuses: parsed.statuses.length, templates: parsed.templates.length, channels: channels.map((c) => c.id), ...(otp.length ? { otpAgencies: otp.map((o) => o.agency_id) } : {}) });
+      if (channels.length || otp.length) console.info("whatsapp app webhook", summary);
       else console.warn("whatsapp app webhook: no channel for this number", summary);
       for (const ch of channels) await applyWhatsAppEvents(serviceTx, ch, parsed);
     }

@@ -93,7 +93,8 @@ export default async function AgencyLayout({ children, params }: { children: Rea
     {
       label: "Settings",
       items: [
-        ...item("settings", { href: `${base}/settings`, label: "Agency settings", icon: "settings" }),
+        // Agency admins see only its WhatsApp OTP card.
+        ...item(can("settings") ? "settings" : "whatsapp_otp", { href: `${base}/settings`, label: "Agency settings", icon: "settings" }),
         ...item("email", { href: `${base}/email`, label: "Email sending", icon: "email" }),
         // Lit on its sub-pages too (AI skills); AI spend, a longer path, lights its own item.
         ...(can("ai_settings")

@@ -43,6 +43,9 @@ Codes follow the security model of `/login`'s (docs/ARCHITECTURE.md "Sign-in cod
 
 ### WhatsApp codes
 
+An agency's own number sends its client accounts' portals' codes when it's connected and its template is approved, even with
+the platform's off (docs/ARCHITECTURE.md "An agency's own WhatsApp number for codes"). Otherwise the platform's does:
+
 With `OTP_WHATSAPP_CHANNEL_ID` set (`whatsAppSignInEnabled()`, the same switch as `/login`), every portal of every account
 shows an **Email / WhatsApp** choice above the code form, on the sign-in page, the About page and portal domains. WhatsApp takes
 a phone number (India `+91` unless another country is picked) and has no sign-in link. While it's unset nothing shows and the

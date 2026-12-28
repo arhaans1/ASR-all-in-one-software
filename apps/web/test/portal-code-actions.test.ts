@@ -16,7 +16,7 @@ const later: (() => Promise<void>)[] = [];
 const sends: unknown[] = [];
 const whatsapps: unknown[] = [];
 const asked: unknown[] = [];
-const state = { headers: {} as Record<string, string>, issued: {} as Record<string, unknown>, verified: {} as Record<string, unknown>, automations: true, whatsapp: true };
+const state = { headers: {} as Record<string, string>, issued: {} as Record<string, unknown>, verified: {} as Record<string, unknown>, automations: true, whatsapp: true, ownNumber: false };
 
 vi.mock("next/navigation", () => ({ redirect: () => undefined, unstable_rethrow: () => undefined, notFound: () => undefined }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
@@ -29,17 +29,21 @@ vi.mock("next/headers", () => ({
     delete: (c: Cookie) => void removed.push(c),
   }),
 }));
+vi.mock("@/lib/session", () => ({ asUser: async () => null }));
+vi.mock("@/lib/app-domain", () => ({ appDomainBrand: async () => null }));
 vi.mock("@/lib/team-portal", () => ({ appUserId: async () => null }));
 vi.mock("@asr/db", async (real) => ({ ...(await real<typeof import("@asr/db")>()), getDatabase: () => ({}), withService: async (_db: unknown, fn: (tx: unknown) => unknown) => fn({ execute: async () => [] }) }));
 vi.mock("@asr/core", async (real) => ({
   ...(await real<typeof import("@asr/core")>()),
   issuePortalCode: async (_tx: unknown, scope: unknown, input: unknown) => (asked.push([scope, input]), state.issued),
   checkPortalCode: async (_tx: unknown, scope: unknown, input: unknown) => (asked.push([scope, input]), state.verified),
-  sendWhatsAppOtp: async (_tx: unknown, to: string, code: string) => {
+  sendRoutedOtp: async (_run: unknown, route: unknown, to: string, code: string) => {
     if (!state.whatsapp) throw new Error("template not approved");
-    whatsapps.push([to, code]);
-    return "wamid.1";
+    whatsapps.push([route, to, code]);
+    return { via: "agency", messageId: "wamid.1" };
   },
+  // Whether this account's agency has a number of its own ready (the platform's is on when OTP_WHATSAPP_CHANNEL_ID is set).
+  whatsAppOtpAvailable: async (_run: unknown, place: { subAccountId: string }) => !!process.env.OTP_WHATSAPP_CHANNEL_ID || (state.ownNumber && place.subAccountId === SUB),
   sendStudentCode: async (_tx: unknown, scope: unknown, input: unknown) => (sends.push([scope, input]), "sent"),
   studentSignedIn: async () => {
     if (!state.automations) throw new Error("automations down");
@@ -55,7 +59,7 @@ const onDomain = { host: "members.client.test", "x-forwarded-proto": "https", [P
 
 beforeEach(() => {
   for (const list of [set, removed, later, sends, whatsapps, asked]) list.length = 0;
-  Object.assign(state, { headers: onApp, issued: { status: "sent", waitSeconds: 0, code: "048213" }, verified: { status: "ok", contactId: MEMBER, attemptsLeft: 0 }, automations: true, whatsapp: true });
+  Object.assign(state, { headers: onApp, issued: { status: "sent", waitSeconds: 0, code: "048213" }, verified: { status: "ok", contactId: MEMBER, attemptsLeft: 0 }, automations: true, whatsapp: true, ownNumber: false });
   process.env.OTP_WHATSAPP_CHANNEL_ID = "4a4f7a3e-0000-4000-8000-000000000001";
 });
 
@@ -96,7 +100,7 @@ describe("sendPortalWhatsAppCodeAction", () => {
     expect(asked).toEqual([[scope, { phone: "+919876543210", ip: null }], [scope, { phone: "+919876543210", ip: null }]]);
     expect(later).toHaveLength(2);
     for (const fn of later) await fn();
-    expect(whatsapps).toEqual([["+919876543210", "048213"]]);
+    expect(whatsapps).toEqual([[{ subAccountId: SUB }, "+919876543210", "048213"]]);
     expect(sends).toEqual([]);
   });
 
@@ -121,6 +125,16 @@ describe("sendPortalWhatsAppCodeAction", () => {
     expect(await verifyPortalCodeAction(SUB, { phone: "+919876543210", code: "048213" })).toEqual(off);
     expect(asked).toEqual([]);
     expect(set).toEqual([]);
+  });
+
+  it("with the platform's number off, works in the portals of an agency whose own number is ready, and only there", async () => {
+    delete process.env.OTP_WHATSAPP_CHANNEL_ID;
+    state.ownNumber = true;
+    expect(await sendPortalWhatsAppCodeAction(SUB, { phone: "9876543210" })).toMatchObject({ ok: true });
+    await later[0]!();
+    expect(whatsapps).toEqual([[{ subAccountId: SUB }, "+919876543210", "048213"]]);
+    expect(await verifyPortalCodeAction(SUB, { phone: "+919876543210", code: "048213" })).toMatchObject({ ok: true });
+    expect(await sendPortalWhatsAppCodeAction(MEMBER, { phone: "9876543210" })).toMatchObject({ error: expect.stringContaining("isn't available") });
   });
 });
 

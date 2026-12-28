@@ -100,6 +100,16 @@ export const NOT_IN_MCP: Record<string, string> = {
     "startImpersonation",
     "zoomStartUrl",
   ]),
+  ...because("The agency's own WhatsApp number for sign-in codes: how people sign in is set up in Agency settings only, never through the connector (docs/ARCHITECTURE.md)", [
+    "connectOtpEmbedded",
+    "connectOtpManually",
+    "getAgencyOtpSettings",
+    "pickOtpChannel",
+    "refreshAgencyOtp",
+    "removeAgencyOtpSender",
+    "sendAgencyOtpTest",
+    "submitAgencyOtpTemplate",
+  ]),
   ...because("Google Ads connections and account linking: done in the app with a Google sign-in (docs/GOOGLE_ADS.md); no MCP Google Ads tools yet", [
     "assertClientGoogleAds",
     "canConnectAgencyGoogleAds",

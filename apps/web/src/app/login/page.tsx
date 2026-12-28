@@ -1,4 +1,4 @@
-import { agencyAppBrand, parseAppManifestQuery, whatsAppSignInEnabled, type AppDomainBrand } from "@asr/core";
+import { agencyAppBrand, parseAppManifestQuery, type AppDomainBrand } from "@asr/core";
 import { CheckCircle2, Mail, MessageCircle } from "lucide-react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -12,6 +12,7 @@ import { InvitePhoneField } from "@/components/invite-phone-field";
 import { appDomainBrand } from "@/lib/app-domain";
 import { requestHost } from "@/lib/hosts";
 import { nativeApp } from "@/lib/native-app";
+import { appWhatsAppCodes } from "@/lib/whatsapp-otp";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
@@ -85,8 +86,8 @@ export default async function LoginPage({
   const forgot = mode === "forgot";
   const emailLink = mode === "link";
   // How to sign in (docs/ARCHITECTURE.md "Sign-in codes"): a 6-digit code by email (the default), on WhatsApp once
-  // OTP_WHATSAPP_CHANNEL_ID is set, or the email + password form ("Use your password instead").
-  const whatsappOn = whatsAppSignInEnabled() && !invite;
+  // OTP_WHATSAPP_CHANNEL_ID is set (or, on an agency's own address, its own number is ready), or the email + password form ("Use your password instead").
+  const whatsappOn = !invite && (await appWhatsAppCodes()).on;
   const method = sp.method === "password" ? "password" : sp.method === "whatsapp" && whatsappOn ? "whatsapp" : "email";
   /** A /login address with these params, keeping where to go after signing in. */
   const loginHref = (params: Record<string, string> = {}) => {

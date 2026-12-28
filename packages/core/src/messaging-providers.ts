@@ -164,6 +164,38 @@ export function parseWhatsAppWebhook(rawBody: string): WhatsAppWebhook {
   return out;
 }
 
+export type RawWhatsAppStatus = {
+  id?: string;
+  status?: string;
+  timestamp?: string;
+  recipient_id?: string;
+  errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
+  pricing?: { category?: string };
+  conversation?: { origin?: { type?: string } };
+};
+
+/**
+ * One log line per delivery status, with Meta's error codes; only the last 4 digits of the recipient's number.
+ * `otpAgencies`: the agencies whose sign-in codes go from this number (docs/WHATSAPP.md "Sign-in codes").
+ */
+export function logWhatsAppStatuses(phoneNumberId: string | null, statuses: RawWhatsAppStatus[] | undefined, otpAgencies: string[] = []) {
+  for (const s of statuses ?? []) {
+    const line = JSON.stringify({
+      phoneNumberId,
+      ...(otpAgencies.length ? { otpAgencies } : {}),
+      id: s.id ?? null,
+      status: s.status ?? null,
+      timestamp: s.timestamp ?? null,
+      recipientLast4: s.recipient_id ? String(s.recipient_id).slice(-4) : null,
+      errors: (s.errors ?? []).map((e) => ({ code: e.code, title: e.title, message: e.message, details: e.error_data?.details })),
+      pricing: s.pricing?.category ?? null,
+      conversation: s.conversation?.origin?.type ?? null,
+    });
+    if (s.status === "failed" || s.errors?.length) console.warn("whatsapp message status", line);
+    else console.info("whatsapp message status", line);
+  }
+}
+
 // ── WhatsApp message templates (WhatsApp Business Account) ─────────────────────────────
 
 /** Checks a WhatsApp Business Account id with the token; returns its name. */

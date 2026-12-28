@@ -246,6 +246,7 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   button. The code fills the body's `{{1}}` and the button (Meta's URL-type button at index 0). Set it only once the
   number is on a verified WABA with the template approved: until then WhatsApp sends fail (logged as "sign-in code not
   sent").
+- An agency can use its own number instead: see "An agency's own WhatsApp number for codes".
 - The same switch, number and template also send the member portal's WhatsApp codes, for every account
   (docs/COURSES.md "WhatsApp codes"), kept apart from these in `portal_login_otps`.
 - A person's sign-in WhatsApp number comes from their invitation or signup (see "Phone numbers on invitations"), or
@@ -265,6 +266,38 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - The member portal has its own sign-in codes for members, apart from these (docs/COURSES.md "Signing in").
 - Code: `packages/core/src/login-otp.ts`, `apps/web/src/lib/login-codes.ts`, `apps/web/src/app/login/code-actions.ts`
   and `code-sign-in.tsx`, `apps/web/src/app/account/security/login-phone.tsx`.
+
+### An agency's own WhatsApp number for codes
+An agency can send WhatsApp sign-in codes from its own number: on its own app address (`/login`, Sign-in & security) and
+in every client account's member portals (`/learn/…` and portal domains). Agency settings → **WhatsApp OTP**; table
+`agency_otp_senders` (migration 1529, one row per agency), `packages/core/src/agency-otp.ts` (routing, template) and
+`agency-otp-connect.ts` (connecting), `apps/web/src/lib/whatsapp-otp.ts` (which agency a request is for).
+
+- **Routing** (`sendRoutedOtp`): the agency comes from the request's host (`appDomainBrand`) or the portal's account
+  (`sub_accounts.agency_id`). Its number is used only while it's connected **and** its template is `APPROVED`. Otherwise,
+  and when Meta refuses that send, the platform's (`OTP_WHATSAPP_CHANNEL_ID`) sends the code; the reason shows on the card.
+  The app's main address always uses the platform's.
+- On an agency's own address its number is used only for people who work in that agency and nowhere else, never platform
+  staff (`app.agency_otp_user_ok`): an agency's number never carries a code that opens another agency.
+- WhatsApp codes are offered where a number can send them: everywhere with the platform's on, else only on the address and
+  portals of agencies whose own number is ready (`whatsAppOtpAvailable`).
+- **Who**: agency owners and admins (`team.manage`, section `whatsapp_otp`), and platform staff on a support or owner
+  visit. Admins see only this card on the Agency settings page.
+- **Connecting**: with Facebook (Embedded Signup, on the platform's own address only: Meta allows its window per domain);
+  by picking the WhatsApp (API) number of one of the agency's client accounts (its token stays on that channel, and
+  disconnecting it there ends this too); or with the agency's own Meta app's WhatsApp Business Account ID, phone number ID
+  and access token, checked with Meta. Tokens are sealed like a channel's (`encryptSecret`), have no column grant and
+  come back only through `app.agency_otp_sender` (`app_service`).
+- Numbers also used in the WhatsApp Business app (coexistence) are refused: every code would show on that phone. One
+  number can't serve two agencies through Embedded Signup.
+- **Template**: `login_code_otp` (then `_2` … `_5` when Meta won't take the name again), `AUTHENTICATION`, `en_US`, a 10
+  minute expiry and a "Copy code" button. An approved one already on the account (`asr_login_otp` too) is used as it is.
+  Its status comes from **Refresh status**, Meta's webhook, and the jobs tick (`runAgencyOtpChecks`: every 30 minutes
+  while in review, daily after that).
+- **Webhooks**: ASR's app webhook covers numbers connected with Facebook; a picked number connected by hand uses its
+  channel's own webhook, which can speak only for that channel. Delivery statuses are logged as `whatsapp message status`
+  with the agencies in `otpAgencies`. A number on an agency's own Meta app sends its statuses to that app, not here.
+- **Send test OTP** sends a made-up code from the agency's number only, once every 30 seconds.
 
 ### Invitations on /login
 - An invitation link opened signed out goes to `/login?next=/invite/<token>` (or `/admin/join/<token>` for super

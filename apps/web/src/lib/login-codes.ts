@@ -1,9 +1,10 @@
 import "server-only";
-import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendWhatsAppOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, whatsAppSignInEnabled, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
+import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendRoutedOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
 import { isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { getDatabase, withService } from "@asr/db";
 import { headers } from "next/headers";
 import { deliverAuthEmails } from "./auth-email-delivery";
+import { appWhatsAppCodes, otpService } from "./whatsapp-otp";
 
 /**
  * Sign-in codes on the server (docs/ARCHITECTURE.md "Sign-in codes"): reading what was typed, recording a code
@@ -12,10 +13,11 @@ import { deliverAuthEmails } from "./auth-email-delivery";
 
 /**
  * The email address or WhatsApp number typed, normalized (E.164 for numbers; India unless another country was picked).
- * WhatsApp is refused here while it's off (OTP_WHATSAPP_CHANNEL_ID not set), so every WhatsApp step stops first.
+ * WhatsApp is refused here while it's off (no platform number, and none of the agency's own on its address), so every
+ * WhatsApp step stops first.
  */
-export function loginIdentifier(channel: OtpChannel, raw: string, country?: string | null): string {
-  if (channel === "whatsapp" && !whatsAppSignInEnabled()) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
+export async function loginIdentifier(channel: OtpChannel, raw: string, country?: string | null): Promise<string> {
+  if (channel === "whatsapp" && !(await appWhatsAppCodes()).on) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
   if (channel === "email") {
     const email = normalizeEmail(raw);
     if (!email) throw new UserFacingError("Enter a valid email address.");
@@ -33,7 +35,8 @@ export function loginIdentifier(channel: OtpChannel, raw: string, country?: stri
  */
 export async function issueCode(channel: OtpChannel, purpose: OtpPurpose, identifier: string, userId: string | null = null, invite: LoginInviteRef | null = null) {
   const ip = clientIp(await headers());
-  const r = await withService(getDatabase(), (tx) => issueLoginCode(tx, { channel, purpose, identifier, ip, userId, invite }));
+  const whatsappOn = channel === "whatsapp" && (await appWhatsAppCodes()).on;
+  const r = await withService(getDatabase(), (tx) => issueLoginCode(tx, { channel, purpose, identifier, ip, userId, invite }, { whatsappOn }));
   const msg = issueMessage(r);
   if (msg) throw new UserFacingError(msg);
   return r.deliver;
@@ -41,11 +44,12 @@ export async function issueCode(channel: OtpChannel, purpose: OtpPurpose, identi
 
 /**
  * Sends a code: by email as a branded sign-in email (the agency's look on its own app domain, like every sign-in email),
- * on WhatsApp with the configured Authentication template. Throws when it couldn't be sent.
+ * on WhatsApp from that agency's own number when it's ready (`agencyId`: requestAgency), else the platform's. Throws
+ * when it couldn't be sent.
  */
-export async function sendCode(channel: OtpChannel, to: string, code: string, origin: string, userId: string | null): Promise<void> {
+export async function sendCode(channel: OtpChannel, to: string, code: string, origin: string, userId: string | null, agencyId: string | null): Promise<void> {
   if (channel === "whatsapp") {
-    await withService(getDatabase(), (tx) => sendWhatsAppOtp(tx, to, code));
+    await sendRoutedOtp(otpService, agencyId ? { agencyId, userId } : null, to, code);
     return;
   }
   const sent = await deliverAuthEmails({ user: { id: userId ?? "", email: to }, email_data: { email_action_type: "login_code", token: code, redirect_to: `${origin}/login` } }, origin);
@@ -56,7 +60,8 @@ export async function sendCode(channel: OtpChannel, to: string, code: string, or
 export async function checkCode(channel: OtpChannel, purpose: OtpPurpose, identifier: string, rawCode: string, userId: string | null = null, invite: LoginInviteRef | null = null) {
   const code = cleanOtpCode(rawCode);
   if (!code) throw new UserFacingError("Enter the 6-digit code.");
-  const r = await withService(getDatabase(), (tx) => checkLoginCode(tx, { channel, purpose, identifier, code, userId, invite }));
+  const whatsappOn = channel === "whatsapp" && (await appWhatsAppCodes()).on;
+  const r = await withService(getDatabase(), (tx) => checkLoginCode(tx, { channel, purpose, identifier, code, userId, invite }, { whatsappOn }));
   if (r.status !== "ok") throw new UserFacingError(verifyMessage(r));
   return r;
 }

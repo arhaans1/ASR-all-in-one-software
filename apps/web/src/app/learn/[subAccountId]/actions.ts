@@ -51,7 +51,7 @@ import {
   sendReplyNotice,
   sendStudentChat,
   sendStudentCode,
-  sendWhatsAppOtp,
+  sendRoutedOtp,
   sendStudentLink,
   checkPortalCode,
   clientIp,
@@ -90,6 +90,7 @@ import { nameBadgesFor } from "./_ui/name-badges";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 import { cleanUpPostFiles, storedPostFiles } from "./_ui/feed/cleanup";
 import { appUserId } from "@/lib/team-portal";
+import { otpService, whatsAppCodesOffered } from "@/lib/whatsapp-otp";
 import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE, openStudentSession, portalService, portalTx, portalViewer } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
@@ -141,12 +142,13 @@ export async function sendPortalCodeAction(subAccountId: string, input: { email:
 }
 
 /**
- * The same on WhatsApp (docs/COURSES.md "WhatsApp codes"): from ASR's own number and template, like /login's. Only a member with
+ * The same on WhatsApp (docs/COURSES.md "WhatsApp codes"): from the
+ * agency's own number when it has one ready, else ASR's, like /login's. Only a member with
  * that number gets a message, after the reply; anyone else gets the same answer and nothing is sent.
  */
 export async function sendPortalWhatsAppCodeAction(subAccountId: string, input: { phone: string; country?: string }): Promise<DataResult<{ phone: string }>> {
   return runDataAction(async () => {
-    const phone = portalLoginPhone(input?.phone, input?.country);
+    const phone = portalLoginPhone(input?.phone, input?.country, undefined, await whatsAppCodesOffered({ subAccountId }));
     const scope = { subAccountId, portalId: await portalIdOf(subAccountId) };
     const ip = clientIp(await headers());
     const issued = await withService(getDatabase(), (tx) => issuePortalCode(tx, scope, { phone, ip }));
@@ -156,7 +158,7 @@ export async function sendPortalWhatsAppCodeAction(subAccountId: string, input: 
     after(async () => {
       if (!code) return;
       try {
-        await withService(getDatabase(), (tx) => sendWhatsAppOtp(tx, phone, code));
+        await sendRoutedOtp(otpService, { subAccountId }, phone, code);
       } catch (error) {
         console.error("portal sign-in code not sent on WhatsApp", subAccountId, error instanceof Error ? error.message.slice(0, 300) : error);
       }
@@ -172,7 +174,7 @@ export async function sendPortalWhatsAppCodeAction(subAccountId: string, input: 
 export async function verifyPortalCodeAction(subAccountId: string, input: { email?: string; phone?: string; code: string; next?: string | null }): Promise<DataResult<{ next: string }>> {
   return runDataAction(async () => {
     // The number comes back in E.164 from the send step.
-    const id = input?.phone ? { phone: portalLoginPhone(input.phone) } : { email: portalLoginEmail(String(input?.email ?? "")) };
+    const id = input?.phone ? { phone: portalLoginPhone(input.phone, null, undefined, await whatsAppCodesOffered({ subAccountId })) } : { email: portalLoginEmail(String(input?.email ?? "")) };
     const code = portalLoginCode(String(input?.code ?? ""));
     const portalId = await portalIdOf(subAccountId);
     // Thrown only after the transaction, so a wrong try is counted.

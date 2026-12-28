@@ -113,6 +113,13 @@ export function whatsAppSignInEnabled(env: Env = process.env): boolean {
   return otpWhatsAppConfig(env) !== null;
 }
 
+/**
+ * `whatsappOn`: whether codes can go out on WhatsApp for this sign-in (whatsAppOtpAvailable in agency-otp.ts: the
+ * platform's number, or this agency's own); left out, only the platform's number counts.
+ */
+export type OtpDeps = { env?: Env; whatsappOn?: boolean };
+export const whatsAppCodesOn = (deps: OtpDeps = {}) => deps.whatsappOn ?? whatsAppSignInEnabled(deps.env);
+
 /** The answer to a WhatsApp code request while signing in with WhatsApp is off. */
 export const WHATSAPP_SIGN_IN_OFF = "Signing in with WhatsApp isn't available. Sign in with an email code or your password.";
 
@@ -134,7 +141,10 @@ export function whatsAppOtpMessage(to: string, code: string, cfg: Pick<OtpWhatsA
 
 type ChannelRow = { id: string; kind: string; settings: Record<string, unknown>; encrypted_secret: string };
 
-/** Sends a code on WhatsApp from the configured channel (run withService). Returns WhatsApp's message id. */
+/**
+ * Sends a code on WhatsApp from the platform's channel (run withService). Returns WhatsApp's message id. Sign-in codes go
+ * through sendRoutedOtp (agency-otp.ts), which tries the agency's own number first.
+ */
 export async function sendWhatsAppOtp(tx: UserTx, to: string, code: string, deps: { env?: Env; fetch?: typeof fetch } = {}): Promise<string> {
   const cfg = otpWhatsAppConfig(deps.env);
   if (!cfg) throw new ChannelError("Signing in with WhatsApp is off (OTP_WHATSAPP_CHANNEL_ID isn't set)");
@@ -143,7 +153,12 @@ export async function sendWhatsAppOtp(tx: UserTx, to: string, code: string, deps
   const phoneId = String(ch.settings.phoneNumberId ?? "");
   if (!phoneId) throw new ChannelError("The WhatsApp channel for sign-in codes has no phone number id");
   const { accessToken } = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
-  const res = await (deps.fetch ?? fetch)(`${WHATSAPP_GRAPH}/${encodeURIComponent(phoneId)}/messages`, {
+  return postWhatsAppOtp(phoneId, accessToken, to, code, cfg, deps.fetch);
+}
+
+/** The Cloud API call for a code: from this number, with this template. Returns WhatsApp's message id. */
+export async function postWhatsAppOtp(phoneNumberId: string, accessToken: string, to: string, code: string, cfg: Pick<OtpWhatsAppConfig, "templateName" | "templateLang" | "copyButton">, f: typeof fetch = fetch): Promise<string> {
+  const res = await f(`${WHATSAPP_GRAPH}/${encodeURIComponent(phoneNumberId)}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify(whatsAppOtpMessage(to, code, cfg)),
@@ -237,9 +252,9 @@ export type IssueResult = { status: IssueStatus; waitSeconds: number; deliver: {
 export async function issueLoginCode(
   tx: UserTx,
   input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; ip?: string | null; userId?: string | null; invite?: LoginInviteRef | null },
-  deps: { env?: Env; generate?: () => string } = {},
+  deps: OtpDeps & { generate?: () => string } = {},
 ): Promise<IssueResult> {
-  if (input.channel === "whatsapp" && !whatsAppSignInEnabled(deps.env)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
+  if (input.channel === "whatsapp" && !whatsAppCodesOn(deps)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
   const secret = otpSecret(deps.env);
   const fixed = await appReviewCode(tx, input, deps.env);
   const code = fixed ?? (deps.generate ?? generateOtp)();
@@ -263,9 +278,9 @@ export type VerifyResult = { status: VerifyStatus; userId: string | null; email:
 export async function checkLoginCode(
   tx: UserTx,
   input: { channel: OtpChannel; purpose: OtpPurpose; identifier: string; code: string; userId?: string | null; invite?: LoginInviteRef | null },
-  deps: { env?: Env } = {},
+  deps: OtpDeps = {},
 ): Promise<VerifyResult> {
-  if (input.channel === "whatsapp" && !whatsAppSignInEnabled(deps.env)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
+  if (input.channel === "whatsapp" && !whatsAppCodesOn(deps)) throw new UserFacingError(WHATSAPP_SIGN_IN_OFF);
   const [p] = await tx.execute<{ otp_id: string; salt: string }>(sql`select * from app.login_otp_pending(${input.channel}, ${input.purpose}, ${input.identifier})`);
   if (!p) return { status: "invalid", userId: null, email: null, attemptsLeft: 0 };
   const [r] = await tx.execute<{ status: VerifyStatus; user_id: string | null; email: string | null; attempts_left: number }>(

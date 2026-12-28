@@ -7,7 +7,7 @@ import type { AgencySection } from "./permissions-catalog";
  * The sidebar, each page, its server actions and the MCP tools behind it all use {@link canSeeAgencySection}.
  * Platform staff on a support visit see every section (their access is the visit, not a role). Browser-safe.
  */
-export type AgencySectionId = AgencySection | "client_delivery" | "ai_settings" | "ai_skills" | "settings" | "email";
+export type AgencySectionId = AgencySection | "client_delivery" | "ai_settings" | "ai_skills" | "settings" | "email" | "whatsapp_otp";
 
 export type AgencySectionAccess = {
   role: "owner" | "staff" | "platform_admin";
@@ -28,6 +28,9 @@ export function agencySectionKey(section: AgencySectionId): string | "owner" {
       return "ai_settings.manage";
     case "ai_skills":
       return "ai_skills.manage";
+    // The WhatsApp OTP card of Agency settings (all that owners' page shows an agency admin; app.can_agency 'team.manage').
+    case "whatsapp_otp":
+      return "team.manage";
     case "settings":
     case "email":
       return "owner";
