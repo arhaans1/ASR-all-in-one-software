@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { withTimeout } from "./timeout";
 import { type CUSTOM_WEBHOOK_METHODS, isReservedHeader } from "./workflow-schema";
 
 export type Lookup = (host: string) => Promise<string[]>;
@@ -69,20 +70,36 @@ export const signWebhook = (secret: string, timestamp: string, body: string) => 
 
 export type WebhookResult = { ok: true; status: number } | { ok: false; error: string };
 
-/** Sends one webhook (10 s timeout, no redirects). Never throws. */
-export async function sendWebhook(urlStr: string, payload: unknown, secret: string, deps: { fetch?: typeof fetch; lookup?: Lookup; now?: () => Date } = {}): Promise<WebhookResult> {
-  const problem = await checkWebhookUrl(urlStr, deps.lookup);
+/** How long a webhook may take in all: looking the address up, connecting and reading the answer. */
+const WEBHOOK_TIMEOUT_MS = 10_000;
+
+/** The time one webhook has left: `limit` stops waiting for a step of it when that's over, `signal` stops the request. */
+function webhookClock(ms: number = WEBHOOK_TIMEOUT_MS) {
+  const until = Date.now() + ms;
+  const left = () => Math.max(1, until - Date.now());
+  return {
+    limit: <T>(work: Promise<T>) => withTimeout(work, left()),
+    signal: () => AbortSignal.timeout(left()),
+    late: `No answer within ${Math.round(ms / 1000)} seconds`,
+  };
+}
+
+/** Sends one webhook (10 s for everything, no redirects). Never throws. */
+export async function sendWebhook(urlStr: string, payload: unknown, secret: string, deps: { fetch?: typeof fetch; lookup?: Lookup; now?: () => Date; timeoutMs?: number } = {}): Promise<WebhookResult> {
+  const clock = webhookClock(deps.timeoutMs);
+  const problem = await clock.limit(checkWebhookUrl(urlStr, deps.lookup)).catch(() => clock.late);
   if (problem) return { ok: false, error: problem };
   const body = JSON.stringify(payload);
   const timestamp = String(Math.floor((deps.now?.() ?? new Date()).getTime() / 1000));
   const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": "ASR-All-in-One-Webhook/1.0", "X-ASR-Timestamp": timestamp };
   if (secret) headers["X-ASR-Signature"] = signWebhook(secret, timestamp, body);
   try {
-    const res = await (deps.fetch ?? fetch)(urlStr, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const res = await clock.limit((deps.fetch ?? fetch)(urlStr, { method: "POST", headers, body, redirect: "manual", signal: clock.signal() }));
+    res.body?.cancel().catch(() => {}); // only the status counts: don't keep the connection for the rest
     return res.status >= 200 && res.status < 300 ? { ok: true, status: res.status } : { ok: false, error: `HTTP ${res.status}` };
   } catch (error) {
     const name = (error as Error).name;
-    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? "No answer within 10 seconds" : "Couldn't connect" };
+    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? clock.late : "Couldn't connect" };
   }
 }
 
@@ -171,8 +188,9 @@ export function flattenResponse(text: string): Record<string, string> {
  * checks as sendWebhook: no private addresses, no redirects, 10 s). Reads up to 64 KB of the answer and returns it
  * flattened (flattenResponse) with `http_status` (0 when there was no answer). Never throws.
  */
-export async function sendCustomWebhook(req: CustomWebhookRequest, deps: { fetch?: typeof fetch; lookup?: Lookup } = {}): Promise<CustomWebhookResult> {
-  const problem = await checkWebhookUrl(req.url, deps.lookup);
+export async function sendCustomWebhook(req: CustomWebhookRequest, deps: { fetch?: typeof fetch; lookup?: Lookup; timeoutMs?: number } = {}): Promise<CustomWebhookResult> {
+  const clock = webhookClock(deps.timeoutMs);
+  const problem = await clock.limit(checkWebhookUrl(req.url, deps.lookup)).catch(() => clock.late);
   if (problem) return { ok: false, error: problem, status: 0, response: { http_status: "0" } };
   const headers: Record<string, string> = { "User-Agent": "ASR-All-in-One-Webhook/1.0", Accept: "application/json, text/plain;q=0.9, */*;q=0.5" };
   const withBody = req.method !== "GET" && req.body !== "";
@@ -185,12 +203,12 @@ export async function sendCustomWebhook(req: CustomWebhookRequest, deps: { fetch
     headers[key] = h.value.replace(/[\r\n]+/g, " ").trim();
   }
   try {
-    const res = await (deps.fetch ?? fetch)(req.url, { method: req.method, headers, body: withBody ? req.body : undefined, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const res = await clock.limit((deps.fetch ?? fetch)(req.url, { method: req.method, headers, body: withBody ? req.body : undefined, redirect: "manual", signal: clock.signal() }));
     const text = await readCapped(res, MAX_RESPONSE_BYTES).catch(() => "");
     const response = { ...flattenResponse(text), http_status: String(res.status) };
     return res.status >= 200 && res.status < 300 ? { ok: true, status: res.status, response } : { ok: false, error: `HTTP ${res.status}`, status: res.status, response };
   } catch (error) {
     const name = (error as Error).name;
-    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? "No answer within 10 seconds" : "Couldn't connect", status: 0, response: { http_status: "0" } };
+    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? clock.late : "Couldn't connect", status: 0, response: { http_status: "0" } };
   }
 }

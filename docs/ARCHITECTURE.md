@@ -575,8 +575,21 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   `/api/jobs/tick` every minute through `pg_net` (job `asr-automations-tick`). The request carries
   `Authorization: Bearer $CRON_SECRET` and Vercel's automation-bypass header; both secrets live in
   Supabase Vault (`asr_cron_secret`, `asr_vercel_bypass`) and in Vercel (`CRON_SECRET`). The tick
-  claims due enrollments with `FOR UPDATE SKIP LOCKED` and a 5-minute lease, so overlapping runs
+  claims due enrollments with `FOR UPDATE SKIP LOCKED` and a 5-minute lock, so overlapping runs
   never do the same step twice. Trigger.dev remains an option if volume ever needs it.
+- **Several automation runs at once** (`runDueWorkflows`, `packages/core/src/workflow-runner.ts`, migration 1530):
+  - *Claiming:* `app.claim_workflow_runs` takes up to 50 due runs and sets their `locked_until`, which only the runner
+    clears (`app.release_workflow_runs`). `next_run_at` says when a run is due, not whether it's free: a step or a reached
+    goal sets it to now in the middle of a run. A run whose server died is free again after 5 minutes.
+  - *Working:* 8 runs at a time (`WORKFLOW_CONCURRENCY`, 1–10). One contact's runs go one after another. A QR-linked
+    number sends one message at a time, a client's own mail server two. Steps that count before they write (the plan's
+    monthly limit, "assign to whoever has the fewest contacts") take a transaction-level advisory lock.
+  - *Connections:* the runs share at most `DB_POOL_MAX` − 1 transactions, and none is open while an outside service
+    answers.
+  - *Time limits* (`WORKFLOW_TIMEOUTS`): 10 seconds for a webhook, from the address lookup to the end of the answer; 20 for a
+    message, email or calendar; 30 for AI. A step that runs out of time is recorded as any other failed one. A run gets 15
+    seconds in a row, then goes on in the next batch. No step starts after the tick's deadline (about 40 seconds in);
+    claimed runs that weren't begun are given back.
 - **The tick's schedule** (`packages/core/src/tick-schedule.ts`): what someone waits for (automations, messages, broadcasts,
   bookings, notifications, payments whose buyer closed the tab) runs every minute. The rest runs every 5 or 15 minutes, or hourly, each at its own minute, so
   no minute asks for everything: about 60 questions a minute, nearly all answered "nothing", was the other big part of the

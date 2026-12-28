@@ -38,7 +38,7 @@ describe("background jobs follow feature states", () => {
       ct[k] = await contact(sub, `Lead${k}`);
     }
     const enrolled = async (k: string) => (await one<{ n: number }>(sql`select count(*)::int as n from workflow_enrollments where workflow_id = ${wf[k]}`)).n;
-    const claim = async () => (await t.admin.execute<{ sub_account_id: string }>(sql`select sub_account_id from app.claim_due_enrollments(50)`)).map((r) => r.sub_account_id);
+    const claim = async () => (await t.admin.execute<{ sub_account_id: string }>(sql`select sub_account_id from app.claim_workflow_runs(50)`)).map((r) => r.sub_account_id);
 
     // A run started while Automations was on…
     await t.admin.execute(sql`select app.enroll_contact(${off}, ${ct.off}, 'tag_added', null, 'vip')`);

@@ -63,7 +63,7 @@ automation can't be tested on until their run ends or is cancelled under Activit
 is "test run"; otherwise it shows like any other run, and it doesn't fire the automation's trigger. Starting one
 needs the right to edit automations and to see the contact (`app.test_workflow`, SECURITY DEFINER, migration
 0624); runs are marked `context.test` and the runner claims those of automations that aren't on with
-`app.claim_test_enrollments` (app_service). The connector has `test_workflow`.
+`app.claim_workflow_runs` (app_service). The connector has `test_workflow`.
 
 Every step is checked before anything is saved (`packages/core/src/workflow-check.ts`): an error names the
 step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template names are lowercase…`,

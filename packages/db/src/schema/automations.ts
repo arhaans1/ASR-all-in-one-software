@@ -124,6 +124,8 @@ export const workflowEnrollments = pgTable(
     currentStep: integer("current_step").notNull().default(0),
     status: text("status").notNull().default("active"),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Held by a runner until this time: nobody else may claim the run, even when something makes it due meanwhile. */
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastError: text("last_error"),
     /** What started this run, for steps that act on it (e.g. the Facebook / Instagram comment: { social: { account, comment, identity } }). */
     context: jsonb("context").$type<Record<string, unknown>>().notNull().default({}),
