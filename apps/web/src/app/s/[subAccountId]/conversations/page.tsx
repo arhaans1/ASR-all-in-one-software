@@ -1,4 +1,4 @@
-import { shareLinkUrl, canManage, canRequestPayment, connectedGateways, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { shareLinkUrl, canManage, canRequestPayment, connectedGateways, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listAccountTeam, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { Ban, Globe, Mail, MessageCircle, MessageSquareText, MessagesSquare, Search, Settings2, Share2, Star, TextQuote, type LucideIcon } from "lucide-react";
 import { Avatar } from "./avatar";
@@ -43,7 +43,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         // A QR channel counts once a phone has been linked (it may be reconnecting).
         () => sendableChannels(tx, subAccountId),
         // Bulk "Assign to" (docs/CONVERSATIONS.md "Bulk actions").
-        async () => (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })),
+        async () => (await listAccountTeam(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })),
       ),
     ),
   );
@@ -51,7 +51,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
     oneByOne(
       () => (openId ? getConversation(tx, subAccountId, openId) : Promise.resolve(null)),
       async () => (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice),
-      async () => (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })),
+      async () => (await listAccountTeam(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })),
       async () => (await listSnippets(tx, subAccountId)).map((s) => ({ id: s.id, name: s.name })),
       async () =>
         (await listWhatsAppQrNumbers(tx, subAccountId)).map((n) => ({

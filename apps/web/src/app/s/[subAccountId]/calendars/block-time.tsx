@@ -54,8 +54,10 @@ export function BlockTimeButton({
   const [pending, start] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
   const choosable = manager ? people : people.filter((p) => p.userId === viewerId);
+  // Someone managing the account who hosts nothing here (an agency admin) starts on a calendar, not on a teammate's time.
+  const hosting = choosable.some((p) => p.userId === viewerId);
   const open = () =>
-    setDraft({ target: "person", userId: choosable.some((p) => p.userId === viewerId) ? viewerId : (choosable[0]?.userId ?? ""), calendarId: calendars[0]?.id ?? "", title: "", date: today, endDate: today, allDay: false, from: "13:00", to: "14:00" });
+    setDraft({ target: hosting || !calendars.length ? "person" : "calendar", userId: hosting ? viewerId : (choosable[0]?.userId ?? ""), calendarId: calendars[0]?.id ?? "", title: "", date: today, endDate: today, allDay: false, from: "13:00", to: "14:00" });
   const save = () => {
     if (!draft) return;
     start(async () => {

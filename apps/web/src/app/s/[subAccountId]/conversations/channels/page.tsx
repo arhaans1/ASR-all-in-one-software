@@ -1,4 +1,4 @@
-import { AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getAiConnection, getConversationAi, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, countryFromTimeZone, DEFAULT_COUNTRY, WEEKDAYS } from "@asr/core";
+import { AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getAiConnection, getConversationAi, listChannels, listAccountTeam, listKnowledgePages, listWhatsAppQrNumbers, countryFromTimeZone, DEFAULT_COUNTRY, WEEKDAYS } from "@asr/core";
 import { ArrowLeft, Bot, Mail, MessageCircle, type LucideIcon } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Suspense, type ReactNode } from "react";
@@ -27,7 +27,7 @@ export default async function ChannelsPage({ params, searchParams }: { params: P
   const ctx = await requireModule(subAccountId, "conversations");
   const admin = canManage(ctx.level);
   const [channels, qrNumbers, people] = await asUser((tx) =>
-    Promise.all([listChannels(tx, subAccountId), listWhatsAppQrNumbers(tx, subAccountId), listHostCandidates(tx, subAccountId).catch(() => [])]),
+    Promise.all([listChannels(tx, subAccountId), listWhatsAppQrNumbers(tx, subAccountId), listAccountTeam(tx, subAccountId).catch(() => [])]),
   );
   const qrCard = (
     <QrNumbersCard

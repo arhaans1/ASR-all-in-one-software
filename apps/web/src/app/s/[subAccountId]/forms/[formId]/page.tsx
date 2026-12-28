@@ -1,4 +1,4 @@
-import { getForm, idleFormAutomations, listCustomFields, leadCheckStatus, listHostCandidates, oneByOne } from "@asr/core";
+import { getForm, idleFormAutomations, listCustomFields, leadCheckStatus, listAccountTeam, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -17,7 +17,7 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
       oneByOne(
         () => getForm(tx, subAccountId, formId),
         () => listCustomFields(tx, subAccountId, "contact").catch(() => []),
-        () => listHostCandidates(tx, subAccountId).catch(() => []),
+        () => listAccountTeam(tx, subAccountId).catch(() => []),
         // Automations this form starts that aren't on (its submissions would go nowhere).
         () => (/^[0-9a-f-]{36}$/i.test(formId) ? idleFormAutomations(tx, subAccountId, [formId]).catch(() => []) : Promise.resolve([])),
         () => leadCheckStatus(tx, subAccountId).catch(() => null),

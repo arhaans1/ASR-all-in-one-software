@@ -86,7 +86,7 @@ const settings = {
   team: z
     .object({
       kind: z.enum(["single", "round_robin", "collective"]),
-      host: z.string().optional().describe("single: the host's user id or email (client or agency team)"),
+      host: z.string().optional().describe("single: the host's user id or email (someone on the client's team, or already on one of its calendars)"),
       distribution: z.enum(["availability", "equal"]).optional(),
       assign_lead: z.enum(["always", "if_unowned", "off"]).optional(),
       lead_pipeline_id: z.uuid().nullable().optional(),
@@ -259,7 +259,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       const who = (ref: string) => {
         const key = ref.trim().toLowerCase();
         const p = people.find((x) => x.userId === ref || (x.email && x.email.toLowerCase() === key));
-        if (!p) throw new UserFacingError(`"${ref}" isn't on this client's team or the agency's team (list_team shows who is).`);
+        if (!p) throw new UserFacingError(`"${ref}" isn't on this client's team (list_team shows who is).`);
         return p.userId;
       };
       await saveCalendarTeam(tx, a.scope, calendarId, {

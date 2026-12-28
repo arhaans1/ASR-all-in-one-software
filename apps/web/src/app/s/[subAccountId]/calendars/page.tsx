@@ -12,6 +12,7 @@ import {
   parseListParams,
   searchAppointments,
   teamBookingCalendars,
+  withKnownPerson,
   withParams,
 } from "@asr/core";
 import { CalendarDays, ExternalLink } from "lucide-react";
@@ -43,8 +44,8 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
   const ctx = await requireModule(subAccountId, "calendars");
   const tz = ctx.subAccount.timezone;
   const requested = TABS.find((t) => t.key === sp.tab)?.key;
-  const gridParams = parseCalendarViewParams(sp, tz);
-  const listParams = parseListParams(sp);
+  const askedGrid = parseCalendarViewParams(sp, tz);
+  const askedList = parseListParams(sp);
 
   // "Book appointment" (calendars.book): its own transaction, as the contact picker is checked row by row by RLS. It starts
   // now, next to the page's own load (it was a second round trip after it), and is shown only if the account has calendars.
@@ -62,12 +63,14 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
   const data = await asUser(async (tx) => {
     const cals = await listCalendars(tx, subAccountId);
     const tab: Tab = requested ?? (cals.length ? "calendar" : "calendars");
-    if (tab === "calendars") return { cals, tab, users: [], grid: null, list: null, menus: await listBookingMenus(tx, subAccountId) };
+    if (tab === "calendars") return { cals, tab, users: [], gridParams: askedGrid, listParams: askedList, grid: null, list: null, menus: await listBookingMenus(tx, subAccountId) };
     const users = (await listHostCandidates(tx, subAccountId)).map((u) => ({ userId: u.userId, name: u.name }));
+    const gridParams = withKnownPerson(askedGrid, users);
+    const listParams = withKnownPerson(askedList, users);
     if (tab === "calendar") {
       const { from, to } = gridBounds(gridParams.view, gridParams.date, tz);
       const grid = await searchAppointments(tx, subAccountId, { from, to, calendarIds: gridParams.calendarIds, user: gridParams.user, statuses: gridParams.statuses, sort: "start", dir: "asc", limit: GRID_LIMIT });
-      return { cals, tab, users, grid, list: null, blocks: await listCalendarBlocks(tx, subAccountId, from, to) };
+      return { cals, tab, users, gridParams, listParams, grid, list: null, blocks: await listCalendarBlocks(tx, subAccountId, from, to) };
     }
     const list = await searchAppointments(tx, subAccountId, {
       ...listRangeBounds(listParams, tz),
@@ -80,9 +83,9 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
       limit: LIST_PAGE_SIZE,
       offset: (listParams.page - 1) * LIST_PAGE_SIZE,
     });
-    return { cals, tab, users, grid: null, list };
+    return { cals, tab, users, gridParams, listParams, grid: null, list };
   });
-  const { cals, tab } = data;
+  const { cals, tab, gridParams, listParams } = data;
   const booking = bookingLoad && cals.length > 0 ? await bookingLoad() : null;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const calendarOptions = cals.map((c) => ({ id: c.id, name: c.name, color: c.color }));
