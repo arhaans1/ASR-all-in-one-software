@@ -5510,6 +5510,13 @@
       "when": 1798460766261,
       "tag": "1532_domain_ssl_retries",
       "breakpoints": true
+    },
+    {
+      "idx": 789,
+      "version": "7",
+      "when": 1798472319661,
+      "tag": "1533_scale_reads",
+      "breakpoints": true
     }
   ]
 }

@@ -1,13 +1,13 @@
 "use client";
 
 import type { MemberSort, PortalMember } from "@asr/core";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RemoveMemberButton } from "@/components/remove-member-button";
-import { Badge, Button, Select, table } from "@/components/ui";
+import { Badge, Button, ButtonLink, Select, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { watchTime } from "@/lib/watch-time";
 import { bulkMembersAction } from "./actions";
@@ -31,7 +31,10 @@ export function MembersTable({
   timeZone,
   members,
   total,
-  capped,
+  matching,
+  page,
+  pageSize,
+  pageQuery,
   filtered,
   showCourses,
   showGroups,
@@ -48,7 +51,13 @@ export function MembersTable({
   timeZone: string;
   members: Member[];
   total: number;
-  capped: boolean;
+  /** How many the filters leave. */
+  matching: number;
+  /** The page shown (from 1), and people per page. */
+  page: number;
+  pageSize: number;
+  /** The filters and the sort as search params, for the page links. */
+  pageQuery: string;
   filtered: boolean;
   showCourses: boolean;
   showGroups: boolean;
@@ -70,6 +79,8 @@ export function MembersTable({
   const [busy, setBusy] = useState(false);
   const [wide, setWide] = useState(false);
   useEffect(() => setWide(localStorage.getItem(WIDE_KEY) === "1"), []);
+  // Ticks belong to the people on screen: another page, sort or filter starts with none.
+  useEffect(() => setPicked(new Set()), [pageQuery, page]);
   const toggleWide = () => {
     setWide(!wide);
     localStorage.setItem(WIDE_KEY, wide ? "0" : "1");
@@ -82,6 +93,13 @@ export function MembersTable({
       else n.add(id);
       return n;
     });
+  const pageHref = (n: number) => {
+    const params = new URLSearchParams(pageQuery);
+    if (n > 1) params.set("page", String(n));
+    const search = params.toString();
+    return `/s/${subAccountId}/learning/members${search ? `?${search}` : ""}`;
+  };
+  const lastPage = Math.max(1, Math.ceil(matching / pageSize));
   const options = action === "course" ? courses : action === "group" || action === "moderator" || action === "unmoderator" ? groups : [];
   const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone });
   const day = (d: string | null) => (d ? date.format(new Date(d)) : "—");
@@ -124,8 +142,8 @@ export function MembersTable({
     <div className="space-y-3" data-testid="portal-members">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">
-          {filtered ? `${members.length} of ${total}` : `${total}`} {total === 1 ? "person" : "people"}
-          {capped ? " (the first 2,000 shown: narrow it with the filters)" : ""}
+          {filtered ? `${matching} of ${total}` : `${total}`} {total === 1 ? "person" : "people"}
+          {matching > pageSize && members.length ? ` · showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + members.length}` : ""}
         </span>
         <Button size="sm" variant="ghost" aria-pressed={wide} onClick={toggleWide} className="max-sm:hidden" data-testid="members-all-columns">
           {wide ? "Fewer columns" : "All columns"}
@@ -269,6 +287,19 @@ export function MembersTable({
           </tbody>
         </table>
       </div>
+      {lastPage > 1 ? (
+        <nav aria-label="Pages of people" className="flex items-center justify-between gap-2 text-sm text-muted" data-testid="members-pages">
+          <span>Page {page} of {lastPage}</span>
+          <div className="flex gap-2">
+            <ButtonLink href={pageHref(page - 1)} variant="secondary" size="sm" aria-disabled={page <= 1} className={page <= 1 ? "pointer-events-none opacity-50" : ""}>
+              <ChevronLeft /> Previous
+            </ButtonLink>
+            <ButtonLink href={pageHref(page + 1)} variant="secondary" size="sm" aria-disabled={page >= lastPage} className={page >= lastPage ? "pointer-events-none opacity-50" : ""}>
+              Next <ChevronRight />
+            </ButtonLink>
+          </div>
+        </nav>
+      ) : null}
     </div>
   );
 }

@@ -319,13 +319,18 @@ Courses or Community module; both permission keys stay as they are and each tab 
 - **Members & access** (`learning/members`, core `listPortalMembers`): every contact with active course access or an
   active group membership, with groups, courses (lessons done of total), average progress, last active (latest of the
   enrolments' `last_seen_at` and their posts and comments) and role (Member, Team, Blocked). Filters: search, group,
-  course, role, not started, inactive 30 days. Bulk actions as the person (RLS): give a course
+  course, role, not started, inactive 30 days. The database filters, sorts and picks the page (100 people,
+  `PORTAL_MEMBERS_PAGE`, `?page=`); only those people's details are read, and the count above the table is of everyone the filters
+  match. Ticks and "Select everyone shown" are for the page on screen. Bulk actions as the person (RLS): give a course
   (`giveCourseToContacts`, source `manual`), add to a group (`addContactsToGroup`), send sign-in links (at most 100,
   `emailPortalSignIn`: `app.student_lookup` decides who gets one), remove or remove and block (`app.remove_member`, one
   transaction). **Add people**: pasted addresses or a CSV (`parsePeopleList`: one per line, a name before or after,
   header and blank lines skipped), matched to contacts by email or added (`addPeopleToPortal`), up to 500. Remove member
   on each row and the Blocked card as elsewhere.
 - **Settings** (account admins with Community): member chat, post approval per space, and how points and levels work.
+
+A tab that fails to load shows `learning/error.tsx` under the area's tabs: a message ("busy" when the database was) and
+**Retry**, which asks the server again. There is no `loading.tsx` (docs/ARCHITECTURE.md "No loading screens in the app").
 
 Old addresses `/s/<sub>/courses…` and `/s/<sub>/community…` redirect (307, query kept) to `/s/<sub>/learning/…`
 (`next.config.ts` `redirects()`), so links in emails, help articles and the MCP keep working; the app and the MCP now
@@ -743,7 +748,7 @@ Courses and community columns need Community (RLS returns nothing without the mo
 - **Filters**: search, group, course, role, the date they joined (docs/DATE-RANGES.md), and the quick filters **Not started** and **Inactive 30 days**.
 - **Export CSV** (`learning/members/export`): everyone matching the filters, in the same order, with every column
   (watch time in minutes, dates in the account's time zone). Streamed in batches of 500, up to 10,000 people; the page
-  itself shows the first 2,000. It downloads straight away rather than emailing a link (as the contacts export does).
+  itself shows 100 a page. It downloads straight away rather than emailing a link (as the contacts export does).
 - **MCP**: `list_learning_members` returns the same table with the same filters and sort.
 
 ## Member detail

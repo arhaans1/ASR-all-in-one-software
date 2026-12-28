@@ -1,5 +1,6 @@
-import { canRemoveMembers, dateRangeValue, dayBounds, FILTER_DATE_OPTIONS, listBlockedMembers, listCommunities, listCourses, listPortalMembers, oneByOne, pickedDates, portalMemberFilters, resolveDateFilter, type PortalMemberFilters } from "@asr/core";
+import { canRemoveMembers, dateRangeValue, dayBounds, FILTER_DATE_OPTIONS, listBlockedMembers, listCommunities, listCourses, listPortalMembers, oneByOne, pickedDates, PORTAL_MEMBERS_PAGE, portalMemberFilters, resolveDateFilter, type PortalMemberFilters } from "@asr/core";
 import { Download, Users } from "lucide-react";
+import { redirect } from "next/navigation";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { DateRangeInput } from "@/components/date-range-picker";
 import { FormDialog } from "@/components/form-dialog";
@@ -40,12 +41,14 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   const exportParams = new URLSearchParams(query);
   if (filters.sort) exportParams.set("sort", filters.sort);
   if (filters.dir) exportParams.set("dir", filters.dir);
+  // The page's own links keep the sort; sorting or filtering again starts from the first page.
+  const pageNum = Math.min(10_000, Math.max(1, Number.parseInt(one(sp.page) ?? "1", 10) || 1));
   const exportQuery = exportParams.toString();
   // The community being worked on (docs/MULTI-PORTAL.md "In the CRM"): its members, courses and groups.
   const load = startLoading(
     asPortalUser(ctx.portal.id, (tx) =>
       oneByOne(
-        () => listPortalMembers(tx, subAccountId, filters),
+        () => listPortalMembers(tx, subAccountId, filters, new Date(), PORTAL_MEMBERS_PAGE, (pageNum - 1) * PORTAL_MEMBERS_PAGE),
         () => listCourses(tx, subAccountId).catch(() => []),
         () => listCommunities(tx, subAccountId).catch(() => []),
         () => canRemoveMembers(tx, subAccountId),
@@ -55,6 +58,12 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   );
   const [list, courses, groups, canRemove, blocked] = await load();
   const base = `/s/${subAccountId}/learning/members`;
+  // A page past the end (people were removed, or an old link) opens the last one.
+  if (!list.members.length && list.matching && pageNum > 1) {
+    const last = new URLSearchParams(exportQuery);
+    last.set("page", String(Math.ceil(list.matching / PORTAL_MEMBERS_PAGE)));
+    redirect(`${base}?${last}`);
+  }
   const filtered = !!(filters.q || filters.group || filters.course || filters.role || filters.notStarted || filters.inactive || filters.joined);
   const courseOptions = ctx.courses ? courses.map((c) => ({ id: c.id, label: c.status === "published" ? c.title : `${c.title} (draft)` })) : [];
   const groupOptions = ctx.community ? groups.map((g) => ({ id: g.id, label: g.kind === "general" ? `${g.name} (${ctx.portal.first ? "main community" : "everyone with access"})` : g.status === "published" ? g.name : `${g.name} (draft)` })) : [];
@@ -182,7 +191,10 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
           dir={filters.dir ?? (filters.sort === "name" ? "asc" : "desc")}
           query={query}
           total={list.total}
-          capped={list.capped}
+          matching={list.matching}
+          page={pageNum}
+          pageSize={PORTAL_MEMBERS_PAGE}
+          pageQuery={exportQuery}
           filtered={filtered}
           showCourses={ctx.courses}
           showGroups={ctx.community}

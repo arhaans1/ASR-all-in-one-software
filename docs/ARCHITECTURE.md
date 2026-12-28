@@ -488,6 +488,23 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   themselves live in the `*_uncached` copies: change those, never the wrappers. A write to any table the rules read
   clears the memo (`_access_memo_reset` triggers). If a new rule reads another table, add the same two triggers to it.
 - **Write `(SELECT auth.uid())` in policies** so it is evaluated once per statement, not once per row.
+- **Row-level security at scale** (migration 1533; an account with 17,000 contacts and 91,000 enrollments). Even with the
+  memo above, a check per row costs about 10 µs, so counting 91,000 rows took a quarter of a second for the check alone. The policies of
+  the big tables (contacts, conversations, messages, opportunities, appointments, orders, and the courses and community
+  tables) now start with `CASE WHEN sub_account_id = ANY ((SELECT app.module_accounts('contacts', true))::uuid[]) THEN true
+  ELSE <the usual check> END`. The function names no column, so Postgres runs it once per query (an InitPlan);
+  `(SELECT app.data_scope(sub_account_id))` depends on the row and runs for every one. It returns the accounts where the module
+  is open to the person and, with `true`, where they see every record (data scope "all" or support access), so people with
+  "team" or "assigned" keep the check per record. `CASE`, not `OR`: Postgres may run both sides of an `OR`.
+  - It looks at up to 3 accounts the person belongs to directly, and at the account whose page they're on: `withUser`'s
+    `pageAccount` (`app.page_account`), which `asUser` takes from the address and the MCP tools from `sub_account_id`. That is only a
+    hint: each account passes `app.has_module` / `app.data_scope` as before, so a wrong one opens nothing and is only slower.
+  - A new policy on a big table uses the same form. `packages/core/test/scale-reads.test.ts` compares every person and table with
+    the rules from before, with and without the hint; add the table to its `RULES`.
+- **Don't use `FOR ALL` for a write rule next to a `SELECT` policy**: it runs on reads too, for every row the select policy
+  refuses or doesn't settle first. Write insert, update and delete policies (1533 split those of courses, modules, lessons and communities).
+- **Count per account, not per row.** A list's numbers come from one grouped query each, joined to the list, never from a
+  subquery per row (`learningOverview`, `listCourses`, `listPortalMembers`). `least()` skips nulls: use `filter (where total > 0)` for an average share.
 - **Check behaviour with the differential test** when rewriting a helper: `packages/core/test/access-functions.test.ts`
   compares the helpers with the 0273 versions in `packages/core/test/access-fns-0273.sql` for every person, place, key and
   record.

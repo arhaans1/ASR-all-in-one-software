@@ -17,8 +17,8 @@ export type PreviewMatch = { contactId: string; name: string; email: string | nu
 export async function previewSearchAction(sub: string, q: string): Promise<PreviewMatch[]> {
   const query = typeof q === "string" ? q.trim().slice(0, 60) : "";
   if (query.length < 2 || !(await teamPortalLogin(sub))) return [];
-  const { members } = await asPortalUser(await portalIdOf(sub), (tx) => listPortalMembers(tx, sub, portalMemberFilters.parse({ q: query })));
-  return members.filter((m) => !m.team).slice(0, 8).map((m) => ({ contactId: m.contactId, name: m.name, email: m.email }));
+  const { members } = await asPortalUser(await portalIdOf(sub), (tx) => listPortalMembers(tx, sub, portalMemberFilters.parse({ q: query, role: "member" }), new Date(), 8));
+  return members.map((m) => ({ contactId: m.contactId, name: m.name, email: m.email }));
 }
 
 /**

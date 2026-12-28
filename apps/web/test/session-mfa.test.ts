@@ -5,6 +5,7 @@ let claims: Record<string, unknown> | null = null;
 let path: string | null = null;
 const factors = new Set<string>();
 let checks = 0;
+let hint: string | undefined;
 vi.mock("server-only", () => ({}));
 vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), cache: <T,>(fn: T) => fn }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(path ? { "x-asr-path": path } : {}), cookies: async () => ({ get: () => undefined }) }));
@@ -17,11 +18,11 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({ auth: { getClaims: async () => ({ data: claims ? { claims } : null }) } }) }));
-vi.mock("@asr/db", () => ({ getDatabase: () => ({}), withUser: (_db: unknown, c: { sub: string }, fn: (tx: unknown) => unknown) => fn(c) }));
+vi.mock("@asr/db", () => ({ getDatabase: () => ({}), withUser: (_db: unknown, c: { sub: string }, fn: (tx: unknown) => unknown, page?: string) => (hint = page, fn(c)) }));
 vi.mock("@asr/core", () => ({}));
 vi.mock("@asr/core/two-factor", () => ({ mfaRequired: async (c: { sub: string }) => (checks++, factors.has(c.sub)) }));
 
-const { requireRealUser } = await import("../src/lib/session");
+const { asUser, requireRealUser } = await import("../src/lib/session");
 const outcome = () => requireRealUser().then((c) => `OK ${c.sub}`, (e: Error) => e.message);
 
 describe("two-step sign-in (requireRealUser)", () => {
@@ -54,5 +55,21 @@ describe("two-step sign-in (requireRealUser)", () => {
   it("signed-out people go to the login page", async () => {
     claims = null;
     expect(await outcome()).toBe("REDIRECT /login");
+  });
+});
+
+describe("asUser", () => {
+  it("names the client account of the page the request is for, from its address (only a hint for speed)", async () => {
+    claims = { sub: "u-plain", aal: "aal1", session_id: "s4" };
+    const id = "a346f0ad-843c-4608-84be-dd043fed151c";
+    const from = async (p: string | null) => {
+      path = p;
+      hint = "unset";
+      await asUser(async () => null);
+      return hint;
+    };
+    expect(await from(`/s/${id}/learning/members?page=2`)).toBe(id);
+    expect(await from(`/s/${id}`)).toBe(id);
+    for (const p of [null, "/", "/agency/x", "/s/not-an-id/contacts", `/s/${id}extra`, `/learn/${id}`]) expect(await from(p)).toBeUndefined();
   });
 });
