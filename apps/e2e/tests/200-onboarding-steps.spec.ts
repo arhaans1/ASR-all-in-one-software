@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md §9: each agency sets its clients' onboarding steps (Client delivery) and its Meta access
 // instructions (Agency settings). A launched project gets the steps; the client ticks the agency's own steps; only
@@ -54,19 +54,16 @@ test("onboarding steps per agency: edit the checklist, Meta instructions, the cl
   // The client joins with "Onboarding" only.
   const email = `${unique("steps")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const client = await ctx.newPage();
-  await signUp(client, "Asha Rao", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Asha Rao", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
   // The locked overview lists the agency's steps; Meta is optional; the client ticks the contract step.

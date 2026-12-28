@@ -36,7 +36,7 @@ export function UserMenu({
   lockedHref?: string | null;
 }) {
   const lockMark = <Lock className="ml-auto !size-3.5 text-subtle" aria-label="(locked until onboarding is complete)" />;
-  const [installHelp, setInstallHelp] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
   return (
     <>
     <DropdownMenu
@@ -88,7 +88,7 @@ export function UserMenu({
           </Link>
         </DropdownItem>
       ) : null}
-      <InstallAppMenuItem onHelp={() => setInstallHelp(true)} />
+      <InstallAppMenuItem onOpen={() => setInstallOpen(true)} />
       <DropdownSeparator />
       <ThemeMenuItems saved={theme} />
       <DropdownSeparator />
@@ -99,7 +99,7 @@ export function UserMenu({
       </DropdownItem>
     </DropdownMenu>
     <form id={SIGN_OUT_FORM} action="/auth/signout" method="post" hidden />
-    <InstallAppDialog open={installHelp} onOpenChange={setInstallHelp} />
+    <InstallAppDialog open={installOpen} onOpenChange={setInstallOpen} />
     </>
   );
 }

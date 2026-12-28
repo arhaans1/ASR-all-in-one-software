@@ -1,32 +1,49 @@
 "use server";
 
-import { acceptSuperAdminInvite, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setPlatformAgency } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setPlatformAgency } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
+import { addedState, addToTeam } from "@/lib/add-to-team";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireSuperAdmin, requireUser } from "@/lib/session";
 import { accountHome } from "@/lib/account-home";
 
-/** Super admin: create an agency and an invite link for its owner, in one step. */
+/** Super admin: create an agency with its owner, in one step. */
 export async function createAgencyWithOwnerAction(_: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireSuperAdmin();
     const name = formText(form, "name");
     const slug = formText(form, "slug") || undefined;
+    const ownerEmail = formText(form, "ownerEmail");
+    const ownerPhone = formText(form, "ownerPhone");
     const token = await asUser(async (tx, user) => {
       const agencyId = await adminCreateAgency(tx, { name, slug });
-      const invite = await inviteToAgency(tx, { agencyId, userId: user.sub }, { email: formText(form, "ownerEmail"), phone: formText(form, "ownerPhone"), role: "owner" });
+      const invite = await inviteToAgency(tx, { agencyId, userId: user.sub }, { email: ownerEmail, phone: ownerPhone, role: "owner" });
       return invite.token;
     });
+    const added = await addToTeam({ token, email: ownerEmail, phone: ownerPhone, name: formText(form, "ownerName"), agency: { name }, accountName: null, addedBy: "ASR Media Pro", platformEmail: true });
     revalidatePath("/admin");
-    const link = `${await appUrl()}/invite/${token}`;
-    const ownerEmail = formText(form, "ownerEmail").trim().toLowerCase();
-    const sent = await sendPlatformEmail(invitationEmail({ to: ownerEmail, link, agencyName: name, accountName: null, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch((error) => {
-      console.error("owner invite email failed", error);
-      return null;
-    });
-    return { link, message: sent ? `Agency "${name}" created and the invitation emailed to ${ownerEmail}. The link is also here:` : `Agency "${name}" created. Send this link to its owner.` };
+    const state = addedState(ownerEmail, added);
+    return { ...state, message: `Agency "${name}" created. ${state.message}` };
+  });
+}
+
+/**
+ * Super admin: everyone invited to a team before who hasn't accepted yet goes on it now (docs/ARCHITECTURE.md
+ * "Invitations not accepted yet"). Safe to run again; a long list stops after 20 seconds and says how many are left.
+ */
+export async function activateInvitationsAction(_: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    const r = await activateAllOpenInvitations((fn) => withService(getDatabase(), fn), { expired: formText(form, "expired") === "yes" });
+    revalidatePath("/admin");
+    if (!r.activated && r.failed) throw new UserFacingError("That didn't work just now. Try again in a minute.");
+    const parts = [`${r.activated} ${r.activated === 1 ? "person is" : "people are"} on their team now.`];
+    if (r.failed) parts.push(`${r.failed} didn't work; try again.`);
+    if (r.left) parts.push(`${r.left} still to do; run it again.`);
+    return { message: parts.join(" ") };
   });
 }
 

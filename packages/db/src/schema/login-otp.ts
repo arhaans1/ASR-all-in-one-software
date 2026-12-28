@@ -50,8 +50,8 @@ export const loginOtps = pgTable(
 );
 
 /**
- * The WhatsApp number a person signs in with (My profile → Sign-in & security), in E.164. One person per
- * number. Saved once a code sent to it was entered, or from the phone an invitation (or signup) was made with, when the
+ * The WhatsApp number a person signs in with (My profile → Profile, where it's also their phone for
+ * the team), in E.164. One person per number. Saved by the person there (app.save_my_phone), or from the phone an invitation (or signup) was made with, when the
  * person accepts it and has no sign-in number yet (migration 1527); it never replaces a number they already have. The
  * person reads their own row; only the server's functions write it.
  */

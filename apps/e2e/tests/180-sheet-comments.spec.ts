@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newLibraryFile, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newLibraryFile, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Sheet comments (docs/SHEETS.md "Comments"): a comment on a cell with a mention, a view-only teammate reads it and
 // replies (the grid stays read-only for them), the owner sees the reply without reloading, the comment moves with its
@@ -17,18 +17,15 @@ test("Sheet comments: mention, a view-only teammate replies, live update, moves 
   // A teammate who can only view docs and sheets.
   const email = `${unique("meera")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(email);
   await dialog.getByLabel("Phone number").fill(uniquePhone());
-  await dialog.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await dialog.getByRole("button", { name: "Add to team" }).click();
+  await expect(dialog).toBeHidden();
   const mateCtx = await browser.newContext();
   const mate = await mateCtx.newPage();
-  await signUp(mate, "Meera Shah", email);
-  await mate.goto(new URL((await linkIn())!).pathname);
-  await mate.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(mate, "Meera Shah", email);
   await mate.waitForURL(new RegExp(`/s/${sub}`));
   const [m] = await db<{ id: string; user_id: string }[]>`select m.id, m.user_id from memberships m join profiles p on p.id = m.user_id where p.email = ${email} and m.sub_account_id = ${sub}`;
   await db`update sub_account_members set modules = array_append(modules, 'docs') where sub_account_id = ${sub} and user_id = ${m!.user_id}`;

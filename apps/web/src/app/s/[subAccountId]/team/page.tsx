@@ -17,8 +17,9 @@ import { deleteTeamAction, inviteSubAccountMemberAction, removeSubAccountMemberA
 
 export const metadata = { title: "Team" };
 
-export default async function SubAccountTeamPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function SubAccountTeamPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ owner?: string }> }) {
   const { subAccountId } = await params;
+  const { owner } = await searchParams;
   // The account's own team lists don't depend on the agency: start them while the access check runs (RLS applies).
   const own = startLoading(
     asUser((tx) =>
@@ -78,15 +79,15 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
 
   const invite = (
     <FormDialog
-      trigger="Invite"
-      title={`Invite to ${ctx.subAccount.name}`}
-      description="You'll get a link to send them. They sign in with this email to join."
+      trigger="Add user"
+      title={`Add someone to ${ctx.subAccount.name}`}
+      description="They're on the team straight away and can sign in with this email. We email them how."
       action={inviteSubAccountMemberAction.bind(null, subAccountId)}
-      submitLabel="Create invite link"
-      keepOpenOnSuccess
+      submitLabel="Add to team"
     >
-      <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
-      <InvitePhoneField help="Once they join, they can sign in with a WhatsApp code sent to this number." />
+      <Field label="Name" name="name" autoFocus maxLength={100} placeholder="Optional" />
+      <Field label="Email" name="email" type="email" required placeholder="name@company.com" />
+      <InvitePhoneField help="They can sign in with a WhatsApp code sent to this number, or a code by email." />
       <InviteRoleFields
         roles={inviteRoles.map((r) => ({ id: r.id, key: r.key, name: r.name, place: r.place, dataScope: r.dataScope, permissions: r.permissions }))}
         modules={MODULES.filter((m) => m.available).map((m) => ({ key: m.key, label: m.label }))}
@@ -111,9 +112,14 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
         actions={headerActions}
       />
       <AccountSettingsTabs subAccountId={subAccountId} active="team" ctx={ctx} />
+      {owner === "phone-taken" ? (
+        <p role="status" className="mb-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-ink">
+          The owner&apos;s phone number wasn&apos;t linked: another account already signs in with it. They can sign in by email.
+        </p>
+      ) : null}
       {team.length === 0 ? (
         <EmptyState icon={Users} title="No team members yet" action={invite}>
-          Invite the client or their staff. You choose exactly what each person can open.
+          Add the client or their staff. You choose exactly what each person can open.
         </EmptyState>
       ) : (
         <Card>
@@ -137,7 +143,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
                       <ConfirmDialog
                         trigger="Remove"
                         title={`Remove ${m.name ?? m.email ?? "this person"}?`}
-                        description={`They lose access to ${ctx.subAccount.name} straight away. You can invite them again later.`}
+                        description={`They lose access to ${ctx.subAccount.name} straight away. You can add them again later.`}
                         action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)}
                         confirmLabel="Remove"
                         successMessage="Removed from the team."
@@ -223,7 +229,7 @@ function TeamsCard({ subAccountId, teams, people, teamScoped, canEdit }: { subAc
       <fieldset className="mt-4">
         <legend className="text-sm font-medium text-ink">People on this team</legend>
         {people.length === 0 ? (
-          <p className="mt-1 text-xs text-muted">Invite people to the account first.</p>
+          <p className="mt-1 text-xs text-muted">Add people to the account first.</p>
         ) : (
           <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
             {people.map((p) => (
@@ -291,7 +297,7 @@ async function ReadOnlyTeam({ subAccountId, name, agencyName, me }: { subAccount
       <PageHeader title="Team" description={`People at ${name} who can sign in. ${agencyName}'s agency team always has access. Only admins can change the team.`} />
       {team.length === 0 ? (
         <EmptyState icon={Users} title="No team members yet">
-          An admin can invite people here.
+          An admin can add people here.
         </EmptyState>
       ) : (
         <Card>

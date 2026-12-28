@@ -295,7 +295,7 @@ export async function checkLoginCode(
 /** /login's answer to an address or number nobody signs in with. Said only after the limits let the request through. */
 export const NO_LOGIN_ACCOUNT: Record<OtpChannel, string> = {
   email: "No account found for that email. Double-check for typos or ask your admin for an invite.",
-  whatsapp: "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.",
+  whatsapp: "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile.",
 };
 
 /** What to tell the person when the limits refused a code (never whether an account exists; the member portal uses it too). */
@@ -358,16 +358,17 @@ export async function magicLinkTokenHash(email: string, env: Env = process.env, 
 /**
  * Makes the Supabase account for an invited email that has none yet (Supabase Auth's admin users endpoint with the
  * server key, the email confirmed: the person just proved it with the code sent to it). An address that already has an
- * account is fine (made meanwhile). Only after a right invitation code for exactly that email.
+ * account is fine and stays as it is. Only after a right invitation code for exactly that email, or for someone just added
+ * to a team by a person allowed to (activateAdded in instant-accounts.ts), with their name when it was given.
  */
-export async function ensureInvitedAccount(email: string, env: Env = process.env, f: typeof fetch = fetch): Promise<void> {
+export async function ensureInvitedAccount(email: string, env: Env = process.env, f: typeof fetch = fetch, fullName: string | null = null): Promise<void> {
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   const key = env.SUPABASE_SECRET_KEY || env.E2E_FORM_FILES_KEY || "";
   if (!base || !key) throw new UserFacingError("Signing in with a code isn't set up yet. Sign in with Google or create a password.");
   const res = await f(`${base}/auth/v1/admin/users`, {
     method: "POST",
     headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ email, email_confirm: true }),
+    body: JSON.stringify({ email, email_confirm: true, ...(fullName ? { user_metadata: { full_name: fullName.slice(0, 120) } } : {}) }),
     signal: AbortSignal.timeout(15_000),
   });
   if (res.ok) return;
@@ -434,10 +435,4 @@ export async function invitationSignInPhone(tx: UserTx, invite: LoginInviteRef):
 export async function myLoginPhone(tx: UserTx): Promise<{ phone: string; verifiedAt: Date } | null> {
   const [row] = await tx.select({ phone: loginPhones.phone, verifiedAt: loginPhones.verifiedAt }).from(loginPhones).where(eq(loginPhones.userId, sql`(select auth.uid())`));
   return row ?? null;
-}
-
-/** Removes it (app.remove_my_login_phone: their own, never while someone views as them). */
-export async function removeMyLoginPhone(tx: UserTx): Promise<boolean> {
-  const [r] = await tx.execute<{ v: boolean }>(sql`select app.remove_my_login_phone() as v`);
-  return !!r?.v;
 }

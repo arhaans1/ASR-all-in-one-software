@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 test("client plans: a plan hides one feature and locks another, the client asks for an upgrade, the agency sees it and switches it on for that account; a plan in use can't be deleted", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "Tiers");
@@ -7,19 +7,16 @@ test("client plans: a plan hides one feature and locks another, the client asks 
   // A client teammate.
   const email = `${unique("meena")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   for (const m of ["Courses", "Reputation"]) await inv.getByRole("checkbox", { name: m, exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const client = await ctx.newPage();
-  await signUp(client, "Meena Iyer", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Meena Iyer", email);
   await client.waitForURL(new RegExp(`/s/${subAccountId}`));
   const nav = client.getByRole("navigation");
   await expect(nav.getByRole("link", { name: "Courses & Community", exact: true })).toBeVisible();

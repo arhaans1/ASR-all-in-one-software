@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAgency, db, signUp, unique, uniquePhone } from "./helpers";
+import { createAgency, db, signInAdded, signUp, unique, uniquePhone } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md "Onboarding lock": while a "Managed by Agency" client is onboarding, Team Chat stays open
 // (everything else sends them back to Onboarding) and a coachmark points at it: a ring on the menu item (on a phone,
@@ -28,19 +28,16 @@ test("team chat coachmark: shown to a locked client only, dismissible, and Team 
 
   const email = `${unique("coachc")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const client = await ctx.newPage();
-  await signUp(client, "Riya Kapoor", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Riya Kapoor", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
   // Desktop: the callout next to Team Chat in the sidebar, the item ringed and highlighted.

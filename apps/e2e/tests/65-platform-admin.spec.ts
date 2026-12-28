@@ -16,13 +16,14 @@ test("Platform owner: create an agency with its owner's invite, change its plan 
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "All agencies" })).toBeVisible();
 
-  // A new agency and its owner's invitation (emailed, and the link shown).
+  // A new agency with its owner on it at once, and the welcome email.
   const agencyName = `Bright Studio ${unique("b").slice(-6)}`;
   const ownerEmail = `${unique("bright")}@e2e.test`;
   const before = (await sentTo("resend")).length;
   await page.getByRole("button", { name: "New agency", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Agency name").fill(agencyName);
+  await dialog.getByLabel("Owner's name").fill("Bina Bright");
   await dialog.getByLabel("Owner's email").fill(ownerEmail);
   await dialog.getByLabel("Owner's phone").fill("98765 4321"); // not a full number: refused, nothing made
   await dialog.getByRole("button", { name: "Create agency" }).click();
@@ -31,14 +32,13 @@ test("Platform owner: create an agency with its owner's invite, change its plan 
   const ownerPhone = uniquePhone();
   await dialog.getByLabel("Owner's phone").fill(ownerPhone);
   await dialog.getByRole("button", { name: "Create agency" }).click();
-  await expect(dialog.getByText(`Agency "${agencyName}" created and the invitation emailed to ${ownerEmail}.`)).toBeVisible();
-  await expect(dialog.getByLabel("Link to copy")).toHaveValue(/\/invite\/[A-Za-z0-9_-]+$/);
-  await eventually(async () => (await sentTo("resend")).slice(before).find((r) => JSON.stringify(r.body).includes(ownerEmail)), "the owner's invitation");
-  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await eventually(async () => (await sentTo("resend")).slice(before).find((r) => JSON.stringify(r.body).includes(ownerEmail) && JSON.stringify(r.body).includes("account is ready")), "the owner's welcome email");
   const [{ id: newAgency }] = (await db`select id from agencies where name = ${agencyName}`) as unknown as [{ id: string }];
   const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: agencyName, exact: true }) });
-  await expect(row.getByText("Owner not joined yet")).toBeVisible();
-  expect((await db`select phone from invitations where agency_id = ${newAgency}`)[0]!.phone).toBe(ownerPhone);
+  await expect(row).toBeVisible();
+  await expect(row.getByText("Owner not joined yet")).toHaveCount(0);
+  expect((await db`select m.role, p.full_name, lp.phone from agency_members m join profiles p on p.id = m.user_id join login_phones lp on lp.user_id = p.id where m.agency_id = ${newAgency}`).map((r) => ({ ...r }))).toEqual([{ role: "owner", full_name: "Bina Bright", phone: ownerPhone }]);
 
   // Its plan and name.
   await row.getByRole("button", { name: `Change plan for ${agencyName}` }).click();

@@ -99,6 +99,7 @@ import { phoneOut } from "./team-phone";
 import { emailPortalLink } from "@/lib/portal-link";
 import { argDates, rangeArgs } from "./date-args";
 import { requireModuleAccess } from "./access";
+import { addToTeam, phoneArg } from "./add-to-team";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { adAccountArg } from "./tools-meta-ads";
 import { portalArg, usePortal } from "./tools-portals";
@@ -472,19 +473,20 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "invite_team_member",
-    "Invite someone to this client account's team by email and phone, both required (admins). Pass role_id from list_roles: it sets their permissions and records setting; " +
-      "modules can add or leave out modules for this person (default: exactly the role's). Emails them an invitation and returns the link too.",
+    "Add someone to this client account's team by email and phone, both required (admins). They're on it straight away with nothing to accept, and get an email about signing in (status active; an existing account is used when the email has one; whatsappSignIn: linked, taken by another account, or unconfirmed). Pass role_id from list_roles: it sets their permissions and records setting; " +
+      "modules can add or leave out modules for this person (default: exactly the role's). If their account can't be made just now, status is invited and a link comes back for them to accept.",
     {
       ...subArg,
       email: z.email(),
-      phone: z.string().max(40).describe("Their WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept"),
+      phone: z.string().max(40).describe(phoneArg),
+      name: z.string().max(100).optional().describe("Their name, for a new account"),
       role_id: z.uuid().describe("Role id from list_roles"),
       data_scope: z.enum(["all", "team", "assigned"]).optional().describe("Default: the role's records setting, else all"),
       modules: z.array(z.enum(MODULE_KEYS)).optional().describe("Modules they can open; default: the role's"),
     },
-    async ({ sub_account_id, email, phone, role_id, data_scope, modules }) => {
+    async ({ sub_account_id, email, phone, name, role_id, data_scope, modules }) => {
       const a = await ctx.account(sub_account_id);
-      if (!canManage(a.level)) throw new UserFacingError("Only admins can invite people to this team.");
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can add people to this team.");
       const { token, scope } = await ctx.as(async (tx) => {
         const role = (await listSubAccountRoles(tx, a.scope.agencyId, a.scope.subAccountId)).find((r) => r.id === role_id && r.level === "sub_account");
         if (!role) throw new UserFacingError("Pick a role from list_roles.");
@@ -492,14 +494,8 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         const inv = await inviteToSubAccount(tx, a.scope, { email, phone, role: "user", roleId: role_id, dataScope, modules });
         return { token: inv.token, scope: dataScope };
       });
-      const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
-      let emailed = false;
-      try {
-        emailed = !!(await sendPlatformEmail(invitationEmail({ to: email.trim().toLowerCase(), link, agencyName: a.agency.name, accountName: a.subAccount.name, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(a.agency.name, a.agency.branding) })));
-      } catch (error) {
-        console.error("invite email failed", error);
-      }
-      return { invited: email, roleId: role_id, dataScope: scope, emailed, link, expiresInDays: INVITE_VALID_DAYS };
+      const added = await addToTeam(ctx, { token, email, phone, name, agency: a.agency, accountName: a.subAccount.name, addedBy: null });
+      return { added: email, roleId: role_id, dataScope: scope, ...added };
     },
   );
 

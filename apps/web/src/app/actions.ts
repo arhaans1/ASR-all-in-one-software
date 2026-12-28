@@ -1,11 +1,11 @@
 "use server";
 
-import { agencyEmailBrand, createAgency, createClientAccount, createSubAccount, INVITE_VALID_DAYS, invitationEmail, sendPlatformEmail, UserFacingError } from "@asr/core";
+import { createAgency, createClientAccount, createSubAccount, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { appUrl } from "@/lib/app-url";
-import { agencySignupAllowed, asUser, assertAgencySection, requireUser } from "@/lib/session";
+import { addToTeam } from "@/lib/add-to-team";
+import { agencySignupAllowed, asUser, assertAgencySection } from "@/lib/session";
 
 export async function createAgencyAction(_: ActionState, form: FormData): Promise<ActionState> {
   let agencyId = "";
@@ -40,8 +40,7 @@ export async function createSubAccountAction(agencyId: string, _: ActionState, f
 
 /**
  * Hierarchy phase 4: create a client (or internal) account on a plan, optionally from a snapshot,
- * and invite its owner as Account owner (the invite email goes out through Resend; the link is also
- * on the account's Team page).
+ * and add its owner as Account owner (they can sign in at once; a welcome email goes out through Resend).
  */
 export async function onboardClientAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   let target = "";
@@ -68,15 +67,9 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
       }),
     );
     if (r.status !== "created" || !r.subAccountId) throw new UserFacingError("The account couldn't be created.");
-    if (r.token) {
-      const user = await requireUser();
-      const meta = (user.user_metadata ?? {}) as { full_name?: string };
-      const link = `${await appUrl(ctx.agency.branding)}/invite/${r.token}`;
-      await sendPlatformEmail(
-        invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, agencyName: ctx.agency.name, accountName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
-      ).catch((error) => console.error("onboarding invite email failed", error));
-    }
-    target = r.token ? `/s/${r.subAccountId}/team` : management === "self" ? `/s/${r.subAccountId}/dashboard` : `/s/${r.subAccountId}/dashboard/project${r.projectId ? `?project=${r.projectId}` : ""}`;
+    // The owner is on the account at once; if that can't work just now they get an invitation, pending on the Team page.
+    const owner = r.token ? await addToTeam({ token: r.token, email: formText(form, "ownerEmail"), phone: formText(form, "ownerPhone"), name: formText(form, "ownerName"), agency: ctx.agency, accountName: formText(form, "name").trim() }) : null;
+    target = owner ? `/s/${r.subAccountId}/team${owner.status === "active" && owner.phone === "taken" ? "?owner=phone-taken" : ""}` : management === "self" ? `/s/${r.subAccountId}/dashboard` : `/s/${r.subAccountId}/dashboard/project${r.projectId ? `?project=${r.projectId}` : ""}`;
   });
   if (result?.ok) {
     revalidatePath(`/agency/${agencyId}`);

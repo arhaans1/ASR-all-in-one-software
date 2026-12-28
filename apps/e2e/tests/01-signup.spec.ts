@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAgency, createClientAccount, db, newWorkspace, signUp, unique, cleanUpPlatformAdmin, uniquePhone } from "./helpers";
+import { cleanUpPlatformAdmin, createAgency, createClientAccount, db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 
 test("sign up, create an agency, then a client account", async ({ page, browser }) => {
   const email = `${unique("owner")}@e2e.test`;
@@ -32,19 +32,17 @@ test("sign up, create an agency, then a client account", async ({ page, browser 
   await expect(again.getByText("Smile Dental").first()).toBeVisible();
 });
 
-/** The owner invites `email` into a client account (Contacts only) and that person accepts in `member`. */
-async function inviteToAccount(owner: Page, member: Page, subAccountId: string, email: string) {
+/** The owner adds `email` to a client account (Contacts only), and that person (signed in in `member`) opens it. */
+async function addToAccount(owner: Page, member: Page, subAccountId: string, email: string) {
   await owner.goto(`/s/${subAccountId}/team`);
-  await owner.getByRole("button", { name: "Invite" }).first().click();
+  await owner.getByRole("button", { name: "Add user" }).first().click();
   const inv = owner.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
-  await member.goto(new URL((await linkIn())!).pathname);
-  await member.getByRole("button", { name: "Accept invitation" }).click();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
+  await member.goto(`/s/${subAccountId}`);
   await member.waitForURL(new RegExp(`/s/${subAccountId}`));
 }
 
@@ -68,7 +66,7 @@ test("each level lands in its own place: client account, agency dashboard, super
   const meena = await ctx.newPage();
   const meenaEmail = `${unique("meena")}@e2e.test`;
   await signUp(meena, "Meena Pillai", meenaEmail);
-  await inviteToAccount(page, meena, first, meenaEmail);
+  await addToAccount(page, meena, first, meenaEmail);
   // Their only client account, which opens its Dashboard (a redirect on the server, with no loading screen between).
   await meena.goto("/");
   await meena.waitForURL(new RegExp(`/s/${first}(/dashboard)?$`));
@@ -84,7 +82,7 @@ test("each level lands in its own place: client account, agency dashboard, super
   await meena.keyboard.press("Escape");
 
   // In a second account she gets a plain list of just her accounts, with no agency wording.
-  await inviteToAccount(page, meena, second, meenaEmail);
+  await addToAccount(page, meena, second, meenaEmail);
   await meena.goto("/");
   await meena.waitForURL(/\/workspaces$/);
   await expect(meena.getByRole("heading", { name: "Your accounts" })).toBeVisible();

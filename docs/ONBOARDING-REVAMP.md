@@ -50,8 +50,8 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
   or from a template) gets it launched as soon as a funnel type is set (Project overview card or MCP
   `set_funnel_type`). A refusal (plan without Projects, no `projects.edit`) leaves the account without a project and
   doesn't fail the create. MCP `create_client_account` does the same in one call and also takes `kind`,
-  `onboarding_lock`, `owner_email` / `owner_name` (the owner invitation is emailed), `plan_id` and `template_id`; it
-  returns the project and the invite.
+  `onboarding_lock`, `owner_email` / `owner_name` (the owner is on the account at once, with a welcome email), `plan_id` and `template_id`; it
+  returns the project and the owner.
 - **Launch project** (Project overview, people with `projects.edit`) is still there for an account without a project:
   it creates "<Type> Funnel" in **Onboarding** with
   the template, managed by whoever launched it. The type can be changed any time; with a project, changing it offers

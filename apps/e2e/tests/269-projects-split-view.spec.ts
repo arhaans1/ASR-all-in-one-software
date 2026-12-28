@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createClientAccount, db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { createClientAccount, db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // docs/COMM-HUB.md "Projects in the Client Hub": projects moved into the Client Hub. The old Projects page redirects;
 // Clients has the stage chips (each a filter) and warning counts, each client row its project's status, and the
@@ -98,18 +98,15 @@ test("an agency teammate assigned to one client sees just that client in the Cli
   const second = await createClientAccount(page, agencyId, "Assigned Studio");
   const email = `${unique("asha")}@e2e.test`;
   await page.goto(`/agency/${agencyId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const asha = await ctx.newPage();
-  await signUp(asha, "Asha Rao", email);
-  await asha.goto(new URL((await linkIn())!).pathname);
-  await asha.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(asha, "Asha Rao", email);
   await asha.waitForURL((u) => !u.pathname.startsWith("/invite"));
   // Assigned client accounts only (Team page → assigned accounts): no agency-wide membership, Agency staff on one client.
   const [user] = await db<{ id: string }[]>`select id from auth.users where email = ${email}`;

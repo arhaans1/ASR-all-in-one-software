@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // The Client Hub rail's unread badges (docs/COMM-HUB.md "Rail, unread and search"), on a phone: opening a chat clears
 // its badge at once, and going back to the list (the "All chats" arrow or the browser's Back) never shows the old count
@@ -9,18 +9,15 @@ import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
 async function clientPerson(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p = await ctx.newPage();
-  await signUp(p, name, email);
-  await p.goto(new URL((await linkIn())!).pathname);
-  await p.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(p, name, email);
   await p.waitForURL(new RegExp(`/s/${subAccountId}`));
   const [user] = await db<{ id: string }[]>`select id from auth.users where email = ${email}`;
   return { page: p, id: user!.id };

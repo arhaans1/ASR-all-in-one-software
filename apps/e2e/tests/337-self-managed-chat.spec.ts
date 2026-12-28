@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
+import { addToTeam, db, newWorkspace, signInAdded, unique } from "./helpers";
 
 // Self-managed accounts have no Team Chat with the agency (docs/COMM-HUB.md "Self-managed accounts"): the client's people
 // keep My team and reach the agency with a support ticket, under the agency's Tickets; its Client Hub doesn't have the client. A
@@ -15,11 +15,9 @@ const PHONE = { width: 390, height: 844 };
 /** One of the client account's own people, signed in with their own browser. */
 async function person(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email);
   const them = await (await browser.newContext({ viewport: DESKTOP })).newPage();
-  await signUp(them, name, email);
-  await them.goto(path);
-  await them.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(them, name, email);
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
   const id = (await db<{ id: string }[]>`select id from auth.users where email = ${email}`)[0]!.id;
   return { page: them, id };

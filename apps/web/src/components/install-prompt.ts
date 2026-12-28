@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { nativePlatformOf } from "@/lib/native-app-ua";
 
 /**
- * The browser's install state, shared by the team app's "Install app" (components/shell/install-app.tsx) and the member
+ * The browser's install state and service worker registration, for the team app (its service worker only) and the member
  * portal's (app/learn/[subAccountId]/_ui/install-app.tsx). Each page installs the app its own manifest describes; this
  * only keeps the browser's prompt and says whether it's already installed.
  *  - Chrome, Edge and Android: the browser's own install prompt (`beforeinstallprompt`, kept from page load);

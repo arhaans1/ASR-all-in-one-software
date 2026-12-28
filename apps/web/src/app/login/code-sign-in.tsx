@@ -175,7 +175,7 @@ export function CodeSignIn({ channel, next, lockedEmail }: { channel: "email" | 
               className={cn(inputClass, "h-9 min-w-0 flex-1")}
             />
           </div>
-          <p className="mt-1.5 text-xs text-muted">The number saved under My profile → Sign-in &amp; security.</p>
+          <p className="mt-1.5 text-xs text-muted">The phone number saved under My profile.</p>
         </div>
       ) : (
         <div>

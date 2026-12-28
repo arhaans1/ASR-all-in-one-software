@@ -38,7 +38,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     // My profile
     getMyProfileDetails: async () => profile,
     getPreferences: async () => ({ theme: "dark" }),
-    saveMyProfile: async (_tx: unknown, userId: string, input: typeof profile) => (calls.push(["saveProfile", userId, input]), void (profile = { ...profile, ...input })),
+    saveMyProfile: async (_tx: unknown, userId: string, input: typeof profile, opts: object) => (calls.push(["saveProfile", userId, input, opts]), void (profile = { ...profile, ...input })),
     savePreferences: async (_tx: unknown, userId: string, patch: object) => void calls.push(["prefs", userId, patch]),
     getMyCalendarConnections: async () => ({ active: null, accountEmail: null, lastError: null, composioEnabled: true, ...calendar }),
     getMyZoomConnection: async () => null,
@@ -170,7 +170,7 @@ describe("My profile tools", () => {
     expect(await t("get_my_profile")({})).toMatchObject({ fullName: "Priya", email: "priya@example.test", theme: "dark" });
     await expect(t("update_my_profile")({})).rejects.toThrow(/at least one/);
     expect(await t("update_my_profile")({ phone: "" })).toMatchObject({ fullName: "Priya", phone: "", timeZone: "Asia/Kolkata" });
-    expect(calls).toEqual([["saveProfile", "u", { fullName: "Priya", phone: "", timeZone: "Asia/Kolkata" }]]);
+    expect(calls).toEqual([["saveProfile", "u", { fullName: "Priya", phone: "", timeZone: "Asia/Kolkata" }, { signIn: false }]]);
     await t("set_my_theme")({ theme: "light" });
     expect(calls.at(-1)).toEqual(["prefs", "u", { theme: "light" }]);
   });

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
+import { addToTeam, db, newWorkspace, signInAdded, signUp, unique } from "./helpers";
 
 // Team Chat on the agency's own workspace, sub_accounts.kind = 'internal' (docs/COMM-HUB.md "Internal workspaces"), with
 // real browser-to-browser audio (Chromium's fake microphone): no Account Manager to call, "My Team" with only the people
@@ -34,12 +34,10 @@ const later = (subAccountId: string) => db`update comm_call_rooms set created_at
 /** Someone added to the account itself, signed in with their own browser. */
 async function added(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
   const them = await ctx.newPage();
-  await signUp(them, name, email);
-  await them.goto(path);
-  await them.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(them, name, email);
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
   return { page: them, id: (await db<{ id: string }[]>`select id from auth.users where email = ${email}`)[0]!.id };
 }

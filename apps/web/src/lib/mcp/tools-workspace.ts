@@ -1,13 +1,8 @@
 import "server-only";
 import {
   agencyReport,
-  agencyAppOrigin,
-  agencyEmailBrand,
   archiveSubAccount,
   createClientAccount,
-  INVITE_VALID_DAYS,
-  invitationEmail,
-  sendPlatformEmail,
   getAccountBusiness,
   getAgencyAccess,
   getAgencyBillingPause,
@@ -30,6 +25,7 @@ import {
 } from "@asr/core";
 import { z } from "zod";
 import { phoneOut } from "./team-phone";
+import { addToTeam } from "./add-to-team";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 /** Workspaces, client accounts, agency and super-admin tools. */
@@ -117,7 +113,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       "A managed client account gets its project launched from the funnel type straight away (\"<Type> Funnel\", in Onboarding, with its tasks, managed by you); " +
       "the funnel type and project are skipped when the account has no Projects module. " +
       "onboarding_lock: locked keeps the client on the Onboarding tab, Team Chat and the Library until onboarding is complete (managed client accounts). " +
-      "owner_email and owner_phone, always both, (and owner_name) invite the account's owner as Account owner and email them the invitation; the link is returned too. " +
+      "owner_email and owner_phone, always both, (and owner_name) put the owner on the account as Account owner straight away, with nothing to accept, and email them about signing in (owner in the result; its link is only there when their account couldn't be made and they have to accept an invitation). " +
       "plan_id puts the account on one of the agency's client plans (list_client_plans), template_id starts it from a template (list_templates).",
     {
       agency_id: z.uuid(),
@@ -129,7 +125,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       project_template: z.enum(["VSL", "Webinar", "CAM"]).optional().describe("Deprecated: use funnel_type."),
       onboarding_lock: z.enum(["open", "locked"]).default("open"),
       owner_email: z.email().optional(),
-      owner_phone: z.string().max(40).describe("The owner's WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept").optional(),
+      owner_phone: z.string().max(40).describe("The owner's WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). A new account can sign in with a WhatsApp code sent to it").optional(),
       owner_name: z.string().max(100).optional(),
       plan_id: z.uuid().optional(),
       template_id: z.uuid().optional(),
@@ -152,15 +148,10 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
         }),
       );
       if (r.status !== "created" || !r.subAccountId) throw new UserFacingError("The account couldn't be created (see list_client_onboardings).");
-      let invite: { email: string; link: string; emailed: boolean } | null = null;
-      if (r.token && owner_email) {
-        const email = owner_email.trim().toLowerCase();
-        const link = `${agencyAppOrigin(access.agency.branding) ?? ctx.origin}/invite/${r.token}`;
-        const emailed = await sendPlatformEmail(
-          invitationEmail({ to: email, link, agencyName: access.agency.name, accountName: name.trim(), invitedBy: access.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(access.agency.name, access.agency.branding) }),
-        ).then((sent) => !!sent, (error) => (console.error("onboarding invite email failed", error), false));
-        invite = { email, link, emailed };
-      }
+      const owner =
+        r.token && owner_email
+          ? await addToTeam(ctx, { token: r.token, email: owner_email, phone: owner_phone ?? "", name: owner_name, agency: access.agency, accountName: name.trim(), addedBy: access.agency.name })
+          : null;
       return {
         id: r.subAccountId,
         url: `${ctx.origin}/s/${r.subAccountId}`,
@@ -168,7 +159,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
         kind,
         funnel_type: r.funnelType,
         project: r.projectId ? { id: r.projectId, url: `${ctx.origin}/s/${r.subAccountId}/dashboard/project?project=${r.projectId}` } : null,
-        owner_invite: invite,
+        owner,
       };
     },
   );

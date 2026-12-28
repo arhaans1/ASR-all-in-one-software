@@ -7,8 +7,6 @@ import {
   getMyProfile,
   getPlatformSupportAi,
   getPlatformTaxProfile,
-  INVITE_VALID_DAYS,
-  invitationEmail,
   inviteToAgency,
   isPlatformAdmin,
   isPlatformOwner,
@@ -38,6 +36,7 @@ import {
   type AiProvider,
 } from "@asr/core";
 import { z } from "zod";
+import { addToTeam } from "./add-to-team";
 import type { McpCtx, ToolFn } from "./context";
 
 /**
@@ -85,14 +84,15 @@ export function platformAdminTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_agency",
-    "Super admin only: create an agency and invite its owner (an email with a sign-up link; the link is also returned and works once, for 7 days). You don't join the agency. Ask the user first.",
+    "Super admin only: create an agency with its owner, who is on it straight away with nothing to accept and gets an email about signing in (if their account can't be made just now, status is invited and a 7-day link comes back for them). You don't join the agency. Ask the user first.",
     {
       name: z.string().trim().min(2).max(100),
       slug: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(60).optional().describe("Its URL name (made from the name when left out)"),
       owner_email: z.email().describe("The new agency owner's email"),
-      owner_phone: z.string().max(40).describe("The owner's WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept"),
+      owner_phone: z.string().max(40).describe("The owner's WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). A new account can sign in with a WhatsApp code sent to it"),
+      owner_name: z.string().max(100).optional().describe("Their name, for a new account"),
     },
-    async ({ name, slug, owner_email, owner_phone }) => {
+    async ({ name, slug, owner_email, owner_phone, owner_name }) => {
       await admin();
       const email = owner_email.trim().toLowerCase();
       const { agencyId, token } = await ctx.as(async (tx) => {
@@ -100,9 +100,8 @@ export function platformAdminTools(tool: ToolFn, ctx: McpCtx) {
         const invite = await inviteToAgency(tx, { agencyId, userId: ctx.userId }, { email, phone: owner_phone, role: "owner" });
         return { agencyId, token: invite.token };
       });
-      const link = `${ctx.origin}/invite/${token}`;
-      const sent = await sendPlatformEmail(invitationEmail({ to: email, link, agencyName: name, accountName: null, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch(() => null);
-      return { agencyId, inviteLink: link, invitationEmailed: Boolean(sent), message: sent ? `Invitation emailed to ${email}.` : "Agency created. Platform email isn't working, so send the link to its owner yourself." };
+      const owner = await addToTeam(ctx, { token, email, phone: owner_phone, name: owner_name, agency: { name }, accountName: null, addedBy: "ASR Media Pro", platformEmail: true });
+      return { agencyId, owner, message: `Agency created. ${owner.message}` };
     },
   );
 

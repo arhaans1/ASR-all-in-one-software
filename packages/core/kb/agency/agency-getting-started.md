@@ -33,14 +33,13 @@ The label under your agency's name at the top of the sidebar shows your level: "
 ## Set up your agency
 
 When you sign in for the first time and you aren't on any team yet, the welcome page shows **Set up your agency** (if
-the platform allows new agencies to sign up; otherwise ask the agency that uses the app to invite you).
+the platform allows new agencies to sign up; otherwise ask the agency that uses the app to add you).
 
 1. Enter your **Agency name**.
 2. Optionally set a **URL name** (3 to 48 lowercase letters, numbers or dashes).
 3. Click **Create agency**. You become the agency's owner and land on **Client accounts**.
 
-If you were invited, open the invitation link from your email instead. It signs you in to the agency or client account
-you were invited to.
+If someone added you to their team, just sign in with the email they used: you land in that agency or client account.
 
 ## The agency menu
 
@@ -90,14 +89,14 @@ Work through these once, in roughly this order:
 1. **Brand your agency.** In **Settings**, set your agency name, colour and logo. They show to your team and on every
    client account's screens. Optionally connect a custom app domain so people sign in on your own address. See
    [Agency settings and white-label](/help/agency-settings-and-white-label).
-2. **Invite your team.** In **Team**, click **Invite**, enter their email and phone number, choose **Owner** or
-   **Admin**, and send the link. Then use
+2. **Add your team.** In **Team**, click **Add user**, enter their email and phone number, choose **Owner** or
+   **Admin**. They can sign in straight away. Then use
    **Client accounts** on each person's row if they should work only in some clients.
 3. **Create your own workspace.** On **Client accounts**, click **New client account** and set **Kind** to **Our own
    workspace**. This is where your agency's own marketing lives, and where you sell client accounts if you use
    SaaS mode.
 4. **Add your first client.** Click **New client account** again, keep **Kind** as **Client business**, and add the
-   owner's email and phone if you want to invite them now. See [Client accounts](/help/client-accounts).
+   owner's email and phone if you want to add them now. See [Client accounts](/help/client-accounts).
 5. **Decide what clients get.** In **Plans & features**, create client plans (for example "Starter" and "Growth") and
    choose which features each includes. Assign a plan to each account.
 6. **Set up delivery.** In **Client delivery**, copy the starter or start blank to define the Library folders new

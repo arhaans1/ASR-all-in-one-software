@@ -92,6 +92,7 @@ import {
 } from "@asr/core";
 import { z } from "zod";
 import { purgeAppDomainBrands } from "@/lib/app-domain";
+import { addToTeam, phoneArg } from "./add-to-team";
 import { iso, type McpCtx, type ToolFn } from "./context";
 
 /**
@@ -824,15 +825,14 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "invite_agency_member",
-    "Invite someone to the agency's team by email and phone (both required): role staff (an admin: works in every client account) or owner (also manages the agency, team and billing). For staff, role_id gives another agency role instead of Agency admin (Agency manager, Agency staff or one of the agency's own roles, from list_agency_roles): they work in every client account with it and see only the agency sections it includes. Emails them the invitation and returns the link too. Agency owners; plan seat limits apply.",
-    { agency_id: z.uuid(), email: z.email(), phone: z.string().max(40).describe("Their WhatsApp phone number, with country code (e.g. +919876543210; without one it's read as Indian). They can sign in with a WhatsApp code sent to it once they accept"), role: z.enum(["staff", "owner"]).default("staff"), role_id: z.uuid().optional().describe("Staff only: an agency role from list_agency_roles (not Agency owner)") },
-    async ({ agency_id, email, phone, role, role_id }) => {
+    "Add someone to the agency's team by email and phone (both required). They're on it straight away with nothing to accept, and get an email about signing in (status active; an existing account is used when the email has one; whatsappSignIn: linked, taken by another account, or unconfirmed). Role staff (an admin: works in every client account) or owner (also manages the agency, team and billing). For staff, role_id gives another agency role instead of Agency admin (Agency manager, Agency staff or one of the agency's own roles, from list_agency_roles): they work in every client account with it and see only the agency sections it includes. If their account can't be made just now, status is invited and a link comes back for them to accept. Agency owners; plan seat limits apply.",
+    { agency_id: z.uuid(), email: z.email(), phone: z.string().max(40).describe(phoneArg), name: z.string().max(100).optional().describe("Their name, for a new account"), role: z.enum(["staff", "owner"]).default("staff"), role_id: z.uuid().optional().describe("Staff only: an agency role from list_agency_roles (not Agency owner)") },
+    async ({ agency_id, email, phone, name, role, role_id }) => {
       const a = await teamOwner(agency_id);
       if (role === "owner" && role_id) throw new UserFacingError("role_id is for staff; owners get Agency owner.");
       const { token } = await ctx.as((tx) => inviteToAgency(tx, { agencyId: agency_id, userId: ctx.userId }, { email, phone, role, roleId: role_id ?? null }));
-      const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
-      const emailed = await sendInvite(email.trim().toLowerCase(), link, null, a.agency);
-      return { invited: email, role, ...(role_id ? { roleId: role_id } : {}), emailed, link, expiresInDays: INVITE_VALID_DAYS };
+      const added = await addToTeam(ctx, { token, email, phone, name, agency: a.agency, accountName: null, addedBy: null });
+      return { added: email, role, ...(role_id ? { roleId: role_id } : {}), ...added };
     },
   );
 

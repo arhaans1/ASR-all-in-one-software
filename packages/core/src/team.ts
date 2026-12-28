@@ -25,7 +25,7 @@ const modules = z.array(z.enum(MODULE_KEYS)).max(MODULE_KEYS.length).default([])
 
 export const agencyInviteInput = z.object({
   email,
-  /** Their sign-in WhatsApp number once they accept (docs/ARCHITECTURE.md "Phone numbers on invitations"). */
+  /** Their sign-in WhatsApp number (docs/ARCHITECTURE.md "Phone numbers on invitations"). */
   phone: invitePhone(),
   role: z.enum(["owner", "staff"]),
   /**
@@ -60,13 +60,24 @@ function rethrowInviteError(error: unknown): never {
   throw error;
 }
 
-/** Invite someone to the agency team. Returns the secret token for the invite link (shown once). */
+/** Adding someone never changes the role of a person who's on that team already (app.activate_invitation neither). */
+async function assertNotOnTeam(tx: UserTx, scope: { agencyId: string; subAccountId?: string }, address: string): Promise<void> {
+  const [r] = await tx.execute<{ v: boolean }>(
+    scope.subAccountId
+      ? sql`select exists (select 1 from public.sub_account_members m join public.profiles p on p.id = m.user_id where m.sub_account_id = ${scope.subAccountId}::uuid and lower(p.email) = ${address}) as v`
+      : sql`select exists (select 1 from public.agency_members m join public.profiles p on p.id = m.user_id where m.agency_id = ${scope.agencyId}::uuid and lower(p.email) = ${address}) as v`,
+  );
+  if (r?.v) throw new UserFacingError("They're already on this team. Change their role in the list instead.");
+}
+
+/** Invite someone to the agency team. activateAdded (instant-accounts.ts) then puts them on it at once. Returns the secret token for the invite link (shown once). */
 export async function inviteToAgency(
   tx: UserTx,
   scope: { agencyId: string; userId: string },
   input: z.input<typeof agencyInviteInput>,
 ): Promise<CreatedInvite> {
   const data = agencyInviteInput.parse(input);
+  await assertNotOnTeam(tx, { agencyId: scope.agencyId }, data.email);
   await assertWithinLimit(tx, scope.agencyId, "seats");
   const token = newToken();
   try {
@@ -96,6 +107,7 @@ export async function inviteToSubAccount(
   input: z.input<typeof subAccountInviteInput>,
 ): Promise<CreatedInvite> {
   const data = subAccountInviteInput.parse(input);
+  await assertNotOnTeam(tx, scope, data.email);
   await assertWithinLimit(tx, scope.agencyId, "seats");
   // With a role, the legacy team role follows it (Account admin = admin) and the modules are the tweaks applied on
   // accept; app.check_invitation_role refuses a role that doesn't fit here or is above the inviter.

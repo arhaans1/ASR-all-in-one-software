@@ -137,6 +137,7 @@ export function startFakeAuth(port: number, databaseUrl: string) {
     const rt = randomBytes(24).toString("hex");
     refresh.set(rt, { id: u.id, aal, sid });
     sessionUser.set(sid, u.id);
+    await sql`update auth.users set last_sign_in_at = now() where id = ${u.id}`;
     return { access_token: sign(u, aal, sid), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: rt, user: await userJson(u) };
   };
   const byId = async (id: string) => {
@@ -360,7 +361,7 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         if (!email.includes("@")) return fail(res, 400, "validation_failed", "Unable to validate email address: invalid format");
         if (b.email_confirm !== true) return fail(res, 400, "validation_failed", "fake auth: admin users without email_confirm isn't implemented");
         if (await byEmail(email)) return fail(res, 422, "email_exists", "A user with this email address has already been registered");
-        const [r] = await sql<{ id: string }[]>`insert into auth.users (email, raw_user_meta_data) values (${email}, ${sql.json({} as never)}) returning id`;
+        const [r] = await sql<{ id: string }[]>`insert into auth.users (email, raw_user_meta_data) values (${email}, ${sql.json((b.user_metadata ?? {}) as never)}) returning id`;
         return send(res, 200, await userJson((await byId(r!.id))!));
       }
       // Confirming an email change (verifyOtp with the link's token_hash): the address changes, and a session comes back.

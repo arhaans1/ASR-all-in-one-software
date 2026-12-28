@@ -5517,6 +5517,13 @@
       "when": 1798472319661,
       "tag": "1533_scale_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 790,
+      "version": "7",
+      "when": 1798475418221,
+      "tag": "1534_instant_accounts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,7 @@
 /**
- * Web Push in this browser (docs/COMM-HUB.md "Push"): the shared steps behind Your account → Notifications and the
- * notifications gate. Browser-only; nothing here talks to the server.
+ * Web Push in this browser (docs/COMM-HUB.md "Push"): the steps behind My profile → Notifications, which is
+ * optional and the only place that asks. Browser-only; nothing here talks to the server.
  */
-import { inPhoneApp } from "./native-bridge";
-
 export function isStandalone(): boolean {
   return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
@@ -36,17 +34,6 @@ export function pushSupported(): boolean {
   return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
-/**
- * What the notifications gate does on this page before anything is asked: "ok" lets the person in, "granted" means only
- * this device's subscription is left. The phone app always gets in: a WebView has no Web Push, and the app has its own
- * (FCM / APNs, native-app-bridge.tsx).
- */
-export function pushGate(): "ok" | "granted" | "ask" | "denied" | "ios-install" | "unsupported" {
-  if (inPhoneApp()) return "ok";
-  if (!pushSupported()) return isIos() && !isStandalone() ? "ios-install" : "unsupported";
-  return Notification.permission === "default" ? "ask" : Notification.permission;
-}
-
 /** This browser's current push subscription, if any (no prompt). */
 export async function currentPushSubscription(): Promise<PushSubscription | null> {
   const reg = await navigator.serviceWorker.getRegistration("/");
@@ -76,16 +63,4 @@ export async function subscribeThisDevice(publicKey: string): Promise<PushDevice
 export function deviceInput(sub: PushSubscription): PushDeviceInput {
   const json = sub.toJSON();
   return { endpoint: sub.endpoint, p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "", label: deviceLabel(navigator.userAgent) };
-}
-
-export type BrowserKind = "ios" | "android" | "safari-mac" | "firefox" | "chromium" | "other";
-
-/** Which unblock steps to show. */
-export function browserKind(ua: string, touch = 0): BrowserKind {
-  if (/iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return "ios";
-  if (/Android/.test(ua)) return "android";
-  if (/Firefox\//.test(ua)) return "firefox";
-  if (/Chrome\/|Chromium\/|Edg\//.test(ua)) return "chromium";
-  if (/Safari\//.test(ua) && /Macintosh/.test(ua)) return "safari-mac";
-  return "other";
 }

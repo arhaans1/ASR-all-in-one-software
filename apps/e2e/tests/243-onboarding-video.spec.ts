@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createAgency, signUp, unique, uniquePhone } from "./helpers";
+import { createAgency, signInAdded, signUp, unique, uniquePhone } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md "Onboarding video": the agency's explainer plays over the app (blurred behind) the first
 // time a client of a locked account opens it; "Continue to onboarding" dismisses it for good (for that person), and the
@@ -39,19 +39,16 @@ test("onboarding video: shown once to a locked client, then replayable from Onbo
 
   const email = `${unique("videoc")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const client = await ctx.newPage();
-  await signUp(client, "Meera Iyer", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Meera Iyer", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
   // First visit: the video over the app; continuing opens the onboarding form and it stays dismissed.

@@ -128,13 +128,13 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_my_profile",
-    "Change your own name, phone or time zone (an IANA zone such as Asia/Kolkata; \"\" uses the account's). Only what you pass changes. Your sign-in email changes with request_email_change; your password in the app.",
+    "Change your own name, phone or time zone (an IANA zone such as Asia/Kolkata; \"\" uses the account's). Only what you pass changes. A phone number that signs you in with WhatsApp codes changes only in the app (My profile). Your sign-in email changes with request_email_change; your password in the app.",
     { full_name: z.string().max(100).optional(), phone: z.string().max(24).optional().describe('"" removes it'), time_zone: z.string().max(64).optional().describe('e.g. Asia/Kolkata; "" removes it') },
     async ({ full_name, phone, time_zone }) => {
       if ([full_name, phone, time_zone].every((v) => v === undefined)) throw new UserFacingError("Pass at least one of full_name, phone or time_zone.");
       return ctx.as(async (tx) => {
         const cur = await getMyProfileDetails(tx, ctx.userId);
-        await saveMyProfile(tx, ctx.userId, { fullName: full_name ?? cur.fullName, phone: phone ?? cur.phone, timeZone: time_zone ?? cur.timeZone });
+        await saveMyProfile(tx, ctx.userId, { fullName: full_name ?? cur.fullName, phone, timeZone: time_zone ?? cur.timeZone }, { signIn: false });
         const p = await getMyProfileDetails(tx, ctx.userId);
         return { fullName: p.fullName, phone: p.phone, timeZone: p.timeZone };
       });

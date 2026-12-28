@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAgency, db, sentTo, signUp, unique } from "./helpers";
+import { createAgency, createLogin, db, sentTo, signUp, unique } from "./helpers";
 
 /** An agency on Starter with a Growth client plan, sold one-time for ₹4,999 by its own workspace (live Razorpay keys). */
 async function sellerWithGrowthPlan(page: Page) {
@@ -79,12 +79,12 @@ test("selling a client plan: a buyer pays in the agency's own workspace, gets a 
   expect(mails).toHaveLength(1);
   const link = /https?:\/\/[^"\s<>]+\/invite\/[\w-]{20,}/.exec(JSON.stringify(mails[0]!.body))![0]!;
 
-  // She signs up and accepts: she owns the new account.
+  // She signs up and owns the new account at once; the emailed link just opens it.
   const ctx = await browser.newContext();
   const owner = await ctx.newPage();
-  await signUp(owner, "Meera Iyer", buyerEmail);
+  await createLogin(owner, "Meera Iyer", buyerEmail);
+  await owner.waitForURL(new RegExp(`/s/${account!.id}`));
   await owner.goto(new URL(link).pathname);
-  await owner.getByRole("button", { name: "Accept invitation" }).click();
   await owner.waitForURL(new RegExp(`/s/${account!.id}`));
   const [member] = await db`select m.role from sub_account_members m join profiles p on p.id = m.user_id where m.sub_account_id = ${account!.id} and lower(p.email) = ${buyerEmail.toLowerCase()}`;
   expect(member).toBeTruthy();

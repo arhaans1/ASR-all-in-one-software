@@ -67,7 +67,7 @@ never send the same thing; nothing older than an hour is pushed. After each send
   `app.sub_account_email_brands`), only when the agency has its own logo, and then no ASR badge; the service worker
   takes it only as a path in the app. Changing the built-in icons means bumping `VERSION` in `sw.js` so installed phones
   drop the old cache.
-- On iPhone and iPad, Web Push only works in the installed app (Share → Add to Home Screen, iOS 16.4+); the page says so. The agency's and client accounts' pages require notifications to be on (docs/COMM-HUB.md "Notifications are required").
+- On iPhone and iPad, Web Push only works in the installed app (Share → Add to Home Screen, iOS 16.4+); the page says so. Notifications are optional everywhere.
 
 ## Setup (once)
 

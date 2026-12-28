@@ -113,7 +113,7 @@ describe("client team", () => {
 });
 
 describe("invitation links", () => {
-  it("need a phone number, and refuse one that's taken with a plain message", async () => {
+  it("need a phone number, and leave off one that's taken; renewing onto a taken one is refused with a plain message", async () => {
     const scope = { agencyId, userId: u.owner };
     const invite = (email: string, phone?: string) => as(u.owner, (tx) => inviteToAgency(tx, scope, { email, phone: phone as string, role: "staff" }));
     await expect(invite("p1@example.com")).rejects.toThrow(/Enter their phone number too/);
@@ -121,14 +121,18 @@ describe("invitation links", () => {
     await expect(invite("p1@example.com", "12345")).rejects.toThrow(/10-digit/);
     const phone = testPhone();
     const { id } = await invite("p1@example.com", phone);
-    // Not a double full stop: the database's sentence is used as it is.
-    await expect(invite("p2@example.com", phone)).rejects.toThrow(/^This phone number is already on another pending invitation\.$/);
+    // Someone else's number doesn't stop the invitation: it's left off (docs/ARCHITECTURE.md "Phone numbers on invitations").
+    const { id: twin } = await invite("p2@example.com", phone);
+    const phones = async () => Object.fromEntries((await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }))).map((i) => [i.email, i.phone]));
+    expect(await phones()).toEqual({ "p1@example.com": phone, "p2@example.com": null });
+    await t.admin.execute(sql`delete from invitations where id = ${twin}`);
     // Renewing keeps the number.
     await as(u.owner, (tx) => renewInvitation(tx, id));
     expect(await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }))).toEqual([expect.objectContaining({ id, email: "p1@example.com", phone })]);
     // An expired invitation whose number someone else took meanwhile isn't renewed.
     await t.admin.execute(sql`update invitations set expires_at = now() - interval '1 hour' where id = ${id}`);
     const { id: other } = await invite("p2@example.com", phone);
+    // Not a double full stop: the database's sentence is used as it is.
     await expect(as(u.owner, (tx) => renewInvitation(tx, id))).rejects.toThrow(/^This phone number is already on another pending invitation\.$/);
     await t.admin.execute(sql`delete from invitations where id in (${id}, ${other})`);
   });

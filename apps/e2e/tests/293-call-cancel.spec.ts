@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Cancel on an outgoing call (docs/COMM-HUB.md "Call screen"), on a phone: it works while the call is still being set
 // up ("Calling…", the start request held back here) and while it rings. Either way the screen closes at once, the call
@@ -19,18 +19,15 @@ test("Cancel ends an outgoing call while it's being set up and while it rings", 
   // A person on the client's own team, with the Team Chat open (where a call rings for them).
   const email = `${unique("cleo")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone"] });
   const cleo = await ctx.newPage();
-  await signUp(cleo, "Cleo Client", email);
-  await cleo.goto(new URL((await linkIn())!).pathname);
-  await cleo.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(cleo, "Cleo Client", email);
   await cleo.waitForURL(new RegExp(`/s/${subAccountId}`));
   await cleo.goto(`/s/${subAccountId}/team-chat`);
 

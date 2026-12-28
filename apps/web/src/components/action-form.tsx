@@ -17,7 +17,7 @@ type Props = {
   /** Shown as a toast after success (the action can also return its own `message`). */
   successMessage?: string;
   /** Called after a successful submit, e.g. to close a dialog. */
-  onSuccess?: () => void;
+  onSuccess?: (state: NonNullable<ActionState>) => void;
   /** Asks before leaving the page with edits that weren't saved (docs: components/unsaved-changes.ts). */
   guardUnsaved?: boolean;
 };
@@ -71,7 +71,7 @@ export function ActionForm({ action, children, className, resetOnSuccess, succes
     lastHandled.current = state.at;
     edited.current = false;
     if (resetOnSuccess) ref.current?.reset();
-    onSuccess?.();
+    onSuccess?.(state);
   }, [state, resetOnSuccess, onSuccess]);
 
   return (

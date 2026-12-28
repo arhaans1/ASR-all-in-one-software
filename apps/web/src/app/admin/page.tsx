@@ -1,4 +1,5 @@
-import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
@@ -10,7 +11,7 @@ import { Badge, Card, Field, formatDate, inputClass, PageHeader, SelectField, ta
 import { asSuperAdmin, requireUser } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
+import { activateInvitationsAction, archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
 import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { accountHome } from "@/lib/account-home";
 
@@ -21,6 +22,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // The super-admin check and the page's data in one transaction.
   const me = await requireUser();
   const [all, grants, owner, emailUse] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
+  // Only after the super-admin check above.
+  const waiting = await countOpenInvitations((fn) => withService(getDatabase(), fn)).catch(() => ({ open: 0, expired: 0 }));
   const agencies = all.filter((a) => !a.deletedAt);
   const deleted = all.filter((a) => a.deletedAt);
   // Search by agency name or address (slug).
@@ -61,17 +64,33 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             triggerSize="md"
             danger={false}
             title="Send a test email?"
-            description={me.email ? `A test of platform email (invitations) goes to ${me.email}, through Resend.` : "Your account has no email address to send it to."}
+            description={me.email ? `A test of platform email (sign-in help and welcome emails) goes to ${me.email}, through Resend.` : "Your account has no email address to send it to."}
             action={sendTestEmailAction}
             confirmLabel="Send test email"
           />
+          {waiting.open + waiting.expired > 0 ? (
+            <FormDialog
+              trigger={`Pending invitations (${waiting.open + waiting.expired})`}
+              triggerVariant="secondary"
+              title="Put invited people on their teams?"
+              description={`${waiting.open} ${waiting.open === 1 ? "person was" : "people were"} invited to an agency or client account and haven't accepted yet. This makes their accounts and puts them on their teams with the role they were invited with, so they can sign in without the link. Nobody is emailed.`}
+              action={activateInvitationsAction}
+              submitLabel="Put them on their teams"
+            >
+              {waiting.expired ? (
+                <label className="flex items-start gap-2 text-sm text-ink">
+                  <input type="checkbox" name="expired" value="yes" className="mt-0.5" />
+                  Also {waiting.expired} {waiting.expired === 1 ? "person" : "people"} whose link is past its 7 days
+                </label>
+              ) : null}
+            </FormDialog>
+          ) : null}
           <FormDialog
             trigger="New agency"
             title="New agency"
-            description="Creates the agency and an invite link for its owner."
+            description="Creates the agency with its owner, who can sign in straight away. We email them how."
             action={createAgencyWithOwnerAction}
             submitLabel="Create agency"
-            keepOpenOnSuccess
           >
             <Field label="Agency name" name="name" required minLength={2} autoFocus />
             <Field
@@ -81,8 +100,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]"
               title="3–48 lowercase letters, numbers or dashes"
             />
+            <Field label="Owner's name" name="ownerName" maxLength={100} placeholder="Optional" />
             <Field label="Owner's email" name="ownerEmail" type="email" required />
-            <InvitePhoneField label="Owner's phone" name="ownerPhone" help="Once they join, they can sign in with a WhatsApp code sent to this number." />
+            <InvitePhoneField label="Owner's phone" name="ownerPhone" help="They can sign in with a WhatsApp code sent to this number, or a code by email." />
           </FormDialog>
           </div>
         }

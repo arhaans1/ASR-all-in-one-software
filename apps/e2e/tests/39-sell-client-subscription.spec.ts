@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { createAgency, db, sentTo, signUp, unique } from "./helpers";
+import { createAgency, createLogin, db, sentTo, signUp, unique } from "./helpers";
 
 // Razorpay Checkout's script, replaced by one that goes to the mock's stand-in (it pays and posts the signed result back).
 const CHECKOUT_JS = `window.Razorpay = function (o) {
@@ -80,9 +80,9 @@ test("selling client accounts on a subscription: the first charge creates the ac
 
   const ctx = await browser.newContext();
   const owner = await ctx.newPage();
-  await signUp(owner, "Meera Iyer", buyerEmail);
+  await createLogin(owner, "Meera Iyer", buyerEmail);
+  await owner.waitForURL(new RegExp(`/s/${account!.id}`));
   await owner.goto(new URL(link).pathname);
-  await owner.getByRole("button", { name: "Accept invitation" }).click();
   await owner.waitForURL(new RegExp(`/s/${account!.id}`));
 
   // Razorpay's signed webhooks for the subscription.

@@ -121,7 +121,7 @@ test("WhatsApp code: a number nobody saved gets an error on the same step, a sav
   await visitor.goto(`${R2_APP_URL}/login?method=whatsapp`);
   await visitor.getByLabel("WhatsApp number").fill(uniquePhone());
   await visitor.getByRole("button", { name: "Send code on WhatsApp" }).click();
-  await expect(visitor.getByText("No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.")).toBeVisible();
+  await expect(visitor.getByText("No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile.")).toBeVisible();
   await expect(visitor.getByLabel("6-digit code")).toHaveCount(0);
   await fitsPhone(visitor);
   await shot(visitor, "login-no-whatsapp-390");
@@ -131,6 +131,63 @@ test("WhatsApp code: a number nobody saved gets an error on the same step, a sav
   await visitor.getByRole("button", { name: "Send code on WhatsApp" }).click();
   await expect(visitor.getByText(`A 6-digit code is on its way to ${phone} on WhatsApp`)).toBeVisible();
   await expect(visitor.getByLabel("6-digit code")).toBeVisible();
+});
+
+test("One phone number: saved in My profile it gets the WhatsApp codes, a new one replaces it, and someone else's is refused", async ({ page, browser }) => {
+  const taken = uniquePhone();
+  const other = await (await browser.newContext()).newPage();
+  const { email: otherEmail } = await newWorkspace(other, "PhoneOther");
+  await db`insert into login_phones (user_id, phone) select id, ${taken} from profiles where lower(email) = ${otherEmail.toLowerCase()} on conflict (user_id) do update set phone = excluded.phone`;
+
+  const { email } = await newWorkspace(page, "PhoneOne");
+  const mine = () => db`select lp.phone, u.prefs ->> 'phone' as team from profiles p left join login_phones lp on lp.user_id = p.id left join user_preferences u on u.user_id = p.id where lower(p.email) = ${email.toLowerCase()}`.then((r) => ({ ...r[0] }));
+  // Saved for the team only, the old way.
+  const old = uniquePhone();
+  await db`delete from login_phones where user_id = (select id from profiles where lower(email) = ${email.toLowerCase()})`;
+  await db`update user_preferences set prefs = prefs || jsonb_build_object('phone', ${old.slice(3)}::text) where user_id = (select id from profiles where lower(email) = ${email.toLowerCase()})`;
+
+  // The app with WhatsApp codes on, signed in there with the password, on a phone's screen.
+  const me = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await me.goto(`${R2_APP_URL}/login?method=password`);
+  await me.getByLabel("Email").fill(email);
+  await me.getByLabel("Password").fill("e2e-password-1");
+  await me.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(me).not.toHaveURL(/\/login/);
+  await me.goto(`${R2_APP_URL}/account`);
+  const field = me.getByLabel("Phone number");
+  await expect(field).toHaveValue(old);
+  await expect(me.getByText("Not linked to WhatsApp sign-in yet.")).toBeVisible();
+  await fitsPhone(me);
+  await shot(me, "my-profile-phone-390");
+  await me.getByRole("button", { name: "Save profile" }).click();
+  await expect(me.getByText("Not linked to WhatsApp sign-in yet.")).toHaveCount(0);
+  expect(await mine()).toEqual({ phone: old, team: old });
+
+  await field.fill(taken);
+  await me.getByRole("button", { name: "Save profile" }).click();
+  await expect(me.getByText("This phone number is already used for sign-in by another account.")).toBeVisible();
+  expect(await mine()).toEqual({ phone: old, team: old });
+  const next = uniquePhone();
+  await field.fill(next);
+  await me.getByRole("button", { name: "Save profile" }).click();
+  await expect.poll(mine).toEqual({ phone: next, team: next });
+
+  // Sign-in & security has no number of its own any more.
+  await me.goto(`${R2_APP_URL}/account/security`);
+  await expect(me.getByRole("heading", { name: "Sign-in & security" })).toBeVisible();
+  await expect(me.getByLabel("WhatsApp number")).toHaveCount(0);
+  await expect(me.getByTestId("whatsapp-card")).toHaveCount(0);
+
+  // /login: the new number gets a code, the old one no longer does.
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`${R2_APP_URL}/login?method=whatsapp`);
+  await expect(visitor.getByText("The phone number saved under My profile.")).toBeVisible();
+  await visitor.getByLabel("WhatsApp number").fill(old);
+  await visitor.getByRole("button", { name: "Send code on WhatsApp" }).click();
+  await expect(visitor.getByText("then add your number in My profile.")).toBeVisible();
+  await visitor.getByLabel("WhatsApp number").fill(next);
+  await visitor.getByRole("button", { name: "Send code on WhatsApp" }).click();
+  await expect(visitor.getByText(`A 6-digit code is on its way to ${next} on WhatsApp`)).toBeVisible();
 });
 
 test("WhatsApp codes stay hidden while OTP_WHATSAPP_CHANNEL_ID isn't set", async ({ page, browser }) => {

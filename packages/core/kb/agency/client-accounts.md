@@ -53,10 +53,9 @@ What happens next:
 - The template (yours, or the plan's) is loaded. Copied pages are unpublished and automations and funnels are drafts.
   If the template has no pipeline, a starter pipeline is added.
 - New accounts also get your agency's Library folders from [Client delivery](/help/client-delivery).
-- If you gave an owner's email, they get an invitation email and you land on the account's **Team** page, where the
-  invitation shows as pending. They sign in with Google, a password or an email code and become the **Account owner**.
-  From then on they can also sign in with a WhatsApp code sent to their phone.
-  The invitation link works for 7 days.
+- If you gave an owner's email, they're the **Account owner** straight away, with nothing to accept, and get an email about
+  signing in. You land on the account's **Team** page. They sign in with Google, an email code or, for a new account, a
+  WhatsApp code sent to their phone.
 - A managed client account gets its project at once: named after the funnel type, in **Onboarding**, with the type's
   tasks, and managed by you. It shows on [Projects](/help/agency-board-chat-and-projects). Self-managed accounts and
   your own workspace get no project.
@@ -155,7 +154,7 @@ plan's client account limit.
 - `list_agency_clients`: the agency's client accounts.
 - `create_client_account`: creates a client account the way the **New client account** dialog does, in one call:
   name, time zone, kind, who manages it, app access lock, funnel type, plan, template, and the owner's email, phone and
-  name (email and phone together; the owner gets the invitation email). A managed client account gets its project straight away. Plan limits apply.
+  name (email and phone together; the owner is on it at once and gets a welcome email). A managed client account gets its project straight away. Plan limits apply.
 - `update_client_account`: renames an account, changes its time zone or its kind.
 - `delete_client_account`: deletes (archives) an account. Needs the exact name as confirmation. Restorable for 7 days.
 - `list_deleted_client_accounts`: deleted accounts that can still be restored, with the date each is removed for good.
@@ -175,10 +174,9 @@ plan's client account limit.
 - **"You don't have permission to delete client accounts."** Ask an agency owner for the "Delete client accounts"
   permission.
 - **"Only client accounts can be paused."** Your own workspace can't be paused.
-- **The owner never got the invitation.** Open the account's **Team** page and use **Resend** or **Copy new link** on
-  the pending invitation, then send the link yourself.
-- **"This phone number is already used for sign-in by another account."** (or it's on another pending invitation) Each
-  person needs their own number. Check the owner's phone.
+- **The owner never got the email.** They don't need it: they sign in at the login page with the email you gave.
+- **"This phone number is already used for sign-in by another account."** Each person needs their own
+  number. If the owner's was taken, they're added without it and the Team page says so.
 - **"Needs attention" at the top of the page.** It lists checkouts that were paid but didn't create an account (for
   example, the buyer was already a client, or your account limit was reached) and client requests for locked features.
   Handle each one, then click **Dismiss** or **Done**.

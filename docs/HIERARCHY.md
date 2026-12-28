@@ -261,10 +261,10 @@ Rules enforced in the database:
 
 | Screen | What |
 |---|---|
-| Client account → Team | **Invite** with a role (picking one fills the modules and records setting, still tweakable). **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
+| Client account → Team | **Add user** with a role (picking one fills the modules and records setting, still tweakable). **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
 | Client account → Team → Roles | The account's own role templates (create, rename, edit, delete with a replacement), plus the agency's and the built-in ones to view or clone. See "Client account roles" below. |
 | Agency → Roles | System roles (edit for the agency, **Edited** badge, **Reset to default**, new built-in keys to add or keep off) and custom roles (clone, rename, edit the matrix, delete with a replacement, push client roles to every client account), plus the super-admin-only list (switchable by the platform owner only) |
-| Agency → Team | **Invite** and **Change role** with Owner, Admin or any other agency role (see "Agency sections"); **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
+| Agency → Team | **Add user** and **Change role** with Owner, Admin or any other agency role (see "Agency sections"); **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
 | Contact page | **Owner** picker |
 
 ## Editing system roles
@@ -314,13 +314,13 @@ manager and Agency staff have `board`, `projects` and `chat`. Agencies' edited v
 existing custom agency roles got the same keys. The Agency owner role always keeps `clients`, `team` and `roles`
 (`app.owner_role_locked_keys()`).
 
-Agency roles other than Owner and Admin: the Team page's **Invite** and **Change role** offer every agency role
+Agency roles other than Owner and Admin: the Team page's **Add user** and **Change role** offer every agency role
 (Agency manager, Agency staff and the agency's custom ones). Picking one makes the person agency staff
 (`agency_members.role = 'staff'`) with an agency-wide membership of that role (`setAgencyMemberAgencyRole`:
 `set_agency_member_role` then `app.set_agency_wide`), so they work in every client account with the role's client
 permissions and see the role's agency sections. Invitations carry the role (`invitations.role_id`, checked by
 `app.check_invitation_role`: an agency-level role of this agency or a system one, not Agency owner, no higher than the
-inviter's) and `app.accept_invitation` gives it on accepting. MCP: `invite_agency_member` and `set_agency_member_role`
+inviter's) and `app.apply_invitation` gives it. MCP: `invite_agency_member` and `set_agency_member_role`
 take `role_id`; `create_agency_role` / `update_agency_role` set the `agency_sections.*` keys.
 
 Agency staff given only some client accounts (an agency role on each account, `app.assign_staff`, no agency-wide
@@ -427,7 +427,7 @@ Every path runs `app.onboard_client_internal`, which:
    features apply at once;
 2. loads the template: the one picked, else the plan's (`plans.snapshot_id`);
 3. adds the starter pipeline if the template brought none;
-4. invites the owner on the existing invitation flow (Google, password or magic link). Accepting
+4. puts the owner on the account (docs/ARCHITECTURE.md "Adding people"; a checkout's buyer is invited by email). That
    gives the **Account owner** role (`invitations.membership_role = 'sub_owner'`);
 5. records a `client_onboardings` row.
 
@@ -708,7 +708,9 @@ account at any time, without the agency granting access.
 ### Log in as (`impersonation_sessions`)
 
 **Who can start it:** someone holding `users.impersonate`. It's a super-admin-only key the platform
-owner switches on per agency; agency owners and admins then carry it.
+owner switches on per agency; agency owners and admins then carry it. Not for someone who works in another agency
+too, unless the person starting it owns that agency as well (migration 1534): the session carries all their rights, and
+being added to a team takes no consent.
 
 **How it starts:** on a client account's Team page, they **log in as** a member of that account who
 ranks below them, through `app.start_impersonation`.

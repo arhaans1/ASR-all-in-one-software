@@ -382,7 +382,7 @@ Meta Pixel loads on the app's `/p/…` addresses too.
 | `set_default_meta_dataset` | `dataset_id` (null: none): the default dataset for every published page (a funnel with its own keeps it). Changes only the default. |
 | `get_tracking` | The site's dataset, head / body code, automatic events and own GA4 Measurement ID (`ga4_measurement_id`, null: the linked GA4 property's); with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
 | `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
-| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `ga4_measurement_id` (site-wide only; null or "" uses the linked GA4 property's), `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
+| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `ga4_measurement_id` (site-wide only; null or "" uses the linked GA4 property's), `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. A phone that signs you in with WhatsApp codes changes only in the app. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
 log or error; replies say only `has_token`. `list_meta_datasets` also lists recent events with `match_keys` and, for
@@ -1206,7 +1206,7 @@ is done there too.
 | `delete_agency_role` | Deletes a custom role; holders move to `replacement_role_id` (same level). |
 | `set_agency_role_default` | Copies a custom client-account role into every client account (or stops adding it to new ones). |
 | `list_agency_staff_access` / `set_staff_access` | Where each agency team member works: an agency-wide role or assigned client accounts with a role each. |
-| `invite_agency_member` | Agency owners invite someone as staff or owner by `email` and `phone` (both required; the phone signs them in with a WhatsApp code); emails the invitation and returns the link. |
+| `invite_agency_member` | Agency owners add someone as staff or owner by `email` and `phone` (both required) and optional `name`. They're on the team at once and get a welcome email (`status: active`, `whatsappSignIn`: `linked`, `taken` or `unconfirmed`); `status: invited` with a `link` only when their account couldn't be made. |
 | `list_agency_invitations` / `resend_agency_invitation` / `revoke_agency_invitation` | Pending agency invitations: list, fresh link (emailed unless `email: false`), cancel. |
 | `list_agency_meta_ad_accounts` | Ad accounts the agency's Meta connection can see. |
 | `link_client_meta_ad_account` / `unlink_client_meta_ad_account` | Links one to a client account with the agency's connection, or unlinks it. |
@@ -1234,7 +1234,7 @@ needs the browser, and your password and two-step sign-in are changed in the app
 | Tool | What it does |
 |---|---|
 | `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`, and `pendingEmail` / `pendingEmailSentAt` while an email change waits for confirmation. Read-only. |
-| `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
+| `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. A phone number that signs you in with WhatsApp codes changes only in the app. |
 | `request_email_change` | `new_email`. Changes your **own** sign-in email: emails a confirmation link to the new address and one to your current address (both must be opened; needs Supabase's "Secure email change"). Refused when another account uses the address, or within a minute of the last email. Same user id, memberships and roles. There is no tool to change someone else's email. |
 | `cancel_email_change` | Cancels your own pending email change; the links stop working. |
 | `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |
@@ -1463,7 +1463,7 @@ call runs as you; the database checks the role again.
 |---|---|
 | `list_all_agencies` | Every agency with its size (already listed under Agency email sending). |
 | `get_platform_agency` | One agency: plan and limits, size, branding, deleted (`restorableUntil`) or paused by billing, built-in emails this month. The owner also gets its `clientAccounts` and which ones a visit covers. |
-| `create_agency` | `name`, `slug` (optional), `owner_email`, `owner_phone` (both required): creates the agency without you joining it and emails its owner the invite (`inviteLink` is returned too; works once, 7 days). |
+| `create_agency` | `name`, `slug` (optional), `owner_email`, `owner_phone` (both required): and `owner_name` (optional): creates the agency without you joining it, with its owner on it at once (`owner`, as `invite_agency_member` returns it). |
 | `set_agency_plan` | `agency_id`, `plan`. Its limits change at once; nothing is charged. |
 | `admin_update_agency` | `agency_id` and any of `name`, `logo_url`, `primary_color` (empty clears). The URL name never changes. |
 | `delete_agency` / `restore_agency` | `confirm_name` must be the agency's exact name. Restorable for 7 days, then removed for good. |

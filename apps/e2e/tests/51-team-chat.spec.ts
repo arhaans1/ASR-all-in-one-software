@@ -1,23 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 test("Client Hub team side: an Internal Team message with an unread count; team notes keep what was typed when you switch away; delete asks first", async ({ page, browser }) => {
   test.setTimeout(180_000);
   const { agencyId, subAccountId } = await newWorkspace(page, "Huddle");
   const email = `${unique("kiran")}@e2e.test`;
   await page.goto(`/agency/${agencyId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const kiran = await ctx.newPage();
-  await signUp(kiran, "Kiran Rao", email);
-  await kiran.goto(new URL((await linkIn())!).pathname);
-  await kiran.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(kiran, "Kiran Rao", email);
   await kiran.waitForURL((u) => !u.pathname.startsWith("/invite"));
 
   // The agency's Internal Team chat (docs/COMM-HUB.md): the owner writes (Ctrl+Enter sends).

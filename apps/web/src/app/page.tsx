@@ -1,6 +1,7 @@
 import { hasArchivedAccess, homeLevel, landingPath } from "@asr/core";
 import { Inbox } from "lucide-react";
 import { redirect } from "next/navigation";
+import { joinInvitedTeams } from "@/lib/login-codes";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
 import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
@@ -22,6 +23,9 @@ export default async function HomePage() {
   const landing = landingPath(workspaces, superAdmin);
   if (landing) redirect(landing);
   if (homeLevel(workspaces, superAdmin) !== "none") redirect("/workspaces");
+
+  // Signed in another way (e.g. a session from before their invitation): put them on the team they were invited to.
+  if (!user.imp && (await joinInvitedTeams(user.email))) redirect("/");
 
   // Everything they belonged to was deleted (archived): say so instead of offering to set up an agency.
   const closed = await asUser((tx) => hasArchivedAccess(tx, user.sub));
@@ -56,7 +60,7 @@ export default async function HomePage() {
         </Card>
       ) : (
         <EmptyState icon={Inbox} title="You're not in any workspace yet">
-          Ask your agency to invite <strong className="text-ink">{user.email}</strong>, then open the invitation link they send you.
+          Ask your agency to add <strong className="text-ink">{user.email}</strong> to their team, then open this page again.
         </EmptyState>
       )}
     </AppShell>

@@ -2,7 +2,7 @@ import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { createInviteLink, db, eventually, newWorkspace, sentTo, signUp, unique } from "./helpers";
+import { addToTeam, db, eventually, newWorkspace, sentTo, signUp, unique } from "./helpers";
 
 // Client call recordings (docs/COMM-HUB.md "Call recordings"), with real browser-to-browser audio (Chromium's fake
 // microphone): a client call records on its own on the agency's side, with both sides seeing it; the parts are joined
@@ -73,9 +73,8 @@ test("client calls are recorded, transcribed and shown to the agency only", asyn
   await db`insert into projects (agency_id, sub_account_id, name, operator_id) values (${agencyId}, ${subAccountId}, 'Launch', ${owner})`;
   await db`insert into comm_call_settings (agency_id, user_id, enabled, days, from_time, to_time, timezone) values (${agencyId}, ${owner}, true, '{mon,tue,wed,thu,fri,sat,sun}', '00:00', '23:59', 'Asia/Kolkata')`;
   const cleo = await person(browser, "Cleo Client");
-  const invite = await createInviteLink(page, subAccountId, cleo.email);
-  await cleo.page.goto(invite);
-  await cleo.page.getByRole("button", { name: "Accept invitation" }).click();
+  await addToTeam(page, subAccountId, cleo.email);
+  await cleo.page.goto(`/s/${subAccountId}`);
   await cleo.page.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}`);
@@ -193,8 +192,8 @@ test("with a teammate added the recording goes on, and when the person recording
   const cleo = await person(browser, "Cleo Client");
   const mira = await person(browser, "Mira Buyer");
   await db`insert into agency_members (agency_id, user_id, role) values (${agencyId}, ${mira.id}, 'staff')`;
-  await cleo.page.goto(await createInviteLink(page, subAccountId, cleo.email));
-  await cleo.page.getByRole("button", { name: "Accept invitation" }).click();
+  await addToTeam(page, subAccountId, cleo.email);
+  await cleo.page.goto(`/s/${subAccountId}`);
   await cleo.page.waitForURL(new RegExp(`/s/${subAccountId}`));
   await page.goto(`/agency/${agencyId}/chat`);
   await mira.page.goto(`/agency/${agencyId}/chat`);

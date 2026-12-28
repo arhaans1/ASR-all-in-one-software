@@ -434,28 +434,11 @@ that topic. Anything unsure is shown. On Safari, which ends a push subscription 
 skipped one is shown silently and closed at once. Links go to the Client Hub for the team and to `/s/<sub>/team-chat`
 for the client. Rows older than an hour are skipped, claimed rows are deleted after a day.
 
-## Notifications are required
+## Notifications are a choice
 
-Calls and messages only reach people whose devices get pushes, so the agency's pages (`/agency/<id>`) and client
-accounts' pages (`/s/<id>`) can't be used until this browser has notifications on (`NotificationsGate`, in both
-layouts next to the call dock). There's no way past it:
-
-- First time: "Turn on notifications", then the browser's Allow (two taps). The device is subscribed for the server's
-  VAPID key and saved with `savePushDeviceAction` (as the person, `app.push_subscribe`), then once a browser session
-  again, quietly, so a device removed on another device comes back.
-- Blocked: the steps to unblock it for this browser (iPhone / iPad Settings, Android Chrome, Chrome / Edge, Safari on
-  Mac, Firefox) and "Check again" (which reloads if it's still blocked). It also looks again when the page comes back
-  into view or the permission changes.
-- The browser never asks (some hide the question, or show only an icon by the address): after 10 seconds the spinner
-  stops and the same steps show, with "Check again" and "Ask again". An answer that comes later still counts.
-- iPhone or iPad in Safari: the Add to Home Screen steps (Web Push only works in the installed app). A browser with no
-  push (private windows, in-app browsers): open the page in Chrome, Edge, Firefox or Safari.
-- Not shown in the ASR CRM phone app (it asks for its own push, and the App Store doesn't let an app require it; the server checks the
-  app's user agent, and the page checks again with `pushGate`, also by `window.Capacitor`), without push set up on the server (no `VAPID_PUBLIC_KEY`), to platform staff, or during "log in as" (the
-  device would be saved for the person being viewed). `NOTIFICATIONS_GATE=off` turns it off; the e2e suite sets `e2e`,
-  which shows it only on requests with the `asr-e2e-notifications-gate=on` cookie (`apps/web/src/lib/notifications-gate.ts`).
-- Your account → Notifications (outside these layouts) still lists and removes devices; turning this one off brings the
-  gate back on the next agency or account page.
+Calls and messages only reach people whose devices get pushes, but nobody has to turn them on: every page works in any
+browser without them, and without adding the app to the Home Screen. People turn them on, and list or remove devices, under
+My profile → Notifications (docs/PUSH.md).
 
 ## Webhooks
 **Team Chat Webhooks** (`/agency/<id>/chat/webhooks`, from the Client Hub's header; owners also from Agency settings)

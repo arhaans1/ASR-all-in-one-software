@@ -52,7 +52,7 @@ export default async function TeamReportPage({ params, searchParams }: { params:
         <CardBody className="p-0">
           {r.rows.length === 0 ? (
             <div className="p-6">
-              <EmptyState title="No team members yet">Invite your team in Settings → Team.</EmptyState>
+              <EmptyState title="No team members yet">Add your team in Settings → Team.</EmptyState>
             </div>
           ) : (
             <div className="overflow-x-auto">

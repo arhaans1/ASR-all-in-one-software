@@ -89,7 +89,7 @@ export function InviteRoleFields({ roles, modules, defaultRoleId }: { roles: Inv
           ))}
         </div>
         <p className="mt-1.5 text-xs text-muted">
-          {isAdmin ? "Admins can also invite people and change settings. " : ""}Filled in from the role; untick a module to leave it out for this person, or tick one to add it.
+          {isAdmin ? "Admins can also add people and change settings. " : ""}Filled in from the role; untick a module to leave it out for this person, or tick one to add it.
         </p>
         <p className="mt-1 text-xs text-muted">
           Team Chat is included for everyone. Library opens with Onboarding, Project Studio, Pages, Conversations, Automations, Social planner or Meta Ads.

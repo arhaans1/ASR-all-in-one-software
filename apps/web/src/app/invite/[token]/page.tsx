@@ -1,10 +1,12 @@
-import { getInvitation, invitationSignInPhone } from "@asr/core";
+import { getInvitation, invitationSignInPhone, isInvitedEmail } from "@asr/core";
 import { AlertCircle, Building2, MailCheck } from "lucide-react";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { InvitedPhoneNote } from "@/components/invited-phone-note";
 import { moduleLabels, RoleBadge } from "@/components/team";
 import { Badge, Card } from "@/components/ui";
+import { accountHome } from "@/lib/account-home";
 import { asUser, requireUser } from "@/lib/session";
 import { acceptInvitationAction } from "./actions";
 
@@ -42,6 +44,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const invite = /^[A-Za-z0-9_-]{20,100}$/.test(token) ? await asUser((tx) => getInvitation(tx, token)) : null;
 
   if (!invite) return <Problem title="Invitation not found">Check the link, or ask the person who invited you for a new one.</Problem>;
+  // Already on the team (added at once, or accepted before): the old link just opens it.
+  if (invite.status === "accepted" && isInvitedEmail(invite, user.email)) redirect(invite.subAccountId ? accountHome(invite.subAccountId) : `/agency/${invite.agencyId}`);
   if (invite.status !== "pending") return <Problem title="Invitation not valid">{STATUS_MESSAGE[invite.status]} Ask for a new link.</Problem>;
 
   const signInPhone = await asUser((tx) => invitationSignInPhone(tx, { kind: "team", token }));

@@ -45,11 +45,13 @@ designs where usage (AI, sending) is billed to the client.
   GoTrue's admin `generate_link` (type `magiclink`, nothing sent) for the account a right code belonged to, verified at
   once with the visitor's own server client (`verifyOtp`), so the session is Supabase's own; and, only after a right
   invitation code (`purpose` `invite`, the pending invitation's own email), for GoTrue's admin `POST /admin/users` to make
-  that one email's account, confirmed (`ensureInvitedAccount`). A sign-in WhatsApp number
-  (`login_phones`) is saved by a right `verify_phone` code sent to it, for the person signed in, or, without a code, from the phone on their invitation
+  that one email's account, confirmed (`ensureInvitedAccount`). The same call makes the account of someone an admin adds to a team (`activateAdded`, after the admin's own insert
+  of the invitation passed RLS; docs/ARCHITECTURE.md "Adding people") and of someone with an open team invitation, when they sign in or from the super admin's **Pending invitations** (after
+  `requireSuperAdmin`; `packages/core/src/open-invitations.ts`). A phone an admin typed becomes a sign-in number only through `app.save_typed_phone`, on accounts nobody has used. A sign-in WhatsApp number
+  (`login_phones`) is saved with the person's own phone in My profile (`app.save_my_phone`: only as themselves, never in "Log in as", by an admin or by an AI app), or from the phone on their invitation
   or signup (docs/ARCHITECTURE.md "Phone numbers on invitations"): when they accept (`app.accept_invitation`, `app.accept_platform_invite`), when a right
   invitation code makes their account (`app.save_invited_login_phone`), or on open signup (`app.save_signup_login_phone`, after `app.login_phone_taken`; all
-  three `app_service` only). It never replaces a number they have, and the invitation page shows it before they accept.
+  three `app_service` only). Those never replace a number they have, and the invitation page shows it before they accept.
 - The phone app (`apps/mobile`, docs/MOBILE-APP.md) is known by its user agent (`nativeApp()` in `apps/web/src/lib/native-app.ts`), which anyone
   can fake: use it only to hide or change screens, never to allow something. In the iPhone app nothing may sell, price or link to an ASR or
   client-account plan (`hidePlanPurchases()`, App Review Guideline 3.1.1); new plan or upgrade screens must check it. Merchants' own products and
@@ -103,6 +105,7 @@ designs where usage (AI, sending) is billed to the client.
   client call recordings (`comm_recordings_settle`, `comm_recording_claim`, which returns the agency's sealed AI keys, `comm_recording_stored`, `comm_recording_transcribed`, `comm_recording_failed`: the runner behind `/api/comm-calls/recordings/run` and the tick; docs/COMM-HUB.md "Call recordings"),
   Team Chat webhooks (`comm_webhooks_claim`, which applies every filter and returns the sealed signing secret, and `comm_webhook_result`: after a message was posted, in `after()`, and the tick; `comm_webhook_target` for a test ping, only after the person's own read of the webhook passed RLS; docs/COMM-HUB.md "Webhooks"),
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
+  people added to a team at once: their name and phone after `app.activate_invitation` ran as the admin (`finish_added_user`), and people with an open team invitation (`open_invitation_email`, `open_invitation_emails`, `activate_open_invitations`: at sign-in for the email or phone typed or the session's own email, and the super admin's page; `used_invitation_email` for an old link on /login),
   the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
   the webinar registration page's Meta Pixel and the person for its CompleteRegistration (`webinar_meta_pixel`, `meta_registration_contact`),

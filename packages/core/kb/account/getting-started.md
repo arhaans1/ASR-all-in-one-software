@@ -59,7 +59,7 @@ Your agency can add its own menu links (for example a help page, a booking link 
 
 Admins of the account (people who can change its settings) see:
 
-- **Team**: invite people and set what they can open. See [Team, roles and permissions](/help/account-team).
+- **Team**: add people and set what they can open. See [Team, roles and permissions](/help/account-team).
 - **Settings**: the account's name, time zone, logo, brand kit and GST details. See [Account settings](/help/account-settings).
 - **Custom values**: reusable details like a booking link or support number. See [Custom values](/help/custom-values).
 - **Activity**: who changed what in the account. See [Activity log](/help/activity-log).
@@ -92,13 +92,13 @@ Your name and email are at the bottom of the sidebar. Click them to open your us
 - **My profile**: one page for everything that belongs to **you**, not to the account. It follows you into every account you work in (see below).
 - **All accounts** or **All workspaces** (when you have more than one place to work): opens the list of your accounts.
 - **Help**: the help articles for where you are.
-- **Install app**: install the app on your phone or computer so it opens in its own window. On iPhone and iPad it shows the steps (open the page in Safari, tap **Share**, then **Add to Home Screen**). If it's already installed, the menu shows **App installed**.
+- **Install app**: choose **iOS** to open the ASR CRM app in the App Store, or **Android** (coming soon). You can also keep using the CRM in any browser; nothing has to be installed.
 - **Theme**: **Light**, **Dark** or **Match device**. Your choice is saved to your profile, so it follows you to other devices.
 - **Sign out**.
 
 **My profile** has these sections (a list on the left on a computer, a row of tabs on a phone):
 
-- **Profile**: your name (shown to your team in assignments, notes and @mentions), phone and time zone. Your sign-in email is shown here too, with **Change email**: confirm the new address from the link we email you (and the one sent to your current address); you keep the same account, roles and data.
+- **Profile**: your name (shown to your team in assignments, notes and @mentions), phone number and time zone. The phone number is where your team's notifications go and, where WhatsApp sign-in is on, the number your sign-in codes are sent to: change it here and both change. Each number can sign in one account only. Your sign-in email is shown here too, with **Change email**: confirm the new address from the link we email you (and the one sent to your current address); you keep the same account, roles and data.
 - **Email**: your email signature, added under the emails you send from Conversations in every account, and the mailboxes connected in your accounts, with **Connect** or **Manage** next to each (a mailbox belongs to the business, so it's connected under Conversations → Channels).
 - **Calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
 - **Notifications**: phone and computer notifications for new messages from contacts assigned to you (every contact's, if you're the account's owner) and team alerts.

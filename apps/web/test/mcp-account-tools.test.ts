@@ -26,9 +26,9 @@ vi.mock("@asr/core", async (importOriginal) => {
       const projectId = managed && input.kind === "client" ? "pppppppp-2222-4333-8444-555555555555" : null;
       return { status: "created", subAccountId: SUB, invitationId: input.ownerEmail ? "inv" : null, token: input.ownerEmail ? "tok123" : null, funnelType, projectId };
     },
-    sendPlatformEmail: async (message: { to: string }) => {
-      calls.push(["email", message.to]);
-      return { id: "m1" };
+    activateAdded: async (p: Record<string, unknown>) => {
+      calls.push(["added", { token: p.token, email: p.email, name: p.name, accountName: p.accountName }]);
+      return { status: "active", phone: "linked", emailed: true };
     },
     archiveSubAccount: async (_tx: unknown, id: string, confirm: string) => {
       calls.push(["archive", id, confirm]);
@@ -75,7 +75,7 @@ describe("MCP client account tools", () => {
     expect(calls).toEqual([["update", SUB, { name: "Acme", timezone: "Asia/Kolkata", kind: undefined, management: "self" }]]);
   });
 
-  it("creates accounts like the New client account dialog: funnel type, project, lock, kind and the owner's invitation", async () => {
+  it("creates accounts like the New client account dialog: funnel type, project, lock, kind and the owner, on it at once", async () => {
     const t = setup();
     const PROJECT = "pppppppp-2222-4333-8444-555555555555";
     expect(
@@ -90,18 +90,18 @@ describe("MCP client account tools", () => {
       kind: "client",
       funnel_type: "vsl_call",
       project: { id: PROJECT, url: `https://crm.example.test/s/${SUB}/dashboard/project?project=${PROJECT}` },
-      owner_invite: { email: "owner@bakery.test", link: "https://crm.example.test/invite/tok123", emailed: true },
+      owner: { email: "owner@bakery.test", status: "active", emailed: true, whatsappSignIn: "linked", message: "owner@bakery.test was added and can sign in now. We emailed them how." },
     });
     expect(calls).toEqual([
       ["create", { agencyId: AGENCY, userId: "u" }, {
         name: "Bakery", kind: "client", timezone: "Asia/Kolkata", management: "managed", onboardingLock: "locked",
         planId: null, snapshotId: null, ownerEmail: "Owner@Bakery.test", ownerPhone: "+919845012345", ownerName: "Asha", funnelType: "vsl_call",
       }],
-      ["email", "owner@bakery.test"],
+      ["added", { token: "tok123", email: "Owner@Bakery.test", name: "Asha", accountName: "Bakery" }],
     ]);
     calls.length = 0;
-    // No funnel type given: the core picks the agency's first; no owner: no invitation.
-    expect(await t.run("create_client_account", { agency_id: AGENCY, name: "Cafe", timezone: "Asia/Kolkata", management: "managed", kind: "client", onboarding_lock: "open" })).toMatchObject({ funnel_type: "free_webinar", project: { id: PROJECT }, owner_invite: null });
+    // No funnel type given: the core picks the agency's first; no owner: nobody added.
+    expect(await t.run("create_client_account", { agency_id: AGENCY, name: "Cafe", timezone: "Asia/Kolkata", management: "managed", kind: "client", onboarding_lock: "open" })).toMatchObject({ funnel_type: "free_webinar", project: { id: PROJECT }, owner: null });
     calls.length = 0;
     expect(await t.run("create_client_account", { agency_id: AGENCY, name: "Solo", timezone: "Asia/Kolkata", management: "self", kind: "client", onboarding_lock: "open", funnel_type: "vsl_call" })).toMatchObject({ management: "self", funnel_type: null, project: null });
     await expect(t.run("create_client_account", { agency_id: OTHER, name: "X", timezone: "Asia/Kolkata", management: "managed", kind: "client", onboarding_lock: "open" })).rejects.toThrow(/not a member/);

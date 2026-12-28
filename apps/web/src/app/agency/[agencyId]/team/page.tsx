@@ -48,15 +48,15 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
         actions={
           isOwner ? (
             <FormDialog
-              trigger="Invite"
-              title="Invite to the agency"
-              description="You'll get a link to send them. They sign in with this email to join."
+              trigger="Add user"
+              title="Add someone to the agency"
+              description="They're on the team straight away and can sign in with this email. We email them how."
               action={inviteAgencyMemberAction.bind(null, agencyId)}
-              submitLabel="Create invite link"
-              keepOpenOnSuccess
+              submitLabel="Add to team"
             >
-              <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
-              <InvitePhoneField help="Once they join, they can sign in with a WhatsApp code sent to this number." />
+              <Field label="Name" name="name" autoFocus maxLength={100} placeholder="Optional" />
+              <Field label="Email" name="email" type="email" required placeholder="name@company.com" />
+              <InvitePhoneField help="They can sign in with a WhatsApp code sent to this number, or a code by email." />
               <div>
                 <SelectField label="Role" name="role" defaultValue={assignable.find((r) => r.key === "agency_admin")?.id ?? "staff"}>
                   <option value="owner">Owner: also manages the agency and team</option>
@@ -174,7 +174,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                       trigger="Remove"
                       triggerClassName="text-danger hover:text-danger"
                       title={`Remove ${m.name ?? m.email ?? "this person"} from ${ctx.agency.name}?`}
-                      description="They lose access to the agency and every client account it covers straight away. You can invite them again later."
+                      description="They lose access to the agency and every client account it covers straight away. You can add them again later."
                       action={removeAgencyMemberAction.bind(null, agencyId, m.userId)}
                       confirmLabel="Remove"
                       successMessage="Removed from the agency."

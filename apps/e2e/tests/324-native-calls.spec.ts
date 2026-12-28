@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Calls that ring by themselves in the phone app (docs/MOBILE-APP.md "Calls"): a browser with the app's user agent and a
 // stand-in for its AsrCalls plugin. The phone's call screen answers, mutes and hangs up a real WebRTC call in the page,
@@ -34,18 +34,15 @@ test("phone app: a call answered, muted and hung up on the phone's own call scre
   // The client.
   const email = `${unique("cleo")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const client = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["microphone"] });
   const cleo = await client.newPage();
-  await signUp(cleo, "Cleo Client", email);
-  await cleo.goto(new URL((await linkIn())!).pathname);
-  await cleo.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(cleo, "Cleo Client", email);
   await cleo.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   // The owner's iPhone, version 1.1. The plugin keeps what the page tells it.
