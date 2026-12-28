@@ -1,6 +1,6 @@
 ---
 title: Agency team and roles
-summary: Invite people to your agency, choose whether they work in every client account or only some, and use built-in or custom roles to control exactly what they can do.
+summary: Add people to your agency, choose whether they work in every client account or only some, and use built-in or custom roles to control exactly what they can do.
 area: team
 position: 30
 ---
@@ -18,7 +18,7 @@ Every person has:
 
 ## Who can use it
 
-- **Invite, rename, change someone's agency role, remove:** agency owners only. Admins can't, because changing roles would let
+- **Add, rename, change someone's agency role, remove:** agency owners only. Admins can't, because changing roles would let
   them make themselves an owner. Everyone on the team can see pending invitations.
 - **Change someone's sign-in email:** nobody but that person, on their own profile (see below).
 - **Change where someone works (the Client accounts button):** people with "Invite and change agency staff" (agency
@@ -55,23 +55,24 @@ System roles come with the app and can't be deleted. You can change their permis
 
 The Team page's **Owner** matches the Agency owner role, and **Admin** matches Agency admin.
 
-## Invite someone to the agency
+## Add someone to the agency
 
-1. Go to **Team** and click **Invite**.
-2. Enter their **Email** and **Phone number** (both needed). They can sign in with a WhatsApp code sent to it, so make sure it's their own.
+1. Go to **Team** and click **Add user**.
+2. Enter their **Name** (optional), **Email** and **Phone number** (both needed). They can sign in with a WhatsApp code sent to it, so make sure it's their own.
 3. Pick a **Role**:
    - **Owner**: also manages the agency and team.
    - **Admin: every agency section**: works in every client account and sees every agency section except the owners'
      Agency settings and Email sending.
    - **Agency manager**, **Agency staff** or one of your custom agency roles (marked **(custom)**): works in every
      client account with that role's client permissions, and sees only the agency sections the role includes.
-4. Click **Create invite link**.
+4. Click **Add to team**.
 
-The invitation is emailed to them, and the link is shown so you can also send it yourself (handy if the email lands in
-spam). They must sign in with the same email address to join. The link works for 7 days. The phone
-number becomes their WhatsApp sign-in number when they accept, unless they already have one.
+They're on the team straight away, with nothing to accept, and get an email with a link to sign in. They sign in with that
+email address (a code, or Google). For someone new to ASR CRM the phone number becomes their WhatsApp sign-in number;
+someone who already has an account adds it themselves in **My profile**.
 
-Pending invitations are listed under **Pending invitations** with their expiry date. For each one you can:
+People invited before this who never opened their link are listed under **Pending invitations** with their expiry date.
+Signing in with the invited email puts them on the team, unless the link has expired. For each one you can:
 
 - **Resend**: emails a fresh link.
 - **Copy new link**: makes a new link to send yourself. The old link stops working.
@@ -137,7 +138,7 @@ board, Projects and Team chat. The Agency owner role always keeps Client account
 2. Click **Edit**, open **Agency sections** and switch on the sections they need, for example **Client accounts list**
    and **Meta Ads** (My board, Projects and Team chat come from Agency staff). Change its client account permissions
    if needed.
-3. On **Team**, invite them with that role, or use **Change** on their row. They work in every client account with the
+3. On **Team**, add them with that role, or use **Change** on their row. They work in every client account with the
    role's client permissions and see only those agency sections.
 
 ## Remove someone
@@ -296,15 +297,16 @@ staff are listed as well. See [Account team](/help/account-team).
 
 ## Troubleshooting
 
-- **"Only agency owners can manage the agency team."** Admins can't invite, change Owner/Admin or remove people. Ask an
+- **"Only agency owners can manage the agency team."** Admins can't add, change Owner/Admin or remove people. Ask an
   owner.
 - **"An agency must keep at least one owner."** Make someone else an owner before changing or removing the last one.
 - **"Another account already uses that email."** The new sign-in email belongs to another account. Use a different
   address, or ask support.
 - **"Your … plan allows … team members (including pending invitations). Ask your platform admin to upgrade."** Cancel
   invitations you don't need or remove people, or ask for a bigger plan.
-- **"This phone number is already used for sign-in by another account."** or **"This phone number is already on another
-  pending invitation."** Each person needs their own number. Check it, or cancel the other invitation first.
+- **"They're already on this team."** Change their role in the list instead.
+- **"Their phone number wasn't linked: another account already signs in with it."** They were added and can sign in by
+  email. They can add their own number in **My profile**.
 - **"This invitation was sent to a different email address."** The person signed in with another email. They need to
   sign in with the invited address, or you invite the address they use.
 - **"This invitation link is no longer valid. Ask for a new one."** Use **Copy new link** or **Resend**.

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Direct messages with clients (docs/COMM-HUB.md "Direct messages with clients"): the agency opens a person's card in
 // the client's chat and messages them privately; the client answers from Team Chat → Messages; the client's other
@@ -14,18 +14,15 @@ const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name
 async function clientPerson(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p = await ctx.newPage();
-  await signUp(p, name, email);
-  await p.goto(new URL((await linkIn())!).pathname);
-  await p.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(p, name, email);
   await p.waitForURL(new RegExp(`/s/${subAccountId}`));
   const [user] = await db<{ id: string }[]>`select id from auth.users where email = ${email}`;
   return { page: p, id: user!.id };

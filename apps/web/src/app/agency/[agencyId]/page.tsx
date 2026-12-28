@@ -115,7 +115,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
         </SelectField>
       ) : null}
       <OwnerContactFields />
-      <p className="text-xs text-muted">A managed client account gets its project straight away: named after the funnel type, in Onboarding, with its tasks, managed by you (it shows in Projects). The owner gets an invitation email and signs in with Google, a password, a magic link or a WhatsApp code as Account owner.</p>
+      <p className="text-xs text-muted">A managed client account gets its project straight away: named after the funnel type, in Onboarding, with its tasks, managed by you (it shows in Projects). The owner is on the account straight away as Account owner and gets an email about signing in: with Google, a code by email or a WhatsApp code.</p>
     </FormDialog>
   ) : null;
 

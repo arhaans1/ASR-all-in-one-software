@@ -1,6 +1,7 @@
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { createHash, randomBytes } from "node:crypto";
 import postgres from "postgres";
-import { APP_URL, CRON_SECRET, e2eDatabaseUrl, MOCK_URL } from "../servers/env";
+import { APP_URL, AUTH_URL, CRON_SECRET, e2eDatabaseUrl, MOCK_URL } from "../servers/env";
 
 /** Superuser access to the test database, for checking what the app stored (never for arranging app state). */
 export const db = postgres(e2eDatabaseUrl(), { max: 2, onnotice: () => {} });
@@ -12,13 +13,18 @@ export const uniquePhone = () => `+919${String(Math.floor(Math.random() * 1e9)).
 
 /** Signs up through the login page (the fake Supabase Auth returns a session straight away). */
 export async function signUp(page: Page, name: string, email: string, password = "e2e-password-1") {
+  await createLogin(page, name, email, password);
+  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+}
+
+/** The same form without waiting for the welcome page: someone with an open invitation goes straight to that account. */
+export async function createLogin(page: Page, name: string, email: string, password = "e2e-password-1") {
   await page.goto("/login?mode=signup");
   await page.getByLabel("Your name").fill(name);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Phone number").fill(uniquePhone());
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
 }
 
 /** Creates an agency from the home page; returns its id. */
@@ -185,28 +191,56 @@ export async function studentSignIn(page: Page, subAccountId: string, email: str
 }
 
 /** Invites someone to the client's team and signs them up through the invite link; returns their email. */
-/** Invites `email` to a client account's team ("Create invite link") and returns the link's path (/invite/<token>). */
-export async function createInviteLink(page: Page, subAccountId: string, email: string, phone = uniquePhone()) {
+/** Adds `email` to a client account's team (Team → Add user): they're on it at once, with nothing to accept. */
+export async function addToTeam(page: Page, subAccountId: string, email: string, { name = "", phone = uniquePhone() } = {}) {
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Email").fill(email);
   await dialog.getByLabel("Phone number").fill(phone);
-  await dialog.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
-  return new URL((await linkIn())!).pathname;
+  await dialog.getByRole("button", { name: "Add to team" }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** The first sign-in of someone just added: their account is there already (with a password set for it here). */
+export async function signInAdded(page: Page, name: string, email: string, password = "e2e-password-1") {
+  await eventually(async () => (await db`select 1 from profiles where lower(email) = ${email.toLowerCase()}`)[0], `${email}'s account`);
+  await db`update profiles set full_name = ${name} where lower(email) = ${email.toLowerCase()} and nullif(btrim(coalesce(full_name, '')), '') is null`;
+  await fetch(`${AUTH_URL}/__set_password`, { method: "POST", body: JSON.stringify({ email, password }) });
+  await page.goto("/login?method=password");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/login") && u.pathname !== "/");
+}
+
+/**
+ * An invitation as they were before adding someone put them on the team at once, still to be accepted: to a client
+ * account (Contacts only) or an agency (staff). Returns its link's path (/invite/<token>). The app no longer makes
+ * these, so it's written straight into the database.
+ */
+export async function oldInvite(placeId: string, email: string, { phone = uniquePhone(), roleId = null as string | null } = {}) {
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  const [owner] = await db<{ id: string }[]>`select m.user_id as id from agency_members m left join sub_accounts s on s.agency_id = m.agency_id and s.id = ${placeId}
+    where (m.agency_id = ${placeId} or s.id is not null) and m.role = 'owner' limit 1`;
+  await db.begin(async (tx) => {
+    // Made by the owner, as in the app: the database checks a picked role against who gives it.
+    await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: owner!.id, role: "authenticated" })}, true)`;
+    await tx`insert into invitations (agency_id, sub_account_id, email, phone, agency_role, sub_account_role, modules, role_id, token_hash, invited_by, expires_at)
+    select a.id, s.id, ${email.toLowerCase()}, ${phone}, case when s.id is null then 'staff'::agency_role end, case when s.id is not null then 'user'::sub_account_role end,
+      case when s.id is null then '{}'::text[] else '{contacts}'::text[] end, ${roleId}::uuid, ${hash}, ${owner!.id}, now() + interval '7 days'
+    from agencies a left join sub_accounts s on s.agency_id = a.id and s.id = ${placeId} where a.id = ${placeId} or s.id = ${placeId}`;
+  });
+  return `/invite/${token}`;
 }
 
 export async function inviteTeammate(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email, { name });
   const ctx = await browser.newContext();
-  const them = await ctx.newPage();
-  await signUp(them, name, email);
-  await them.goto(path);
-  await them.getByRole("button", { name: "Accept invitation" }).click();
-  await them.waitForURL(new RegExp(`/s/${subAccountId}`));
+  await signInAdded(await ctx.newPage(), name, email);
   await ctx.close();
   return email;
 }

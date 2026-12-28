@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, cleanUpPlatformAdmin, uniquePhone } from "./helpers";
+import { cleanUpPlatformAdmin, db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Client tickets (docs/SUPPORT.md "Who answers what"): a client account's own person raises a ticket from Help; it goes
 // to the agency (Agency › Tickets and its support email), never to ASR. The agency answers in the app; the client
@@ -37,19 +37,16 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
   // A person from the client's business joins the client account (only that account, not the agency).
   const clientEmail = `${unique("client")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(clientEmail);
   await dialog.getByLabel("Phone number").fill(uniquePhone());
-  await dialog.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await dialog.getByRole("button", { name: "Add to team" }).click();
+  await expect(dialog).toBeHidden();
   const ctx = await browser.newContext();
   try {
     const them = await ctx.newPage();
-    await signUp(them, "Client Person", clientEmail);
-    await them.goto(new URL((await linkIn())!).pathname);
-    await them.getByRole("button", { name: "Accept invitation" }).click();
+    await signInAdded(them, "Client Person", clientEmail);
     await them.waitForURL(new RegExp(`/s/${subAccountId}`));
 
     // No help chat for clients unless the agency turns it on; tickets work.

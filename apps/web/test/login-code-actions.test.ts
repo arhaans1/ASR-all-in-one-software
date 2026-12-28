@@ -32,8 +32,9 @@ vi.mock("@/lib/whatsapp-otp", () => ({ appWhatsAppCodes: async () => ({ on: true
 vi.mock("@asr/db", async (real) => ({
   ...(await real<typeof import("@asr/db")>()),
   getDatabase: () => ({}),
-  // The only statement left is app.login_otp_issue.
-  withService: async (_db: unknown, fn: (tx: unknown) => unknown) => fn({ execute: async () => (issues++, [{ otp_id: "o1", ...issued }]) }),
+  // Two statements are left: the look for an open invitation (none here) and app.login_otp_issue, which counts the request.
+  withService: async (_db: unknown, fn: (tx: unknown) => unknown) =>
+    fn({ execute: async (q: unknown) => (JSON.stringify(q).includes("app.open_invitation_email") ? [{ e: null }] : (issues++, [{ otp_id: "o1", ...issued }])) }),
 }));
 vi.mock("@asr/core", async (real) => ({
   ...(await real<typeof import("@asr/core")>()),

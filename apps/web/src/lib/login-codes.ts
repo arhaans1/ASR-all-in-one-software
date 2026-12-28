@@ -1,7 +1,7 @@
 import "server-only";
-import { checkLoginCode, cleanOtpCode, clientIp, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, NO_LOGIN_ACCOUNT, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendRoutedOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
+import { checkLoginCode, cleanOtpCode, clientIp, inviteFromNext, openInvitationsAfterSignIn, openInvitationsBeforeSignIn, usedInvitationEmail, issueLoginCode, issueMessage, loginInvitation, loginPhoneTaken, magicLinkTokenHash, NO_LOGIN_ACCOUNT, normalizeEmail, PHONE_TAKEN, saveInvitedLoginPhone, saveSignupLoginPhone, sendRoutedOtp, UserFacingError, verifyMessage, WHATSAPP_SIGN_IN_OFF, type LoginInvitation, type LoginInviteRef, type OtpChannel, type OtpPurpose } from "@asr/core";
 import { isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
-import { getDatabase, withService } from "@asr/db";
+import { getDatabase, withService, type UserTx } from "@asr/db";
 import { headers } from "next/headers";
 import { deliverAuthEmails } from "./auth-email-delivery";
 import { appWhatsAppCodes, otpService } from "./whatsapp-otp";
@@ -10,6 +10,14 @@ import { appWhatsAppCodes, otpService } from "./whatsapp-otp";
  * Sign-in codes on the server (docs/ARCHITECTURE.md "Sign-in codes"): reading what was typed, recording a code
  * (withService: app.login_otp_issue) and sending it, and checking a typed code (app.login_otp_verify).
  */
+
+const asService = <T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn);
+
+/**
+ * Right after a session opened: the person goes on every team they have an open invitation to, without opening its link
+ * (docs/ARCHITECTURE.md "Invitations not accepted yet"). `email` is the session's own.
+ */
+export const joinInvitedTeams = (email: string | null | undefined) => openInvitationsAfterSignIn(asService, email);
 
 /**
  * The email address or WhatsApp number typed, normalized (E.164 for numbers; India unless another country was picked).
@@ -31,12 +39,14 @@ export async function loginIdentifier(channel: OtpChannel, raw: string, country?
 
 /**
  * Records a new code and returns what to send. Limits and refusals become the person's message, and so does signing in
- * with an address or number that has no account. The limits come first and count those requests too, so /login can't be
- * used to try out many addresses. Null when nothing is to be sent (the app reviewers' demo email).
+ * with an address or number that has no account. The limits answer before that and count those requests too, so /login
+ * can't be used to try out many addresses. Someone invited to a team who hasn't accepted yet is put on it first (once: it
+ * says nothing back and gives no code), so they're never told they have no account. Null when nothing is to be sent (the app reviewers' demo email).
  */
 export async function issueCode(channel: OtpChannel, purpose: OtpPurpose, identifier: string, userId: string | null = null, invite: LoginInviteRef | null = null) {
   const ip = clientIp(await headers());
   const whatsappOn = channel === "whatsapp" && (await appWhatsAppCodes()).on;
+  if (purpose === "login") await openInvitationsBeforeSignIn(asService, channel, identifier);
   const r = await withService(getDatabase(), (tx) => issueLoginCode(tx, { channel, purpose, identifier, ip, userId, invite }, { whatsappOn }));
   const msg = issueMessage(r);
   if (msg) throw new UserFacingError(msg);
@@ -81,6 +91,12 @@ export async function sessionTokenFor(email: string | null): Promise<string> {
 export async function invitationFor(next: string | null | undefined): Promise<LoginInvitation | null> {
   if (!next) return null;
   return withService(getDatabase(), (tx) => loginInvitation(tx, next));
+}
+
+/** The email of someone the /invite/<token> link in `next` already put on its team: they just sign in. Null otherwise. */
+export async function usedInvitationFor(next: string | null | undefined): Promise<string | null> {
+  const ref = inviteFromNext(next);
+  return ref?.kind === "team" ? withService(getDatabase(), (tx) => usedInvitationEmail(tx, ref.token)) : null;
 }
 
 /** Right after the invitation's account was made: the phone it was sent with signs them in from now on. Signing in never fails over it (accepting saves it too). */

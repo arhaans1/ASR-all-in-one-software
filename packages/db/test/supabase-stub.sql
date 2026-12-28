@@ -25,6 +25,8 @@ CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text,
   raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  last_sign_in_at timestamptz,
+  created_at timestamptz DEFAULT now(),
   -- A pending sign-in email change (Supabase Auth's columns).
   email_change text DEFAULT '',
   email_change_token_new text DEFAULT '',

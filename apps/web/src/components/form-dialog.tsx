@@ -43,11 +43,11 @@ export function FormDialog({
   submitLabel: string;
   successMessage?: string;
   children: ReactNode;
-  /** For forms whose result must stay visible (e.g. an invite link). */
+  /** For forms whose result must stay visible. */
   keepOpenOnSuccess?: boolean;
   wide?: boolean;
   submitVariant?: ButtonVariant;
-  /** Runs after a successful submit (the dialog closes too, unless keepOpenOnSuccess). */
+  /** Runs after a successful submit (the dialog closes too, unless keepOpenOnSuccess or the result has a link to copy). */
   onSuccess?: () => void;
   /** Opened from outside (e.g. a menu item), with no trigger button of its own. */
   open?: boolean;
@@ -77,14 +77,10 @@ export function FormDialog({
         className="space-y-4"
         successMessage={successMessage}
         resetOnSuccess={keepOpenOnSuccess}
-        onSuccess={
-          keepOpenOnSuccess
-            ? onSuccess
-            : () => {
-                setOpen(false);
-                onSuccess?.();
-              }
-        }
+        onSuccess={(state) => {
+          if (!keepOpenOnSuccess && !state.link) setOpen(false);
+          onSuccess?.();
+        }}
       >
         {children}
         <div className="flex justify-end gap-2 pt-2">

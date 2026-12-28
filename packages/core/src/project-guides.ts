@@ -196,7 +196,7 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
   ghl_handover: {
     eyebrow: "Before launch",
     summary: "We hand over your account and walk you through it on a short demo: your funnel, contacts, calendar and messages.",
-    bullets: ["Accept the invite we send to your email.", "Join the demo call with your project manager."],
+    bullets: ["Sign in with your email when we send you the login link.", "Join the demo call with your project manager."],
     doneLabel: "I have my access and saw the demo",
   },
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 test("team board: add a task for a client, move it, put one on a colleague's board, they hand it back, delete with a confirm", async ({ page, browser }) => {
   const { agencyId } = await newWorkspace(page, "Board");
@@ -7,18 +7,15 @@ test("team board: add a task for a client, move it, put one on a colleague's boa
   // Kiran joins the agency as an admin (role "staff").
   const email = `${unique("kiran")}@e2e.test`;
   await page.goto(`/agency/${agencyId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const kiran = await ctx.newPage();
-  await signUp(kiran, "Kiran Rao", email);
-  await kiran.goto(new URL((await linkIn())!).pathname);
-  await kiran.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(kiran, "Kiran Rao", email);
   await kiran.waitForURL((u) => !u.pathname.startsWith("/invite"));
 
   // The owner adds a task for the clinic, due today: it isn't flagged as overdue.

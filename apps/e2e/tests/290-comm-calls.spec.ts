@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createECDH, randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, sentTo, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, sentTo, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Communication Hub Phase C (docs/COMM-HUB.md "Calls, callbacks and voice notes"): calling settings on the Team page,
 // "Call Account Manager" in the client's Team Chat, a real in-browser call (WebRTC, with Chromium's fake microphone),
@@ -29,18 +29,15 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   // A person on the client's own team.
   const email = `${unique("cleo")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["microphone"] });
   const cleo = await ctx.newPage();
-  await signUp(cleo, "Cleo Client", email);
-  await cleo.goto(new URL((await linkIn())!).pathname);
-  await cleo.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(cleo, "Cleo Client", email);
   await cleo.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   // No Account Manager yet: no call button.

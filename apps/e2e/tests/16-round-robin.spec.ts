@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, openBooking, uniquePhone } from "./helpers";
+import { db, newWorkspace, openBooking, signInAdded, unique, uniquePhone } from "./helpers";
 
 async function bookAt(browser: Browser, calendarId: string, startsAt: string, name: string) {
   const v = await browser.newPage();
@@ -15,19 +15,15 @@ test("round robin: two visitors at the same time go to different team members; a
   // A second person on the client's team (Calendars access).
   const staffEmail = `${unique("arjun")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(staffEmail);
   await dialog.getByLabel("Phone number").fill(uniquePhone());
-  await dialog.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
-  const path = new URL((await linkIn())!).pathname;
+  await dialog.getByRole("button", { name: "Add to team" }).click();
+  await expect(dialog).toBeHidden();
   const ctx = await browser.newContext();
   const staff = await ctx.newPage();
-  await signUp(staff, "Arjun Rao", staffEmail);
-  await staff.goto(path);
-  await staff.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(staff, "Arjun Rao", staffEmail);
   await staff.waitForURL(new RegExp(`/s/${subAccountId}`));
   await ctx.close();
 

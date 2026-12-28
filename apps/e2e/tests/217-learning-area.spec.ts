@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // One "Courses & Community" area (docs/COURSES.md "Courses & Community area"): one sidebar item, tabs that follow the
 // two modules, old addresses that redirect, and Members & access with adding people and bulk actions.
@@ -78,18 +78,15 @@ test("Courses & Community: one menu item, old links redirect, Members & access",
   // Someone with only Community: no Courses tab, no Settings.
   const email = `${unique("cm")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const them = await ctx.newPage();
-  await signUp(them, "Kavya Iyer", email);
-  await them.goto(new URL((await linkIn())!).pathname);
-  await them.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(them, "Kavya Iyer", email);
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
   await db`update sub_account_members set modules = '{community}' where sub_account_id = ${subAccountId} and user_id = (select id from profiles where email = ${email})`;
   await them.goto(base);

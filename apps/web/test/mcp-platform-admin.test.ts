@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The super admin panel as MCP tools, with the core functions replaced: super admin and platform owner checks, the owner
-// invite on a new agency, fields left out kept, and the agency desk's "ask ASR" ticket built from the client's ticket.
+// The super admin panel as MCP tools, with the core functions replaced: super admin and platform owner checks, a
+// new agency's owner, fields left out kept, and the agency desk's "ask ASR" ticket built from the client's ticket.
 vi.mock("server-only", () => ({}));
 const AG = "11111111-2222-4333-8444-555555555555";
 const AG2 = "22222222-2222-4333-8444-555555555555";
@@ -30,6 +30,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     adminCreateAgency: async (_tx: unknown, i: unknown) => (calls.push({ name: "adminCreateAgency", args: [i] }), "new-agency"),
     inviteToAgency: async (_tx: unknown, s: unknown, i: unknown) => (calls.push({ name: "inviteToAgency", args: [s, i] }), { token: "tok" }),
     sendPlatformEmail: async (m: { to: string }) => (calls.push({ name: "sendPlatformEmail", args: [m.to] }), "id1"),
+    activateAdded: async (p: Record<string, unknown>) => (calls.push({ name: "activateAdded", args: [p.token, p.email, p.name, p.platformEmail] }), { status: "active", phone: "taken", emailed: true }),
     setAgencyPlan: rec("setAgencyPlan"),
     updateAgency: rec("updateAgency"),
     archiveAgency: rec("archiveAgency"),
@@ -86,13 +87,13 @@ describe("platform admin tools", () => {
     expect(called("ownerOpen")).toHaveLength(0);
   });
 
-  it("creates an agency and emails its owner the invite link", async () => {
-    const r = (await setup()("create_agency")({ name: "New Co", owner_email: " Boss@Example.test ", owner_phone: "+919845012345" })) as { inviteLink: string; invitationEmailed: boolean };
+  it("creates an agency with its owner on it at once", async () => {
+    const r = (await setup()("create_agency")({ name: "New Co", owner_email: " Boss@Example.test ", owner_phone: "+919845012345", owner_name: "Boss" })) as { owner: { status: string; whatsappSignIn: string }; message: string };
     expect(called("adminCreateAgency")[0]!.args[0]).toEqual({ name: "New Co", slug: undefined });
     expect(called("inviteToAgency")[0]!.args).toEqual([{ agencyId: "new-agency", userId: U1 }, { email: "boss@example.test", phone: "+919845012345", role: "owner" }]);
-    expect(called("sendPlatformEmail")[0]!.args).toEqual(["boss@example.test"]);
-    expect(r.inviteLink).toBe("https://crm.example.test/invite/tok");
-    expect(r.invitationEmailed).toBe(true);
+    expect(called("activateAdded")[0]!.args).toEqual(["tok", "boss@example.test", "Boss", true]);
+    expect(r.owner).toMatchObject({ status: "active", whatsappSignIn: "taken" });
+    expect(r.message).toContain("wasn't linked");
   });
 
   it("keeps an agency's branding when only the name changes, and rejects unknown agencies", async () => {

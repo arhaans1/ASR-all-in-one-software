@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 const MOCKUPS = "cam-digital-product-mockup-creator";
 const DESIGNER = "cam-image-ad-designer";
@@ -60,17 +60,14 @@ test("AI skills: the owner saves the agency's own version of a skill (its layout
   // An agency admin reads the agency's version but can't change it.
   const email = `${unique("asha")}@e2e.test`;
   await page.goto(`/agency/${agencyId}/team`);
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("button", { name: "Add user" }).click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const admin = await (await browser.newContext()).newPage();
-  await signUp(admin, "Asha Rao", email);
-  await admin.goto(new URL((await linkIn())!).pathname);
-  await admin.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(admin, "Asha Rao", email);
   await admin.waitForURL(new RegExp(`/agency/${agencyId}`));
   await admin.goto(`/agency/${agencyId}/ai/skills`);
   await admin.getByRole("button", { name: "View CAM product mockups" }).click();

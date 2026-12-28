@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 test("client onboarding: the client sees what's waiting on them, ticks it off (and undoes it); can't tick the team's tasks; the team sees it", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Kickoff");
@@ -38,19 +38,16 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   // The client joins with only "Onboarding".
   const email = `${unique("client")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Onboarding", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const client = await ctx.newPage();
-  await signUp(client, "Priya Nair", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Priya Nair", email);
   await client.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   // The client's Dashboard: the project at a glance, then the Project overview tab (a blank board has no onboarding

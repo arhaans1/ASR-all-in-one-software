@@ -276,6 +276,7 @@ describe("phone numbers on invitations (1527)", () => {
   /** Asha (the agency's owner) invites someone; resolves to nothing, or fails with the database's message. */
   const invite = (tok: string, email: string, phone: string | null, by = u.asha) =>
     as(by, (tx) => tx.execute(sql`insert into invitations (agency_id, email, phone, agency_role, token_hash, invited_by, expires_at) values (${agencyId}, ${email}, ${phone}, 'staff', ${hex(token(tok))}, ${by}, now() + interval '7 days')`));
+  const invitedPhone = async (tok: string) => (await t.admin.execute<{ phone: string | null }>(sql`select phone from invitations where token_hash = ${hex(token(tok))}`))[0]!.phone;
   const accept = (user: string, tok: string) => as(user, (tx) => tx.execute(sql`select app.accept_invitation(${token(tok)})`));
   const phoneOf = async (user: string) => (await t.admin.execute<{ phone: string }>(sql`select phone from login_phones where user_id = ${user}`))[0]?.phone ?? null;
   const profilePhone = async (user: string) => (await t.admin.execute<{ phone: string | null }>(sql`select prefs ->> 'phone' as phone from user_preferences where user_id = ${user}`))[0]?.phone ?? null;
@@ -322,14 +323,16 @@ describe("phone numbers on invitations (1527)", () => {
     expect(await verify("whatsapp", "login", "+919800000011", "121212")).toMatchObject({ status: "ok", user_id: meera });
   });
 
-  it("refuses a number another account signs in with, but takes the invited person's own", async () => {
-    await fails(invite("clash", "someone@example.com", "+919800000011"), /already used for sign-in by another account/);
+  it("leaves off a number another account signs in with (1534), but takes the invited person's own", async () => {
+    await invite("clash", "someone@example.com", "+919800000011");
+    expect(await invitedPhone("clash")).toBeNull();
     await invite("own", "MEERA@example.com", "+919800000011");
   });
 
-  it("refuses a number on another open invitation, of either kind, until that one is used, cancelled or expired", async () => {
+  it("keeps a number on one open invitation, of either kind, until that one is used, cancelled or expired", async () => {
     await invite("first", "first@example.com", "+919800000012");
-    await fails(invite("second", "second@example.com", "+919800000012"), /already on another pending invitation/);
+    await invite("second-early", "second@example.com", "+919800000012");
+    expect(await invitedPhone("second-early")).toBeNull();
     // The same person invited again keeps their number.
     await invite("again", "First@example.com", "+919800000012");
     await fails(t.admin.execute(sql`insert into platform_admin_invites (email, phone, token_hash, expires_at) values ('second@example.com', '+919800000012', 'h1', now() + interval '1 day')`), /already on another pending invitation/);
@@ -345,8 +348,8 @@ describe("phone numbers on invitations (1527)", () => {
   });
 
   it("two people can't be given one number at the same moment", async () => {
-    const both = await Promise.allSettled([invite("race-a", "race-a@example.com", "+919800000013"), invite("race-b", "race-b@example.com", "+919800000013")]);
-    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    await Promise.all([invite("race-a", "race-a@example.com", "+919800000013"), invite("race-b", "race-b@example.com", "+919800000013")]);
+    expect([await invitedPhone("race-a"), await invitedPhone("race-b")].filter(Boolean)).toEqual(["+919800000013"]);
   });
 
   it("never replaces a sign-in number or a profile phone they already have", async () => {

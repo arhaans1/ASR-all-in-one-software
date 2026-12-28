@@ -24,12 +24,13 @@ import {
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
+import { addedState, addToTeam } from "@/lib/add-to-team";
 import { asUser, assertAgencySection, requireSubAccount, requireUser } from "@/lib/session";
 
 const inviteLink = async (token: string, agencyBranding?: Record<string, unknown> | null) => `${await appUrl(agencyBranding)}/invite/${token}`;
 
 /**
- * Emails the invitation (through Resend) and says so; the link is shown too, so an invite still
+ * For invitations not accepted yet. Emails the invitation (through Resend) and says so; the link is shown too, so an invite still
  * works when email isn't set up or the message lands in spam.
  */
 async function sendInvite(to: string, link: string, accountName: string | null, agency: { name: string; branding?: Record<string, unknown> | null }): Promise<string> {
@@ -59,23 +60,25 @@ async function requireSubAccountManager(subAccountId: string) {
 
 // ── Agency team ─────────────────────────────────────────────────────────────────────
 
+/** Adds someone to the agency's team: on it at once, with nothing to accept (docs/ARCHITECTURE.md "Adding people"). */
 export async function inviteAgencyMemberAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireAgencyOwner(agencyId);
     const email = formText(form, "email");
+    const phone = formText(form, "phone");
     // "owner", "staff" (Agency admin) or an agency role's id (docs/HIERARCHY.md "Agency sections").
     const choice = formText(form, "role");
     const { token } = await asUser((tx) =>
       inviteToAgency(tx, { agencyId, userId: ctx.userId }, {
         email,
-        phone: formText(form, "phone"),
+        phone,
         role: choice === "owner" ? "owner" : "staff",
         roleId: choice === "owner" || choice === "staff" ? null : choice,
       }),
     );
+    const added = await addToTeam({ token, email, phone, name: formText(form, "name"), agency: ctx.agency, accountName: null });
     revalidatePath(`/agency/${agencyId}/team`);
-    const link = await inviteLink(token, ctx.agency.branding);
-    return { link, message: await sendInvite(email.trim().toLowerCase(), link, null, ctx.agency) };
+    return addedState(email, added);
   });
 }
 
@@ -128,23 +131,25 @@ export async function removeAgencyMemberAction(agencyId: string, userId: string,
 
 // ── Client (sub-account) team ───────────────────────────────────────────────────────
 
+/** As inviteAgencyMemberAction, for a client account's team. */
 export async function inviteSubAccountMemberAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireSubAccountManager(subAccountId);
     const email = formText(form, "email");
+    const phone = formText(form, "phone");
     const { token } = await asUser((tx) =>
       inviteToSubAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
         email,
-        phone: formText(form, "phone"),
+        phone,
         role: formText(form, "role") === "admin" ? "admin" : "user",
         modules: checkedModules(form) as never,
         roleId: formText(form, "roleId") || null,
         dataScope: (formText(form, "dataScope") || null) as never,
       }),
     );
+    const added = await addToTeam({ token, email, phone, name: formText(form, "name"), agency: ctx.agency, accountName: ctx.subAccount.name });
     revalidatePath(`/s/${subAccountId}/team`);
-    const link = await inviteLink(token, ctx.agency.branding);
-    return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.subAccount.name, ctx.agency) };
+    return addedState(email, added);
   });
 }
 

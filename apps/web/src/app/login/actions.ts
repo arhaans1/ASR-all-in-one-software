@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { assertSignupPhoneFree, invitationFor, issueCode, saveSignupPhone } from "@/lib/login-codes";
+import { assertSignupPhoneFree, invitationFor, issueCode, joinInvitedTeams, saveSignupPhone } from "@/lib/login-codes";
 import { agencySignupAllowed } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -27,6 +27,7 @@ export async function signIn(_: ActionState, form: FormData): Promise<ActionStat
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw new UserFacingError("Wrong email or password.");
+    await joinInvitedTeams(email);
     // People with an authenticator app go straight to the code page (read from the new session, no extra
     // request). The proxy would send them there anyway, but after an action's redirect the address bar
     // would still show the page they asked for.
@@ -76,6 +77,7 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
     // With email confirmation on (Supabase default) there is no session until they click the link.
     signedIn = Boolean(data.session);
     if (phone && data.session && data.user) await saveSignupPhone(data.user.id, phone);
+    if (data.session) await joinInvitedTeams(data.user?.email);
   });
   if (result?.ok && signedIn) redirect(safeNext(formText(form, "next")));
   return result;

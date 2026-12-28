@@ -28,6 +28,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   const rec = (name: string) => async (_tx: unknown, ...args: unknown[]) => void calls.push([name, ...args]);
   return {
     ...real,
+    activateAdded: async (p: Record<string, unknown>) => (calls.push(["added", { token: p.token, email: p.email, name: p.name, origin: p.origin }]), { status: "active", phone: "linked", emailed: true }),
     getAgencyAccess: async () => access,
     listSubAccounts: async () => [
       { id: SUB, name: "Smile Dental", kind: "client", agencyAi: true, billingPausedAt: new Date("2026-01-01T00:00:00Z"), billingPauseReason: "manual", billingSubscriptionId: null },
@@ -303,14 +304,16 @@ describe("MCP agency extra tools", () => {
     expect(calls.at(-1)).toEqual(["wide", AG, OTHER, AROLE]);
   });
 
-  it("invites to the agency (owners), and resends or revokes its invitations", async () => {
+  it("adds people to the agency at once (owners), and resends or revokes its invitations", async () => {
     await expect(setup("staff")("invite_agency_member")({ agency_id: AG, email: "x@y.test", phone: "+919845012345", role: "staff" })).rejects.toThrow(/Only agency owners/);
     const t = setup("owner", [], { appDomain: "app.acme.test", appDomainStatus: "active" });
-    expect(await t("invite_agency_member")({ agency_id: AG, email: "x@y.test", phone: "+919845012345", role: "owner" })).toMatchObject({ emailed: true, link: "https://app.acme.test/invite/tok" });
-    expect(calls).toEqual([["invite", { email: "x@y.test", phone: "+919845012345", role: "owner", roleId: null }]]);
+    expect(await t("invite_agency_member")({ agency_id: AG, email: "x@y.test", phone: "+919845012345", name: "Xena", role: "owner" })).toMatchObject({ added: "x@y.test", status: "active", emailed: true, whatsappSignIn: "linked" });
+    expect(calls).toEqual([["invite", { email: "x@y.test", phone: "+919845012345", role: "owner", roleId: null }],
+      ["added", { token: "tok", email: "x@y.test", name: "Xena", origin: "https://app.acme.test" }],
+    ]);
     // Staff with one of the agency's own roles; owners can't take a role_id.
     expect(await t("invite_agency_member")({ agency_id: AG, email: "s@y.test", phone: "+919845012345", role: "staff", role_id: AROLE })).toMatchObject({ role: "staff", roleId: AROLE });
-    expect(calls.at(-1)).toEqual(["invite", { email: "s@y.test", phone: "+919845012345", role: "staff", roleId: AROLE }]);
+    expect(calls.at(-2)).toEqual(["invite", { email: "s@y.test", phone: "+919845012345", role: "staff", roleId: AROLE }]);
     await expect(t("invite_agency_member")({ agency_id: AG, email: "o@y.test", phone: "+919845012345", role: "owner", role_id: AROLE })).rejects.toThrow(/role_id is for staff/);
     calls.length = 0;
     expect(await t("resend_agency_invitation")({ agency_id: AG, invitation_id: INV, email: false })).toMatchObject({ emailed: false, link: "https://crm.example.test/invite/tok2" });

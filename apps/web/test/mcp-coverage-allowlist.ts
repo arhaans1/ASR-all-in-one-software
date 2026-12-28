@@ -140,6 +140,7 @@ export const NOT_IN_MCP: Record<string, string> = {
   ]),
   ...because("A helper that runs reads one after another, not an action", ["oneByOne"]),
   ...because("Signing up: creating your own first agency happens in the app", ["createAgency"]),
+  ...because("Run once on /admin for people invited before adding someone put them on the team; they also join by signing in", ["activateAllOpenInvitations"]),
   ...because("Accepting an invitation: done by the invited person, signed in with that email, in the app", ["acceptSuperAdminInvite"]),
   ...because("Opening a client account in the app adds it to the switcher's Recent list; list_account_switcher reads it", ["recordRecentAccount"]),
   ...because("Left out on purpose: low value or a personal layout (dashboard tiles, workflow recipes, QR country)", [

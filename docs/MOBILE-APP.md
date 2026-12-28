@@ -151,7 +151,7 @@ committed. That logo is a 512 px picture, so the 1024 px App Store icon is sligh
 - **3.1.1 (in-app purchase)**: handled, see "Plans in the iPhone app".
 - **4.2 (minimum functionality)**: Apple can turn down apps that are only a website. Native push for chat and calls is this
   app's case for being an app, with calls that ring through CallKit; say so in the review note.
-- **4.5.4 (push)**: an app can't require notifications. The web app's "turn on notifications" screen isn't shown in the app.
+- **4.5.4 (push)**: an app can't require notifications. Neither the app nor the web app does.
 - **4.8 (sign in with Apple)**: needed only when an app offers Google or similar sign-in. The app doesn't.
 - **5.1.1(v) (deleting accounts)**: applies to apps where people can create an account. The app has no open signup.
 

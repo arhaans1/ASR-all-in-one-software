@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createAgency, db, signUp, unique, uniquePhone } from "./helpers";
+import { createAgency, db, signInAdded, signUp, unique, uniquePhone } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md "Onboarding lock": a managed client account locked until onboarding is complete keeps the
 // client's own logins on the Onboarding tab, Team Chat and the Library (every other page sends them back with a note; the menu shows the rest
@@ -36,7 +36,7 @@ test("onboarding lock: the client only reaches Onboarding, Team Chat and the Lib
   // The client joins with Onboarding and Contacts.
   const email = `${unique("lockc")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
@@ -44,14 +44,11 @@ test("onboarding lock: the client only reaches Onboarding, Team Chat and the Lib
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
   await inv.getByRole("checkbox", { name: "Project Studio", exact: true }).check();
   await inv.getByRole("checkbox", { name: "Docs & sheets (in Library)", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const client = await ctx.newPage();
-  await signUp(client, "Kavya Rao", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Kavya Rao", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
   // Any other page of the account, loaded directly, sends them to Onboarding with the note and a toast: real pages

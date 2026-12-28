@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { AUTH_URL } from "../servers/env";
-import { db, eventually, newWorkspace, sentTo, signUp, unique, uniquePhone } from "./helpers";
+import { db, eventually, newWorkspace, oldInvite, sentTo, signInAdded, signUp, unique, uniquePhone } from "./helpers";
 
 /** The copyable link an action shows after it runs. */
 async function linkIn(scope: Locator, pattern: RegExp) {
@@ -16,32 +16,22 @@ test("agency team: owners rename people, the only owner can't be demoted or remo
   await expect(me.getByText("The only owner")).toBeVisible();
   await expect(me.getByRole("button", { name: /^Change role for/ })).toHaveCount(0);
 
-  // Invite someone who joins, and someone who doesn't yet.
+  // Add someone, and an older invitation nobody accepted yet.
   const mateEmail = `${unique("mate")}@e2e.test`;
-  await page.getByRole("button", { name: "Invite" }).click();
-  let inv = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Add user" }).click();
+  const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(mateEmail);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const mateLink = await linkIn(inv, /\/invite\/[\w-]{20,}/);
-  await page.keyboard.press("Escape");
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const mate = await ctx.newPage();
-  await signUp(mate, "Mira Shah", mateEmail);
-  await mate.goto(new URL(mateLink).pathname);
-  await mate.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(mate, "Mira Shah", mateEmail);
   await mate.waitForURL(new RegExp(`/agency/${agencyId}`));
   await ctx.close();
 
   const waitingEmail = `${unique("later")}@e2e.test`;
-  await page.reload();
-  await page.getByRole("button", { name: "Invite" }).click();
-  inv = page.getByRole("dialog");
-  await inv.getByLabel("Email").fill(waitingEmail);
-  await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  await linkIn(inv, /\/invite\/[\w-]{20,}/);
-  await page.keyboard.press("Escape");
+  await oldInvite(agencyId, waitingEmail);
 
   // Pending: resend (emailed again), then cancel.
   await page.reload();

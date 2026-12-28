@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createClientAccount, db, newWorkspace, signUp, unique, gotoSettled, uniquePhone } from "./helpers";
+import { createClientAccount, db, gotoSettled, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 test("agency team: invite an admin, limit them to chosen client accounts, make them an owner, keep at least one owner, and remove them", async ({ page, browser }) => {
   const { agencyId, subAccountId: clinic } = await newWorkspace(page, "Crew");
@@ -9,25 +9,22 @@ test("agency team: invite an admin, limit them to chosen client accounts, make t
   // Invite an admin and let them join.
   const email = `${unique("ravi")}@e2e.test`;
   await page.goto(`/agency/${agencyId}/team`);
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("button", { name: "Add user" }).click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const ravi = await ctx.newPage();
-  await signUp(ravi, "Ravi Menon", email);
-  await ravi.goto(new URL((await linkIn())!).pathname);
-  await ravi.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(ravi, "Ravi Menon", email);
   await ravi.waitForURL(new RegExp(`/agency/${agencyId}`));
   await ravi.waitForLoadState("networkidle"); // the agency page settles first, or the next goto can be cut short
   for (const id of [clinic, gym]) {
     await gotoSettled(ravi, `/s/${id}`);
     await expect(ravi.getByRole("heading", { name: "Page not found" })).toHaveCount(0);
   }
-  await expect(ravi.getByRole("button", { name: "Invite" })).toHaveCount(0); // admins don't manage the team
+  await expect(ravi.getByRole("button", { name: "Add user" })).toHaveCount(0); // admins don't manage the team
 
   // Only the clinic, as agency staff: the gym closes to them.
   await page.reload();
@@ -58,7 +55,7 @@ test("agency team: invite an admin, limit them to chosen client accounts, make t
   await page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
   await expect.poll(async () => (await db`select m.role from agency_members m join profiles p on p.id = m.user_id where m.agency_id = ${agencyId} and p.email = ${email}`)[0]?.role).toBe("owner");
   await ravi.goto(`/agency/${agencyId}/team`);
-  await expect(ravi.getByRole("button", { name: "Invite" })).toBeVisible();
+  await expect(ravi.getByRole("button", { name: "Add user" })).toBeVisible();
 
   // Remove them: asked first, then they lose the agency.
   await page.reload();

@@ -72,20 +72,18 @@ test("one agency: lands on its dashboard, no Workspaces links, /workspaces goes 
   await expect(sidebar(fresh).getByRole("link", { name: new RegExp(`^Back to ${agencyName}`) })).toHaveCount(1);
   await fresh.context().close();
 
-  // Someone else's agency invites them as well: now there are two, so the chooser and its links are back.
+  // Someone else's agency adds them as well: now there are two, so the chooser and its links are back.
   const ctx = await browser.newContext();
   const other = await ctx.newPage();
   const { agencyId: otherAgency } = await newWorkspace(other, "Second");
   await other.goto(`/agency/${otherAgency}/team`);
-  await other.getByRole("button", { name: "Invite" }).click();
+  await other.getByRole("button", { name: "Add user" }).click();
   const inv = other.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
-  await page.goto(new URL((await linkIn())!).pathname);
-  await page.getByRole("button", { name: "Accept invitation" }).click();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
+  await page.goto(`/agency/${otherAgency}`);
   await page.waitForURL(new RegExp(`/agency/${otherAgency}`));
   await ctx.close();
 

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { createInviteLink, db, eventually, gotoSettled, newWorkspace, signUp, unique } from "./helpers";
+import { addToTeam, db, eventually, gotoSettled, newWorkspace, signInAdded, unique } from "./helpers";
 
 // The phone's bottom tabs (docs/UI.md "Bottom tabs on phones"): the agency's Hub, Board, Clients, Meta Ads and More, and
 // a client account's Inbox, Opportunities, Reporting, Chat and More. Below 768px only, only what the menu lists for the
@@ -80,12 +80,10 @@ test("bottom tabs: the agency's and a client account's, on phones only", async (
 
   // ── The client's own person, with a role of the account's admin ──
   const email = `${unique("cara")}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email);
   const first = await browser.newContext();
   const cara = await first.newPage();
-  await signUp(cara, "Cara Client", email);
-  await cara.goto(path);
-  await cara.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(cara, "Cara Client", email);
   await cara.waitForURL(new RegExp(account));
   const [person] = await db<{ id: string }[]>`select id from auth.users where email = ${email}`;
   await db`update memberships set role_id = (select id from roles where key = 'sub_owner' and agency_id is null) where user_id = ${person!.id} and sub_account_id = ${subAccountId}`;

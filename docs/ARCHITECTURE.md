@@ -105,10 +105,10 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 
 - Super admins are rows in `platform_admins` (added in the database, never from the app). In the
   security rules a super admin counts as an owner of every agency.
-- People join by **invitation link**: the inviter gets a link to send (WhatsApp, email…). It
-  works once, expires after 7 days, and only for the email it was sent to. It carries their phone number too
-  (see "Phone numbers on invitations"). Only a hash of the
-  link is stored. Emailing invitations automatically comes later with Amazon SES.
+- People are **added**, not invited: an admin gives an email and a phone, and the person is on the team at once (see
+  "Adding people"). Invitation links are only left for super admins, for a client account sold at a checkout, and for when
+  someone's account couldn't be made just then. A link works once, expires after 7 days, and only for the email it was
+  sent to; only its hash is stored.
 - Agency self-signup is off unless `ALLOW_AGENCY_SIGNUP=true`. Without it, plain `/login` has no "Create an account"
   either (`?mode=signup` goes back to `/login`, and the `signUp` action refuses): new accounts start from an
   invitation's `/login` (see "Invitations on /login").
@@ -320,8 +320,45 @@ in every client account's member portals (`/learn/…` and portal domains). Agen
   account yet answers `ok` with no user, and the server then makes the account for exactly that email, already
   confirmed (Supabase Auth admin `POST /auth/v1/admin/users` with `email_confirm: true` and `SUPABASE_SECRET_KEY`,
   `ensureInvitedAccount`), opens the session the same way (magic-link token + `verifyOtp`) and goes on to the
-  invitation to accept it. A plain `/login` code (`purpose` `login`) still never makes an account and answers the same
-  for unknown addresses.
+  invitation's place, which they're on by then (see "Invitations not accepted yet"; super admins still accept). A plain
+  `/login` code (`purpose` `login`) makes an account only for an email or phone with an open team invitation.
+
+### Adding people
+Nobody accepts an invitation (migration 1534). For a new client account's owner, someone on a client account's team, on an
+agency's team, or a new agency's owner (`activateAdded` in `packages/core/src/instant-accounts.ts`; the app through
+`apps/web/src/lib/add-to-team.ts`, MCP through `lib/mcp/add-to-team.ts`):
+
+1. The admin's own write makes an `invitations` row as before, so the same RLS, role, plan-limit and module checks apply.
+   Someone already on that team is refused; their role changes in the list.
+2. `ensureInvitedAccount` makes the Supabase account for that email, confirmed, or finds the one it has.
+3. `app.activate_invitation` (as the admin who made the row, within 15 minutes) puts the person on the team with the
+   invitation's role and marks it accepted.
+4. `app.finish_added_user` (`app_service`) fills in their name when they have none, and handles the phone (below).
+5. The welcome email: a link to `/login` and the iPhone app. It never says a password was set.
+
+If the account can't be made (Supabase down, no server key), or the email is a member portal's login, the invitation stays
+and the link is emailed and shown, as before.
+
+**Who confirmed what.** The admin typed the email and the phone; the person confirmed neither. The email is safe: only its
+owner gets the code. The phone isn't, because whoever holds a sign-in number can sign in as that person. So it becomes the
+sign-in number only of an account that was never signed in to and is on no other team (`app.save_typed_phone`). Someone who
+uses ASR CRM already confirms it themselves in My profile. A number another account signs in with stays there: the person
+is added without it and the admin is told. Being added also takes no consent, so "Log in as" doesn't open people who work
+in another agency too (docs/HIERARCHY.md "Log in as").
+
+### Invitations not accepted yet
+People invited before this get in without their link (`packages/core/src/open-invitations.ts`; `app_service`, migration 1534):
+
+- **On /login.** Before a code or sign-in link goes out, the email (or, for WhatsApp, the phone on the invitation) is looked
+  up among open invitations (`app.open_invitation_email`), after which the account is made and put on its teams. After any
+  sign-in (code, password, Google, link) and on the home page, `joinInvitedTeams` does the same for the session's email.
+  A failure is logged and never stops the sign-in.
+- **All at once.** Super admins have **Pending invitations** on `/admin`: it goes through everyone (five at a time, up to 20
+  seconds a click), emails nobody, and can be run again. People whose link is past its 7 days are included only when ticked.
+- `app.activate_open_invitations` puts the account on every team it has an open invitation to, newest first, keeps the role of
+  someone already there, and leaves cancelled invitations alone. An expired one isn't used at sign-in.
+- The old link opens the account once used (signed out, `/login` says they're already on the team).
+- Super admin invitations are never used this way: those are accepted by hand.
 
 ### Phone numbers on invitations
 Everyone who is invited or signs up gives a phone number with the email, so they can sign in with a WhatsApp code from
@@ -332,13 +369,14 @@ the start (migration 1527).
   client account may still have no owner yet, but its owner's email and phone go together (`onboardInput`, and the
   10-argument `app.onboard_client`). The country box starts at India; numbers are stored as E.164.
 - `invitations.phone` and `platform_admin_invites.phone` are nullable: invitations made before this have none, and a
-  checkout may not have one. Their `check_phone` trigger (`app.check_invitation_phone`) refuses a number another account
-  signs in with, or one on another open invitation of either kind. The same person (same email) may keep one number
+  checkout may not have one. Their `check_phone` trigger (`app.check_invitation_phone`) leaves off a number another account
+  signs in with, or one on another open invitation of either kind, and refuses it on super admin invitations and renewals. The same person (same email) may keep one number
   across invitations. Renewing an invitation keeps its phone; an expired one is checked again first.
 - The number becomes the person's `login_phones` row, and `user_preferences.prefs.phone` when that's empty, when they
   accept (`app.accept_invitation`, `app.accept_platform_invite`), or already when a right invitation code makes their
   account (`app.save_invited_login_phone`, `app_service`). It never replaces a sign-in number they have, is left out if
   someone else saved it meanwhile (accepting still works), and isn't saved during "Log in as".
+- People added at once: see "Adding people" for when the number is linked. What follows is for accepted invitations.
 - The inviter typed the number and no code was sent to it. Whoever holds that phone can sign in as the person once they
   accept, so the invitation page shows the number and what it's for before they do (`app.invitation_sign_in_phone`,
   only to the invited person). They change or remove it under Sign-in & security.
@@ -654,15 +692,15 @@ Pages are built from a prompt, not by dragging blocks.
 | Mobile app (Phase 5) | Expo / React Native | — |
 
 #### Install as an app (PWA)
-The team app installs as a Progressive Web App from **Install app** in the user menu (`components/shell/install-app.tsx`):
-Chrome, Edge and Android get the browser's own install prompt (`beforeinstallprompt`, kept from page load); iPhone and
-iPad get a dialog with the Share → Add to Home Screen steps; other browsers get steps for their menu. Running as the
-installed app (standalone), the item reads "App installed". The manifest is `app/app.webmanifest/route.ts`, icons come from `lib/pwa.ts`, and `public/sw.js` is a small service worker that only
+**Install app** in the user menu (`components/shell/install-app.tsx`) opens a chooser for the phone app: **iOS** opens its App
+Store page, **Android** says "Coming soon" until `NEXT_PUBLIC_ANDROID_PLAY_STORE_URL` holds its Google Play address (set it on
+Vercel and redeploy; `packages/core/src/app-stores.ts`). In the phone app itself the item reads "App installed". Nobody has to
+install anything to use the CRM in a browser. The browser's own install still works from its menu: The manifest is `app/app.webmanifest/route.ts`, icons come from `lib/pwa.ts`, and `public/sw.js` is a small service worker that only
 caches build files (`/_next/static/`) and shows `public/offline.html` when an app screen can't load. It never caches
 pages or account data, so a signed-out or switched person never sees someone else's screens. Standalone layout: safe
 areas for the notch / home bar (`data-safe-area` in globals.css) and no pull-to-refresh bounce. Free: no app stores.
 The member portal installs separately, as the client's own app with its own manifest and service worker scoped to the
-portal (docs/COURSES.md "Install the portal as an app"); both share the browser's install state (`components/install-prompt.ts`).
+portal, and with the browser's own install prompt (docs/COURSES.md "Install the portal as an app"; `components/install-prompt.ts`).
 
 #### Installed app branding
 The installed app (name under the icon, icon, splash screen, favicon and theme colour) carries the brand of the screens

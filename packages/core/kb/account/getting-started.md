@@ -59,7 +59,7 @@ Your agency can add its own menu links (for example a help page, a booking link 
 
 Admins of the account (people who can change its settings) see:
 
-- **Team**: invite people and set what they can open. See [Team, roles and permissions](/help/account-team).
+- **Team**: add people and set what they can open. See [Team, roles and permissions](/help/account-team).
 - **Settings**: the account's name, time zone, logo, brand kit and GST details. See [Account settings](/help/account-settings).
 - **Custom values**: reusable details like a booking link or support number. See [Custom values](/help/custom-values).
 - **Activity**: who changed what in the account. See [Activity log](/help/activity-log).
@@ -92,7 +92,7 @@ Your name and email are at the bottom of the sidebar. Click them to open your us
 - **My profile**: one page for everything that belongs to **you**, not to the account. It follows you into every account you work in (see below).
 - **All accounts** or **All workspaces** (when you have more than one place to work): opens the list of your accounts.
 - **Help**: the help articles for where you are.
-- **Install app**: install the app on your phone or computer so it opens in its own window. On iPhone and iPad it shows the steps (open the page in Safari, tap **Share**, then **Add to Home Screen**). If it's already installed, the menu shows **App installed**.
+- **Install app**: choose **iOS** to open the ASR CRM app in the App Store, or **Android** (coming soon). You can also keep using the CRM in any browser; nothing has to be installed.
 - **Theme**: **Light**, **Dark** or **Match device**. Your choice is saved to your profile, so it follows you to other devices.
 - **Sign out**.
 

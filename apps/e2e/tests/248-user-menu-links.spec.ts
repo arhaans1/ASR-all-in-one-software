@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAgency, createClientAccount, signUp, unique, uniquePhone } from "./helpers";
+import { createAgency, createClientAccount, signInAdded, signUp, unique, uniquePhone } from "./helpers";
 
 // The user menu (bottom of the sidebar): every link in it opens a real page, never "Page not found", for the agency
 // team and for a client's own people; My profile is /account, and the switcher shows a client as "Client".
@@ -50,19 +50,16 @@ test("every link in the user menu opens a page, for the agency team and the clie
   // The client joins the account the agency manages.
   const email = `${unique("menuc")}@e2e.test`;
   await page.goto(`/s/${sub}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const client = await ctx.newPage();
-  await signUp(client, "Nila Menon", email);
-  await client.goto(new URL((await linkIn())!).pathname);
-  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(client, "Nila Menon", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
   // The switcher shows them as the client, not Admin, and not the agency behind the account.

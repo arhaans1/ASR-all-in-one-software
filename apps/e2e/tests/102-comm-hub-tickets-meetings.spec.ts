@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { db, longPress, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, longPress, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Communication Hub Phase B (docs/COMM-HUB.md "Tickets" and "Meetings"): turning a client's message into a ticket the
 // client can follow, the Projects & Tasks list with its link back to the message, scheduling a meeting without a
@@ -24,18 +24,15 @@ test("Client Hub: Turn into Ticket, the client follows it, the Tickets tab links
   // A person on the client's own team.
   const email = `${unique("tina")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Kolkata" });
   const tina = await ctx.newPage();
-  await signUp(tina, "Tina Client", email);
-  await tina.goto(new URL((await linkIn())!).pathname);
-  await tina.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(tina, "Tina Client", email);
   await tina.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   // The client reports a problem (with a long unbroken link, for the 390 px check later).

@@ -1,15 +1,15 @@
 ---
 title: Team, roles and permissions
-summary: Invite people to a client account, choose their role, which modules they can open and which records they see, fine-tune single permissions, keep your own role templates, remove people, and use Log in as to see the app as a team member.
+summary: Add people to a client account, choose their role, which modules they can open and which records they see, fine-tune single permissions, keep your own role templates, remove people, and use Log in as to see the app as a team member.
 area: team
 position: 300
 ---
 
-The **Team** page lists the people at this client account who can sign in, and lets admins decide exactly what each person can open. Find it under **Manage** › **Settings**, on the **Team** tab. Your agency's own team always has access to the account and doesn't need to be invited here.
+The **Team** page lists the people at this client account who can sign in, and lets admins decide exactly what each person can open. Find it under **Manage** › **Settings**, on the **Team** tab. Your agency's own team always has access to the account and doesn't need to be added here.
 
 ## Who can use it
 
-- **Admins of the account** (people who can change its settings, such as the Account owner and Account admin roles, and agency staff) can invite, change and remove people, and manage roles.
+- **Admins of the account** (people who can change its settings, such as the Account owner and Account admin roles, and agency staff) can add, change and remove people, and manage roles.
 - People with only the **See the team** permission see a read-only list: names, emails and roles. "Only admins can change the team."
 - Everyone else doesn't see the Team page.
 - **Log in as** needs the **Log in as a team member** permission, which is off until the platform owner switches it on for your agency. See "Log in as" below.
@@ -30,7 +30,7 @@ What they can open is also limited by the account's plan: a module the plan has 
 | Role | What it gives |
 | --- | --- |
 | **Account owner** | Everything in the account, including billing |
-| **Account admin** | Everything except billing. Admins can also invite people and change settings |
+| **Account admin** | Everything except billing. Admins can also add people and change settings |
 | **Team member** | Only the Dashboard. Modules are added one by one |
 | **Client reviewer** | Project Studio (view, comment, approve), social posts to approve, and reports to read. No CRM |
 
@@ -52,10 +52,10 @@ Each module has an "open" permission plus finer ones. For example:
 
 Permissions marked as **sensitive** (deleting, exporting, refunds, billing, integrations, managing the team) are off for team members unless you give them. **Custom code on pages (head/body scripts)** is the exception: anyone who can edit pages has it, until you turn it off for their role or for them. A few permissions show a lock: only the platform owner can switch those on for your agency (for example custom domains, unofficial WhatsApp (QR), and Log in as).
 
-## Invite someone
+## Add someone
 
-1. On **Team**, click **Invite**.
-2. Enter their **Email** and **Phone number** (both needed). India is picked as the country; choose another if needed. They can sign in with a WhatsApp code sent to it, so make sure it's their own.
+1. On **Team**, click **Add user**.
+2. Enter their **Name** (optional), **Email** and **Phone number** (both needed). India is picked as the country; choose another if needed. They can sign in with a WhatsApp code sent to it, so make sure it's their own.
 3. Pick a **Role**. The list is grouped into **Built in**, **Agency roles** and **This account's roles**, and shows only roles no higher than your own. **Team member** is selected by default.
 4. Check **Records they see**.
 5. Under **Can open**, tick or untick modules. They're filled in from the role; untick a module to leave it out for this person, or tick one to add it. Some names cover more than one menu item:
@@ -66,15 +66,19 @@ Permissions marked as **sensitive** (deleting, exporting, refunds, billing, inte
    - **Onboarding** and **Project overview** are tabs at the top of the Dashboard.
 
    There's no tick for **Team Chat** (everyone has it) or for the **Library**: it opens with Onboarding, Project Studio, Pages, Conversations, Automations, Social planner or Meta Ads.
-6. Click **Create invite link**.
+6. Click **Add to team**.
 
-You see "Invitation emailed to [email]. You can also send them this link:" with the link to copy. If the email couldn't be sent, you still get the link to send yourself.
+They're on the team straight away, with nothing to accept, and get an email with a link to sign in and the iPhone app. They sign in at the login page or in the app with a code sent to **that email**, with Google, or with a WhatsApp code sent to their phone. If they already use ASR CRM, their existing account is used.
 
-They sign in (or sign up) **with the invited email** to join. The invitation shows them the phone number, which becomes their WhatsApp sign-in number when they accept (unless they already have one). They can change it in **My profile** › **Sign-in & security**. The link is valid for 7 days.
+About the phone number:
+
+- For someone new, it becomes their WhatsApp sign-in number.
+- Someone who already uses ASR CRM adds the number themselves in **My profile** › **Sign-in & security**, so nobody else can sign in as them.
+- If another account already signs in with it, they're added without it and you're told so.
 
 ### Pending invitations
 
-Invitations not yet accepted are listed under **Pending invitations** with the role, modules and expiry date (or **Link expired**):
+People invited before this, who never opened their link, are listed under **Pending invitations** with the role, modules and expiry date (or **Link expired**). They don't need the link: signing in with the invited email puts them on the team, unless the link has expired. You can also:
 
 - **Resend**: emails a fresh link (the old one stops working).
 - **Copy new link**: makes a fresh link to send yourself. "New link created; the old one no longer works."
@@ -152,7 +156,7 @@ You can't remove yourself, and you can't remove the account's only admin ("This 
 
 ## Roles for this account
 
-Click **Roles** on the Team page to manage role templates for this account, for example "Sales closer" (contacts, opportunities, conversations) or "Media buyer" (Meta Ads). Pick one when you invite someone or change their permissions.
+Click **Roles** on the Team page to manage role templates for this account, for example "Sales closer" (contacts, opportunities, conversations) or "Media buyer" (Meta Ads). Pick one when you add someone or change their permissions.
 
 The page has three sections: **This account's roles**, **From your agency** and **Built in**. Each role shows how many permissions it has and how many people here have it.
 
@@ -191,7 +195,7 @@ The session ends by itself after one hour. Every change you make while logged in
 ## How it connects
 
 - The records setting decides what someone sees everywhere: the contacts list, deals, conversations, appointments, the Dashboard and reports.
-- People you invite get their own sign-in. Their personal settings (calendar, email signature, password and two-step sign-in) are in **My profile** in their user menu. See [Getting started](/help/getting-started).
+- People you add get their own sign-in. Their personal settings (calendar, email signature, password and two-step sign-in) are in **My profile** in their user menu. See [Getting started](/help/getting-started).
 - Team members appear as owners and assignees for contacts, deals, tasks and appointments, and in round robin calendars. See [Contacts](/help/contacts) and [Calendars](/help/calendars).
 - Agencies manage their own staff and agency-wide roles separately. See [Agency team and roles](/help/agency-team-and-roles).
 
@@ -201,7 +205,7 @@ The session ends by itself after one hour. Every change you make while logged in
 - `set_team_member_phone`: add, change or remove a team member's phone number (admins).
 - `list_roles`: roles you can give in this account (built in, agency and this account's own).
 - `create_role`: create a role template for this account (admins).
-- `invite_team_member`: invite someone by email and phone number, with a role (admins).
+- `invite_team_member`: add someone by email and phone number, with a role (admins).
 - `copy_team_member_permissions`: give someone the same role, records setting and permission changes as another team member (admins).
 - `list_account_people`: everyone who can open the account (for owners and assignees).
 
@@ -212,10 +216,12 @@ The session ends by itself after one hour. Every change you make while logged in
 - **"Pick a role for this client account."**: choose a role from the list.
 - **"This invitation was sent to a different email address."**: the person must sign in with the exact email you invited. Invite their other email if needed.
 - **"This invitation link is no longer valid. Ask for a new one."**: the link expired (after 7 days), was replaced or was cancelled. Use **Resend** or **Copy new link**.
-- **"This phone number is already used for sign-in by another account."** or **"This phone number is already on another pending invitation."**: each person needs their own number. Check it, or cancel the other invitation first.
+- **"They're already on this team."**: change their role in the list instead.
+- **"Their phone number wasn't linked: another account already signs in with it."**: they were added and can sign in by email. They can add their own number in **My profile**.
 - **"You can't remove yourself. Ask another admin to do it."**
 - **"You can't change this person's access."**: they rank above you, or it's your own access.
 - **"You can only log in as someone below your role"** or **"You can't log in as this person"**: pick someone whose role ranks below yours.
+- **They also work in another agency**: Log in as doesn't open people who work in another agency too.
 - **"They're not on this account's team"**: Log in as works only for people on this account's team.
 - **I don't see Log in as**: the permission isn't switched on for you. Ask your agency.
 - **What about "Their team's records"?** Teams can't be set up in the app yet, so use **All records** or **Only records assigned to them**.

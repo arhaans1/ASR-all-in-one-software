@@ -28,8 +28,6 @@ import {
 import { agencyAppBrand } from "@asr/core";
 import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
-import { NotificationsGate } from "@/components/notifications-gate";
-import { notificationsGateKey } from "@/lib/notifications-gate";
 import { hidePlanPurchases } from "@/lib/native-app";
 import { OnboardingVideoOverlay } from "@/components/projects/onboarding-video";
 import { TeamChatCoachmark } from "@/components/shell/team-chat-coachmark";
@@ -204,7 +202,6 @@ export default async function SubAccountLayout({
       ? (await import("./paused-billing")).PausedPlanPicker
       : null;
 
-  const gateKey = await notificationsGateKey(ctx.level);
   return (
     <AppShell
       sections={lockedNav ?? sections}
@@ -272,7 +269,6 @@ export default async function SubAccountLayout({
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
           <CallDock me={ctx.userId} myTeam={!ctx.agencyTeam}>{children}</CallDock>
           <UploadTray me={ctx.userId} />
-          {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
           {/* Points the onboarding client at Team Chat (docs/ONBOARDING-REVAMP.md "Onboarding lock"); gone once it opens. */}
           {ctx.onboardingLocked && teamChatHref ? <TeamChatCoachmark subAccountId={subAccountId} teamChatHref={teamChatHref} /> : null}
           {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} posterUrl={onboardingVideo.posterUrl} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}

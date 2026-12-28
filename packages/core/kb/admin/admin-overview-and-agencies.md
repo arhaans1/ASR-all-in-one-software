@@ -1,6 +1,6 @@
 ---
 title: Super admin and agencies
-summary: The super admin panel lists every agency on the platform. Create agencies and invite their owners, change an agency's plan, name and branding, delete and restore agencies, and (as the platform owner) set an agency's features and super-admin-only permissions.
+summary: The super admin panel lists every agency on the platform. Create agencies with their owners, change an agency's plan, name and branding, delete and restore agencies, and (as the platform owner) set an agency's features and super-admin-only permissions.
 area: admin
 position: 10
 ---
@@ -48,8 +48,8 @@ agencies aren't counted.
 - **Plan**: a dropdown with the agency's plan. Changing it saves straight away (see "Change an agency's plan").
 - **Client accounts**: how many active client accounts it has. For the platform owner the number is a link to the
   agency detail page.
-- **Team**: how many people are on the agency's team. **Owner not joined yet** means nobody has accepted the owner
-  invitation.
+- **Team**: how many people are on the agency's team. **Owner not joined yet** means nobody is on the team yet
+  (an older invitation still waiting).
 - **Emails this month**: built-in emails (sent through the platform's own email service) this calendar month, against the
   plan's allowance, for example "1,240 / 25,000". It turns red once the allowance is reached. Unlimited plans show ∞.
   Emails a client sends through their own mail server don't count.
@@ -59,27 +59,28 @@ agencies aren't counted.
 **Search.** Type in **Search agencies by name or address** and click **Search**. It matches the agency name or its URL
 name. You see "<n> of <total>", or "No agencies match "<words>"." Click **Clear** to show all again.
 
-## Create an agency and invite its owner
+## Create an agency with its owner
 
 1. Click **New agency**.
 2. Fill in **Agency name** (at least 2 characters).
 3. Optionally fill in **URL name**: 3 to 48 lowercase letters, numbers or dashes, starting and ending with a letter or
    number. Leave it empty and one is made from the agency name. If that's taken, a number is added (for example
    `sunrise-agency-2`).
-4. Fill in **Owner's email** and **Owner's phone** (both needed). The owner can sign in with a WhatsApp code sent to
-   that phone once they accept.
+4. Fill in **Owner's email** and **Owner's phone** (both needed), and **Owner's name** if you like. A new
+   owner can sign in with a WhatsApp code sent to that phone.
 5. Click **Create agency**.
 
-The agency is created without you joining it, and an owner invitation is made for that email. The dialog stays open and
-shows the invite link:
+The agency is created without you joining it, and its owner is on it straight away, with nothing to accept. They get an
+email from the platform about signing in. A new agency starts on the **Free** plan.
 
-- If the email was sent: "Agency "<name>" created and the invitation emailed to <email>. The link is also here:"
-- If the email couldn't be sent: "Agency "<name>" created. Send this link to its owner." Copy the link and send it
-  yourself.
+If the owner's account couldn't be made just then, the dialog stays open with an invitation link (7 days) to send them.
 
-The invitation says it's from "ASR Media Pro" and the link is valid for 7 days. When the owner accepts it, they become the
-agency owner and the **Team** column changes from **Owner not joined yet** to a number. A new agency starts on the
-**Free** plan.
+## People who never accepted an invitation
+
+**Pending invitations** at the top of the page shows when people invited to an agency or client account haven't accepted
+yet. Click it, then **Put them on their teams**: their accounts are made and they join with the role they were invited with.
+Nobody is emailed, and you can run it again safely. Tick the box to include people whose link is past its 7 days. Cancelled
+invitations and super admin invitations are left alone.
 
 Agencies can also set themselves up from the welcome page after signing up; they appear in this list the same way.
 
@@ -196,7 +197,7 @@ sees each as **On** or **Off**. See [Agency team and roles](/help/agency-team-an
   whether it's deleted.
 - `get_platform_agency`: one agency with its plan and limits, branding, emails this month and (for the owner) its client
   accounts.
-- `create_agency`: create an agency (with its owner's email and phone) and email its owner the invite link.
+- `create_agency`: create an agency (with its owner's email and phone) with the owner on it at once.
 - `set_agency_plan`, `admin_update_agency`: change its plan, or its name, logo and brand colour.
 - `delete_agency`, `restore_agency`: delete (type its exact name) and bring back within 7 days.
 - `list_owner_visits`, `open_agency_as_owner`, `close_owner_visit`: the owner's 4-hour visits.

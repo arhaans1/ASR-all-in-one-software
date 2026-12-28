@@ -1,19 +1,17 @@
 "use client";
 
-import { Check, Download, Plus, Share, SquarePlus } from "lucide-react";
-import { promptInstall, registerServiceWorker, useInstallApp } from "../install-prompt";
-import { Button } from "../ui";
-import { Dialog } from "../ui/overlay";
-import { DropdownItem } from "../ui/overlay";
+import { Check, Download, ExternalLink, Smartphone } from "lucide-react";
+import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from "@/lib/app-stores";
+import { nativePlatformOf } from "@/lib/native-app-ua";
+import { registerServiceWorker } from "../install-prompt";
+import { Badge } from "../ui";
+import { Dialog, DropdownItem } from "../ui/overlay";
 
 /**
- * "Install app" for the team app (docs/ARCHITECTURE.md "Install as an app"):
- *  - Chrome, Edge and Android: the browser's own install prompt (`beforeinstallprompt`, kept from page load);
- *  - iPhone / iPad (Safari has no prompt): a dialog with the Share → Add to Home Screen steps;
- *  - other browsers: a dialog pointing at the browser's own menu;
- *  - already running as the installed app (standalone): "App installed", nothing to do.
+ * "Install app" for the team app (docs/ARCHITECTURE.md "Install app"): a chooser with the ASR CRM phone app's store
+ * pages, iOS and Android (lib/app-stores.ts). Inside the phone app itself there's nothing to install, and Apple doesn't
+ * let an iPhone app point at another store, so it only says "App installed" there.
  * The service worker (public/sw.js) is registered here too: it only adds an offline screen and caches build files.
- * The browser's install state is shared with the member portal's own "Install app" (components/install-prompt.ts).
  */
 
 // The team app's service worker (public/sw.js), for the whole app; the member portal registers its own (portal-sw.js).
@@ -28,13 +26,9 @@ if (typeof window !== "undefined") {
   }
 }
 
-/**
- * The menu item. `onHelp` opens the steps dialog (rendered outside the menu, which unmounts when an item is chosen).
- * Installed or running as the app: a disabled "App installed".
- */
-export function InstallAppMenuItem({ onHelp }: { onHelp: () => void }) {
-  const s = useInstallApp();
-  if (s.standalone || s.installed) {
+/** The menu item (the menu's items only render in the browser, once it's open). `onOpen` opens the chooser, which is outside the menu. */
+export function InstallAppMenuItem({ onOpen }: { onOpen: () => void }) {
+  if (nativePlatformOf(navigator.userAgent)) {
     return (
       <div className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted [&_svg]:size-4" data-testid="app-installed">
         <Check className="text-success" /> App installed
@@ -42,69 +36,47 @@ export function InstallAppMenuItem({ onHelp }: { onHelp: () => void }) {
     );
   }
   return (
-    <DropdownItem
-      onSelect={() => {
-        // The prompt (user gesture) goes out now; the steps dialog opens once the menu has closed, so the menu's
-        // focus and pointer locks never outlive it.
-        void promptInstall(s).then((shown) => {
-          if (!shown) setTimeout(onHelp, 0);
-        });
-      }}
-    >
+    // Opens once the menu has closed, so the menu's focus and pointer locks never outlive it.
+    <DropdownItem onSelect={() => setTimeout(onOpen, 0)}>
       <Download /> Install app
     </DropdownItem>
   );
 }
 
-/** Steps for browsers without an install prompt: Share → Add to Home Screen on iPhone / iPad, the browser menu elsewhere. */
-export function InstallAppDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const s = useInstallApp();
-  const step = "flex items-start gap-3 rounded-xl border border-line bg-surface-muted/50 p-3 text-sm";
-  const num = "flex size-6 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-brand";
+const option = "flex w-full items-center gap-3 rounded-xl border border-line p-4 text-left";
+
+/** The platform chooser: iOS opens the App Store; Android opens Google Play, or says "Coming soon" until it's there. */
+export function InstallAppDialog({ open, onOpenChange, androidUrl = ANDROID_PLAY_STORE_URL }: { open: boolean; onOpenChange: (open: boolean) => void; androidUrl?: string | null }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Install the app" description={s.ios ? "Add ASR to your Home Screen: it opens full screen, like any other app." : "Install ASR on this device: it opens in its own window, like any other app."}>
-      {s.ios ? (
-        <ol className="space-y-2" data-testid="install-ios-steps">
-          <li className={step}>
-            <span className={num}>1</span>
-            <span>
-              Open this page in <b>Safari</b> and tap <b>Share</b> <Share className="inline size-4 align-text-bottom" aria-label="Share icon" /> (bottom of the screen on iPhone, top right on iPad).
+    <Dialog open={open} onOpenChange={onOpenChange} title="Install the app" description="Get ASR CRM on your phone. Which one do you use?">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <StoreLink href={IOS_APP_STORE_URL} name="iOS" store="App Store" />
+        {androidUrl ? (
+          <StoreLink href={androidUrl} name="Android" store="Google Play" />
+        ) : (
+          <button type="button" disabled className={`${option} cursor-not-allowed bg-surface-muted/50 text-muted`}>
+            <Smartphone className="size-6 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">Android</span>
+              <span className="block text-xs">Google Play</span>
             </span>
-          </li>
-          <li className={step}>
-            <span className={num}>2</span>
-            <span>
-              Scroll down and tap <b>Add to Home Screen</b> <SquarePlus className="inline size-4 align-text-bottom" aria-label="Add icon" />.
-            </span>
-          </li>
-          <li className={step}>
-            <span className={num}>3</span>
-            <span>
-              Tap <b>Add</b>. Open ASR from its icon on your Home Screen and sign in once.
-            </span>
-          </li>
-        </ol>
-      ) : (
-        <ol className="space-y-2" data-testid="install-browser-steps">
-          <li className={step}>
-            <span className={num}>1</span>
-            <span>
-              Use <b>Chrome</b> or <b>Edge</b> (on a phone, computer or Android tablet).
-            </span>
-          </li>
-          <li className={step}>
-            <span className={num}>2</span>
-            <span>
-              Open the browser menu (⋮ or …) and choose <b>Install app</b> or <b>Add to Home screen</b> <Plus className="inline size-4 align-text-bottom" aria-hidden />. On a computer you can also click the install icon at the right of the address bar.
-            </span>
-          </li>
-        </ol>
-      )}
-      <div className="mt-5 flex justify-end">
-        <Button variant="secondary" onClick={() => onOpenChange(false)}>
-          Done
-        </Button>
+            <Badge>Coming soon</Badge>
+          </button>
+        )}
       </div>
     </Dialog>
+  );
+}
+
+function StoreLink({ href, name, store }: { href: string; name: string; store: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={`${option} bg-surface hover:border-line-strong hover:bg-surface-muted`}>
+      <Smartphone className="size-6 shrink-0 text-brand" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-ink">{name}</span>
+        <span className="block text-xs text-muted">{store}</span>
+      </span>
+      <ExternalLink className="size-4 shrink-0 text-subtle" aria-hidden />
+    </a>
   );
 }

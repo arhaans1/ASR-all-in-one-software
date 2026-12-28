@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Communication Hub Phase A (docs/COMM-HUB.md): the agency's Client Hub and the client's Team Chat, at desktop (1440)
 // and phone (390) width. Screenshots go to test-results/comm-hub/.
@@ -22,18 +22,15 @@ test("Client Hub: topics, threads, moves the client never sees, chat files saved
   // A person on the client's own team.
   const email = `${unique("cara")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const cara = await ctx.newPage();
-  await signUp(cara, "Cara Client", email);
-  await cara.goto(new URL((await linkIn())!).pathname);
-  await cara.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(cara, "Cara Client", email);
   await cara.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   // ── Agency: the client's chat in the Client Hub ──

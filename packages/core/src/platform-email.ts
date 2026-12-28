@@ -1,3 +1,4 @@
+import { IOS_APP_STORE_URL } from "./app-stores";
 import { brandedEmail, type EmailBrand } from "./auth-emails";
 import { layoutFromPlain } from "./email-layout";
 
@@ -84,5 +85,38 @@ export function invitationEmail(i: { to: string; link: string; agencyName: strin
     footer: `The link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.`,
     brand: i.brand ?? null,
     reason: `You're receiving this because someone invited you to an account with ${sender}.`,
+  });
+}
+
+/**
+ * To someone just added to a team: they're in, and how to sign in (docs/ARCHITECTURE.md "Adding people"). In the
+ * adding agency's look, like invitationEmail; an agency with its own app domain (ownApp) reads its own name instead of
+ * ASR CRM. The iPhone app is the same for everyone.
+ */
+export function welcomeEmail(i: {
+  to: string;
+  loginUrl: string;
+  ownApp: boolean;
+  agencyName: string;
+  accountName: string | null;
+  addedBy: string | null;
+  /** Whether WhatsApp codes work for the number they were added with. */
+  whatsapp: boolean;
+  brand?: EmailBrand | null;
+}): PlatformEmail {
+  const sender = i.brand?.name || PLATFORM_SENDER_NAME;
+  const agency = i.agencyName.trim() || sender;
+  const account = i.accountName?.trim();
+  const what = account && account.toLowerCase() !== agency.toLowerCase() ? `${account} at ${agency}` : `the ${agency} team`;
+  const app = i.ownApp ? agency : "ASR CRM";
+  const who = i.addedBy?.trim();
+  return brandedEmail({
+    to: i.to,
+    subject: `Your ${app} account is ready`,
+    intro: `${who ? `${who} added you` : "You've been added"} to ${what}. There's nothing to accept: sign in with this email address and we'll send you a one-time code${i.whatsapp ? ", by email or on WhatsApp" : ""}.`,
+    button: { label: "Sign in", url: i.loginUrl },
+    footer: `On an iPhone? Get the ASR CRM app: ${IOS_APP_STORE_URL}`,
+    brand: i.brand ?? null,
+    reason: `You're receiving this because someone added you to an account with ${sender}. If you weren't expecting it, you can ignore this email.`,
   });
 }

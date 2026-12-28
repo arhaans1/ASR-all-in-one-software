@@ -16,7 +16,7 @@ import { appWhatsAppCodes } from "@/lib/whatsapp-otp";
 import { appMetadataFor, appViewport } from "@/lib/pwa";
 import { APP_BRAND_COOKIE, readAppBrandCookie } from "@/lib/app-brand-cookie";
 import { authErrorKind } from "@/lib/auth-error";
-import { invitationFor } from "@/lib/login-codes";
+import { invitationFor, usedInvitationFor } from "@/lib/login-codes";
 import { agencySignupAllowed } from "@/lib/session";
 import { CodeSignIn } from "./code-sign-in";
 
@@ -76,6 +76,8 @@ export default async function LoginPage({
   // /login"): its own email is the only one this page then takes (Google, a code, a password or a new password).
   const invite = await invitationFor(next).catch(() => null);
   const inviteLink = next.startsWith("/invite/") || next.startsWith("/admin/join/");
+  // The person that link already put on the team: they only sign in, and it takes them there.
+  const joined = inviteLink && !invite ? await usedInvitationFor(next).catch(() => null) : null;
   // In the ASR CRM phone app: no Google sign-in (Google refuses it inside apps) and no sign-in links by email (they
   // open in the phone's browser, not here). Codes and passwords both work. No open signup either: accounts are made
   // on the web (docs/MOBILE-APP.md "Signing in").
@@ -216,7 +218,13 @@ export default async function LoginPage({
           {inviteLink && !invite ? (
             <div className="mt-6 flex gap-3 rounded-lg border border-line bg-surface-muted px-3 py-2.5 text-sm text-ink">
               <Mail className="mt-0.5 size-4 shrink-0 text-brand" />
-              This invitation link has expired or was already used. Sign in, or ask whoever invited you for a new link.
+              {joined ? (
+                <span>
+                  You&apos;re already on the team. Sign in as <b className="font-medium">{joined}</b>.
+                </span>
+              ) : (
+                "This invitation link has expired or was already used. Sign in, or ask whoever invited you for a new link."
+              )}
             </div>
           ) : null}
           {error ? (

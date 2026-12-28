@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
+import { addToTeam, db, newWorkspace, signInAdded, signUp, unique } from "./helpers";
 
 // Team Chat and the Client Hub (docs/COMM-HUB.md "Online and last seen", "Ticks and message info", "Quoted replies", "On a
 // phone"): the owner on a desktop, the client on a phone. Ticks go from sent to delivered to read, Message info says who
@@ -14,12 +14,10 @@ const row = (p: Page, text: string) => p.getByTestId("comm-messages").locator("a
 
 async function client(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique("cara")}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const p = await ctx.newPage();
-  await signUp(p, name, email);
-  await p.goto(path);
-  await p.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(p, name, email);
   await p.waitForURL(new RegExp(`/s/${subAccountId}`));
   return { page: p, id: (await db<{ id: string }[]>`select id from auth.users where email = ${email}`)[0]!.id };
 }

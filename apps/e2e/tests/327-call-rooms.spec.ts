@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
+import { addToTeam, db, newWorkspace, signInAdded, signUp, unique } from "./helpers";
 
 // Calls with more people (docs/COMM-HUB.md "Group calls, huddles and team calls"), with real browser-to-browser audio
 // (Chromium's fake microphone): a client picks whom to call from the people who take their calls and can't reach anyone
@@ -39,12 +39,10 @@ async function teammate(browser: Browser, agencyId: string, name: string) {
 /** Someone on the client's own team, signed in with their own browser. */
 async function clientPerson(page: Page, browser: Browser, subAccountId: string, name: string) {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone"] });
   const them = await ctx.newPage();
-  await signUp(them, name, email);
-  await them.goto(path);
-  await them.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(them, name, email);
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
   return them;
 }

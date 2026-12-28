@@ -4,7 +4,7 @@ import { ensureInvitedAccount, INVITED_EMAIL_ONLY, isInvitedEmail, UserFacingErr
 import { after } from "next/server";
 import { z } from "zod";
 import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
-import { checkCode, invitationFor, issueCode, loginIdentifier, saveInvitePhone, sendCode, sessionTokenFor } from "@/lib/login-codes";
+import { checkCode, invitationFor, issueCode, joinInvitedTeams, loginIdentifier, saveInvitePhone, sendCode, sessionTokenFor } from "@/lib/login-codes";
 import { safeNext } from "@/lib/safe-next";
 import { requestAgency } from "@/lib/whatsapp-otp";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -73,6 +73,7 @@ export async function verifyLoginCodeAction(input: { channel: OtpChannel; identi
       console.warn("sign-in code: session not opened", error.status ?? "", error.message);
       throw new UserFacingError("Couldn't sign you in just now. Try again, or sign in with your password.");
     }
+    await joinInvitedTeams(found.email);
     const next = invite ? invite.next : safeNext(input?.next);
     const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (data?.nextLevel === "aal2" && data.currentLevel !== "aal2") return { next: `/auth/mfa${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}` };

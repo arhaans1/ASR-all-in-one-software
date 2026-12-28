@@ -1206,7 +1206,7 @@ is done there too.
 | `delete_agency_role` | Deletes a custom role; holders move to `replacement_role_id` (same level). |
 | `set_agency_role_default` | Copies a custom client-account role into every client account (or stops adding it to new ones). |
 | `list_agency_staff_access` / `set_staff_access` | Where each agency team member works: an agency-wide role or assigned client accounts with a role each. |
-| `invite_agency_member` | Agency owners invite someone as staff or owner by `email` and `phone` (both required; the phone signs them in with a WhatsApp code); emails the invitation and returns the link. |
+| `invite_agency_member` | Agency owners add someone as staff or owner by `email` and `phone` (both required) and optional `name`. They're on the team at once and get a welcome email (`status: active`, `whatsappSignIn`: `linked`, `taken` or `unconfirmed`); `status: invited` with a `link` only when their account couldn't be made. |
 | `list_agency_invitations` / `resend_agency_invitation` / `revoke_agency_invitation` | Pending agency invitations: list, fresh link (emailed unless `email: false`), cancel. |
 | `list_agency_meta_ad_accounts` | Ad accounts the agency's Meta connection can see. |
 | `link_client_meta_ad_account` / `unlink_client_meta_ad_account` | Links one to a client account with the agency's connection, or unlinks it. |
@@ -1463,7 +1463,7 @@ call runs as you; the database checks the role again.
 |---|---|
 | `list_all_agencies` | Every agency with its size (already listed under Agency email sending). |
 | `get_platform_agency` | One agency: plan and limits, size, branding, deleted (`restorableUntil`) or paused by billing, built-in emails this month. The owner also gets its `clientAccounts` and which ones a visit covers. |
-| `create_agency` | `name`, `slug` (optional), `owner_email`, `owner_phone` (both required): creates the agency without you joining it and emails its owner the invite (`inviteLink` is returned too; works once, 7 days). |
+| `create_agency` | `name`, `slug` (optional), `owner_email`, `owner_phone` (both required): and `owner_name` (optional): creates the agency without you joining it, with its owner on it at once (`owner`, as `invite_agency_member` returns it). |
 | `set_agency_plan` | `agency_id`, `plan`. Its limits change at once; nothing is charged. |
 | `admin_update_agency` | `agency_id` and any of `name`, `logo_url`, `primary_color` (empty clears). The URL name never changes. |
 | `delete_agency` / `restore_agency` | `confirm_name` must be the agency's exact name. Restorable for 7 days, then removed for good. |

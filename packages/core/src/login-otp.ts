@@ -358,16 +358,17 @@ export async function magicLinkTokenHash(email: string, env: Env = process.env, 
 /**
  * Makes the Supabase account for an invited email that has none yet (Supabase Auth's admin users endpoint with the
  * server key, the email confirmed: the person just proved it with the code sent to it). An address that already has an
- * account is fine (made meanwhile). Only after a right invitation code for exactly that email.
+ * account is fine and stays as it is. Only after a right invitation code for exactly that email, or for someone just added
+ * to a team by a person allowed to (activateAdded in instant-accounts.ts), with their name when it was given.
  */
-export async function ensureInvitedAccount(email: string, env: Env = process.env, f: typeof fetch = fetch): Promise<void> {
+export async function ensureInvitedAccount(email: string, env: Env = process.env, f: typeof fetch = fetch, fullName: string | null = null): Promise<void> {
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   const key = env.SUPABASE_SECRET_KEY || env.E2E_FORM_FILES_KEY || "";
   if (!base || !key) throw new UserFacingError("Signing in with a code isn't set up yet. Sign in with Google or create a password.");
   const res = await f(`${base}/auth/v1/admin/users`, {
     method: "POST",
     headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ email, email_confirm: true }),
+    body: JSON.stringify({ email, email_confirm: true, ...(fullName ? { user_metadata: { full_name: fullName.slice(0, 120) } } : {}) }),
     signal: AbortSignal.timeout(15_000),
   });
   if (res.ok) return;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, eventually, newWorkspace, signUp, unique, uniquePhone } from "./helpers";
+import { db, eventually, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 test("log in as: the owner sees the app as a teammate with Contacts only, a change is logged under both names, and Exit returns", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "LogInAs");
@@ -9,19 +9,16 @@ test("log in as: the owner sees the app as a teammate with Contacts only, a chan
   // Meena joins with Contacts only.
   const email = `${unique("meena")}@e2e.test`;
   await page.goto(`/s/${subAccountId}/team`);
-  await page.getByRole("button", { name: "Invite" }).first().click();
+  await page.getByRole("button", { name: "Add user" }).first().click();
   const inv = page.getByRole("dialog");
   await inv.getByLabel("Email").fill(email);
   await inv.getByLabel("Phone number").fill(uniquePhone());
   await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
-  await inv.getByRole("button", { name: "Create invite link" }).click();
-  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
-  await expect.poll(linkIn).not.toBeNull();
+  await inv.getByRole("button", { name: "Add to team" }).click();
+  await expect(inv).toBeHidden();
   const ctx = await browser.newContext();
   const meena = await ctx.newPage();
-  await signUp(meena, "Meena Pillai", email);
-  await meena.goto(new URL((await linkIn())!).pathname);
-  await meena.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(meena, "Meena Pillai", email);
   await meena.waitForURL(new RegExp(`/s/${subAccountId}`));
   await ctx.close();
 

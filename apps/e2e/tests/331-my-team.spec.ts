@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createInviteLink, db, newWorkspace, signUp, unique } from "./helpers";
+import { addToTeam, db, newWorkspace, signInAdded, unique } from "./helpers";
 
 // Team Chat's two tabs in a client account (docs/COMM-HUB.md "My team"): Agency, the shared chat as it always was, on
 // the left and open by default, and My team, the account's own private chats
@@ -37,12 +37,10 @@ const sees = (p: Page, label: string) =>
 /** One of the client account's own people, signed in with their own browser. */
 async function person(page: Page, browser: Browser, subAccountId: string, name: string, role: "admin" | "user" = "user") {
   const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
-  const path = await createInviteLink(page, subAccountId, email);
+  await addToTeam(page, subAccountId, email);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
   const them = await ctx.newPage();
-  await signUp(them, name, email);
-  await them.goto(path);
-  await them.getByRole("button", { name: "Accept invitation" }).click();
+  await signInAdded(them, name, email);
   await them.waitForURL(new RegExp(`/s/${subAccountId}`));
   const id = (await db<{ id: string }[]>`select id from auth.users where email = ${email}`)[0]!.id;
   if (role === "admin") await db`update sub_account_members set role = 'admin' where sub_account_id = ${subAccountId} and user_id = ${id}`;
