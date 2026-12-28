@@ -333,6 +333,15 @@ export const domains = pgTable(
     /** Extra DNS records the host asked for (e.g. a TXT record proving ownership). */
     verification: jsonb("verification").$type<{ type: string; name: string; value: string }[]>().notNull().default([]),
     checkedAt: timestamp("checked_at", { withTimezone: true }),
+    /** Certificate attempts since DNS was verified (docs/FUNNELS.md "Connecting a domain"); 0 once connected. */
+    sslAttempts: integer("ssl_attempts").notNull().default(0),
+    sslLastAttemptAt: timestamp("ssl_last_attempt_at", { withTimezone: true }),
+    /** When the background check tries again; null = at its next run. */
+    sslNextRetryAt: timestamp("ssl_next_retry_at", { withTimezone: true }),
+    /** The last attempt's raw problem, for us; people see statusDetail. */
+    sslLastError: text("ssl_last_error"),
+    /** The agency was emailed about this domain's certificate (once per problem). */
+    sslAlertedAt: timestamp("ssl_alerted_at", { withTimezone: true }),
     /** The domain's own robots.txt (docs/FUNNELS.md "Sitemap, robots.txt and redirects"); null = allow all. */
     robotsTxt: text("robots_txt"),
     /** Shown at addresses with nothing on them, with status 404 (docs/FUNNELS.md "Site settings"). */

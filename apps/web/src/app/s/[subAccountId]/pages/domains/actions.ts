@@ -2,6 +2,7 @@
 
 import {
   addDomain,
+  canManage,
   checkClientDomain,
   connectClientDomain,
   disconnectClientDomain,
@@ -14,6 +15,8 @@ import {
   setDomainSiteSettings,
   setRobotsTxt,
   setDomainStatus,
+  sslJustTried,
+  UserFacingError,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -33,16 +36,22 @@ export async function addDomainAction(subAccountId: string, _: ActionState, form
   });
 }
 
-export async function checkDomainAction(subAccountId: string, domainId: string, _: ActionState): Promise<ActionState> {
+/** `force`: "Try again now", which asks for the SSL certificate at once (docs/FUNNELS.md "Connecting a domain"). */
+export async function checkDomainAction(subAccountId: string, domainId: string, force: boolean, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
-    await requireSubAccount(subAccountId);
+    const ctx = await requireSubAccount(subAccountId);
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can manage domains.");
     const domain = (await asUser((tx) => listDomains(tx, subAccountId))).find((d) => d.id === domainId);
     if (!domain) return;
-    const check = await checkClientDomain(asUser, domain);
+    const check = await checkClientDomain(asUser, domain, { forceCertIssue: force === true });
     if (!check) return { message: "Automatic checks aren't set up yet; the domain works once its DNS record is in place." };
     await asUser((tx) => setDomainStatus(tx, subAccountId, domainId, check));
     revalidatePath(path(subAccountId));
-    return { message: check.status === "active" ? "Connected. Your pages are live on this domain." : (check.detail ?? "Still waiting for DNS.") };
+    // The website's own Domain tab shows it too.
+    revalidatePath(`/s/${subAccountId}/websites`, "layout");
+    if (check.status === "active") return { message: check.detail ?? "Connected. Your pages are live on this domain." };
+    if (force === true && sslJustTried(domain)) return { message: "We asked for the certificate just now. Give it a minute, then try again." };
+    return { message: check.detail ?? "Still waiting for DNS." };
   });
 }
 

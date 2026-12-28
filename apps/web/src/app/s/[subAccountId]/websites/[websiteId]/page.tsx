@@ -148,7 +148,7 @@ export default async function WebsitePage({ params, searchParams }: { params: Pr
           websiteId={w.id}
           domainId={w.domainId}
           home={home ? { title: home.title } : null}
-          domains={domains.map((d) => ({ id: d.id, hostname: d.hostname, status: d.status }))}
+          domains={domains.map((d) => ({ id: d.id, hostname: d.hostname, status: d.status, statusDetail: d.statusDetail, sslAttempts: d.sslAttempts, sslNextRetryAt: d.sslNextRetryAt }))}
           edit={edit}
         />
       ) : null}

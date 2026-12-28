@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { CopyText } from "@/components/copy-text";
+import { DomainCheckButton, DomainMoveTip, DomainStatusNote } from "@/components/domain-progress";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, table } from "@/components/ui";
 import { WwwNote } from "@/components/www-note";
 import { domainStatus } from "@/lib/domain-status";
@@ -39,7 +40,7 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
   const [domains, link, slug] = await asUser(async (tx) => [await listDomains(tx, subAccountId), await portalUrl(tx, portalId, origin), await portalSlug(tx, portalId)] as const);
   const d = domains.find((x) => x.purpose === "portal" && x.portalId === portalId) ?? null;
   const status = d ? domainStatus(d.status) : null;
-  const records = d && !domainDnsReady(d.status) ? dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []) : [];
+  const records = d && !domainDnsReady(d.status, d.sslLastError) ? dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []) : [];
 
   return (
     <div className="space-y-6">
@@ -93,9 +94,7 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
                   <Badge tone={status.tone}>{status.label}</Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <ActionForm action={checkPortalDomainAction.bind(null, subAccountId, d.id)}>
-                    <SubmitButton size="sm" variant="secondary" aria-label={`Check ${d.hostname} now`}>Check now</SubmitButton>
-                  </ActionForm>
+                  <DomainCheckButton domain={d} check={checkPortalDomainAction.bind(null, subAccountId, d.id)} />
                   <ActionForm action={removePortalDomainAction.bind(null, subAccountId, d.id)} successMessage="Domain removed.">
                     <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${d.hostname}`} confirm={`Remove ${d.hostname}? The portal stops opening there; its usual link keeps working.`}>
                       Remove
@@ -103,7 +102,7 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
                   </ActionForm>
                 </div>
               </div>
-              {d.statusDetail ? <p className="text-sm text-muted">{d.statusDetail}</p> : null}
+              <DomainStatusNote domain={d} />
               {records.length ? (
                 <div>
                   <p className="mb-2 text-sm font-medium text-ink">Add {records.length === 1 ? "this record" : "these records"} where you manage DNS for {registrableDomain(d.hostname)}:</p>
@@ -128,9 +127,10 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
                     </table>
                   </div>
                   {vercelDomainsConfigured() ? <WwwNote hostname={d.hostname} /> : null}
+                  {vercelDomainsConfigured() ? <DomainMoveTip /> : null}
                 </div>
               ) : null}
-              {!domainDnsReady(d.status) ? <Tips /> : null}
+              {!domainDnsReady(d.status, d.sslLastError) ? <Tips /> : null}
               {d.checkedAt ? <p className="text-xs text-subtle">Last checked {formatDate(d.checkedAt)}</p> : null}
             </>
           ) : (

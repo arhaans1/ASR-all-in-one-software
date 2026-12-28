@@ -44,8 +44,11 @@ export function apexOfWww(hostname: string): string | null {
 /** issuing_ssl: DNS is verified, but the domain doesn't answer over HTTPS with a valid certificate yet. */
 export type DomainStatus = "pending" | "issuing_ssl" | "active" | "error";
 
-/** The domain's DNS records are in place, so there's nothing left to add at the registrar. */
-export const domainDnsReady = (status: string) => status === "active" || status === "issuing_ssl";
+/** The domain's DNS records are in place, so there's nothing left to add at the registrar (`sslLastError`: only its certificate failed). */
+export const domainDnsReady = (status: string, sslLastError?: string | null) => status === "active" || status === "issuing_ssl" || (status === "error" && !!sslLastError);
+
+/** How a domain's certificate attempts are going (domains.ssl_*; docs/FUNNELS.md "Connecting a domain"). */
+export type DomainSsl = { attempts: number; lastAttemptAt: Date | null; nextRetryAt: Date | null; /** The raw problem, for us. */ lastError: string | null };
 
 export type DnsRecord = { type: "A" | "CNAME" | "TXT"; name: string; value: string };
 
@@ -66,6 +69,10 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
       statusDetail: domains.statusDetail,
       verification: domains.verification,
       checkedAt: domains.checkedAt,
+      sslAttempts: domains.sslAttempts,
+      sslLastAttemptAt: domains.sslLastAttemptAt,
+      sslNextRetryAt: domains.sslNextRetryAt,
+      sslLastError: domains.sslLastError,
       homePageId: domains.homePageId,
       homePageTitle: pages.title,
       purpose: domains.purpose,
@@ -192,11 +199,23 @@ export async function setDomainStatus(
   tx: UserTx,
   subAccountId: string,
   domainId: string,
-  check: { status: DomainStatus; detail: string | null; records: DnsRecord[] },
+  check: { status: DomainStatus; detail: string | null; records: DnsRecord[]; ssl?: DomainSsl },
 ) {
+  const ssl = check.ssl ?? { attempts: 0, lastAttemptAt: null, nextRetryAt: null, lastError: null };
   await tx
     .update(domains)
-    .set({ status: check.status, statusDetail: check.detail, verification: check.records, checkedAt: new Date() })
+    .set({
+      status: check.status,
+      statusDetail: check.detail?.slice(0, 500) ?? null,
+      verification: check.records,
+      checkedAt: new Date(),
+      sslAttempts: ssl.attempts,
+      sslLastAttemptAt: ssl.lastAttemptAt,
+      sslNextRetryAt: ssl.nextRetryAt,
+      sslLastError: ssl.lastError?.slice(0, 500) ?? null,
+      // As app.set_custom_domain_check: connected, waiting for DNS or DNS only just verified, a new problem may be emailed about.
+      ...(check.status === "active" || check.status === "pending" ? { sslAlertedAt: null } : { sslAlertedAt: sql`case when ${domains.status} = 'pending' then null else ${domains.sslAlertedAt} end` }),
+    })
     .where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
 }
 

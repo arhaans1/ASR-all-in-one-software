@@ -44,6 +44,7 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
     await page.goto(`/s/${subAccountId}/${path}`);
     await expect(page.getByText("Issuing SSL certificate", { exact: true })).toBeVisible();
     await expect(page.getByText("DNS is verified.")).toBeVisible();
+    await expect(page.getByRole("button", { name: `Try again now: ${host}` })).toBeVisible();
     await expect(page.getByRole("row").filter({ hasText: "CNAME" })).toHaveCount(0);
   }
   // The check would mark it live once DNS is in place; here it's marked by hand.

@@ -56,6 +56,8 @@ export * from "./public-cache";
 export * from "./domain-links";
 export * from "./client-origin";
 export * from "./site-redirects";
+export * from "./domain-ssl";
+export * from "./domain-alerts";
 export * from "./vercel-domains";
 export * from "./agency-domain";
 export * from "./form-schema";
