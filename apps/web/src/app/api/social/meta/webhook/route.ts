@@ -1,5 +1,7 @@
 import { handleSocialWebhook, socialWebhookChallenge } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
+import { after } from "next/server";
+import { kickConversationPush } from "@/lib/conversation-push";
 
 export const dynamic = "force-dynamic";
 
@@ -21,5 +23,6 @@ export async function POST(request: Request) {
   if (raw.length > 3_000_000) return new Response("Too large", { status: 413 });
   const run = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(getDatabase(), fn);
   const r = await handleSocialWebhook(run, raw, request.headers.get("x-hub-signature-256"));
+  if (r.recorded) after(kickConversationPush);
   return r.ok ? Response.json({ received: true }) : new Response("Invalid signature", { status: 401 });
 }

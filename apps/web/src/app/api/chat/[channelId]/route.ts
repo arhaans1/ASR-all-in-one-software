@@ -3,6 +3,7 @@ import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
 import { kickConversationAi } from "@/lib/conversation-ai";
+import { kickConversationPush } from "@/lib/conversation-push";
 
 // AI replies run after the response (an AI call can take several seconds).
 export const maxDuration = 60;
@@ -63,6 +64,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
       );
       // AI replies, if they're on (docs/CONVERSATIONS.md "AI replies").
       if (token) after(kickConversationAi);
+      if (token) after(kickConversationPush);
       return json({ token });
     }
     if (body.action === "send") {
@@ -70,6 +72,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
       if (tooMany(`send:${channelId}:${ip}`, 60)) return json({ error: "Too many messages. Please wait a minute and try again." }, 429);
       await withService(db, (tx) => sendChatMessage(tx, channelId, token, String(body.body ?? "")));
       after(kickConversationAi);
+      after(kickConversationPush);
       return json({ ok: true });
     }
     return json({ error: "Invalid request." }, 400);

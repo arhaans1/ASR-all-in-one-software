@@ -11,7 +11,7 @@ import { PushSettings } from "./push-settings";
 
 export const metadata = { title: "Notifications" };
 
-/** Phone and desktop notifications (Web Push, and the ASR CRM phone app) for new messages assigned to you and team alerts. */
+/** Phone and desktop notifications (Web Push, and the ASR CRM phone app) for contacts' new messages and team alerts. */
 export default async function NotificationsPage() {
   await requireUser();
   const devices = await asUser((tx) => listPushDevices(tx));
@@ -19,7 +19,7 @@ export default async function NotificationsPage() {
   const phoneApp = await nativeApp();
   return (
     <>
-      <SectionHeader title="Notifications" description="Get a notification on your phone or computer when a contact messages a conversation assigned to you, and for team alerts." />
+      <SectionHeader title="Notifications" description="Get a notification on your phone or computer when a contact assigned to you writes (or any contact, in an account you own), and for team alerts." />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-6">
           <Card data-testid="push-card">
@@ -67,7 +67,7 @@ export default async function NotificationsPage() {
         <Card>
           <CardHeader title="What you'll get" />
           <CardBody className="space-y-3 text-sm text-muted">
-            <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> New messages from contacts in conversations assigned to you (one notification per conversation, grouped if several arrive together).</p>
+            <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> New messages from contacts assigned to you, or from any contact in an account you own (one notification per conversation, grouped if several arrive together).</p>
             <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> Team alerts, such as a WhatsApp number that stopped working.</p>
             {phoneApp ? null : <p>On iPhone and iPad, add the app to your Home Screen first (Share, then Add to Home Screen), open it from there and turn notifications on inside it.</p>}
             <p>Tapping a notification opens the conversation.</p>

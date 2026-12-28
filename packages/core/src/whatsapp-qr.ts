@@ -7,7 +7,8 @@
  * for bulk or unsolicited messages. The official Cloud API channel stays available.
  */
 import { messages, messagingChannels, profiles, teamNotifications, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { isCountryCode, normalizeStoredPhone, type CountryCode } from "./phone";
@@ -314,14 +315,21 @@ export async function whatsAppQrChannelId(tx: UserTx, subAccountId: string): Pro
 
 export type TeamNotification = { id: string; kind: string; title: string; body: string; link: string | null; createdAt: Date };
 
-/** The signed-in person's unread alerts in this account (newest first). */
+/**
+ * The signed-in person's unread alerts in this account (newest first): up to 10 alerts, then up to 5 conversations with
+ * new messages from contacts, so a busy inbox never pushes out an alert that needs fixing.
+ */
 export async function listTeamNotifications(tx: UserTx, subAccountId: string, userId: string): Promise<TeamNotification[]> {
-  return tx
-    .select({ id: teamNotifications.id, kind: teamNotifications.kind, title: teamNotifications.title, body: teamNotifications.body, link: teamNotifications.link, createdAt: teamNotifications.createdAt })
-    .from(teamNotifications)
-    .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt)))
-    .orderBy(descNullsLast(teamNotifications.createdAt))
-    .limit(10);
+  const part = (messages: boolean) =>
+    tx
+      .select({ id: teamNotifications.id, kind: teamNotifications.kind, title: teamNotifications.title, body: teamNotifications.body, link: teamNotifications.link, createdAt: teamNotifications.createdAt })
+      .from(teamNotifications)
+      .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt), messages ? isNotNull(teamNotifications.conversationId) : isNull(teamNotifications.conversationId)))
+      .orderBy(descNullsLast(teamNotifications.createdAt))
+      .limit(messages ? 5 : 10);
+  const rows = await unionAll(part(false), part(true));
+  const rank = (n: TeamNotification) => (n.kind === "conversation_message" ? 1 : 0);
+  return rows.sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 export async function markTeamNotificationRead(tx: UserTx, subAccountId: string, id: string) {
