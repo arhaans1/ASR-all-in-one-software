@@ -10,7 +10,7 @@
  * - Resend (platform emails): recorded.
  * - Facebook's Graph API (social planner): Facebook Login's token swaps, one granted Page ("E2E Clinic", no
  *   Instagram), webhook subscriptions, and publishing (feed posts, photos, first comments), all recorded.
- *   WhatsApp Cloud API messages (token "e2e-wa-token") are taken too, and so are the WhatsApp (QR) worker's (service wa-worker).
+ *   WhatsApp Cloud API messages (token "e2e-wa-token", or "e2e-agency-wa-token…" with its own number and templates) are taken too, and so are the WhatsApp (QR) worker's (service wa-worker).
  *
  * - Cashfree (sandbox.cashfree.com): key check, payment links with a stand-in hosted page (`/cf/<link id>`, "Pay now"
  *   marks it paid and returns to the app), the link's orders and refunds. Instamojo (test.instamojo.com): tokens and
@@ -511,6 +511,9 @@ export function startMocks(port: number) {
     res.end(out.map((o) => `data: ${JSON.stringify(o)}\n\n`).join("") + "data: [DONE]\n\n");
   }
 
+  /** WhatsApp message templates by business account (agencies' own numbers for sign-in codes). */
+  const waTemplates = new Map<string, { id: string; name: string; language: string; category: string; status: string; components: unknown }[]>();
+
   /** Facebook's Graph API: just enough for connecting a Page, publishing to it, and Conversions API events. */
   function graph(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams, raw: string) {
     const p = path.replace(/^\/v\d+\.\d+/, "");
@@ -520,6 +523,20 @@ export function startMocks(port: number) {
     if (p === "/oauth/access_token") {
       if (params.get("client_secret") !== "e2e-social-secret") return json(res, 400, { error: { message: "Error validating client secret.", code: 1 } });
       return json(res, 200, { access_token: params.get("grant_type") === "fb_exchange_token" ? "e2e-long-user-token" : "e2e-short-user-token", token_type: "bearer" });
+    }
+    // An agency's own WhatsApp account for sign-in codes (343-agency-otp.spec.ts), any id with this token: its number,
+    // and the templates it submitted. POST /__mock/wa-template { waba, status } is Meta's review.
+    if (/^Bearer e2e-agency-wa-token/.test(req.headers.authorization ?? "")) {
+      const [, id = "", edge] = p.split("/");
+      if (edge === "phone_numbers") return json(res, 200, { data: [{ id: `${id}1`, display_phone_number: "+91 90000 12345", verified_name: "E2E Agency", platform_type: "CLOUD_API" }] });
+      if (edge === "message_templates" && req.method === "GET") return json(res, 200, { data: waTemplates.get(id) ?? [] });
+      if (edge === "message_templates" && body) {
+        const made = { id: randomBytes(6).toString("hex"), name: String(body.name), language: String(body.language), category: String(body.category), status: "PENDING", components: body.components };
+        waTemplates.set(id, [...(waTemplates.get(id) ?? []), made]);
+        return json(res, 200, { id: made.id, status: made.status, category: made.category });
+      }
+      if (edge === "messages") return json(res, 200, { messages: [{ id: `wamid.${randomBytes(8).toString("hex")}` }] });
+      return json(res, 200, { id, is_on_biz_app: false, platform_type: "CLOUD_API" });
     }
     // WhatsApp Cloud API: every message is taken (the token goes in the Authorization header).
     if (req.method === "POST" && /^\/\w+\/messages$/.test(p) && body?.messaging_product === "whatsapp") {
@@ -868,6 +885,11 @@ export function startMocks(port: number) {
       if (url.pathname === "/__mock/composio" && req.method === "POST") {
         composioState.badKey = !!(JSON.parse(raw) as { badKey?: boolean }).badKey;
         return json(res, 200, { badKey: composioState.badKey });
+      }
+      if (url.pathname === "/__mock/wa-template" && req.method === "POST") {
+        const { waba, status } = JSON.parse(raw) as { waba: string; status: string };
+        for (const t of waTemplates.get(waba) ?? []) t.status = status;
+        return json(res, 200, waTemplates.get(waba) ?? []);
       }
       if (url.pathname === "/__mock/links") return json(res, 200, [...links.values()].map(({ secret: _, ...l }) => l));
       if (url.pathname === "/__mock/cashfree-links") return json(res, 200, [...cfLinks.values()]);

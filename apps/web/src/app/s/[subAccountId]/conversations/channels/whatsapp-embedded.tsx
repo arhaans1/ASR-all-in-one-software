@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
+import type { DataResult } from "@/lib/actions";
 import { completeEmbeddedSignupAction, retryWhatsAppRegistrationAction, whatsappChannelStateAction } from "../actions";
 
 /**
@@ -57,7 +58,27 @@ function sessionInfo(event: string, data: Record<string, unknown> | undefined): 
   return out;
 }
 
-export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVersion, replace, existingWaba }: { subAccountId: string; appId: string; configId: string; graphVersion: string; replace: boolean; existingWaba?: string | null }) {
+type ConnectInput = Parameters<typeof completeEmbeddedSignupAction>[1];
+type SavedNumber = { connected: boolean; address: string | null; registration: string | null };
+type Props = {
+  appId: string;
+  configId: string;
+  graphVersion: string;
+  replace: boolean;
+  existingWaba?: string | null;
+  /** Off where a number that also runs in the WhatsApp Business app can't be used (an agency's sign-in codes). */
+  allowCoexistence?: boolean;
+  /** What finishes the connection, and reads what was saved for this WhatsApp Business Account. */
+  connect: (input: ConnectInput) => ReturnType<typeof completeEmbeddedSignupAction>;
+  saved: (wabaId: string) => Promise<DataResult<SavedNumber>>;
+};
+
+/** A client account's own number (Conversations → Channels). */
+export function WhatsAppEmbeddedSignup({ subAccountId, ...props }: { subAccountId: string } & Omit<Props, "connect" | "saved" | "allowCoexistence">) {
+  return <EmbeddedSignupCard {...props} connect={(input) => completeEmbeddedSignupAction(subAccountId, input)} saved={() => whatsappChannelStateAction(subAccountId)} />;
+}
+
+export function EmbeddedSignupCard({ appId, configId, graphVersion, replace, existingWaba, allowCoexistence = true, connect, saved }: Props) {
   const router = useRouter();
   const [coexistence, setCoexistence] = useState(false);
   const [pin, setPin] = useState("");
@@ -82,7 +103,7 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
   }, []);
   const savedChannel = async (): Promise<{ address: string | null; registration: string | null } | null> => {
     try {
-      const r = await whatsappChannelStateAction(subAccountId);
+      const r = await saved(session.current?.wabaId ?? "");
       return "data" in r && r.data.connected ? r.data : null;
     } catch {
       return null;
@@ -134,7 +155,7 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
     void (async () => {
       let r: Awaited<ReturnType<typeof completeEmbeddedSignupAction>> | null = null;
       try {
-        r = await completeEmbeddedSignupAction(subAccountId, input);
+        r = await connect(input);
       } catch (e) {
         // The request itself failed (network, or the server was cut off). The number may still have been saved.
         console.error("WhatsApp connect failed", e);
@@ -231,10 +252,12 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
       {existingWaba ? (
         <p className="rounded-md bg-surface-muted p-2 text-xs text-muted">In Meta&apos;s window, pick your existing WhatsApp Business Account ({existingWaba}) instead of creating a new one. Meta allows only 2 virtual numbers per business, and each new account uses one up.</p>
       ) : null}
-      <label className="flex items-start gap-2">
-        <input type="checkbox" checked={coexistence} onChange={(e) => setCoexistence(e.target.checked)} className="mt-0.5" />
-        <span>This number already uses the WhatsApp Business app, and I want to keep using the app on my phone too</span>
-      </label>
+      {allowCoexistence ? (
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={coexistence} onChange={(e) => setCoexistence(e.target.checked)} className="mt-0.5" />
+          <span>This number already uses the WhatsApp Business app, and I want to keep using the app on my phone too</span>
+        </label>
+      ) : null}
       {!coexistence ? (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer">Number already has a two-step verification PIN?</summary>

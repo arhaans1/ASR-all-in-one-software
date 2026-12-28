@@ -138,6 +138,8 @@ export * from "./ai-knowledge-import";
 export * from "./snippets";
 export * from "./messaging-providers";
 export * from "./whatsapp-onboarding";
+export * from "./agency-otp";
+export * from "./agency-otp-connect";
 export * from "./automations";
 export * from "./workflow-folders";
 export * from "./folders";

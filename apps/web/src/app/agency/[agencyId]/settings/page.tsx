@@ -1,4 +1,4 @@
-import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getLeadCheckAccounts, getMailboxChecker, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { agencyAppDomain, canSeeAgencySection, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getLeadCheckAccounts, getMailboxChecker, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
@@ -26,12 +26,22 @@ import { AlertEmailsCard } from "./alert-emails";
 import { LeadCheckAccountsCard } from "./lead-check-accounts";
 import { MenuLinkFields } from "./menu-link-fields";
 import { PhoneTest } from "./phone-test";
+import { WhatsAppOtpCard } from "./whatsapp-otp";
 
 export const metadata = { title: "Agency settings" };
 
 export default async function AgencySettingsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgencySection(agencyId, "settings");
+  const ctx = await requireAgencySection(agencyId, ["settings", "whatsapp_otp"]);
+  // Agency admins open this page for the WhatsApp OTP card only; the rest is the owners'.
+  if (!canSeeAgencySection(ctx, "settings")) {
+    return (
+      <div className="max-w-5xl">
+        <PageHeader title="Agency settings" description="The WhatsApp number your sign-in codes come from. Agency owners change the other settings." />
+        <WhatsAppOtpCard agencyId={agencyId} />
+      </div>
+    );
+  }
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");
@@ -47,6 +57,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "brand", label: "Brand" },
     { id: "logo", label: "Logo" },
     { id: "app-domain", label: "App domain" },
+    { id: "whatsapp-otp", label: "WhatsApp OTP" },
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
@@ -189,6 +200,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
             ) : null}
           </CardBody>
         </Card>
+
+        <WhatsAppOtpCard agencyId={agencyId} />
 
         <Card id="menu-links">
           <CardHeader

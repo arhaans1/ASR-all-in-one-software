@@ -1,9 +1,10 @@
 import { KeyRound, MonitorSmartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field } from "@/components/ui";
-import { myLoginPhone, whatsAppSignInEnabled } from "@asr/core";
+import { myLoginPhone } from "@asr/core";
 import { asRealUser, requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { appWhatsAppCodes } from "@/lib/whatsapp-otp";
 import { SectionHeader } from "../section-header";
 import { EmailChangeNote, SignInEmail } from "../sign-in-email";
 import { changePasswordAction, signOutOtherDevicesAction } from "./actions";
@@ -17,8 +18,8 @@ export const metadata = { title: "Sign-in & security" };
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   const user = await requireUser();
   const viewingAs = !!user.imp;
-  // Signing in with WhatsApp is shown only once OTP_WHATSAPP_CHANNEL_ID is set (docs/ARCHITECTURE.md "Sign-in codes").
-  const whatsappOn = whatsAppSignInEnabled();
+  // Signing in with WhatsApp is shown only once a number can send its codes (docs/ARCHITECTURE.md "Sign-in codes").
+  const whatsappOn = (await appWhatsAppCodes()).on;
   const supabase = await createSupabaseServerClient();
   const [{ data }, { data: auth }, { email: emailStep }, loginPhone] = await Promise.all([
     supabase.auth.mfa.listFactors(),

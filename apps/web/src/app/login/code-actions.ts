@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
 import { checkCode, invitationFor, issueCode, loginIdentifier, saveInvitePhone, sendCode, sessionTokenFor } from "@/lib/login-codes";
 import { safeNext } from "@/lib/safe-next";
+import { requestAgency } from "@/lib/whatsapp-otp";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
@@ -25,15 +26,16 @@ const channelInput = z.enum(["email", "whatsapp"]);
 export async function sendLoginCodeAction(input: { channel: OtpChannel; value: string; country?: string; next?: string }): Promise<DataResult<{ identifier: string }>> {
   return runDataAction(async () => {
     const channel = channelInput.parse(input?.channel);
-    const identifier = loginIdentifier(channel, String(input?.value ?? ""), input?.country);
+    const identifier = await loginIdentifier(channel, String(input?.value ?? ""), input?.country);
     const invite = channel === "email" ? await invitationFor(input?.next) : null;
     if (invite && !isInvitedEmail(invite, identifier)) throw new UserFacingError(INVITED_EMAIL_ONLY);
     const deliver = invite ? await issueCode(channel, "invite", identifier, null, invite) : await issueCode(channel, "login", identifier);
     if (deliver) {
       const origin = await requestOrigin();
+      const agencyId = await requestAgency();
       after(async () => {
         try {
-          await sendCode(channel, deliver.to, deliver.code, origin, deliver.userId);
+          await sendCode(channel, deliver.to, deliver.code, origin, deliver.userId, agencyId);
         } catch (error) {
           console.error("sign-in code not sent", channel, error instanceof Error ? error.message.slice(0, 300) : error);
         }
@@ -54,7 +56,7 @@ export async function verifyLoginCodeAction(input: { channel: OtpChannel; identi
   return runDataAction(async () => {
     const channel = channelInput.parse(input?.channel);
     // The identifier comes back from the send step; read it the same way again (E.164 numbers keep their country).
-    const identifier = loginIdentifier(channel, String(input?.identifier ?? ""));
+    const identifier = await loginIdentifier(channel, String(input?.identifier ?? ""));
     const invite = channel === "email" ? await invitationFor(input?.next) : null;
     if (invite && !isInvitedEmail(invite, identifier)) throw new UserFacingError(INVITED_EMAIL_ONLY);
     const found = invite

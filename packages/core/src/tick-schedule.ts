@@ -29,6 +29,7 @@ export const TICK_SCHEDULE = {
   sendingDomains: { every: 5, at: 4 },
   customDomains: { every: 5, at: 0 },
   waRegistrations: { every: 5, at: 1 },
+  agencyOtpChecks: { every: 5, at: 2 },
   socialInsights: { every: 5, at: 4 },
   socialFeeds: { every: 5, at: 0 },
   metaInsights: { every: 5, at: 1 },

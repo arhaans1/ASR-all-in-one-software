@@ -1,4 +1,4 @@
-import { communityFeedV2, feedFilters, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext, whatsAppSignInEnabled } from "@asr/core";
+import { communityFeedV2, feedFilters, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
 import type { Metadata } from "next";
 import { Suspense, type CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -6,6 +6,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { LEARN_SIGNED_OUT_COOKIE, portalTx, portalViewer, portalService } from "@/lib/learn";
+import { whatsAppCodesOffered } from "@/lib/whatsapp-otp";
 import { appUserId, teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
@@ -73,8 +74,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       console.error("about page failed", error);
       return null;
     });
-    // Codes on WhatsApp too, for every portal, once the platform's number is set (docs/COURSES.md "WhatsApp codes").
-    const whatsapp = whatsAppSignInEnabled();
+    // Codes on WhatsApp too, for every portal, once the platform's number is set or the agency's own is ready (docs/COURSES.md "WhatsApp codes").
+    const whatsapp = await whatsAppCodesOffered({ subAccountId });
     const logo = (
           <div className="flex flex-col items-center text-center">
             {brand.logoUrl ? (

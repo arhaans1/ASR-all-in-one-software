@@ -11,7 +11,8 @@ all of this in **Settings** in the agency menu (`/agency/<your agency>/settings`
 
 ## Who can use it
 
-**Settings** is in the menu only for the **agency owner**. Agency admins, managers and staff don't see it.
+**Settings** is in the menu for the **agency owner**. **Agency admins** see it too, with only the **WhatsApp OTP** card on
+it. Managers and staff don't see it.
 
 - Brand, logo, client onboarding, menu links and the custom app domain: agency owners. Others get "Only agency owners
   can change these settings."
@@ -84,6 +85,28 @@ Good to know:
 team and clients sign in on the usual address again, and links to your domain stop working.
 
 The badge shows **Live**, **Waiting for DNS** or **Problem** (with the reason underneath).
+
+## Send WhatsApp sign-in codes from your own number
+
+Codes that people use to sign in with WhatsApp can come from your own WhatsApp Business number instead of the platform's:
+on your own app domain, and in all your client accounts' community and course portals. WhatsApp bills them to your
+account. Agency owners and admins can set this up.
+
+1. Go to **Settings** and find **WhatsApp OTP**.
+2. Connect a number in one of these ways:
+   - **Connect with Facebook**, when it's shown. It works on the platform's own address, not on your custom domain.
+   - **Use a client account's WhatsApp number**: pick one that's already connected with the WhatsApp API.
+   - **Connect with your own Meta app's details**: the WhatsApp Business Account ID, the phone number ID and a permanent
+     access token, from Meta → your app → WhatsApp → API Setup. The token is stored encrypted and never shown again.
+3. Click **Submit template to Meta**. WhatsApp only sends codes with an approved template; most are approved within minutes.
+4. The template shows **Approved** once Meta accepts it. Click **Refresh status** to check straight away.
+5. Under **Send a test code**, type your number and click **Send test OTP**.
+
+Until the template is approved, or if your number can't send, codes come from the platform's number. People who also work
+with another agency always get theirs from the platform's number. **Disconnect and use the platform default** goes back
+to the platform's number.
+
+A number that's also used in the WhatsApp Business app can't be used: every code would show on that phone.
 
 ## Add links to your clients' menus
 
@@ -187,6 +210,10 @@ the form's own switch under **Lead quality** too.
 
 ## Troubleshooting
 
+- **The WhatsApp code template was rejected.** The card shows Meta's reason. Click **Submit template to Meta** again to send
+  a new one.
+- **WhatsApp OTP shows "Last problem".** That's what Meta answered when your number last tried to send. Payment problems are
+  fixed in Meta Business settings; for an expired token, connect the number again.
 - **"Only agency owners can change these settings."** Ask your agency owner.
 - **"Agency name is too short"** Use at least 2 characters.
 - **"Pick a colour like #2563eb"** Type a 6-digit hex code starting with `#`, or click a swatch.

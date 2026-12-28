@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
+import { agencyOtpSendersFor, applyOtpTemplateEvents } from "./agency-otp";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { getEmailSignature, withSignature } from "./email-signature";
 import { qrRecipient, workerClient } from "./whatsapp-qr";
@@ -22,6 +23,8 @@ import {
   type SmtpSettings,
   type TransportFactory,
   type WhatsAppWebhook,
+  logWhatsAppStatuses,
+  type RawWhatsAppStatus,
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
 import { zonedTimeToUtc } from "./availability";
@@ -841,6 +844,13 @@ export async function handleWhatsAppWebhook(tx: UserTx, channelId: string, rawBo
     parsed = parseWhatsAppWebhook(rawBody);
   } catch {
     return false;
+  }
+  // The number an agency picked for its sign-in codes: their delivery is logged, like on ASR's own webhook.
+  const otp = (await agencyOtpSendersFor(tx, String(ch.settings.phoneNumberId ?? ""), null)).filter((o) => o.channel_id === ch.id);
+  if (otp.length) {
+    const body = JSON.parse(rawBody) as { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; statuses?: RawWhatsAppStatus[] } }[] }[] };
+    for (const change of (body.entry ?? []).flatMap((e) => e.changes ?? [])) logWhatsAppStatuses(change.value?.metadata?.phone_number_id ?? null, change.value?.statuses, otp.map((o) => o.agency_id));
+    await applyOtpTemplateEvents(tx, { wabaId: null, channelId: ch.id }, parsed.templates);
   }
   await applyWhatsAppEvents(tx, ch, parsed);
   return true;
