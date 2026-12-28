@@ -605,7 +605,8 @@ two team members.
 **Limits for now**
 - A booking the team adds by hand ("Booking for a contact") isn't checked against members' other
   bookings. It's the team's choice, as with times outside the hours.
-- The event goes to the calendar's own connected calendar, or its host's (the calendar's owner).
+- The event goes to the calendar's own connected calendar (older connections only; new ones are made under My profile →
+  Calendar), or its host's (the calendar's owner).
   Members aren't sent invitations, and reminders name the calendar's owner as the host.
 
 **Database**

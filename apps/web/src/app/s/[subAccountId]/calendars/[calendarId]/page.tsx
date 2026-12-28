@@ -46,8 +46,8 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   });
   if (!data) notFound();
   const { cal, upcoming, connection, channels, email, templates, members, candidates, products, pipelines } = data;
-  const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
-  // Google Meet needs a Google calendar to make the event in: the calendar's own, or each host's.
+  const syncOn = (["google", "microsoft"] as SyncProvider[]).some((p) => oauthApp(p)) || googleViaComposio();
+  // Google Meet needs a Google calendar to make the event in: each host's, or the calendar's own (older connections).
   const [hosts, zoomHosts] = await withService(getDatabase(), (tx) => Promise.all([hostCalendarStatus(tx, cal.id), calendarZoomHosts(tx, cal.id)]));
   const googleHosts = new Set(hosts.filter((h) => h.provider === "google").map((h) => h.userId));
   const hostIds = cal.kind === "round_robin" ? members.map((m) => m.userId) : cal.ownerUserId ? [cal.ownerUserId] : [];
@@ -55,9 +55,16 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const nameOf = (id: string) => candidates.find((c) => c.userId === id)?.name ?? "the host";
   const meetNote = !oauthApp("google") && !googleViaComposio()
     ? "Google sign-in isn't switched on yet (ASR needs to add its Google OAuth app), so no links can be made yet."
-    : missing.length
-      ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under My profile → Calendar (or connect this calendar to Google below).`
-      : null;
+    : !hostIds.length && connection?.provider !== "google"
+      ? "Choose a host (or round-robin team) first; the link is made in the host's own Google Calendar."
+      : missing.length
+        ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under My profile → Calendar.`
+        : null;
+  // Who takes the bookings, and which calendar each has connected under My profile → Calendar.
+  const syncHosts = (cal.kind === "single" ? (cal.ownerUserId ? [cal.ownerUserId] : []) : members.map((m) => m.userId)).map((userId) => {
+    const member = members.find((m) => m.userId === userId);
+    return { userId, name: member?.name || member?.email || nameOf(userId), provider: hosts.find((h) => h.userId === userId)?.provider ?? null };
+  });
   const zoomMissing = hostIds.filter((id) => !zoomHosts.includes(id));
   const zoomNote = !zoomConfigured()
     ? "Zoom isn't switched on yet (ASR needs to add its Composio key), so no Zoom links can be made yet."
@@ -133,7 +140,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         templates={templates}
         channels={{ email, whatsappQr: channels.some((c) => c.kind === "whatsapp_qr"), whatsappApi: channels.some((c) => c.kind === "whatsapp") }}
       />
-      <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} available={available} notice={sync ? NOTICES[sync] : undefined} timeZone={ctx.subAccount.timezone} />
+      <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} hosts={syncHosts} team={cal.kind !== "single"} viewerId={ctx.userId} switchedOn={syncOn} notice={sync ? NOTICES[sync] : undefined} timeZone={ctx.subAccount.timezone} />
       <Card className="mt-6">
         <CardHeader title="Appointments" description="Next 90 days on this calendar." />
         <CardBody>{upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} viewerId={ctx.userId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}</CardBody>
