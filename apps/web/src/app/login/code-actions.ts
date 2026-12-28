@@ -17,8 +17,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 const channelInput = z.enum(["email", "whatsapp"]);
 
 /**
- * Sends a sign-in code. The answer never says whether the address or number has an account: a code is recorded either
- * way (same limits), and it's sent after the reply, only when an account matched.
+ * Sends a sign-in code, after the reply. An address or number with no account is refused with a clear message (issueCode),
+ * under the same limits as one with an account.
  *
  * With a pending invitation in `next` (/invite/<token>, /admin/join/<token>), the code goes only to the invitation's own
  * email, and is sent whether or not that email has an account yet (the account is made once the code is right).

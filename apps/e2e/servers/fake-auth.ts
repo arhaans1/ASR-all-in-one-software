@@ -403,6 +403,12 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         }
         return send(res, 204, {});
       }
+      // Sign-in links for existing accounts only (create_user false, all the app asks for); the email itself isn't made.
+      if (req.method === "POST" && path === "/otp") {
+        const b = await readBody(req);
+        if (!(await byEmail(String(b.email ?? "")))) return fail(res, 422, "otp_disabled", "Signups not allowed for otp");
+        return send(res, 200, {});
+      }
       if (req.method === "POST" && path === "/recover") {
         const b = await readBody(req);
         const u = await byEmail(String(b.email ?? ""));

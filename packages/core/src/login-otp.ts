@@ -240,10 +240,11 @@ async function appReviewCode(tx: UserTx, input: { channel: OtpChannel; purpose: 
 
 export type IssueStatus = "sent" | "cooldown" | "rate_limited" | "taken";
 /**
- * `deliver` is set only when an account matched, or for an invitation's code (its email may have no account yet: userId
- * null): the server sends `code` to `to` (and answers the same either way).
+ * `matched`: the address or number belongs to an account (only known once the request passed the limits). `deliver` is
+ * set only when an account matched, or for an invitation's code (its email may have no account yet: userId null): the
+ * server sends `code` to `to`. The app reviewers' demo email matches with nothing to deliver.
  */
-export type IssueResult = { status: IssueStatus; waitSeconds: number; deliver: { userId: string | null; to: string; code: string } | null };
+export type IssueResult = { status: IssueStatus; waitSeconds: number; matched: boolean; deliver: { userId: string | null; to: string; code: string } | null };
 
 /**
  * Makes and records a new code (app.login_otp_issue, withService). The code is returned only for sending. The app
@@ -267,6 +268,7 @@ export async function issueLoginCode(
   return {
     status: r.status,
     waitSeconds: Number(r.wait_seconds) || 0,
+    matched: r.status === "sent" && !!r.user_id,
     deliver: send ? { userId: r.user_id, to: input.identifier, code } : null,
   };
 }
@@ -290,7 +292,13 @@ export async function checkLoginCode(
   return { status: r.status, userId: r.user_id, email: r.email, attemptsLeft: Number(r.attempts_left) || 0 };
 }
 
-/** What to tell the person after asking for a code (never whether an account exists). */
+/** /login's answer to an address or number nobody signs in with. Said only after the limits let the request through. */
+export const NO_LOGIN_ACCOUNT: Record<OtpChannel, string> = {
+  email: "No account found for that email. Double-check for typos or ask your admin for an invite.",
+  whatsapp: "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.",
+};
+
+/** What to tell the person when the limits refused a code (never whether an account exists; the member portal uses it too). */
 export function issueMessage(r: Pick<IssueResult, "status" | "waitSeconds">): string | null {
   if (r.status === "cooldown") return `Please wait ${r.waitSeconds} second${r.waitSeconds === 1 ? "" : "s"} before asking for another code.`;
   if (r.status === "rate_limited") {

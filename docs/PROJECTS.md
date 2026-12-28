@@ -93,8 +93,8 @@ section (pillar table included), how far the form is, and what's waiting for the
 
 ### Sign-in links
 
-Anyone can ask for one on the sign-in page: **Email me a sign-in link** (`/login?mode=link`, keeps `next`). The answer
-is the same whether or not the address has an account. Links are sent from a client without session storage, so they
+Anyone can ask for one on the sign-in page: **Email me a sign-in link** (`/login?mode=link`, keeps `next`). An
+address with no account gets a clear error, under the sign-in codes' limits (docs/ARCHITECTURE.md "Sign-in codes"). Links are sent from a client without session storage, so they
 work on whichever device they're opened (no PKCE verifier needed): with the Send Email Hook on, the link carries a
 `token_hash` and `/auth/confirm` verifies it; without it, Supabase puts the session in the address's #fragment, which
 `/auth/confirm` passes to `/auth/link`, where the browser hands the tokens to the server (`adoptLinkSession`, which

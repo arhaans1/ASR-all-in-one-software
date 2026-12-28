@@ -11,7 +11,7 @@ const RESEND_SECONDS = 60;
 
 /**
  * Sign in with a 6-digit code by email or WhatsApp (docs/ARCHITECTURE.md "Sign-in codes"): ask for a code, then type it.
- * The same answer whether or not the address or number has an account.
+ * An address or number with no account shows an error and stays on the first step.
  *
  * `lockedEmail`: an invitation's own email (/login?next=/invite/<token>): shown read-only, and the server takes no other.
  */
@@ -37,6 +37,13 @@ export function CodeSignIn({ channel, next, lockedEmail }: { channel: "email" | 
   useEffect(() => {
     if (step === "code") codeRef.current?.focus();
   }, [step]);
+
+  /** Correcting the address or number: the last answer (and a wait that was for the old one) no longer applies. */
+  function edit(typed: string) {
+    setValue(typed);
+    setError(null);
+    setWait(0);
+  }
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
@@ -87,16 +94,10 @@ export function CodeSignIn({ channel, next, lockedEmail }: { channel: "email" | 
       >
         <div className="flex gap-3 rounded-lg border border-line bg-surface-muted px-3 py-2.5 text-sm text-ink">
           {whatsapp ? <MessageCircle className="mt-0.5 size-4 shrink-0 text-brand" /> : <Mail className="mt-0.5 size-4 shrink-0 text-brand" />}
-          {locked ? (
-            <p className="min-w-0 break-words">
-              A 6-digit code is on its way to <b className="font-medium">{identifier}</b> (check spam too). It works once, for 10 minutes.
-            </p>
-          ) : (
-            <p className="min-w-0 break-words">
-              If <b className="font-medium">{identifier}</b> {whatsapp ? "is saved for sign-in on an account" : "has an account"}, a 6-digit code is on its way
-              {whatsapp ? " on WhatsApp" : " (check spam too)"}. It works once, for 10 minutes.
-            </p>
-          )}
+          <p className="min-w-0 break-words">
+            A 6-digit code is on its way to <b className="font-medium">{identifier}</b>
+            {whatsapp ? " on WhatsApp" : " (check spam too)"}. It works once, for 10 minutes.
+          </p>
         </div>
         <div>
           <Label htmlFor="login-code">6-digit code</Label>
@@ -169,7 +170,7 @@ export function CodeSignIn({ channel, next, lockedEmail }: { channel: "email" | 
               autoComplete="tel-national"
               required
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onChange={(e) => edit(e.target.value)}
               placeholder={country === "IN" ? "98765 43210" : "Phone number"}
               className={cn(inputClass, "h-9 min-w-0 flex-1")}
             />
@@ -193,7 +194,7 @@ export function CodeSignIn({ channel, next, lockedEmail }: { channel: "email" | 
               <p className="mt-1.5 text-xs text-muted">The email your invitation was sent to.</p>
             </>
           ) : (
-            <input id="login-email" type="email" autoComplete="email" required placeholder="you@business.com" value={value} onChange={(e) => setValue(e.target.value)} className={cn(inputClass, "h-9")} />
+            <input id="login-email" type="email" autoComplete="email" required placeholder="you@business.com" value={value} onChange={(e) => edit(e.target.value)} className={cn(inputClass, "h-9")} />
           )}
         </div>
       )}
