@@ -92,7 +92,7 @@ export function CalendarSyncCard({
         )}
         {switchedOn ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 flex-1 text-muted">Busy times there block slots here, and new bookings are added there. Everyone connects their own calendar, from their own login.</p>
+            <p className="min-w-0 grow basis-72 text-muted sm:max-w-2xl">Busy times there block slots here, and new bookings are added there. Everyone connects their own calendar, from their own login.</p>
             <Link href="/account/calendar" className={buttonClass("secondary", "sm")}>
               Open My profile → Calendar
             </Link>
