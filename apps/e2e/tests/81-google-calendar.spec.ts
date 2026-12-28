@@ -49,6 +49,11 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
   await page.getByRole("dialog").getByRole("button", { name: "Create calendar" }).click();
   await page.waitForURL(/calendars\/[0-9a-f-]{36}/);
   const calendarId = /calendars\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  // Its settings say who has connected and link to My profile → Calendar; there's no second place to connect.
+  const sync = page.getByTestId("calendar-sync-card");
+  await expect(sync.getByText("Google Calendar connected")).toBeVisible();
+  await expect(sync.getByRole("link", { name: "Open My profile → Calendar" })).toHaveAttribute("href", "/account/calendar");
+  await expect(page.locator("[data-connect]")).toHaveCount(0);
   await page.getByLabel("Video meeting").selectOption("google_meet");
   await expect(page.getByText("The link is made in the host's Google Calendar")).toBeVisible(); // the host has connected Google
   await page.getByRole("button", { name: "Save changes" }).click();

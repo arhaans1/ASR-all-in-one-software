@@ -120,7 +120,7 @@ Click **Save** on the team card when done.
 - Each member's other bookings and their own connected calendar block a time.
 - A collective booking makes every member busy on their other calendars too.
 - Visitors' reschedule links only offer times the whole team is free.
-- The event goes to the calendar's own connected calendar or its owner's. Other members are not sent invitations.
+- The event goes to the connected calendar of the calendar's owner (or to the calendar's own older connection, if it still has one). Other members are not sent invitations.
 
 ## Group bookings (classes and workshops)
 
@@ -190,11 +190,13 @@ When a visitor cancels or picks a new time through their link, it shows in your 
 
 ## Sync with Google or Outlook
 
-There are two kinds of connection:
+Everyone connects their own calendar in one place: your name at the bottom of the sidebar → **My profile** → **Calendar**. Each person connects their Google Calendar or Outlook once. It's used for every calendar they host, including round robin teams. Busy times there aren't offered to people booking you, and bookings you host are added, moved and removed there.
 
-- **Your own calendar** (your name at the bottom of the sidebar → **My profile** → **Calendar**): each person connects their Google Calendar or Outlook once. It's used for every calendar they host, including round robin teams. Busy times there aren't offered to people booking you, and bookings you host are added, moved and removed there.
-  **Connect Google Calendar** there takes you to Google's own approval screen for ASR. If you connected Google Calendar earlier through Composio (the service also used for Zoom; its screen named Composio), it keeps working the same way, with busy times, events and Meet links, until you click **Reconnect Google Calendar** (which moves it to ASR's own Google connection) or **Disconnect**.
-- **A calendar's own connection** (calendar settings → **Sync with Google or Outlook**): click **Connect Google Calendar** or **Connect Outlook / Microsoft 365**. Busy times in that calendar block slots here, new bookings appear there, and cancelled bookings are removed. The card shows "Last synced ..." and a **Disconnect** button, or **Needs attention** if something went wrong.
+**Connect Google Calendar** there takes you to Google's own approval screen for ASR. If you connected Google Calendar earlier through Composio (the service also used for Zoom; its screen named Composio), it keeps working the same way, with busy times, events and Meet links, until you click **Reconnect Google Calendar** (which moves it to ASR's own Google connection) or **Disconnect**.
+
+A calendar's settings show this under **Sync with Google or Outlook**: each host, with **Google Calendar connected**, **Outlook / Microsoft 365 connected** or **Not connected yet**, and a link to **My profile → Calendar**. You can only connect your own calendar, so ask the other hosts to connect theirs from their own login.
+
+Some older calendars were connected to Google or Outlook on their own settings page. Those keep working: the card shows the connected account, "Last synced ..." and a **Disconnect** button, or **Needs attention** if something went wrong. New bookings go to that account until you disconnect it; after that, hosts' own calendars are used. It can't be connected there again.
 
 Two-way moves: if the host moves a booked event in their Google or Outlook calendar, the booking moves too (checked every 10 minutes for upcoming bookings). Reminders restart for the new time and a note is added. A move onto another booking is refused with a note. Deleting the event there leaves the booking as it is. (Not with a Google Calendar still connected through Composio: reschedule the booking here instead, or reconnect Google Calendar.)
 
@@ -202,7 +204,7 @@ If you see "Calendar sync isn't switched on yet", the sign-in apps haven't been 
 
 ## Google Meet and Zoom links
 
-- **Google Meet**: the link is made in the host's Google Calendar and added to the event, the confirmation page and messages (`{{meeting_link}}`). Every host must connect Google under **My profile → Calendar** (or the calendar itself must be connected to Google). The settings page tells you who still needs to connect.
+- **Google Meet**: the link is made in the host's Google Calendar and added to the event, the confirmation page and messages (`{{meeting_link}}`). Every host must connect Google under **My profile → Calendar**. The settings page tells you who still needs to connect.
 - **Zoom**: each host clicks **Connect Zoom** under **My profile → Calendar** (Zoom's approval screen names Composio, the service used to connect it). The meeting is made in the host's own Zoom account. The join link goes on the confirmation page, in messages and in the calendar event; only the host sees the start link (**Start Zoom** in the appointment details). Meetings over 40 minutes need a paid Zoom plan. Zoom meetings move and are deleted along with the booking.
 
 ## Paid bookings
@@ -277,7 +279,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - `export_csv` with `kind: "appointments"`: the same CSV as **Export** on the appointment list (`range` upcoming, past, all or custom `from` / `to`, `calendar_ids`, `status`, `q`).
 - `get_calendar`: every setting of one calendar, its team and its messages.
 - `book_appointment_for_contact`: book an existing contact at any time, like Book for a contact (needs Book and move appointments).
-- `disconnect_calendar_sync`: disconnect a calendar's Google / Outlook sync.
+- `disconnect_calendar_sync`: disconnect a calendar's own (older) Google / Outlook connection.
 - `create_calendar`: creates a calendar with any settings in one call (or updates one with the same name).
 - `update_calendar`: changes only the settings you give (hours, rules, team, messages, payment, status and more).
 - `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats`: set one setting each.
