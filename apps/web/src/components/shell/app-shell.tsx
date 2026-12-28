@@ -2,7 +2,7 @@ import { brandTones, homeLevel, homeLink, resolveBranding, soleAgency, switcherP
 import { parseTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
 import { getImpersonation, getShellData } from "@/lib/session";
-import { bottomTabs } from "./bottom-tabs-model";
+import { bottomTabs, type BottomTab } from "./bottom-tabs-model";
 import type { NavSection } from "./icons";
 import { AccountSwitcher } from "./account-switcher";
 import { UserMenu } from "./menus";
@@ -42,8 +42,11 @@ export async function AppShell({
   back?: { href: string; label: string } | null;
   /** The account is locked until onboarding is complete: where My profile and Help send the client instead. */
   lockedHref?: string | null;
-  /** The phone's bottom tabs, picked from `sections` (docs/UI.md "Bottom tabs on phones"). None on closed or paused pages. */
-  tabs?: "agency" | "account" | null;
+  /**
+   * The phone's bottom tabs (docs/UI.md "Bottom tabs on phones"); the bar is on every page of this frame. Empty (closed
+   * or paused pages): only "More". Left out: picked from the home sidebar.
+   */
+  tabs?: BottomTab[] | null;
 }) {
   // Workspaces, super admin, profile and saved theme: one query in one transaction (cached per request).
   const { user, workspaces, superAdmin, platformOwner, profile, prefs } = await getShellData();
@@ -72,6 +75,8 @@ export async function AppShell({
   // page took the tapped notification. Not while viewing as someone else.
   const phoneBridge = !(await getImpersonation());
 
+  const menu = sections === "home" ? homeSections(level, navHome, { owner: platformOwner, back, agency: sole }) : sections;
+
   return (
     <div data-brand={tones ? "" : undefined} data-app-shell="" className="min-h-screen">
       {brandCss ? <style>{brandCss}</style> : null}
@@ -79,8 +84,8 @@ export async function AppShell({
       {phoneBridge ? <NativeAppBridge /> : null}
       <ThemeSync saved={parseTheme(prefs.theme)} />
       <Sidebar
-        tabs={tabs && sections !== "home" ? bottomTabs(tabs, sections) : undefined}
-        sections={sections === "home" ? homeSections(level, navHome, { owner: platformOwner, back, agency: sole }) : sections}
+        tabs={tabs ?? (sections === "home" ? bottomTabs("home", menu) : [])}
+        sections={menu}
         top={
           <AccountSwitcher
             data={{
