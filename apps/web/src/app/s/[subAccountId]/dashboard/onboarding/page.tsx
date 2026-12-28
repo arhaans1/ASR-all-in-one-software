@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { accountIntakeForm, getClientIntake, getOnboardingVideoFor, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeQuestionFiles, listIntakeUploads, ONBOARDING_LOCK_NOTE, onboardingSettings } from "@asr/core";
+import { accountIntakeForm, getClientIntake, getOnboardingVideoFor, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeQuestionFiles, listIntakeUploads, ONBOARDING_LOCK_NOTE, onboardingSettings, unreadOnboardingAlertIds } from "@asr/core";
+import type { UserClaims, UserTx } from "@asr/db";
 import { ClipboardList, Table2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { OnboardingAlertsSeen } from "@/components/onboarding-alerts-seen";
 import { IntakeForm } from "@/components/projects/intake-form";
 import { IntakeOverviewView } from "@/components/projects/intake-overview";
 import { LockedToast } from "@/components/projects/locked-toast";
@@ -57,10 +59,15 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
     </div>
   ) : null;
 
+  // Either view shows the team the client's answers, so opening the page clears the person's own "submitted" and
+  // "finished onboarding" alerts. Never while logged in as them: they haven't seen anything.
+  const alertsToClear = async (tx: UserTx, user: UserClaims) => (client || user.imp ? [] : unreadOnboardingAlertIds(tx, subAccountId, user.sub));
+
   if (view === "responses") {
-    const [overview, funnels, recipients] = await asUser((tx) => Promise.all([getIntakeOverview(tx, subAccountId), listFunnels(tx, subAccountId), intakeLinkRecipients(tx, subAccountId)]));
+    const [overview, funnels, recipients, unread] = await asUser((tx, user) => Promise.all([getIntakeOverview(tx, subAccountId), listFunnels(tx, subAccountId), intakeLinkRecipients(tx, subAccountId), alertsToClear(tx, user)]));
     return (
       <>
+        <OnboardingAlertsSeen subAccountId={subAccountId} ids={unread} />
         {teamLock}
         {toggle}
         <IntakeOverviewView
@@ -82,14 +89,15 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
     );
   }
 
-  const [intake, uploads, form, questionFiles] = await asUser((tx) =>
-    Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId), listIntakeQuestionFiles(tx, subAccountId)]),
+  const [intake, uploads, form, questionFiles, unread] = await asUser((tx, user) =>
+    Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId), listIntakeQuestionFiles(tx, subAccountId), alertsToClear(tx, user)]),
   );
   const settings = onboardingSettings(ctx.agency.branding);
   const lockChecklist = ctx.onboardingLocked ? (await loadWorkspace(subAccountId)).checklist : null;
   const lockVideo = ctx.onboardingLocked ? await asUser((tx, user) => getOnboardingVideoFor(tx, user.sub, subAccountId)).catch(() => null) : null;
   return (
     <>
+      <OnboardingAlertsSeen subAccountId={subAccountId} ids={unread} />
       {teamLock}
       {lockChecklist && sp.locked ? <LockedToast key={randomUUID()} message={ONBOARDING_LOCK_NOTE} /> : null}
       {lockChecklist ? <OnboardingLockNote checklist={lockChecklist} onTick={setStepAction.bind(null, subAccountId)} video={!!lockVideo?.url} /> : null}

@@ -7,7 +7,7 @@
  * for bulk or unsolicited messages. The official Cloud API channel stays available.
  */
 import { messages, messagingChannels, profiles, teamNotifications, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -332,10 +332,33 @@ export async function listTeamNotifications(tx: UserTx, subAccountId: string, us
   return rows.sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-export async function markTeamNotificationRead(tx: UserTx, subAccountId: string, id: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
-  await tx.update(teamNotifications).set({ readAt: new Date() }).where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.id, id)));
+/** Alerts about a client's onboarding answers: opening the answers is what they ask for, so that clears them. */
+export const ONBOARDING_ALERT_KINDS = ["intake_submitted", "onboarding_complete"] as const;
+
+/** The signed-in person's unread onboarding alerts in this account, for the pages that show the answers. */
+export async function unreadOnboardingAlertIds(tx: UserTx, subAccountId: string, userId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: teamNotifications.id })
+    .from(teamNotifications)
+    .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt), inArray(teamNotifications.kind, [...ONBOARDING_ALERT_KINDS])));
+  return rows.map((r) => r.id);
 }
+
+/**
+ * Marks the signed-in person's own alerts read (RLS: nobody else's), for good. Alerts already read or gone are fine;
+ * one that is still unread afterwards is an error, never a silent "done".
+ */
+export async function markTeamNotificationsRead(tx: UserTx, subAccountId: string, ids: string[]): Promise<void> {
+  const valid = [...new Set(ids)].filter((id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
+  if (!valid.length) return;
+  const unread = and(eq(teamNotifications.subAccountId, subAccountId), inArray(teamNotifications.id, valid), isNull(teamNotifications.readAt));
+  const marked = await tx.update(teamNotifications).set({ readAt: new Date() }).where(unread).returning({ id: teamNotifications.id });
+  if (marked.length === valid.length) return;
+  const left = await tx.select({ id: teamNotifications.id }).from(teamNotifications).where(unread).limit(1);
+  if (left.length) throw new UserFacingError("This alert couldn't be dismissed. Please try again.");
+}
+
+export const markTeamNotificationRead = (tx: UserTx, subAccountId: string, id: string) => markTeamNotificationsRead(tx, subAccountId, [id]);
 
 type DueAlertEmail = { id: string; email: string; full_name: string | null; title: string; body: string; link: string | null; account_name: string };
 
