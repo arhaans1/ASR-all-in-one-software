@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { conversations } from "./conversations";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -25,13 +26,18 @@ export const teamNotifications = pgTable(
      * (a managed client finished onboarding: intake submitted and every required step done; docs/ONBOARDING-REVAMP.md
      * "Onboarding lock") and "intake_submitted" (a client submitted their onboarding form; the agency's address and
      * its alert emails get the email instead, see agencyAlertSettings) and "community_reward" (a member earned a points
-     * reward of type 'notify_team', docs/COMMUNITY.md "Points rewards").
+     * reward of type 'notify_team', docs/COMMUNITY.md "Points rewards") and "conversation_message" (a contact wrote in
+     * Conversations; docs/PUSH.md "Who gets a contact's messages"): one row per person and conversation, updated by each
+     * new message, never emailed or audited.
      */
     kind: text("kind").notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
     /** A path in the app ("/s/<account>/conversations/channels"): the button in the alert and the email. */
     link: text("link"),
+    /** "conversation_message" only: the conversation, and how many messages came in since the person last read it. */
+    conversationId: uuid("conversation_id"),
+    messageCount: integer("message_count").notNull().default(0),
     email: boolean("email").notNull().default(true),
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
     /** When the every-minute tick sent it to the person's devices as a push notification (docs/PUSH.md). */
@@ -41,7 +47,10 @@ export const teamNotifications = pgTable(
   },
   (t) => [
     foreignKey({ name: "team_notifications_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted', 'community_reward')`),
+    foreignKey({ name: "team_notifications_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
+    uniqueIndex("team_notifications_conversation_key").on(t.conversationId, t.userId).where(sql`${t.conversationId} is not null`),
+    check("team_notifications_conversation_check", sql`(${t.kind} = 'conversation_message') = (${t.conversationId} is not null)`),
+    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted', 'community_reward', 'conversation_message')`),
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),
@@ -144,7 +153,7 @@ export const devicePushTokens = pgTable(
   ],
 );
 
-/** Where the push tick has read new messages up to (one row). */
+/** Where the push tick had read new messages up to (one row). Unused since conversation_message alerts. */
 export const pushState = pgTable("push_state", {
   id: integer("id").primaryKey().default(1),
   messagesUntil: timestamp("messages_until", { withTimezone: true }).notNull().defaultNow(),

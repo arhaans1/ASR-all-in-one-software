@@ -1,18 +1,32 @@
 "use client";
 
-import { TriangleAlert, X } from "lucide-react";
+import { MessageCircle, TriangleAlert, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 import { dismissTeamAlertAction } from "@/app/s/[subAccountId]/alerts-actions";
 
 export type TeamAlert = { id: string; kind?: string; title: string; body: string; link: string | null };
 
-/** The signed-in person's unread alerts for this account (e.g. a WhatsApp number was unlinked), above every page. */
+/**
+ * The signed-in person's unread alerts for this account (e.g. a WhatsApp number was unlinked), above every page, and
+ * contacts' new messages for them (docs/PUSH.md "Who gets a contact's messages"), except in Conversations itself.
+ */
 export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; alerts: TeamAlert[] }) {
   const [hidden, setHidden] = useState<string[]>([]);
   const [, start] = useTransition();
-  const shown = alerts.filter((a) => !hidden.includes(a.id));
-  if (!shown.length) return null;
+  const inConversations = usePathname().startsWith(`/s/${subAccountId}/conversations`);
+  const open = alerts.filter((a) => !hidden.includes(a.id));
+  const shown = open.filter((a) => a.kind !== "conversation_message");
+  const messages = inConversations ? [] : open.filter((a) => a.kind === "conversation_message");
+  if (!shown.length && !messages.length) return null;
+  const hide = (id: string) => setHidden((h) => [...h, id]);
+  const dismiss = (id: string) => {
+    hide(id);
+    start(async () => {
+      await dismissTeamAlertAction(subAccountId, id);
+    });
+  };
   return (
     <div className="mb-6 space-y-2">
       {shown.map((a) => (
@@ -39,17 +53,28 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
             type="button"
             aria-label="Dismiss"
             className="rounded p-1 text-muted hover:bg-surface-muted hover:text-ink"
-            onClick={() => {
-              setHidden((h) => [...h, a.id]);
-              start(async () => {
-                await dismissTeamAlertAction(subAccountId, a.id);
-              });
-            }}
+            onClick={() => dismiss(a.id)}
           >
             <X className="size-4" />
           </button>
         </div>
       ))}
+      {messages.length ? (
+        <ul aria-label="New messages" className="divide-y divide-line rounded-xl border border-line bg-surface text-sm text-ink">
+          {messages.map((a) => (
+            <li key={a.id} className="flex items-center gap-3 px-4 py-2.5">
+              <MessageCircle className="size-4 shrink-0 text-brand" aria-hidden />
+              <Link href={a.link ?? `/s/${subAccountId}/conversations`} onClick={() => hide(a.id)} className="min-w-0 flex-1 hover:underline">
+                <span className="block truncate font-medium">{a.title}</span>
+                <span className="block truncate text-muted">{a.body}</span>
+              </Link>
+              <button type="button" aria-label="Dismiss" className="rounded p-1 text-muted hover:bg-surface-muted hover:text-ink" onClick={() => dismiss(a.id)}>
+                <X className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

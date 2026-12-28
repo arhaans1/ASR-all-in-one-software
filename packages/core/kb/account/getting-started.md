@@ -101,7 +101,7 @@ Your name and email are at the bottom of the sidebar. Click them to open your us
 - **Profile**: your name (shown to your team in assignments, notes and @mentions), phone and time zone. Your sign-in email is shown here too, with **Change email**: confirm the new address from the link we email you (and the one sent to your current address); you keep the same account, roles and data.
 - **Email**: your email signature, added under the emails you send from Conversations in every account, and the mailboxes connected in your accounts, with **Connect** or **Manage** next to each (a mailbox belongs to the business, so it's connected under Conversations → Channels).
 - **Calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
-- **Notifications**: phone and computer notifications for new messages assigned to you and team alerts.
+- **Notifications**: phone and computer notifications for new messages from contacts assigned to you (every contact's, if you're the account's owner) and team alerts.
 - **Sign-in & security**: change your sign-in email (confirmed by a link sent to the new address), set or change your password, turn on two-step sign-in (a code from an authenticator app on your phone after your password, Google or a sign-in link), and **Sign out other devices** if you lost a phone or used a shared computer.
 - **Connected AI apps**: AI assistants that support MCP (such as ChatGPT, Claude or Grok) you've allowed to work in the app as you. They can do only what your role allows. See [Connect AI apps (MCP)](/help/mcp-connector).
 

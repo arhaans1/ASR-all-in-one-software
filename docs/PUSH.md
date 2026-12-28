@@ -7,17 +7,43 @@ person's browsers and phones alike, each only when its keys are set. Each person
 
 ## What is sent
 
-- **New messages** from contacts in conversations **assigned to the person**: one notification per conversation, grouped
-  when several arrive between two runs ("3 new messages. Latest: …"), titled with the contact's name and channel.
-  Tapping it opens the conversation. Only while the person can still open the account's conversations
-  (`conversations.view`), so removing someone from an account stops them at once.
+- **New messages** from contacts in Conversations, to the people listed below: one notification per conversation,
+  grouped while it's unread ("3 new messages. Latest: …"), titled with the contact's name and channel. Tapping it opens
+  the conversation (`/s/<account>/conversations?c=<id>`).
 - **Team alerts** (`team_notifications`: a WhatsApp (QR) number that stopped working, social post failures and
   approvals, @mentions in notes and docs), with the alert's own link. Alerts older than an hour are never pushed.
 
-The jobs tick sends them every minute (`runPushNotifications` in `packages/core/src/push.ts`, after the team alert
-emails). `app.push_due` hands out what's due and marks it sent in the same statement, so two ticks never send the same
-thing; messages are read from where the last run stopped (up to 5 seconds ago, at most 10 minutes back, so a pause
-never floods anyone). After each send `app.push_sent` records the result: a device the push service says is gone
+### Who gets a contact's messages
+
+`app.conversation_alert_recipients` (migration 1531) decides, each person once:
+
+1. **The client account's own owners**: an active membership on that very account with the role Account owner
+   (`sub_owner`) and all records in scope. Account admins aren't owners; they come under 2.
+2. **Whoever the lead is assigned to**: the conversation's assignee, the contact's owner or another assignee of it.
+
+Both only while they can open Conversations there (`conversations.view`, the account's plan and state, as `app.can`
+checks). An agency's owners and staff get nothing by default: only when they are one of the two for that account. An
+unassigned lead in an account without an Account owner therefore tells nobody.
+
+A trigger on `messages` (`conversation_message_alert`, inbound rows only, so every channel: WhatsApp API and QR, email,
+website chat, Facebook, Instagram) adds to one `team_notifications` row per person and conversation (kind
+`conversation_message`, `message_count`). Outgoing messages, notes, messages from blocked contacts and mail older than 10
+minutes (a sync) make none. A failure there never stops the message from being saved.
+
+- **In the app**: under "New messages" at the top of the account's pages (up to 5, not in Conversations itself), read
+  through RLS, which also needs the conversation to be visible to the person. Never emailed, and left out of the activity
+  log. Opening the conversation, marking it read or blocking the contact clears everyone's (unread is the team's);
+  dismissing one is only the person's own.
+- **Push**: right after the webhook that saved the message (`kickConversationPush` in `after()`: WhatsApp API, website
+  chat, Facebook / Instagram, email replies through Amazon SES), with urgency high. WhatsApp (QR) and connected mailboxes
+  arrive outside the web app, so the tick sends those within a minute. `app.conversation_push_claim` marks each one sent
+  in the same statement, and leaves out what was read meanwhile and anyone who isn't a recipient any more.
+
+There is no per-person mute for Conversations (Team Chat's mute is for its own chats). A person's switch is their devices.
+
+The jobs tick sends alerts and anything left over every minute (`runPushNotifications` in `packages/core/src/push.ts`,
+after the team alert emails). `app.push_due` hands out what's due and marks it sent in the same statement, so two ticks
+never send the same thing; nothing older than an hour is pushed. After each send `app.push_sent` records the result: a device the push service says is gone
 (404 / 410) is removed, as is one that failed ten times in a row.
 
 ## How it works

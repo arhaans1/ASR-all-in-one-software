@@ -1,6 +1,6 @@
 /**
  * Push notifications on people's devices (docs/PUSH.md): the browser or installed app asks for permission, we save its
- * push address, and the every-minute tick sends team alerts and new messages in conversations assigned to them.
+ * push address, and the every-minute tick sends team alerts and contacts' new messages (webhooks send those at once too).
  *
  * Sending is plain Web Push (RFC 8030) with VAPID (RFC 8292) and aes128gcm encryption (RFC 8291), done with
  * node:crypto, so no push provider or SDK is involved and it costs nothing. The VAPID key pair lives in the app's
@@ -264,7 +264,7 @@ export async function sendTestPush(tx: UserTx, opts: PushTransports = {}): Promi
   const phones = await tx.execute<Omit<NativeTarget, "native">>(
     sql`select id, platform, push_provider as provider, token, badge_count as badge from public.device_push_tokens where disabled_at is null`,
   );
-  const message: PushMessage = { title: "Notifications are on", body: "You'll get new messages assigned to you and team alerts here.", link: "/account/notifications", tag: "test" };
+  const message: PushMessage = { title: "Notifications are on", body: "You'll get contacts' new messages and team alerts here.", link: "/account/notifications", tag: "test" };
   let sent = 0;
   if (pushPublicKey()) {
     for (const s of subs) {
@@ -338,18 +338,38 @@ export async function pushIconsVia(run: <T>(fn: (tx: UserTx) => Promise<T>) => P
 
 type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushTarget[] | null };
 
-/** Sends what app.push_due hands out. Does nothing when push isn't set up (the alerts then just stay in the app and email). */
-export async function runPushNotifications(
-  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
-  opts: PushTransports & { limit?: number; deadline?: number } = {},
-): Promise<{ notifications: number; sent: number; removed: number }> {
-  if (!pushEnabled()) return { notifications: 0, sent: 0, removed: 0 };
-  const due = await run((tx) => tx.execute<DuePush>(sql`select * from app.push_due(${opts.limit ?? 100}::int)`));
+type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+type PushTally = { notifications: number; sent: number; removed: number };
+
+async function deliverDue(run: Run, due: DuePush[], opts: PushTransports & { deadline?: number }): Promise<PushTally> {
   const iconOf = due.length ? await pushIconsVia(run, due.map((d) => d.link)) : () => null;
-  const jobs = [...due].map((d) => ({
+  const jobs = due.map((d) => ({
     subs: d.subs,
+    // A person is waiting for an answer: wake sleeping phones, like chat messages.
+    ...(d.kind === "message" ? { urgency: "high" as const } : {}),
     // Alerts from the system and the agency share the phone's Announcements channel; contacts' messages are Messages.
     message: { title: d.title, body: d.body, link: d.link, tag: d.tag, icon: iconOf(d.link), category: d.kind === "alert" ? ("announcement" as const) : ("message" as const) },
   }));
   return { notifications: due.length, ...(await deliverPushes(run, jobs, opts)) };
+}
+
+/** Sends what app.push_due hands out. Does nothing when push isn't set up (the alerts then just stay in the app and email). */
+export async function runPushNotifications(run: Run, opts: PushTransports & { limit?: number; deadline?: number } = {}): Promise<PushTally> {
+  if (!pushEnabled()) return { notifications: 0, sent: 0, removed: 0 };
+  return deliverDue(run, [...(await run((tx) => tx.execute<DuePush>(sql`select * from app.push_due(${opts.limit ?? 100}::int)`)))], opts);
+}
+
+/**
+ * Contacts' new messages, pushed right after a webhook saved them (call it in after()): who gets them is decided in SQL
+ * (app.conversation_alert_recipients; docs/PUSH.md "Who gets a contact's messages"). Never throws; the tick sends
+ * whatever this missed, and each one goes out once.
+ */
+export async function sendConversationPushes(run: Run, opts: PushTransports & { limit?: number; deadline?: number } = {}): Promise<PushTally> {
+  if (!pushEnabled()) return { notifications: 0, sent: 0, removed: 0 };
+  try {
+    return await deliverDue(run, [...(await run((tx) => tx.execute<DuePush>(sql`select * from app.conversation_push_claim(${opts.limit ?? 50}::int)`)))], opts);
+  } catch (error) {
+    console.error("conversation push failed", error instanceof Error ? error.message : "error");
+    return { notifications: 0, sent: 0, removed: 0 };
+  }
 }

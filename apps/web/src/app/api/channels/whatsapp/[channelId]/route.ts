@@ -2,6 +2,7 @@ import { handleWhatsAppWebhook, whatsappChallenge } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { after } from "next/server";
 import { kickConversationAi } from "@/lib/conversation-ai";
+import { kickConversationPush } from "@/lib/conversation-push";
 
 export const dynamic = "force-dynamic";
 // AI replies run after the response (an AI call can take several seconds).
@@ -23,5 +24,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
   const ok = await withService(getDatabase(), (tx) => handleWhatsAppWebhook(tx, channelId, raw, request.headers.get("x-hub-signature-256")));
   // AI replies, if they're on (docs/CONVERSATIONS.md "AI replies").
   if (ok) after(kickConversationAi);
+  if (ok) after(kickConversationPush);
   return ok ? Response.json({ received: true }) : new Response("Invalid signature", { status: 401 });
 }
