@@ -1,7 +1,8 @@
 import "server-only";
-import { CLIENT_ASSETS_KEY, canImportFromDrive, countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, storageStatus, type LibraryView } from "@asr/core";
+import { CLIENT_ASSETS_KEY, canImportFromDrive, countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, storageStatus, type LibraryView, unreadOnboardingAlertIds } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { IntentLink as Link } from "@/components/intent-link";
+import { OnboardingAlertsSeen } from "@/components/onboarding-alerts-seen";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
 import { Card, CardBody } from "@/components/ui";
 import { dashboardTabs } from "@/lib/dashboard-tabs";
@@ -36,7 +37,7 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     const page = await listLibraryFilesPage(tx, sub, where);
     return docs ? { ...page, natives: await listLibraryNatives(tx, sub, where) } : page;
   };
-  const { folders, unfiled, responsesTabId, view, page, intake, storage, drive } = await asUser(async (tx, user) => {
+  const { folders, unfiled, responsesTabId, view, page, intake, unread, storage, drive } = await asUser(async (tx, user) => {
     // One by one: statements of one transaction share a connection, and sent together they're slower behind the
     // pooler (packages/core/src/one-by-one.ts).
     const [folders, unfiled, responsesTabId, guessed, storage, drive] = await oneByOne(
@@ -51,13 +52,16 @@ export async function LibraryPage({ ctx, base, search }: { ctx: SubAccountContex
     const view = libraryView(search, folders, { agency, responsesTabId, startKey });
     const page = guess && guessed && libraryViewKey(guess) === libraryViewKey(view) ? guessed : await filesOf(tx, view);
     const intake = view.kind === "responses" ? await getIntakeOverview(tx, sub) : null;
-    return { folders, unfiled, responsesTabId, view, page, intake, storage, drive };
+    // Opening the responses clears the person's onboarding alerts (never while logged in as them).
+    const unread = intake && !user.imp ? await unreadOnboardingAlertIds(tx, sub, user.sub) : [];
+    return { folders, unfiled, responsesTabId, view, page, intake, unread, storage, drive };
   });
 
   let responses = null;
   if (intake) {
     responses = (
       <div className="max-w-4xl space-y-6">
+        <OnboardingAlertsSeen subAccountId={sub} ids={unread} />
         <p className="text-sm text-muted">
           The answers from the onboarding form ({intake.completion}% complete). To change them,{" "}
           <Link href={`/s/${sub}/dashboard/onboarding`} className="font-medium text-brand hover:underline">

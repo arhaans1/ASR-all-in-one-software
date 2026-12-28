@@ -739,6 +739,19 @@ doesn't repeat it), the agency is told (migrations 1214, 1215):
   `list_my_alerts`.
 - The onboarding-complete alert (intake submitted and every required step done; "Onboarding lock") stays as it was.
 
+#### Dismissing alerts
+
+× on a banner (`TeamAlerts`) marks it read for good (`team_notifications.read_at`, the person's own row, RLS). It's sent
+to `POST /api/alerts/<account>/read` with `keepalive`, not as a server action: Next runs a page's server actions one at a
+time, so a dismissal used to wait in the browser behind a slow one, and a reload dropped it. Until the server confirms it,
+the tab remembers it (`lib/team-alerts-store.ts`) and sends it again after a reload. One that fails brings the banner back
+with a message.
+
+The person's `intake_submitted` and `onboarding_complete` alerts are also marked read when they click "See their responses"
+and when they open the answers: Dashboard → Onboarding (either view) or the Library's responses folder
+(`OnboardingAlertsSeen`). Only once the page is really open (hovering a link fetches it ahead), only their own, and not
+while someone is logged in as them.
+
 ## Data kept
 
 - Intake answers, logins, uploads, projects, phases, tasks, notes and update reads are untouched (only renamed

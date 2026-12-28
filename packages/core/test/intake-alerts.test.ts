@@ -11,6 +11,8 @@ import {
   getAgencyAlertEmails,
   intakeAlertEmail,
   listTeamNotifications,
+  markTeamNotificationRead,
+  markTeamNotificationsRead,
   removeAgencyAlertEmail,
   runIntakeAlerts,
   saveAgencySupportSettings,
@@ -18,6 +20,7 @@ import {
   setAgencyAlertEmails,
   setAgencyWide,
   submitIntake,
+  unreadOnboardingAlertIds,
 } from "../src";
 
 // Intake submitted alert (docs/ONBOARDING-REVAMP.md "Intake submitted alert", 1214/1215).
@@ -170,5 +173,58 @@ describe("alert emails setting", () => {
     expect((await as(client, (tx) => getAgencyAlertEmails(tx, agencyId))).emails).toEqual([]);
     const [row] = await t.admin.execute<{ emails: string[] }>(sql`select emails from public.agency_alert_settings where agency_id = ${agencyId}::uuid`);
     expect(row!.emails).toEqual(["ops@alert.example", "new@alert.example"]);
+  });
+});
+
+describe("dismissing alerts (RLS)", () => {
+  const readAt = async (id: string) => (await t.admin.execute<{ read_at: string | null }>(sql`select read_at from public.team_notifications where id = ${id}::uuid`))[0]!.read_at;
+  const add = async (userId: string, kind: string, sub = subAccountId) =>
+    (await t.admin.execute<{ id: string }>(sql`insert into public.team_notifications (agency_id, sub_account_id, user_id, kind, title, body, email)
+      values (${agencyId}::uuid, ${sub}::uuid, ${userId}::uuid, ${kind}, 'T', 'B', false) returning id`))[0]!.id;
+
+  it("× lasts, and submitting the form again doesn't bring the alert back", async () => {
+    const [alert] = (await bell(owner)).filter((a) => a.kind === "intake_submitted");
+    await as(owner, (tx) => markTeamNotificationRead(tx, subAccountId, alert!.id));
+    const first = await readAt(alert!.id);
+    expect(first).not.toBeNull();
+    expect(await bell(owner)).toEqual([]);
+    await as(client, (tx) => submitIntake(tx, { agencyId, subAccountId, userId: client }));
+    expect(await bell(owner)).toEqual([]);
+    // Again (a dismissal sent twice): fine, and the first time is kept.
+    await as(owner, (tx) => markTeamNotificationRead(tx, subAccountId, alert!.id));
+    expect(await readAt(alert!.id)).toEqual(first);
+    // Only the owner's own: the admin still has theirs.
+    expect((await bell(admin)).map((a) => a.kind)).toEqual(["intake_submitted"]);
+  });
+
+  it("opening the responses clears only the person's own onboarding alerts of that account", async () => {
+    const intake = await add(owner, "intake_submitted");
+    const complete = await add(owner, "onboarding_complete");
+    const other = await add(owner, "whatsapp_qr_unlinked");
+    const elsewhere = await add(owner, "intake_submitted", otherSub);
+    const admins = await add(admin, "onboarding_complete");
+    const ids = await as(owner, (tx) => unreadOnboardingAlertIds(tx, subAccountId, owner));
+    expect(ids.sort()).toEqual([intake, complete].sort());
+    // Nobody reads someone else's.
+    expect(await as(admin, (tx) => unreadOnboardingAlertIds(tx, subAccountId, owner))).toEqual([]);
+
+    // Someone else's id and another account's id change nothing.
+    await as(owner, (tx) => markTeamNotificationsRead(tx, subAccountId, [...ids, admins, elsewhere, "not-an-id"]));
+    expect((await bell(owner)).map((a) => a.id)).toEqual([other]);
+    expect(await readAt(admins)).toBeNull();
+    expect(await readAt(elsewhere)).toBeNull();
+    expect(await as(owner, (tx) => unreadOnboardingAlertIds(tx, subAccountId, owner))).toEqual([]);
+  });
+
+  it("says so when an alert the person can see couldn't be marked read", async () => {
+    const id = await add(owner, "intake_submitted");
+    await t.admin.execute(sql`alter policy team_notifications_update on public.team_notifications using (false)`);
+    try {
+      await expect(as(owner, (tx) => markTeamNotificationRead(tx, subAccountId, id))).rejects.toThrow(/couldn't be dismissed/);
+    } finally {
+      await t.admin.execute(sql`alter policy team_notifications_update on public.team_notifications using (user_id = (select auth.uid()) and app.can_access_sub_account(sub_account_id))`);
+    }
+    await as(owner, (tx) => markTeamNotificationRead(tx, subAccountId, id));
+    expect(await readAt(id)).not.toBeNull();
   });
 });
