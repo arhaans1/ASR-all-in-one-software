@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import type { CountryCode } from "@asr/core/phone";
+import { useState, type ReactNode } from "react";
 import { PhoneInput } from "./forms/phone-input";
 import { Field, inputClass, Label } from "./ui/form";
 
@@ -14,13 +15,17 @@ export function InvitePhoneField({
   hint = "WhatsApp",
   required = true,
   help,
+  defaultValue,
+  defaultCountry = "IN",
   onValue,
 }: {
   label?: string;
   name?: string;
   hint?: string;
   required?: boolean;
-  help?: string;
+  help?: ReactNode;
+  defaultValue?: string;
+  defaultCountry?: CountryCode;
   onValue?: (value: string) => void;
 }) {
   return (
@@ -37,7 +42,8 @@ export function InvitePhoneField({
         labelClassName="block text-sm font-medium text-ink"
         inputClassName={`${inputClass} h-9`}
         required={required}
-        defaultCountry="IN"
+        defaultCountry={defaultCountry}
+        defaultValue={defaultValue}
         onValue={onValue}
       />
       {help ? <p className="mt-1 text-xs text-muted">{help}</p> : null}

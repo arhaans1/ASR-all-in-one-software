@@ -73,7 +73,7 @@ They're on the team straight away, with nothing to accept, and get an email with
 About the phone number:
 
 - For someone new, it becomes their WhatsApp sign-in number.
-- Someone who already uses ASR CRM adds the number themselves in **My profile** › **Sign-in & security**, so nobody else can sign in as them.
+- Someone who already uses ASR CRM adds the number themselves in **My profile**, so nobody else can sign in as them.
 - If another account already signs in with it, they're added without it and you're told so.
 
 ### Pending invitations

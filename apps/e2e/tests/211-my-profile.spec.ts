@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, uniquePhone } from "./helpers";
 
 // My profile (/account): the short profile menu opens one page with sections for everything that belongs to the
 // person (docs/ARCHITECTURE.md "My profile").
@@ -22,7 +22,8 @@ test("My profile: short menu, profile details, email with mailboxes, password an
 
   // Profile: a time zone it doesn't know is refused; name, phone and time zone are saved for this person only.
   await page.getByLabel("Full name").fill("Meera Iyer");
-  await page.getByLabel("Phone").fill("+91 98000 11111");
+  const phone = uniquePhone();
+  await page.getByLabel("Phone number").fill(phone.slice(3)); // India is the country it starts with
   await page.getByLabel("Your time zone").fill("Mars/Base");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByText("Pick a time zone from the list")).toBeVisible();
@@ -32,7 +33,8 @@ test("My profile: short menu, profile details, email with mailboxes, password an
   const [saved] = await db<{ full_name: string; prefs: Record<string, unknown> }[]>`
     select p.full_name, u.prefs from profiles p join user_preferences u on u.user_id = p.id where p.id = ${me!.id}`;
   expect(saved!.full_name).toBe("Meera Iyer");
-  expect(saved!.prefs).toMatchObject({ phone: "+91 98000 11111", timeZone: "Asia/Dubai" });
+  expect(saved!.prefs).toMatchObject({ phone, timeZone: "Asia/Dubai" });
+  expect((await db`select phone from login_phones where user_id = ${me!.id}`)[0]?.phone).toBe(phone);
   await expect(page.getByRole("button", { name: /Meera Iyer/ }).first()).toBeVisible();
 
   // Email: the signature and the account's mailbox (none yet: built-in email) in one place.

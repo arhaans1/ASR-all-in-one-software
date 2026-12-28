@@ -8,7 +8,7 @@ vi.mock("server-only", () => ({}));
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 const USER = "33333333-2222-4333-8444-555555555555";
 const NO_EMAIL = "No account found for that email. Double-check for typos or ask your admin for an invite.";
-const NO_PHONE = "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.";
+const NO_PHONE = "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile.";
 const INVITE = { kind: "team", token: "t".repeat(32), email: "new@example.com", place: null, next: `/invite/${"t".repeat(32)}` };
 
 type Issued = { status: string; user_id: string | null; wait_seconds: number };

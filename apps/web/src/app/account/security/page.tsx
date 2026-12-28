@@ -1,15 +1,13 @@
 import { KeyRound, MonitorSmartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field } from "@/components/ui";
-import { myLoginPhone } from "@asr/core";
-import { asRealUser, requireUser } from "@/lib/session";
+import { requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appWhatsAppCodes } from "@/lib/whatsapp-otp";
 import { SectionHeader } from "../section-header";
 import { EmailChangeNote, SignInEmail } from "../sign-in-email";
 import { changePasswordAction, signOutOtherDevicesAction } from "./actions";
 import { Authenticators } from "./authenticators";
-import { LoginPhone } from "./login-phone";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign-in & security" };
@@ -18,21 +16,20 @@ export const metadata = { title: "Sign-in & security" };
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   const user = await requireUser();
   const viewingAs = !!user.imp;
-  // Signing in with WhatsApp is shown only once a number can send its codes (docs/ARCHITECTURE.md "Sign-in codes").
+  // WhatsApp is mentioned only once a number can send its codes; the number itself is under Profile.
   const whatsappOn = (await appWhatsAppCodes()).on;
   const supabase = await createSupabaseServerClient();
-  const [{ data }, { data: auth }, { email: emailStep }, loginPhone] = await Promise.all([
+  const [{ data }, { data: auth }, { email: emailStep }] = await Promise.all([
     supabase.auth.mfa.listFactors(),
     supabase.auth.getUser(),
     searchParams,
-    whatsappOn ? asRealUser((tx) => myLoginPhone(tx)) : null,
   ]);
   // An email change started here and not confirmed yet (Supabase keeps it as new_email).
   const pendingEmail = !viewingAs ? (auth.user?.new_email ?? null) : null;
   const factors = (data?.totp ?? []).map((f) => ({ id: f.id, name: f.friendly_name || "Authenticator app", createdAt: f.created_at }));
   return (
     <>
-      <SectionHeader title="Sign-in & security" description={`Your password, ${whatsappOn ? "WhatsApp sign-in, " : ""}two-step sign-in and the devices you're signed in on.`} />
+      <SectionHeader title="Sign-in & security" description="Your password, two-step sign-in and the devices you're signed in on." />
       <EmailChangeNote step={emailStep} email={auth.user?.email ?? user.email ?? ""} />
       {viewingAs ? (
         <p className="mb-6 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm text-muted">You&apos;re viewing as someone else. Sign-in settings below are your own; they change theirs themselves.</p>
@@ -63,22 +60,6 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
               </ActionForm>
             </CardBody>
           </Card>
-          {whatsappOn ? (
-          <Card data-testid="whatsapp-card">
-            <CardHeader
-              title="Sign in with WhatsApp"
-              description={
-                loginPhone
-                  ? "On the sign-in page, choose WhatsApp and get a 6-digit code on this number instead of typing your password."
-                  : "Add your WhatsApp number to sign in with a 6-digit code sent there. We check the number with a code first."
-              }
-              actions={loginPhone ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>}
-            />
-            <CardBody>
-              <LoginPhone phone={loginPhone?.phone ?? null} viewingAs={viewingAs} />
-            </CardBody>
-          </Card>
-          ) : null}
           <Card>
             <CardHeader title="Two-step sign-in" description="After you sign in (password, Google, a sign-in link or an email code), enter a code from an app on your phone. Someone who learns your password still can't get in." actions={factors.length ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>} />
             <CardBody>

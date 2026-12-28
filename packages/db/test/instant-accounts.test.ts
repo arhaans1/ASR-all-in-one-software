@@ -273,3 +273,33 @@ describe("invitations not accepted yet", () => {
     expect((await list(true, "", 5)).map((r) => r[0])).toEqual(["list-a@example.com", "list-b@example.com", "list-c@example.com"]);
   });
 });
+
+describe("My profile's one phone number (app.save_my_phone)", () => {
+  const save = (id: string, phone: string) => as(id, async (tx) => (await tx.execute<{ r: string }>(sql`select app.save_my_phone(${phone}) as r`))[0]!.r);
+
+  it("saves the team's phone and the sign-in number together, replaces the old one, and frees it", async () => {
+    const [a, b] = [await t.createUser("one-phone@example.com"), await t.createUser("two-phone@example.com")];
+    expect(await save(a, "+919811100021")).toBe("linked");
+    expect([await loginPhone(a), (await profile(a)).phone]).toEqual(["+919811100021", "+919811100021"]);
+    // Someone else can't have it, and nothing of theirs changes.
+    expect(await save(b, "+919811100022")).toBe("linked");
+    expect(await save(b, "+919811100021")).toBe("taken");
+    expect([await loginPhone(b), (await profile(b)).phone]).toEqual(["+919811100022", "+919811100022"]);
+    // Changed: the old number is free again.
+    expect(await save(a, "+919811100023")).toBe("linked");
+    expect(await save(b, "+919811100021")).toBe("linked");
+    expect(await loginPhone(a)).toBe("+919811100023");
+    // Emptied: neither is left.
+    expect(await save(a, "")).toBe("removed");
+    expect([await loginPhone(a), (await profile(a)).phone]).toEqual([null, ""]);
+    await fails(save(a, "98111 00021"), /invalid phone/);
+  });
+
+  it("is only the person's own to change: signed in, and not while someone views as them", async () => {
+    await fails(withAnon(t.admin, (tx) => tx.execute(sql`select app.save_my_phone('+919811100024')`)), /permission denied/);
+    const [s] = [...(await t.admin.execute<{ id: string }>(sql`insert into impersonation_sessions (agency_id, sub_account_id, impersonator_user_id, target_user_id, expires_at)
+      values (${agencyId}, ${sub}, ${u.owner}, ${u.clientAdmin}, now() + interval '1 hour') returning id`))];
+    await fails(withUser(t.admin, { sub: u.clientAdmin, imp: s!.id }, (tx) => tx.execute(sql`select app.save_my_phone('+919811100024')`)), /they change their own sign-in/);
+    expect(await loginPhone(u.clientAdmin)).toBeNull();
+  });
+});

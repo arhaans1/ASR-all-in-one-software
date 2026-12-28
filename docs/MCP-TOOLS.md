@@ -382,7 +382,7 @@ Meta Pixel loads on the app's `/p/…` addresses too.
 | `set_default_meta_dataset` | `dataset_id` (null: none): the default dataset for every published page (a funnel with its own keeps it). Changes only the default. |
 | `get_tracking` | The site's dataset, head / body code, automatic events and own GA4 Measurement ID (`ga4_measurement_id`, null: the linked GA4 property's); with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
 | `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
-| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `ga4_measurement_id` (site-wide only; null or "" uses the linked GA4 property's), `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
+| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `ga4_measurement_id` (site-wide only; null or "" uses the linked GA4 property's), `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. A phone that signs you in with WhatsApp codes changes only in the app. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
 log or error; replies say only `has_token`. `list_meta_datasets` also lists recent events with `match_keys` and, for
@@ -1234,7 +1234,7 @@ needs the browser, and your password and two-step sign-in are changed in the app
 | Tool | What it does |
 |---|---|
 | `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`, and `pendingEmail` / `pendingEmailSentAt` while an email change waits for confirmation. Read-only. |
-| `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
+| `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. A phone number that signs you in with WhatsApp codes changes only in the app. |
 | `request_email_change` | `new_email`. Changes your **own** sign-in email: emails a confirmation link to the new address and one to your current address (both must be opened; needs Supabase's "Secure email change"). Refused when another account uses the address, or within a minute of the last email. Same user id, memberships and roles. There is no tool to change someone else's email. |
 | `cancel_email_change` | Cancels your own pending email change; the links stop working. |
 | `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |

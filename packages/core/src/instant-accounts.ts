@@ -18,7 +18,7 @@ export type AddedPhone =
   | "linked"
   /** Another account signs in with it, so it was left there. */
   | "taken"
-  /** They had an account already: they confirm the number themselves (My profile). */
+  /** They had an account already: they save the number themselves (My profile). */
   | "unconfirmed";
 
 export type AddedPerson =
@@ -114,6 +114,6 @@ export function addedMessage(email: string, r: AddedPerson): string {
   }
   const parts = [r.emailed ? `${email} was added and can sign in now. We emailed them how.` : `${email} was added and can sign in now. The welcome email couldn't be sent, so let them know.`];
   if (r.phone === "taken") parts.push("Their phone number wasn't linked: another account already signs in with it.");
-  if (r.phone === "unconfirmed") parts.push("To sign in with WhatsApp codes too, they confirm their number in My profile.");
+  if (r.phone === "unconfirmed") parts.push("To sign in with WhatsApp codes too, they save their number in My profile.");
   return parts.join(" ");
 }

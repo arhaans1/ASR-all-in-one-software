@@ -295,7 +295,7 @@ export async function checkLoginCode(
 /** /login's answer to an address or number nobody signs in with. Said only after the limits let the request through. */
 export const NO_LOGIN_ACCOUNT: Record<OtpChannel, string> = {
   email: "No account found for that email. Double-check for typos or ask your admin for an invite.",
-  whatsapp: "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.",
+  whatsapp: "No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile.",
 };
 
 /** What to tell the person when the limits refused a code (never whether an account exists; the member portal uses it too). */
@@ -435,10 +435,4 @@ export async function invitationSignInPhone(tx: UserTx, invite: LoginInviteRef):
 export async function myLoginPhone(tx: UserTx): Promise<{ phone: string; verifiedAt: Date } | null> {
   const [row] = await tx.select({ phone: loginPhones.phone, verifiedAt: loginPhones.verifiedAt }).from(loginPhones).where(eq(loginPhones.userId, sql`(select auth.uid())`));
   return row ?? null;
-}
-
-/** Removes it (app.remove_my_login_phone: their own, never while someone views as them). */
-export async function removeMyLoginPhone(tx: UserTx): Promise<boolean> {
-  const [r] = await tx.execute<{ v: boolean }>(sql`select app.remove_my_login_phone() as v`);
-  return !!r?.v;
 }

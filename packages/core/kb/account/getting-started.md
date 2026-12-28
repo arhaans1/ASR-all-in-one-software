@@ -98,7 +98,7 @@ Your name and email are at the bottom of the sidebar. Click them to open your us
 
 **My profile** has these sections (a list on the left on a computer, a row of tabs on a phone):
 
-- **Profile**: your name (shown to your team in assignments, notes and @mentions), phone and time zone. Your sign-in email is shown here too, with **Change email**: confirm the new address from the link we email you (and the one sent to your current address); you keep the same account, roles and data.
+- **Profile**: your name (shown to your team in assignments, notes and @mentions), phone number and time zone. The phone number is where your team's notifications go and, where WhatsApp sign-in is on, the number your sign-in codes are sent to: change it here and both change. Each number can sign in one account only. Your sign-in email is shown here too, with **Change email**: confirm the new address from the link we email you (and the one sent to your current address); you keep the same account, roles and data.
 - **Email**: your email signature, added under the emails you send from Conversations in every account, and the mailboxes connected in your accounts, with **Connect** or **Manage** next to each (a mailbox belongs to the business, so it's connected under Conversations → Channels).
 - **Calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
 - **Notifications**: phone and computer notifications for new messages from contacts assigned to you (every contact's, if you're the account's owner) and team alerts.

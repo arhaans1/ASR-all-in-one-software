@@ -242,7 +242,7 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   agency's look and sending domain on its own app domain, exactly like the other sign-in emails.
 - WhatsApp codes are **off until `OTP_WHATSAPP_CHANNEL_ID` is set** to a connected Cloud API channel's id (a UUID;
   there is no default). While it's unset or not a UUID, `/login` shows no WhatsApp choice (`?method=whatsapp` shows the
-  email code form), My profile → Sign-in & security has no WhatsApp section, and the server refuses every WhatsApp
+  email code form), My profile says nothing about WhatsApp sign-in, and the server refuses every WhatsApp
   code step (`loginIdentifier`, and `issueLoginCode` / `checkLoginCode` / `sendWhatsAppOtp` in core). Once set, codes go
   out with the Authentication template `OTP_WHATSAPP_TEMPLATE_NAME` (default `asr_login_otp`) in
   `OTP_WHATSAPP_TEMPLATE_LANG` (default `en`); `OTP_WHATSAPP_COPY_BUTTON=false` for a template without a "Copy code"
@@ -253,10 +253,15 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - The same switch, number and template also send the member portal's WhatsApp codes, for every account
   (docs/COURSES.md "WhatsApp codes"), kept apart from these in `portal_login_otps`.
 - A person's sign-in WhatsApp number comes from their invitation or signup (see "Phone numbers on invitations"), or
-  they save it themselves: My profile → Sign-in & security → **Sign in with WhatsApp**
-  sends a code to the number (`purpose` `verify_phone`), and the number is stored in `login_phones` (one person per
-  number, E.164 via `normalizePhone`) once that code is typed back. This is also how a number is changed. People read their own row and can remove it
-  (`app.remove_my_login_phone`); nobody writes it directly, and not during "Log in as".
+  they save it themselves. There is **one phone number**, under My profile → Profile next to the email: saving it writes
+  their phone for the team (`user_preferences.prefs.phone`, where "Notify team" sends) and their sign-in number
+  (`login_phones`, one person per number, E.164 via `normalizePhone`) together (`app.save_my_phone`, migration 1534).
+  A new number replaces the old one, which stops signing them in; an empty one removes both. A number another account
+  signs in with is refused and nothing changes, except one they already had for their team: that stays theirs for
+  notifications only, and the page says so. No code is sent to check it, as on open signup: the person vouches for their
+  own number. Where only one of the two was saved, or they differ, the page shows the sign-in number first and says what
+  Save will do. Only the person changes it: not during "Log in as", not an admin (who can change only the team's number),
+  and not an AI app (`update_my_profile` refuses it once a number signs them in).
 - A right code opens a normal Supabase session: the server asks Supabase Auth for a one-time magic-link token for that
   account (admin `generate_link` type `magiclink` with `SUPABASE_SECRET_KEY`; nothing is sent) and verifies it at once
   with the person's own server client (`verifyOtp`), which sets the session cookies. People with two-step sign-in then
@@ -271,7 +276,7 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   and `code-sign-in.tsx`, `apps/web/src/app/account/security/login-phone.tsx`.
 
 ### An agency's own WhatsApp number for codes
-An agency can send WhatsApp sign-in codes from its own number: on its own app address (`/login`, Sign-in & security) and
+An agency can send WhatsApp sign-in codes from its own number: on its own app address (`/login`) and
 in every client account's member portals (`/learn/…` and portal domains). Agency settings → **WhatsApp OTP**; table
 `agency_otp_senders` (migration 1529, one row per agency), `packages/core/src/agency-otp.ts` (routing, template) and
 `agency-otp-connect.ts` (connecting), `apps/web/src/lib/whatsapp-otp.ts` (which agency a request is for).
@@ -379,7 +384,7 @@ the start (migration 1527).
 - People added at once: see "Adding people" for when the number is linked. What follows is for accepted invitations.
 - The inviter typed the number and no code was sent to it. Whoever holds that phone can sign in as the person once they
   accept, so the invitation page shows the number and what it's for before they do (`app.invitation_sign_in_phone`,
-  only to the invited person). They change or remove it under Sign-in & security.
+  only to the invited person). They change or remove it in My profile.
 - Someone added as super admin who already has a team account accepts nothing: the number goes only to their profile's
   phone (if empty), and signs them in once they confirm it themselves.
 - Open signup saves the number at once when Supabase opens a session. When the email has to be confirmed first, the

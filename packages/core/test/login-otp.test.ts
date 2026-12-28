@@ -256,7 +256,7 @@ describe("issuing and checking (database calls recorded)", () => {
 
   it("doesn't say whether an account exists when the limits refused, and has a clear answer for one that doesn't", () => {
     expect(NO_LOGIN_ACCOUNT.email).toBe("No account found for that email. Double-check for typos or ask your admin for an invite.");
-    expect(NO_LOGIN_ACCOUNT.whatsapp).toBe("No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile → Sign-in & security.");
+    expect(NO_LOGIN_ACCOUNT.whatsapp).toBe("No account is linked to this WhatsApp number. Sign in with your email first, then add your number in My profile.");
     expect(issueMessage({ status: "sent", waitSeconds: 0 })).toBeNull();
     expect(issueMessage({ status: "cooldown", waitSeconds: 42 })).toBe("Please wait 42 seconds before asking for another code.");
     expect(issueMessage({ status: "cooldown", waitSeconds: 1 })).toBe("Please wait 1 second before asking for another code.");

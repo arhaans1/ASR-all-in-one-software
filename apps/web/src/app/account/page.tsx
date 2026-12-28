@@ -1,9 +1,12 @@
-import { getMyProfileDetails, myPendingEmailChange, MY_NAME_MAX } from "@asr/core";
+import { getMyProfileDetails, myPendingEmailChange, MY_NAME_MAX, type MyProfile } from "@asr/core";
+import { formatPhone, normalizePhone } from "@asr/core/phone";
 import { ArrowUpRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { InvitePhoneField } from "@/components/invite-phone-field";
 import { Avatar, Card, CardBody, CardHeader, Field } from "@/components/ui";
 import { asUser, getShellData, requireUser } from "@/lib/session";
+import { appWhatsAppCodes } from "@/lib/whatsapp-otp";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { saveMyProfileAction } from "./actions";
 import { SectionHeader } from "./section-header";
@@ -25,10 +28,11 @@ function timeZones(): string[] {
 export default async function MyProfilePage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   const user = await requireUser();
   const viewingAs = !!user.imp;
-  const [[me, pending], { workspaces }, { email: emailStep }] = await Promise.all([
+  const [[me, pending], { workspaces }, { email: emailStep }, whatsapp] = await Promise.all([
     asUser((tx, u) => Promise.all([getMyProfileDetails(tx, u.sub), viewingAs ? null : myPendingEmailChange(tx)])),
     getShellData(),
     searchParams,
+    appWhatsAppCodes(),
   ]);
   const settingsHref = workspaces.subAccounts.length === 1 && workspaces.agencies.length === 0 ? `/s/${workspaces.subAccounts[0]!.id}/profile` : null;
   return (
@@ -51,7 +55,7 @@ export default async function MyProfilePage({ searchParams }: { searchParams: Pr
             </div>
             <ActionForm action={saveMyProfileAction} className="space-y-4">
               <Field label="Full name" name="fullName" defaultValue={me.fullName} required maxLength={MY_NAME_MAX} autoComplete="name" placeholder="Asha Rao" />
-              <Field label="Phone" name="phone" type="tel" defaultValue={me.phone} maxLength={24} autoComplete="tel" placeholder="+91 98000 00000" hint="optional" />
+              <PhoneField me={me} viewingAs={viewingAs} whatsappOn={whatsapp.on} />
               <Field
                 label="Your time zone"
                 name="timeZone"
@@ -85,5 +89,38 @@ export default async function MyProfilePage({ searchParams }: { searchParams: Pr
         </Card>
       </div>
     </>
+  );
+}
+
+/**
+ * The person's one phone number: for their team, and for WhatsApp sign-in codes (docs/ARCHITECTURE.md "Sign-in codes").
+ * Says so when the saved one doesn't sign them in yet, or their team still has another one.
+ */
+function PhoneField({ me, viewingAs, whatsappOn }: { me: MyProfile; viewingAs: boolean; whatsappOn: boolean }) {
+  if (viewingAs) {
+    return (
+      <div className="text-sm">
+        <p className="font-medium text-ink">Phone number</p>
+        <p className="mt-1 text-muted">Only they can see and change it here: it can sign them in.</p>
+      </div>
+    );
+  }
+  const parsed = normalizePhone(me.phone);
+  return (
+    <InvitePhoneField
+      // A saved number starts the field afresh.
+      key={me.phone}
+      required={false}
+      hint="WhatsApp, optional"
+      defaultValue={me.phone}
+      defaultCountry={parsed.ok ? parsed.country : "IN"}
+      help={
+        <>
+          Your team&apos;s notifications go to it{whatsappOn ? ", and it's also your number for WhatsApp sign-in codes" : ""}. Use only your own number.
+          {me.phone && !me.signsIn && whatsappOn ? <b className="mt-1 block font-medium text-ink">Not linked to WhatsApp sign-in yet. Check that it&apos;s your number, then save your profile.</b> : null}
+          {me.teamPhone ? <b className="mt-1 block font-medium text-ink">Your team&apos;s notifications still go to {formatPhone(me.teamPhone)}. Save your profile to use one number for both.</b> : null}
+        </>
+      }
+    />
   );
 }

@@ -276,11 +276,36 @@ BEGIN
   RETURN v_id;
 END; $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION app.apply_invitation(uuid, uuid), app.activate_invitation(text), app.finish_added_user(text, text, text),
+-- My profile's one phone number: the person's own, for their team and for WhatsApp sign-in codes, always saved together
+-- ('' or null clears both). Answers 'linked', 'removed' or 'taken' (someone else signs in with it: nothing is changed).
+-- Never while someone is viewing as them with "Log in as".
+CREATE FUNCTION app.save_my_phone(p_phone text) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_user uuid := auth.uid(); v_phone text := btrim(coalesce(p_phone, ''));
+BEGIN
+  IF v_user IS NULL THEN RAISE EXCEPTION 'not signed in' USING ERRCODE = '42501'; END IF;
+  IF app.impersonator_id() IS NOT NULL THEN RAISE EXCEPTION 'they change their own sign-in' USING ERRCODE = '42501'; END IF;
+  IF v_phone = '' THEN
+    DELETE FROM public.login_phones lp WHERE lp.user_id = v_user;
+  ELSE
+    IF v_phone !~ '^\+[1-9][0-9]{7,14}$' THEN RAISE EXCEPTION 'invalid phone' USING ERRCODE = '22023'; END IF;
+    BEGIN
+      INSERT INTO public.login_phones AS lp (user_id, phone) VALUES (v_user, v_phone)
+      ON CONFLICT (user_id) DO UPDATE SET phone = EXCLUDED.phone, verified_at = now() WHERE lp.phone <> EXCLUDED.phone;
+    EXCEPTION WHEN unique_violation THEN
+      RETURN 'taken';
+    END;
+  END IF;
+  INSERT INTO public.user_preferences (user_id, prefs) VALUES (v_user, jsonb_build_object('phone', v_phone))
+  ON CONFLICT (user_id) DO UPDATE SET prefs = coalesce(public.user_preferences.prefs, '{}'::jsonb) || jsonb_build_object('phone', v_phone);
+  RETURN CASE WHEN v_phone = '' THEN 'removed' ELSE 'linked' END;
+END; $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.save_my_phone(text), app.apply_invitation(uuid, uuid), app.activate_invitation(text), app.finish_added_user(text, text, text),
   app.save_typed_phone(uuid, uuid, text, boolean), app.open_invitation_email(text, text), app.open_invitation_emails(boolean, text, int),
   app.activate_open_invitations(text, boolean), app.used_invitation_email(text) FROM public, anon, authenticated;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.activate_invitation(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION app.activate_invitation(text), app.save_my_phone(text) TO authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.finish_added_user(text, text, text), app.open_invitation_email(text, text), app.open_invitation_emails(boolean, text, int),
   app.activate_open_invitations(text, boolean), app.used_invitation_email(text) TO app_service;
