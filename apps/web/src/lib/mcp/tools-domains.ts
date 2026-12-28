@@ -24,6 +24,7 @@ import {
   setDomainSiteSettings,
   setDomainStatus,
   setRobotsTxt,
+  sslJustTried,
   UserFacingError,
   vercelDomainsConfigured,
   wwwCompanion,
@@ -159,7 +160,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "verify_domain",
-    "Check a connected domain now: status pending (waiting for DNS), issuing_ssl (DNS is verified, the SSL certificate usually takes 1–5 minutes and is retried automatically), active (DNS and HTTPS both work) or error (statusDetail says in plain words what to fix). Pass force_cert_issue: true to ask for the SSL certificate again at once when a domain is on issuing_ssl or error, e.g. after the DNS was fixed (at most once every 45 seconds). Returns any DNS records still missing, ssl, statusDetail, sslAttempts, nextRetryAt (the next automatic try) and, for a root domain, wwwSsl (its www. address: active, issuing_ssl or not_pointed).",
+    "Check a connected domain now: status pending (waiting for DNS), issuing_ssl (DNS is verified, the SSL certificate usually takes 1–5 minutes and is retried automatically), active (DNS and HTTPS both work) or error (statusDetail says in plain words what to fix). Pass force_cert_issue: true to ask for the SSL certificate again at once when a domain is on issuing_ssl or error, e.g. after the DNS was fixed (at most once every 45 seconds; sooner than that it only looks again and replies triedMomentsAgo: true). Returns any DNS records still missing, ssl, statusDetail, sslAttempts, nextRetryAt (the next automatic try) and, for a root domain, wwwSsl (its www. address: active, issuing_ssl or not_pointed).",
     {
       ...subArg,
       domain_id: z.uuid().optional(),
@@ -172,7 +173,8 @@ export function domainTools(tool: ToolFn, ctx: McpCtx) {
       const before = await ctx.as((tx) => find(tx, sub, { domain_id, hostname }));
       const www = await check(sub, before, force_cert_issue === true);
       const d = await ctx.as((tx) => find(tx, sub, { domain_id: before.id }));
-      return out(d, www);
+      // Asked for moments ago: it was only looked at, no second certificate requested.
+      return { ...out(d, www), ...(force_cert_issue && d.status !== "active" && sslJustTried(before) ? { triedMomentsAgo: true } : {}) };
     },
   );
 

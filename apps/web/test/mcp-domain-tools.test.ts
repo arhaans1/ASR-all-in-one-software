@@ -130,6 +130,8 @@ describe("MCP domain tools", () => {
     const verify = setup("admin")("verify_domain");
     expect(await verify({ hostname: "example.com", force_cert_issue: true })).toMatchObject({ status: "issuing_ssl", ssl: "pending", statusDetail: "DNS is verified.", sslAttempts: 2, nextRetryAt: next, www: "www.example.com", wwwSsl: { status: "not_pointed", detail: null } });
     expect(calls).toEqual([["vercel_check", "example.com", "force"], ["status", "d1", "issuing_ssl"]]);
+    Object.assign(domains[0]!, { sslLastAttemptAt: new Date() });
+    expect(await verify({ hostname: "example.com", force_cert_issue: true })).toMatchObject({ triedMomentsAgo: true });
     // Only its certificate failed: there's nothing left to add at the registrar.
     vercel = { status: "error", detail: "Add a CAA record.", records: [], ssl: { attempts: 1, nextRetryAt: null, lastError: "caa: 400" } };
     expect(await verify({ hostname: "example.com" })).toMatchObject({ status: "error", statusDetail: "Add a CAA record.", dns: "configured", ssl: "pending", dnsRecords: [] });
