@@ -7,7 +7,7 @@ import { COMM_RAIL_READ, type CommRailReadDetail } from "../comm-hub/rail-refres
 import { IntentLink } from "../intent-link";
 import { useNavPending } from "../nav-feedback";
 import { cn } from "../ui/cn";
-import { hidesBottomTabs, type BottomTab, type TabBadge } from "./bottom-tabs-model";
+import { hidesBottomTabs, sectionsWithTabs, unreadScope, type BottomTab, type TabBadge } from "./bottom-tabs-model";
 import { NAV_ICONS, type NavSection } from "./icons";
 import { activeNavHref } from "./nav-active";
 
@@ -120,7 +120,7 @@ function useUnread(scope: string | null, page: string): Unread {
 
 /**
  * The phone's bottom tabs (docs/UI.md "Bottom tabs on phones"): up to four of the menu's items and "More", which opens
- * the whole menu. Below md only. Gone in an open chat and in full-screen editors, and while someone types. globals.css
+ * the whole menu (alone when the person has none of them). On every page of the app's frame, below md only. Gone in an open chat and in full-screen editors, and while someone types. globals.css
  * ([data-bottom-tabs]) keeps the page's end clear of it, and
  * --safe-bottom there keeps its labels above Android's navigation bar and the iPhone's home indicator.
  */
@@ -130,13 +130,11 @@ export function BottomTabs({ tabs, sections, menuOpen, onMore }: { tabs: BottomT
   const { pendingHref } = useNavPending();
   const typing = useTyping();
   const away = hidesBottomTabs(pathname, search);
-  const home = pathname.match(/^\/(s|agency)\/([^/]+)/);
-  const wants = tabs.some((t) => t.badge);
-  const scope = !away && wants && home ? `${home[1] === "s" ? "account" : "agency"}=${home[2]}` : null;
+  const scope = away ? null : unreadScope(tabs, pathname);
   const unread = useUnread(scope, `${pathname}?${search}`);
   if (away) return null;
 
-  const active = activeNavHref(sections, pathname, pendingHref?.split("?")[0] ?? null);
+  const active = activeNavHref(sectionsWithTabs(sections, tabs), pathname, pendingHref?.split("?")[0] ?? null);
   const onTab = tabs.some((t) => t.href === active);
   const item = (on: boolean) =>
     cn(

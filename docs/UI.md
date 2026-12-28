@@ -83,7 +83,7 @@ In a list, table or card grid whose items open something, the whole row opens it
 
 ## Bottom tabs on phones
 
-Below `md` (768px) the agency and client account frames have a tab bar at the bottom
+Below `md` (768px) every page of the app's frame (`AppShell`) has a tab bar at the bottom
 (`apps/web/src/components/shell/bottom-tabs.tsx`), in the browser and in the phone app. Never from 768px up (iPads).
 
 | Agency | Client account |
@@ -91,8 +91,13 @@ Below `md` (768px) the agency and client account frames have a tab bar at the bo
 | Hub (Client Hub), Board, Clients, Meta Ads, More | Inbox (Conversations), Opportunities, Reporting, Chat (Team Chat), More |
 
 - **Access**: the tabs are picked from the sidebar's own items (`bottomTabs` in `bottom-tabs-model.ts`), so a tab shows
-  exactly when that menu item does. A locked item (onboarding) has no tab. Paused accounts and pages outside one agency
-  or account have no bar.
+  exactly when that menu item does. A locked item (onboarding) has no tab. Someone with none of the
+  tabs' items, and paused or closed pages, get "More" alone.
+- **My profile** (`/account/…`) keeps the tabs of the agency or client account they came from, else of their only one
+  (`workspaceTabs` in `apps/web/src/lib/home-tabs.ts`: the same menu builders, `agencySections` and `accountSections`,
+  and the same access checks). **Workspaces, super admin** and My profile without such a workspace pick theirs from the
+  home sidebar (Home, Workspaces, Agencies, Revenue, Support). Pages outside the frame have no bar: sign-in, invitations,
+  the OAuth consent, public pages, and the printable website audit.
 - **More** opens the menu (the top bar's button still does too) and is lit on every page that isn't one of the tabs.
 - **Hidden** in an open chat (Conversations, Team Chat, Client Hub) and in full-screen editors (`hidesBottomTabs`), and
   while someone types in a text box. A new full-screen editor goes in that list. Team Chat's Agency tab opens straight

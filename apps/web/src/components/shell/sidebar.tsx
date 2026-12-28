@@ -83,9 +83,9 @@ function ItemPending() {
 
 /**
  * Desktop sidebar plus a slide-out version for phones, which the top bar's menu button and the bottom tabs' "More" both
- * open. `top` and `bottom` are server-rendered slots; `tabs` are the phone's bottom tabs (none: no tab bar).
+ * open. `top` and `bottom` are server-rendered slots; `tabs` are the phone's bottom tabs, next to "More".
  */
-export function Sidebar({ sections, top, bottom, tabs = [] }: { sections: NavSection[]; top: ReactNode; bottom: ReactNode; tabs?: BottomTab[] }) {
+export function Sidebar({ sections, top, bottom, tabs }: { sections: NavSection[]; top: ReactNode; bottom: ReactNode; tabs: BottomTab[] }) {
   const [open, setOpen] = useState(false);
   // "More" opened the menu: closing it gives the focus back to "More", not to the top bar's button.
   const more = useRef<HTMLElement | null>(null);
@@ -173,19 +173,17 @@ export function Sidebar({ sections, top, bottom, tabs = [] }: { sections: NavSec
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
-      {tabs.length ? (
-        <Suspense fallback={null}>
-          <BottomTabs
-            tabs={tabs}
-            sections={sections}
-            menuOpen={open}
-            onMore={(button) => {
-              more.current = button;
-              setOpen(true);
-            }}
-          />
-        </Suspense>
-      ) : null}
+      <Suspense fallback={null}>
+        <BottomTabs
+          tabs={tabs}
+          sections={sections}
+          menuOpen={open}
+          onMore={(button) => {
+            more.current = button;
+            setOpen(true);
+          }}
+        />
+      </Suspense>
     </>
   );
 }
