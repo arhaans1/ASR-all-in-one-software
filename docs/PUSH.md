@@ -15,15 +15,17 @@ person's browsers and phones alike, each only when its keys are set. Each person
 
 ### Who gets a contact's messages
 
-`app.conversation_alert_recipients` (migration 1531) decides, each person once:
+`app.conversation_alert_recipients` (migrations 1531 and 1536) decides, each person once:
 
 1. **The client account's own owners**: an active membership on that very account with the role Account owner
    (`sub_owner`) and all records in scope. Account admins aren't owners; they come under 2.
 2. **Whoever the lead is assigned to**: the conversation's assignee, the contact's owner or another assignee of it.
 
-Both only while they can open Conversations there (`conversations.view`, the account's plan and state, as `app.can`
-checks). An agency's owners and staff get nothing by default: only when they are one of the two for that account. An
-unassigned lead in an account without an Account owner therefore tells nobody.
+Both only if they are on that account's own team (`sub_account_members`) and can open Conversations there
+(`conversations.view`, the account's plan and state, as `app.can` checks). An agency's owners, admins and assigned staff
+who aren't on the account's team get nothing, even when they own the lead or it's assigned to them (whoever adds a
+contact owns it); to get an account's messages, they're added to its team. An unassigned lead in an account without an
+Account owner therefore tells nobody. The agency's own alerts (Client Hub, tickets, onboarding) don't go through this.
 
 A trigger on `messages` (`conversation_message_alert`, inbound rows only, so every channel: WhatsApp API and QR, email,
 website chat, Facebook, Instagram) adds to one `team_notifications` row per person and conversation (kind
