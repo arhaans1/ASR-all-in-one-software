@@ -1,6 +1,6 @@
 ---
 title: Client onboarding and projects
-summary: The client fills in the onboarding form (details, domain, payment gateway, Meta access, business questions and files), and the agency tracks the build in a project with tasks, a board and a timeline that unlocks for the client after onboarding.
+summary: The client fills in the onboarding form (details, domain, payment gateway, Meta access, business questions and files), and the agency tracks the build in a project with tasks, a board and a timeline that the client can follow and tick their own tasks in.
 area: onboarding
 position: 250
 ---
@@ -106,13 +106,14 @@ access), payment gateway (Razorpay connected, the Key Secret sent, or the gatewa
 
 ## For the client: the project overview
 
-- Until onboarding is complete, the **Project overview** tab shows a lock and "Your project overview unlocks after
-  onboarding" for everyone on the client's side, the account's owner and admins included, with the seven steps (**Onboarding form (worksheet)**, **Logo**, **Coach photos**, **Testimonials &
-  case studies**, **Meta (Facebook + Instagram) access**, **Razorpay keys or login**, **Domain / DNS access**) and a
-  link to each.
+- Until onboarding is complete, **Finish your onboarding** at the top lists the steps (for example **Onboarding form
+  (worksheet)**, **Logo**, **Meta (Facebook + Instagram) access**, **Razorpay keys or login**) with a link to each. The rest
+  of the project is open meanwhile.
 - If the team hasn't started a project yet, you see "Your project will appear here".
-- Once unlocked, you see the project's progress, a **Waiting on you** list (approvals and other things only you can
+- You see the project's progress, a **Waiting on you** list (approvals and other things only you can
   do, each with a short guide), the tasks as a **List**, **Board** or **Timeline**, and the **Road to launch**.
+- Tick your own tasks (marked **Client**) in any stage, even when an earlier stage isn't finished. Tick again to undo. The
+  team ticks its own tasks.
 - Your **Dashboard** tab also shows a project card: progress, what's waiting on you, and updates.
 
 ## For the team: review answers and logins
@@ -141,7 +142,7 @@ If you have the client's logo, photos or testimonials already, put them in the L
 **Testimonials** or **Case Studies** folder (or a folder inside one), from the app or with `upload_media`,
 `upload_library_file` or `move_library_files`. They count for the client's **Upload your logo**, **Upload your
 photos** and **Upload testimonials & case studies** steps straight away, show under **Your files** on the client's
-form, and the Project overview unlocks once the other steps are done too. Files that were there before the project
+form, and onboarding is complete once the other steps are done too. Files that were there before the project
 count the next time anyone opens the Dashboard. Archiving a file takes it off **Your files**; a step that's already
 ticked stays ticked.
 
@@ -173,7 +174,8 @@ Need a different board? **New project** lets you name it, choose **Start from** 
   clicked. Click a task's badge (for example **ASR Team** or **Client**) to **Assign to** a team member or hand it to the
   client. **⋯** on a task or phase edits it, moves it up or down, or deletes it. Tick tasks as they are done.
   Due dates can count in business days after onboarding is complete or after the client approves (Saturdays and
-  Sundays are skipped). Later phases can be locked until the phase above is complete.
+  Sundays are skipped). You can tick tasks in any phase, even while an earlier one still has open tasks. Only a task set to
+  wait for another task (**Waits for**, in the funnel type's template) needs that one done first.
 - **Client approval** tasks: the client signs off on the work listed before it. The project shows "Waiting for client
   approval" until they do.
 - **Board** view: columns **To do**, **In progress**, **Waiting on client** and **Done**.
@@ -189,11 +191,9 @@ Need a different board? **New project** lets you name it, choose **Start from** 
 - **Delete project**: removes its phases, tasks and notes (the client's onboarding answers and files stay). It can't be
   undone.
 
-While onboarding isn't complete, the team still sees the whole project (it's your board), with a note: "Your client
-can't see this yet. It unlocks for them when onboarding is done (3/7)", the steps still missing, **See onboarding** and
-**Preview as client**, which shows the locked page exactly as the client sees it. The Project overview tab shows an
-eye-off icon for the team (a lock for the client). If a step was covered another way (for example access given on a
-call), tick it on the list.
+While onboarding isn't complete, a note at the top says "Onboarding isn't finished yet (3/7)" with the steps still missing and
+**See onboarding**. Your client can see the project too, unless you locked their app until onboarding is complete. If a step
+was covered another way (for example access given on a call), tick it on the list.
 
 Several projects? A switcher at the top lets you move between them.
 
@@ -214,7 +214,7 @@ The agency's own **Projects** page lists every client's project with a table, bo
   values).
 - `use_intake_for_cam_inputs`: fill CAM inputs from the answers (empty fields only).
 - `list_projects` and `get_project`: projects with their phases, tasks, notes and links. For the client's own logins,
-  a project that's still locked shows only its name (and, in `get_project`, the onboarding steps), and team notes are
+  while their app is locked until onboarding is complete, a project shows only its name (and, in `get_project`, the onboarding steps), and team notes are
   never shown.
 - The tools below change the project, so they work for the agency's team only.
 - `set_funnel_type`: set the funnel type, optionally rebuilding a project.
@@ -244,7 +244,6 @@ The agency's own **Projects** page lists every client's project with a table, bo
 - **"Pick the client's funnel type first."** Choose a funnel type before launching.
 - **"Our team ticks this one off."** That step is for the team; the client can't tick it.
 - **The client can't see the Onboarding tab.** Give them the Onboarding module on the Team page.
-- **The client says the project is locked.** It unlocks when all seven onboarding steps are done. The team can tick a
-  step by hand if it was handled another way.
-- **"It says locked, but I can open it."** You're on the agency's team: the lock is for the client only. Use
-  **Preview as client** to see what they see.
+- **The client can't open the project.** Their app is locked until onboarding is complete. Finish the steps, or press
+  **Unlock now** on the Onboarding tab. The team can tick a step by hand if it was handled another way.
+- **A task can't be ticked and says "After ...".** It waits for that task. Finish that one first.

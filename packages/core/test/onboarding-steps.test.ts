@@ -93,7 +93,7 @@ describe("onboarding steps per agency", () => {
     expect((await as(staff, (tx) => getAgencyOnboardingSteps(tx, agencyId))).steps).toEqual(saved.steps);
   });
 
-  it("the client's checklist follows the steps; a launched project gets them; the client ticks own steps and the overview unlocks", async () => {
+  it("the client's checklist follows the steps; a launched project gets them; the client ticks own steps, which completes onboarding", async () => {
     const before = await as(client, (tx) => getClientWorkspace(tx, sub));
     expect(before.checklist.map((c) => [c.key, c.step, c.required, c.taskId])).toEqual([
       ["fill_worksheet", "contact", true, null],
@@ -114,7 +114,7 @@ describe("onboarding steps per agency", () => {
     ]);
 
     let ws = await as(client, (tx) => getClientWorkspace(tx, sub, id));
-    expect(ws.locked).toBe(true);
+    expect(ws.onboardingMissing).toBe(true);
     const sign = ws.checklist.find((c) => c.key === "step_sign_the_contract")!;
     expect(sign.taskId).toBeTruthy();
     await as(client, (tx) => setClientTaskDone(tx, sign.taskId!, true));
@@ -123,16 +123,16 @@ describe("onboarding steps per agency", () => {
     // The optional Slack step isn't done, but it doesn't hold the project back.
     expect(ws.checklist.find((c) => c.key === "step_join_our_slack")!.done).toBe(false);
     expect(ws.onboardingDone).toBe(true);
-    expect(ws.locked).toBe(false);
+    expect(ws.onboardingMissing).toBe(false);
   });
 
-  it("no steps: the project starts without a Client Onboarding phase and isn't locked; reset brings the built-in steps back", async () => {
+  it("no steps: the project starts without a Client Onboarding phase and waits for nothing; reset brings the built-in steps back", async () => {
     await as(owner, (tx) => saveOnboardingSteps(tx, agencyId, []));
     const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "No onboarding" }));
     const id = await as(owner, (tx) => launchProject(tx, { agencyId, subAccountId: other, userId: owner }, { funnelType: "lead_magnet" }));
     const p = (await as(owner, (tx) => getProject(tx, other, id)))!;
     expect(p.phases.some((x) => x.name === "Client Onboarding")).toBe(false);
-    expect((await as(owner, (tx) => getClientWorkspace(tx, other, id))).locked).toBe(false);
+    expect((await as(owner, (tx) => getClientWorkspace(tx, other, id))).onboardingMissing).toBe(false);
     expect(await as(owner, (tx) => saveOnboardingSteps(tx, agencyId, null))).toEqual({ customised: false, steps: BUILTIN_ONBOARDING_STEPS });
   });
 });

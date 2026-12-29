@@ -13,7 +13,7 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 3. **The intake is the onboarding.** The Onboarding tab is the intake form as a horizontal stepper wizard. The old
    "Your onboarding steps" list, the welcome / guide video steps and the Drive / assets / worksheet / Start here links
    are gone: everything is built in.
-4. **Project overview is gated.** Visible but locked for the client until onboarding is complete.
+4. **Project overview is open.** The client sees it from the start; what onboarding still needs is listed on top.
 5. **Library** is a Drive-like file area, and it *is* the media library (one system, one table).
 6. **Docs** lists the account's native docs (they live in Library folders) and opens the editor.
 
@@ -115,23 +115,22 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
 ### Project overview
 
 - No project yet: the funnel type (pick / change) and **Launch project** for the team; the client sees "Your project
-  starts once onboarding is done".
-- **Locked for the client** until onboarding is complete, meaning every task in the Client Onboarding phase is done
-  (`summarizeProject().onboardingComplete`). The intake ticks those tasks itself (`syncIntakeSteps`); the team can
-  tick one by hand (e.g. access given on a call). Locked view: a clear message, the checklist of what's missing with a
-  link to the right Onboarding step, and a blurred preview. The team always sees the project, with a note that the
-  client can't see it yet, the steps still missing, **See onboarding** and **Preview as client** (`?preview=client`:
-  the locked page, read-only). The tab shows a lock to the client and an eye-off icon to the team.
+  will appear here".
+- **Open to the client from the start** (it was locked for them until onboarding was complete until 29 Dec 2026): a missing Meta
+  or Razorpay access doesn't stop them, or the team, ticking tasks in a later stage. While required onboarding steps are
+  missing (`onboardingMissing`), the client has the checklist on top with a link to the right Onboarding step, and the team a
+  note with the steps still missing and **See onboarding**. The intake ticks those tasks itself (`syncIntakeSteps`); the
+  team can tick one by hand (e.g. access given on a call).
 - Who is "the client" (`seesClientSide`): everyone who signs in at the client-account level, whatever their role or
   modules (owners and admins included); only the agency's team (agency-wide members) and platform staff are the team.
-  The agency's own (internal) account has no client. While locked, the client's Dashboard updates cover
-  onboarding only, and MCP `get_project` / `list_projects` return just the name (and onboarding steps) for them.
+  The agency's own (internal) account has no client. While the account's onboarding
+  lock holds the client, MCP `get_project` / `list_projects` return just the name (and onboarding steps) for them.
 - Changing a project is the team's only, in three places: the database (`app.project_team_side`, migration 0915: the
   write policies on projects, phases and tasks, team notes for reading too, and `app.set_funnel_type`), the server
   actions (`assertTeamSide` in the Project overview's and the intake Responses' actions) and the MCP tools
   (`launch_project`, `create_project`, `update_project`, `delete_project`, `set_project_status`, `edit_project_board`,
-  `save_project_notes`, `set_funnel_type`, `use_intake_for_cam_inputs`). The client ticks their own steps through
-  `app.set_client_task` as before.
+  `save_project_notes`, `set_funnel_type`, `use_intake_for_cam_inputs`). The client ticks their own tasks, in any
+  phase, through `app.set_client_task`.
 - Views: **List** (phases and tasks, the existing board component: tick, assign, edit), **Board** (columns To do /
   In progress / Waiting on client / Done), **Timeline** (phases as bars against due dates). The Road to launch is across the
   top for everyone; the status beside the name is a menu for the team. "Where it stands", team notes, delete
@@ -596,7 +595,7 @@ accounts ignore all of it.
 | Library folders | top tabs and inner folders, order, which file categories each collects, the funnels tab; "Apply to existing accounts" adds missing folders (never removes or renames) | new managed accounts, auto-filing |
 | Funnel types | its own list (create, rename, archive, reorder) | account creation, Launch project |
 | Task templates | per funnel type: phases, tasks, order, start offset and duration (days), default assignee role, depends on (another task of the template) | the project's tasks and timeline |
-| Onboarding steps | checklist: form / upload to a Library folder / Meta access / payment keys / DNS / link / custom; required or optional | the Onboarding tab; required steps unlock Project overview |
+| Onboarding steps | checklist: form / upload to a Library folder / Meta access / payment keys / DNS / link / custom; required or optional | the Onboarding tab; required steps complete onboarding |
 | Intake form | sections, fields (text, long text, select, multi-select, upload, repeatable rows), placeholders / examples, help, required | the Onboarding wizard |
 | Meta access (in Agency settings → Client onboarding) | its own Business Manager ID, optional instructions and video link | the client's Meta step and partner guide |
 
@@ -650,11 +649,10 @@ Built (PR 7, migrations 0508, 0509): onboarding steps and Meta access.
   only `client_delivery.manage` updates the column; audited with the row.
 - Clients read their account's list through `app.account_onboarding_steps(sub)` (agency members, account members,
   platform staff with the account's support grant).
-- A launched project's Client Onboarding phase is built from the list: required steps are onboarding tasks (they keep
-  the Project overview locked for the client), optional ones ordinary client tasks. No steps: no onboarding phase and
-  no lock. Projects already running keep their tasks.
-- The client's checklist (Dashboard tab badge, project card, the locked Project overview) follows the list; link and
-  custom steps are ticked with "Mark done" on the locked Project overview (with their help line and link).
+- A launched project's Client Onboarding phase is built from the list: required steps are onboarding tasks (onboarding is
+  complete once they are done), optional ones ordinary client tasks. No steps: no onboarding phase. Projects already running keep their tasks.
+- The client's checklist (Dashboard tab badge, project card, the Project overview) follows the list; link and
+  custom steps are ticked with "Mark done" on the Project overview (with their help line and link).
 - Meta access: the Business ID was already per agency (Agency settings → Client onboarding); that card now also takes
   optional Meta instructions and a how-to video, shown on the client's Meta step and its guide.
 - In the app: an "Onboarding steps" card in Client delivery (once it's set up): rename, reorder, required or optional,

@@ -498,7 +498,7 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_onboarding_step",
-    "Tick (done true) or untick one of the client's own onboarding steps (task_id from get_project's onboarding steps). Steps the agency team ticks are refused.",
+    "Tick (done true) or untick one of the client's own tasks, in any phase of the project (task_id from get_project). Steps the agency team ticks are refused.",
     { ...subArg, task_id: z.uuid(), done: z.boolean() },
     async ({ sub_account_id, task_id, done }) => {
       const a = await onboarding(sub_account_id);

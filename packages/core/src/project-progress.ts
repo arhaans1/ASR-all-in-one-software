@@ -267,7 +267,8 @@ export type ScheduledPhase = { id: string; start: Date; end: Date; estimated: bo
  * The project's calendar, phase by phase (docs/ONBOARDING-REVAMP.md §2): the Timeline's bars and the dates on the Road
  * to launch both come from here. A phase starts when the one before ends; it ends when it was finished, else on its due
  * date, else an estimate (its planned task days, its business days, or 3). Work starts when onboarding is complete (or,
- * until then, where the onboarding phases end). An estimate that has already passed moves on from today.
+ * until then, where the onboarding phases end). An estimate that has already passed moves on from today. A phase finished
+ * ahead of the ones before it sits on the day it was finished.
  */
 export function projectSchedule(summary: ProjectSummary, createdAt: Date | string, now: Date = new Date()): ScheduledPhase[] {
   return calendar(summary, createdAt, now).phases;
@@ -281,8 +282,10 @@ function calendar(summary: ProjectSummary, createdAt: Date | string, now: Date):
     const plan = plannedDays(p.tasks);
     if (!onboarding) workStart ??= cursor;
     const planned = plan && workStart && !onboarding ? { start: new Date(addBusinessDays(workStart, plan.start)), end: new Date(addBusinessDays(workStart, plan.end)) } : null;
-    const start = planned && p.status !== "done" ? planned.start : cursor;
     const known = p.completedAt ?? p.dueDate;
+    const ahead = p.completedAt && new Date(p.completedAt) < cursor ? new Date(p.completedAt) : null;
+    if (ahead) return { id: p.id, start: ahead, end: ahead, estimated: false };
+    const start = planned && p.status !== "done" ? planned.start : cursor;
     let end = known ? new Date(known) : planned ? planned.end : new Date(addBusinessDays(start, p.dueDays ?? 3));
     if (end < start) end = start;
     if (!known && p.status !== "done" && end < now) end = new Date(addBusinessDays(now, p.dueDays ?? 3));

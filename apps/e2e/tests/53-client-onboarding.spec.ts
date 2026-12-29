@@ -51,7 +51,7 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await client.waitForURL(new RegExp(`/s/${subAccountId}`));
 
   // The client's Dashboard: the project at a glance, then the Project overview tab (a blank board has no onboarding
-  // steps, so it isn't locked).
+  // steps).
   await client.goto(`/s/${subAccountId}/dashboard`);
   await expect(client.getByTestId("project-pulse").getByText("2 waiting on you")).toBeVisible();
   await client.getByRole("link", { name: /Project overview/ }).first().click();
@@ -66,7 +66,7 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await expect(client.locator("[data-team-notes]")).toHaveCount(0);
   expect(await client.content()).not.toMatch(/Team notes|Secret for the team/);
   await expect(steps.getByText("Write the sales page")).toHaveCount(0); // the team's tasks aren't the client's steps
-  await expect(client.getByLabel("Done: Write the sales page")).toBeDisabled(); // the board is read-only for the client
+  await expect(client.getByLabel("Done: Write the sales page")).toBeDisabled(); // only the client's own tasks can be ticked by them
 
   // The first step is open: tick it off.
   await expect(steps.getByRole("button", { name: /Send us your logo/ })).toHaveAttribute("aria-expanded", "true");

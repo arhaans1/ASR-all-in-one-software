@@ -80,7 +80,7 @@ const client = (taskKey: string, name: string): TemplateTask => ({ name, owner: 
 
 /**
  * Everything we need from the client before work starts, shared by every funnel type: the seven things the onboarding
- * form collects. The form ticks each one itself; the project overview is locked for the client until all are done.
+ * form collects. The form ticks each one itself.
  */
 const CLIENT_ONBOARDING: TemplatePhase = {
   name: "Client Onboarding",
