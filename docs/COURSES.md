@@ -634,8 +634,8 @@ How it works (migration 1009, `packages/core/src/assignment-files.ts`):
 - **Alerts**: when a student hands in an answer (or hands it in again after "Ask for changes"), the people who review
   answers get an alert in the app's bell, on their devices if they turned on notifications (docs/PUSH.md) and by email:
   "Priya Shah handed in an assignment", "'Your cycle' in Conceive Naturally is waiting for review", opening the course's
-  Assignments tab. Reviewers are the client account's team members with "Edit courses"; when the account has none, the
-  agency's people with it. One unread alert per course and person: more answers to the same course don't add alerts
+  Assignments tab. Reviewers are the client account's team members with "Edit courses" and agency staff assigned to the
+  account with it (docs/PUSH.md "Who gets an account's alerts"). One unread alert per course and person: more answers to the same course don't add alerts
   until they've opened it.
 - **Automations**: two triggers, **Assignment handed in** (`assignment_submitted`, a course or any) and **Assignment
   reviewed** (`assignment_reviewed`, a course or any, approved / changes asked / either). Steps can use

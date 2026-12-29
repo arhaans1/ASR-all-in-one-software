@@ -71,7 +71,8 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - The database enforces all of this in `app.social_post_rules` (people can only set draft / pending / scheduled; only
   the publisher marks posts published or failed).
 - Alerts (bell and email, `team_notifications`): `social_approval_requested` to approvers, `social_approval_decided` to
-  the author, `social_post_failed` to the author (then the account's admins) when a post fails fully or partly.
+  the author, `social_post_failed` to the author when a post fails fully or partly. Only people on the account; when the
+  author isn't, its publishers instead (docs/PUSH.md "Who gets an account's alerts").
 
 The AI connector can list accounts and posts, create and change drafts, send them for approval, schedule, approve and
 delete them (`list_social_accounts`, `list_social_posts`, `create_social_post`, `update_social_post`,

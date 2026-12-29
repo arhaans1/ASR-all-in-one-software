@@ -41,6 +41,8 @@ beforeAll(async () => {
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr-notify" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
   for (const u of [closer, rep, noEmail]) await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: u, role: "user", modules: ["contacts"] });
+  // "The account's admins" are the account's own; the agency's owner is one here because they're on its team.
+  await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: owner, role: "admin", modules: [] });
   await t.admin.execute(sql`update public.profiles set email = null, full_name = 'Neha' where id = ${noEmail}`);
 });
 afterAll(async () => {

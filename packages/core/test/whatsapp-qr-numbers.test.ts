@@ -87,6 +87,7 @@ beforeAll(async () => {
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
   await t.admin.insert(subAccountMembers).values([
+    { subAccountId, agencyId, userId: owner, role: "admin", modules: [] }, // alerts go only to people on the account
     { subAccountId, agencyId, userId: sam, role: "user", modules: ["conversations", "contacts", "calendars"] },
     { subAccountId, agencyId, userId: priya, role: "user", modules: ["conversations", "contacts"] },
   ]);

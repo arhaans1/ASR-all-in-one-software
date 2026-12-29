@@ -110,7 +110,7 @@ thread, and an alert's link (`?comment=<thread id>`) opens it too.
   `docs.view`; `app.doc_mention_candidates`, names only) is a mention (`doc_comments.mentions`). After each comment
   `app.notify_doc_comment` alerts, through team notifications (in the app, and by email from the every-minute tick):
   the people mentioned (`doc_mention`), and for a new comment the doc's creator, for a reply the others in the thread
-  (`doc_comment`). Each person once per comment; never the writer. Editing a comment alerts people newly mentioned.
+  (`doc_comment`), when they're on the account (docs/PUSH.md "Who gets an account's alerts"). Each person once per comment; never the writer. Editing a comment alerts people newly mentioned.
 
 ## Import and export
 

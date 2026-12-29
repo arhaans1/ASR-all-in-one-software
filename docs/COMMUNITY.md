@@ -1203,7 +1203,7 @@ portal (foreign keys, or `app.growth_ref_check` / `app.step_config_problem`: 235
 **Courses & Community → Rewards & locks** (`/s/<account>/learning/rewards`). A reward (`community_point_rewards`) gives a
 member something when their points total reaches `min_points`: a badge, an opened channel (`unlock_channel`), an opened
 lesson (`unlock_lesson`) or `notify_team` (a reward the team hands out: when a member reaches it, the community's
-moderators get a team alert of kind `community_reward`, "<member> reached <reward>", with the reward's team note).
+moderators on the account get a team alert of kind `community_reward`, "<member> reached <reward>", with the reward's team note).
 
 - **From now on**: `points_rewards_grant` (AFTER INSERT on `community_points_ledger`, positive rows) grants 'auto' rows
   for enabled rewards whose `active_from` has passed when the new total crosses the mark. A new reward's `active_from`

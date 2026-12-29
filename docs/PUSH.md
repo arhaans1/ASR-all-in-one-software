@@ -13,17 +13,44 @@ person's browsers and phones alike, each only when its keys are set. Each person
 - **Team alerts** (`team_notifications`: a WhatsApp (QR) number that stopped working, social post failures and
   approvals, @mentions in notes and docs), with the alert's own link. Alerts older than an hour are never pushed.
 
+### Who gets an account's alerts
+
+An alert about one client account goes only to the people **on that account** (migration 1536): an active membership on
+that very account, so its own team, or agency staff assigned to it. Agency-wide access isn't enough: the agency's owners
+and admins, and super admins, hear about an account only when they're on it. When nobody on the account fits, nobody is
+told; there's no fallback to the agency. The same people get it in the app, by push (browser and phone app) and by email,
+because all three send the same `team_notifications` rows.
+
+| Alert | Who |
+|---|---|
+| Contacts' messages | the account's own team only (below) |
+| WhatsApp (QR) number unlinked or down | its owner and people with "Edit settings", on the account |
+| Social posts (approval asked, decided, failed) | approvers / the post's author, else publishers, on the account |
+| Assignments handed in | people with "Edit courses", on the account |
+| Community rewards for the team | people with "Moderate", on the account |
+| Comments on your doc or sheet, replies in your thread | the author and the thread's people, on the account |
+| "Notify team" in automations (email, WhatsApp) | "admins": the account's own admins; contact's owner and calendar's host: on the account |
+
+**Someone named by a person still hears**, on the account or not: an @mention in a note, doc or sheet, the people picked
+in a form's notifications or a "Notify team" step, a typed address or number, and whoever a booking is assigned to.
+
+**The agency's own alerts** aren't an account's and go to the agency as before: Client Hub chats, calls and callbacks,
+support tickets, onboarding forms submitted or finished (to the assigned staff or project manager, else the owners and
+admins), domains that need attention, and AI budgets.
+
 ### Who gets a contact's messages
 
-`app.conversation_alert_recipients` (migration 1531) decides, each person once:
+`app.conversation_alert_recipients` (migrations 1531 and 1536) decides, each person once:
 
 1. **The client account's own owners**: an active membership on that very account with the role Account owner
    (`sub_owner`) and all records in scope. Account admins aren't owners; they come under 2.
 2. **Whoever the lead is assigned to**: the conversation's assignee, the contact's owner or another assignee of it.
 
-Both only while they can open Conversations there (`conversations.view`, the account's plan and state, as `app.can`
-checks). An agency's owners and staff get nothing by default: only when they are one of the two for that account. An
-unassigned lead in an account without an Account owner therefore tells nobody.
+Both only if they are on that account's own team (`sub_account_members`) and can open Conversations there
+(`conversations.view`, the account's plan and state, as `app.can` checks). An agency's owners, admins and assigned staff
+who aren't on the account's team get nothing, even when they own the lead or it's assigned to them (whoever adds a
+contact owns it); to get an account's messages, they're added to its team. An unassigned lead in an account without an
+Account owner therefore tells nobody. The agency's own alerts (Client Hub, tickets, onboarding) don't go through this.
 
 A trigger on `messages` (`conversation_message_alert`, inbound rows only, so every channel: WhatsApp API and QR, email,
 website chat, Facebook, Instagram) adds to one `team_notifications` row per person and conversation (kind
