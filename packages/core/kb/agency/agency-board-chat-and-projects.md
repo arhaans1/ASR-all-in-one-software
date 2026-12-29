@@ -102,6 +102,9 @@ isn't on it until you invite their email on that workspace's own **Team** page.
 
 - Point at a message to **React**, **Reply** (quotes it in the chat) or **Reply in thread**; the three dots have the rest.
   On a phone, press and hold the message, or swipe it right to reply. Tap a quote to go to the original.
+- Attach files with the paperclip, by dragging them in or by pasting: images, MP4 and MOV videos, MP3 audio, PDF, Word, Excel
+  and PowerPoint files, CSV, TXT and ZIP. Up to 10 at a time, 25 MB each (images 15 MB). MP3s play in the chat. Files in a
+  client's group chat are also saved to their Library, under **Chat Uploads**.
 - Ticks on your own messages: one grey tick is sent, two grey ticks are delivered, two blue ticks are read (in a group, by
   everyone). **Message info** in the message's menu shows who read it and when.
 - A one-to-one chat shows **Online** or **Last seen** under the person's name. Click the people icon at the top of a chat
