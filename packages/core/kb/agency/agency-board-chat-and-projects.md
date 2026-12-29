@@ -172,7 +172,8 @@ Open a client, then **Projects & Tasks**: **Team notes** is beside the tasks. On
 Notes are for things the team should remember about a client: logins, preferences, links. Only your agency's team sees
 them, never the client.
 
-1. Click **+ New** for another note. Each note is a tab.
+1. Click **+ New** for another note. Each note is a tab. When they don't all fit, click **+N more** (for example **+3
+   more**) next to **+ New** to see every note and open any of them. With 8 or more notes you can search by title.
 2. Click the title or the text and type (up to 50,000 characters). There's no Edit or Save button: it saves a second after
    you stop typing ("Saving…", then "Saved").
 
