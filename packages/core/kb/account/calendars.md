@@ -207,6 +207,17 @@ If you see "Calendar sync isn't switched on yet", the sign-in apps haven't been 
 - **Google Meet**: the link is made in the host's Google Calendar and added to the event, the confirmation page and messages (`{{meeting_link}}`). Every host must connect Google under **My profile → Calendar**. The settings page tells you who still needs to connect.
 - **Zoom**: each host clicks **Connect Zoom** under **My profile → Calendar** (Zoom's approval screen names Composio, the service used to connect it). The meeting is made in the host's own Zoom account. The join link goes on the confirmation page, in messages and in the calendar event; only the host sees the start link (**Start Zoom** in the appointment details). Meetings over 40 minutes need a paid Zoom plan. Zoom meetings move and are deleted along with the booking.
 
+## Record meetings automatically
+
+Turn on **Auto-record meetings** in the calendar's settings, and the notetaker joins every booking that has a Google Meet link. It
+records the sound, writes down who said what, and makes a summary with action items and key decisions.
+
+- Bookings already made are recorded too. If a booking moves or is cancelled, its recording follows.
+- The notetaker asks to join when the meeting starts. **Press Admit in Google Meet to let it in.**
+- Everyone sees it in the meeting. Tell people they're being recorded: in many places the law asks for it.
+- You find the recording on the contact's page, under **Call Recordings**.
+- Zoom meetings aren't recorded.
+
 ## Paid bookings
 
 1. Create an active one-time product in [Payments](/help/payments).
@@ -306,5 +317,6 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - **Visitors see "You've already booked this time."** On group calendars, the same person can't book two seats at one time.
 - **No times show on the booking page** ("No times are available right now"): check weekly hours, days off, minimum notice, **Bookable up to**, the host's connected calendar (busy times block slots) and, for collective calendars, that every member is free.
 - **No Meet or Zoom link**: the settings page names who still needs to connect Google or Zoom under **My profile → Calendar**.
+- **A meeting wasn't recorded**: open the contact's **Call Recordings** to see why. Most often nobody pressed **Admit**, or the booking had no Google Meet link.
 - **Reminders aren't going out**: turn on **Send by email** or WhatsApp in **Booking messages**, and make sure an email account or WhatsApp number is connected.
 - **Deleting a calendar** deletes its appointments too. Contacts stay.

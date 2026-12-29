@@ -12,6 +12,7 @@ import {
   getClientHubRail,
   getCallRecordingSettings,
   getCommThread,
+  getNotetakerSetup,
   getProject,
   getSubAccountAccess,
   getTeamChat,
@@ -25,6 +26,8 @@ import {
   listCallSettings,
   listCommGroups,
   listCommMessages,
+  hubMeetingsToRecord,
+  listMeetings,
   listProjects,
   openCommClientDm,
   openCommDm,
@@ -33,7 +36,7 @@ import {
   type CommClientProject,
 } from "@asr/core";
 import { formatHourLabel } from "@asr/core/comm-calls-client";
-import { ArrowLeft, BookOpen, ExternalLink, Archive, FolderKanban, ListChecks, MessageCircle, MessagesSquare, MoreHorizontal, NotebookPen, Phone, Ticket } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, Archive, FolderKanban, ListChecks, MessageCircle, MessagesSquare, MoreHorizontal, NotebookPen, Phone, Ticket, Video } from "lucide-react";
 import { redirect } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
@@ -46,6 +49,7 @@ import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { ClientTickets } from "@/components/comm-hub/client-tickets";
 import { GroupEditor, GroupMenu } from "@/components/comm-hub/group-menu";
 import { HubRail } from "@/components/comm-hub/hub-rail";
+import { MeetingsPanel } from "@/components/meetings/meetings-panel";
 import { LibraryPage, type LibrarySearch } from "@/components/library/library-page";
 import { Avatar, buttonClass, cn, EmptyState } from "@/components/ui";
 import { DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
@@ -71,7 +75,7 @@ type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: 
 /**
  * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
  * Library), its project (stage, "+ New project", Projects & Tasks), the agency's Internal Team, groups and DMs, on one
- * page. `?c=<client>&tab=chat|projects|library|calls|tickets&topic=&thread=` (`&project=<id>` picks one of several projects),
+ * page. `?c=<client>&tab=chat|projects|library|calls|tickets|meetings&topic=&thread=` (`&project=<id>` picks one of several projects),
  * `?team=internal|group:<id>|dm:<user>`. The team's private notes on a client are beside its tasks (`tab=projects`;
  * `&panel=notes` opens them on a phone); their older addresses `?notes=<client>` and `?c=<client>&tab=notes` go there,
  * and `?notes=<client>&old=1` is the earlier team chat. The agency's team assigned to some clients only opens just those
@@ -91,7 +95,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const team = !notesFor && !client ? (sp.team ?? null) : null;
   // A DM with one of this client's people (docs/COMM-HUB.md "Direct messages with clients"): `?c=<client>&dm=<person>`.
   const clientDm = client && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
-  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets") ? sp.tab : "chat";
+  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls" || sp.tab === "tickets" || sp.tab === "meetings") ? sp.tab : "chat";
 
   const rail = await asUser((tx) => getClientHubRail(tx, agencyId));
   const listed = (id: string) => rail.clients.find((c) => c.sub_account_id === id) ?? rail.archived_clients?.find((c) => c.sub_account_id === id);
@@ -154,6 +158,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           {tab === "calls" ? <CallsTab agencyId={agencyId} client={client} me={ctx.userId} all={sp.calls === "all"} base={`${base}?c=${client}&tab=calls`} />
             : tab === "tickets" ? <TicketsTab agencyId={agencyId} client={client} />
+            : tab === "meetings" ? <MeetingsTab agencyId={agencyId} client={client} userId={ctx.userId} />
             : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
       </section>
@@ -283,6 +288,7 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
     { key: "library", icon: BookOpen, label: "Library", href: `${base}?c=${client}&tab=library` },
     { key: "calls", icon: Phone, label: "Calls", href: `${base}?c=${client}&tab=calls` },
     { key: "tickets", icon: Ticket, label: "Tickets", href: `${base}?c=${client}&tab=tickets` },
+    { key: "meetings", icon: Video, label: "Meetings", href: `${base}?c=${client}&tab=meetings` },
   ];
   return (
     <nav aria-label="Client" className="no-scrollbar flex gap-3 overflow-x-auto border-b border-line px-3 text-sm font-medium sm:gap-4 sm:px-4">
@@ -334,6 +340,21 @@ async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string;
       {settings ? <AutoRecord agencyId={agencyId} auto={settings.auto} canChange={settings.canChange} /> : null}
       <CallLog entries={entries} me={me} subAccountId={client} side="agency" recordings={recordings} />
       {!all && entries.length >= 50 ? <Link href={`${base}&calls=all`} className="block text-center text-sm font-medium text-brand hover:underline">Show older calls</Link> : null}
+    </div>
+  );
+}
+
+/** Google Meet calls the notetaker recorded with this client, and the team's internal ones about them (docs/NOTETAKER.md). */
+async function MeetingsTab({ agencyId, client, userId }: { agencyId: string; client: string; userId: string }) {
+  const d = await asUser(async (tx) => ({
+    entries: await listMeetings(tx, { subAccountId: client }),
+    setup: await getNotetakerSetup(tx, client),
+    upcoming: await hubMeetingsToRecord(tx, client),
+    timeZone: (await getSubAccountAccess(tx, userId, client))?.subAccount.timezone,
+  }));
+  return (
+    <div className="mx-auto max-w-3xl" data-comm-slot="meetings">
+      <MeetingsPanel key={client} agencyId={agencyId} subAccountId={client} timeZone={d.timeZone || "Asia/Kolkata"} initial={d.entries} setup={d.setup} upcoming={d.upcoming} canManage={!!d.setup} />
     </div>
   );
 }

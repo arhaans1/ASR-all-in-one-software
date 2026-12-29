@@ -17,6 +17,7 @@ export const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 export const OTP_CHANNEL_ID = "5b0c1d2e-3f40-4a51-8b62-7c83d94ea5f6";
 export const AUTH_URL = `http://localhost:${AUTH_PORT}`;
 export const CRON_SECRET = "e2e-cron-secret";
+export const MEETING_BOT_SECRET = "e2e-meeting-bot-secret-0123456789abcdef";
 export const INBOUND_TOPIC = "arn:aws:sns:ap-south-1:123456789012:ses-inbound-e2e";
 export const INBOUND_DOMAIN = "reply.e2e.test";
 /** The Facebook Page every e2e Facebook Login grants (servers/mocks.ts). */
@@ -58,6 +59,9 @@ export const r2Env = {
   R2_SECRET_ACCESS_KEY: "e2e-r2-secret",
   R2_PUBLIC_BUCKET: "asr-public",
   R2_PRIVATE_BUCKET: "asr-private",
+  // The meeting notetaker is on here only (tests/350-meeting-notetaker.spec.ts): the main app shows it as not set up.
+  MEETING_BOT_SECRET,
+  GROQ_API_KEY: "gsk_e2e",
   GOOGLE_DRIVE_OAUTH_CLIENT_ID: "e2e-drive-client",
   GOOGLE_DRIVE_OAUTH_CLIENT_SECRET: "e2e-drive-secret",
   DRIVE_IMPORT_ACCOUNTS: DRIVE_ACCOUNTS.join(","),

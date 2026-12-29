@@ -73,6 +73,11 @@ export const calendars = pgTable(
     /** "google_meet": each booking gets a Meet link, made in the host's (or the calendar's) Google calendar. */
     meetingLink: text("meeting_link").notNull().default("none"),
     /**
+     * "Auto-record meetings" (docs/NOTETAKER.md): the notetaker joins every booking that has a Google Meet link. Database
+     * triggers keep its schedule in step with the bookings.
+     */
+    autoRecordMeetings: boolean("auto_record_meetings").notNull().default(false),
+    /**
      * Group bookings (docs/CALENDARS.md "Group bookings"): how many people can book the same time (1 = one booking
      * per time). One-person calendars only; the database (app.appointment_seats trigger) keeps each time within it.
      */

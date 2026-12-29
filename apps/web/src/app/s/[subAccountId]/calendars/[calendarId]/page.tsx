@@ -94,6 +94,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     tags: cal.tags,
     blockedTags: cal.blockedTags,
     meetingLink: (cal.meetingLink === "google_meet" || cal.meetingLink === "zoom" ? cal.meetingLink : "none") as "none" | "google_meet" | "zoom",
+    autoRecordMeetings: cal.autoRecordMeetings,
     productId: cal.productId,
     seatsPerSlot: cal.seatsPerSlot,
     maxPerDay: cal.maxPerDay,

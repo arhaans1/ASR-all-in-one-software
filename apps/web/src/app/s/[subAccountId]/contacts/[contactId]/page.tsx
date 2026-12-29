@@ -8,12 +8,14 @@ import {
   formatCustomValue,
   listCustomFieldGroups,
   getContact,
+  getNotetakerSetup,
   listAppointments,
   listHostCandidates,
   teamBookingCalendars,
   listAuditLog,
   listContactOpportunities,
   listCustomFields,
+  listMeetings,
   listNotes,
   contactActivity,
   contactActivityCounts,
@@ -42,6 +44,7 @@ import {
   CALL_DIRECTIONS,
   CALL_OUTCOMES,
 } from "@asr/core";
+import { MeetingsPanel } from "@/components/meetings/meetings-panel";
 import { TRACKING_KEYS, touchLine, touchSummary } from "@asr/core/tracking-fields";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -77,7 +80,7 @@ import { ReviewsCard } from "./reviews-card";
 import { Timeline } from "./timeline";
 import { parseTimelineFilter, TIMELINE_PAGE, timelineCounts, timelineKinds } from "./timeline-filters";
 
-const TABS: RecordTab[] = ["activity", "details", "overview"];
+const TABS: RecordTab[] = ["activity", "details", "overview", "recordings"];
 
 /** The browser tab shows whose record it is (several contacts are often open side by side). */
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
@@ -417,6 +420,12 @@ export default async function ContactPage({
     </Suspense>
   );
 
+  const recordings = (
+    <Suspense fallback={<LinkedSkeleton />}>
+      <ContactRecordings agencyId={ctx.agency.id} subAccountId={subAccountId} contactId={contactId} tz={tz} canEdit={canEdit} />
+    </Suspense>
+  );
+
   return (
     <div data-wide className="mx-auto w-full max-w-[1600px] pb-28 lg:pb-0">
       <RecordNav subAccountId={subAccountId} contactId={contactId} name={name} messageTab={whatsappGroup || (whatsapp && c.phone) ? "whatsapp" : "email"} />
@@ -468,7 +477,7 @@ export default async function ContactPage({
           </Suspense>
         }
       />
-      <RecordZones about={about} activity={activity} linked={linked} initialTab={initialTab} />
+      <RecordZones about={about} activity={activity} linked={linked} recordings={recordings} initialTab={initialTab} />
       <MobileActionBar
         messageAction={messageAction}
         phone={c.phone}
@@ -525,6 +534,12 @@ async function Glance<T extends TaskItem>({ load, has, tasks, tz }: { load: Card
     payments: has.payments ? { failed: failures.filter((f) => !f.resolvedAt).length, active: subscriptions.filter((s) => s.status === "active").length } : null,
   };
   return <GlanceStrip data={data} tz={tz} />;
+}
+
+/** The Call Recordings tab: the contact's meetings the notetaker recorded (docs/NOTETAKER.md). */
+async function ContactRecordings({ agencyId, subAccountId, contactId, tz, canEdit }: { agencyId: string; subAccountId: string; contactId: string; tz: string; canEdit: boolean }) {
+  const { entries, setup } = await asUser(async (tx) => ({ entries: await listMeetings(tx, { subAccountId, contactId }), setup: await getNotetakerSetup(tx, subAccountId) }));
+  return <MeetingsPanel key={contactId} agencyId={agencyId} subAccountId={subAccountId} contactId={contactId} timeZone={tz} initial={entries} setup={setup} canManage={canEdit} />;
 }
 
 /** The right-hand column: a card for each module that's on, in the order people look for them. */

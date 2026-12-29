@@ -117,6 +117,8 @@ export const calendarInput = z.object({
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet", "zoom"], "Choose a meeting link option")),
+  /** "Auto-record meetings": the notetaker joins every booking with a Google Meet link (docs/NOTETAKER.md). Left out = unchanged. */
+  autoRecordMeetings: z.boolean().optional(),
   /** The person on the public booking page: name and https photo (empty = none). Left out = unchanged. */
   hostName: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(120, "Keep the host's name under 120 characters").nullable()).optional(),
   hostPhotoUrl: z

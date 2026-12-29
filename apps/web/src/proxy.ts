@@ -30,6 +30,12 @@ const OPEN_PATHS = new Set([
   "/api/jobs/warm",
   "/api/ai/jobs/run",
   "/api/comm-calls/recordings/run",
+  "/api/meetings/run",
+  // The meeting notetaker's server (MEETING_BOT_SECRET).
+  "/api/meeting-bot/sync",
+  "/api/meeting-bot/upload",
+  "/api/meeting-bot/finish",
+  "/api/meeting-bot/failed",
   "/api/jobs/test-email",
   // Amazon SES (SNS-signed) and Supabase's send-email hook (signed).
   "/api/email/ses-events",

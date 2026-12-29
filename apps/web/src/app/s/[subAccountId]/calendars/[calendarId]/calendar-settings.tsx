@@ -40,6 +40,8 @@ type Settings = {
   tags: string[];
   blockedTags: string[];
   meetingLink: "none" | "google_meet" | "zoom";
+  /** "Auto-record meetings": the notetaker joins every booking with a Google Meet link. */
+  autoRecordMeetings: boolean;
   /** Paid bookings: the one-time product visitors pay before the booking is confirmed (null = free). */
   productId: string | null;
   /** Group bookings: people who can book the same time (1 = one booking per time). */
@@ -431,6 +433,14 @@ export function CalendarSettings({
                     : s.meetingLink === "zoom"
                       ? (zoomNote ?? "The meeting is made in the host's own Zoom account; the join link goes on the confirmation page, in messages ({{meeting_link}}) and the calendar event. Only the host sees the start link.")
                       : "Hosts connect Google or Zoom under My profile → Calendar."}
+                </p>
+                <label className="mt-3 flex cursor-pointer items-start gap-2.5">
+                  <input type="checkbox" role="switch" aria-describedby="auto-record-hint" checked={s.autoRecordMeetings} onChange={(e) => set("autoRecordMeetings", e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+                  <span className="text-sm font-medium text-ink">Auto-record meetings</span>
+                </label>
+                <p id="auto-record-hint" className="mt-1 pl-6.5 text-xs text-muted">
+                  The notetaker joins every booking that has a Google Meet link, then puts the recording, transcript and summary under the contact&apos;s Call Recordings. It follows bookings that move or are canceled.
+                  {s.autoRecordMeetings && s.meetingLink === "zoom" ? " Zoom meetings aren't recorded." : ""}
                 </p>
               </div>
               <div>

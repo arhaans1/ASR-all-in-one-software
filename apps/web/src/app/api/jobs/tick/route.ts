@@ -1,8 +1,10 @@
 import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runGroupCourseSchedule, runModuleUnlockEmails, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, prunePopupVisits, purgeArchived, purgeOrphanFiles, purgeOrphanR2Files,
-  emptyStorageTrash, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDomainSslAlerts, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runPaymentChecks, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runMetaInsightsSync, runGaSync, runClaritySync, runGoogleAdsInsightsSync, runTeamAlerts, runIntakeAlerts, runPushNotifications, runCommPush, runCommWebhooks, settleCallRecordings, runWebinarReminders, runAgencyOtpChecks, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
+  emptyStorageTrash, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDomainSslAlerts, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runPaymentChecks, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runMetaInsightsSync, runGaSync, runClaritySync, runGoogleAdsInsightsSync, runTeamAlerts, runIntakeAlerts, runPushNotifications, runCommPush, runCommWebhooks, settleCallRecordings,
+  settleMeetings, runWebinarReminders, runAgencyOtpChecks, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
 import { getDatabase, isDatabaseBusy, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
+import { kickMeetings } from "@/lib/meetings";
 import { kickCallTranscripts } from "@/lib/call-transcripts";
 import { busyAs503 } from "@/lib/database-busy";
 import { deploymentId, kickDeployWarm, purgePublicCache, warmAccountPages } from "@/lib/public-cache";
@@ -67,6 +69,9 @@ async function tick(request: Request) {
   // Call recordings whose page went away are closed, and any that wait are joined and transcribed in a run of their own.
   const callRecordings = await settleCallRecordings(run).catch((error) => (console.error("call recordings failed", error instanceof Error ? error.message : "error"), 0));
   if (callRecordings) await kickCallTranscripts();
+  // Meetings the notetaker never got to are closed, and finished ones are transcribed and summed up in a run of their own.
+  const meetings = await settleMeetings(run).catch((error) => (console.error("meetings failed", error instanceof Error ? error.message : "error"), 0));
+  if (meetings) await kickMeetings();
   const started = Date.now();
   const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0, emails: 0 };
   // Several runs at once (docs/ARCHITECTURE.md "Runner"). No step starts after the deadline, counted from the request's own
@@ -197,7 +202,7 @@ async function tick(request: Request) {
   const r2FilesPurged = due("purgeR2Files") ? await purgeOrphanR2Files(run).catch((error) => (console.error("R2 file purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
   // Files removed from contacts (or gone with their contact), a batch every 5 minutes.
   const trashEmptied = due("storageTrash") ? await emptyStorageTrash(run, undefined, 1000).catch((error) => (console.error("storage trash failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, warmed, pagesRefreshed: staleTags.length, purged, filesPurged, r2FilesPurged, trashEmptied, scheduled, inboundMedia, conversationAi, domains, customDomains, domainAlerts, inbox, moves, formAlerts, teamAlerts, intakeAlerts, push, commPush, commWebhooks, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, popupViewsPruned, waRegistrations, agencyOtp, socialOutbox, socialInsights, socialFeeds, metaInsights, gaSync, googleAdsInsights, claritySync, communityPosts, imageCopies, callRecordings });
+  return Response.json({ ...total, warmed, pagesRefreshed: staleTags.length, purged, filesPurged, r2FilesPurged, trashEmptied, scheduled, inboundMedia, conversationAi, domains, customDomains, domainAlerts, inbox, moves, formAlerts, teamAlerts, intakeAlerts, push, commPush, commWebhooks, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, popupViewsPruned, waRegistrations, agencyOtp, socialOutbox, socialInsights, socialFeeds, metaInsights, gaSync, googleAdsInsights, claritySync, communityPosts, imageCopies, callRecordings, meetings });
 }
 
 const guarded = busyAs503(tick);

@@ -185,6 +185,19 @@ them, never the client.
 
 **Earlier team chat** at the bottom shows the team's old per-client chat.
 
+### Recorded meetings
+
+Open a client, then **Meetings**: the Google Meet calls your team recorded with or about that client. Only your agency's team sees them,
+never the client.
+
+1. Click **Record a meeting** and paste the Google Meet link.
+2. Pick **Client meeting** or **Internal meeting**, and whether to join now or later.
+3. Click **Send the notetaker**, then press **Admit** in Google Meet when it asks to join. Everyone in the call sees it; tell
+   them they're being recorded.
+
+A few minutes after the call you get the recording, a transcript with names, a summary, action items and key decisions. The
+search looks through every transcript. Agency owners can change the notetaker's name with **Rename** at the bottom.
+
 ## How it connects
 
 - Project tasks assigned to a person appear on their **My board** in To do, and moving them to Done ticks them on the

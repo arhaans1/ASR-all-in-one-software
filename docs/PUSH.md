@@ -34,6 +34,8 @@ because all three send the same `team_notifications` rows.
 **Someone named by a person still hears**, on the account or not: an @mention in a note, doc or sheet, the people picked
 in a form's notifications or a "Notify team" step, a typed address or number, and whoever a booking is assigned to.
 
+Meeting recordings (docs/NOTETAKER.md) alert nobody.
+
 **The agency's own alerts** aren't an account's and go to the agency as before: Client Hub chats, calls and callbacks,
 support tickets, onboarding forms submitted or finished (to the assigned staff or project manager, else the owners and
 admins), domains that need attention, and AI budgets.

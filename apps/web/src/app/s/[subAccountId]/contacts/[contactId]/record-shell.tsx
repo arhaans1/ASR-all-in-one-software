@@ -12,6 +12,7 @@ const TABS: { key: RecordTab; label: string }[] = [
   { key: "activity", label: "Activity" },
   { key: "details", label: "Details" },
   { key: "overview", label: "Overview" },
+  { key: "recordings", label: "Recordings" },
 ];
 const TAB_KEY = "asr:contact-tab";
 
@@ -23,11 +24,13 @@ const radioId = (key: RecordTab) => `contact-tab-${key}`;
  * sit side by side; from 1024px About and Linked share the left column; on a phone one shows at a time under the
  * Activity / Details / Overview tabs (`?tab=`, remembered). Each part is in the page once (never copied per size).
  *
+ * Call Recordings (docs/NOTETAKER.md) is a fourth phone tab; on a computer it takes the activity's place.
+ *
  * The phone tabs are a radio group and CSS shows the chosen part, so a tap works the moment the page is painted,
  * before (and without) its JavaScript; arrow keys move between them. React only follows along: it remembers the
  * choice, puts it in the address and switches to Activity when something opens the composer.
  */
-export function RecordZones({ about, activity, linked, initialTab }: { about: ReactNode; activity: ReactNode; linked: ReactNode; initialTab: RecordTab | null }) {
+export function RecordZones({ about, activity, linked, recordings, initialTab }: { about: ReactNode; activity: ReactNode; linked: ReactNode; recordings: ReactNode; initialTab: RecordTab | null }) {
   const [tab, setTab] = useState<RecordTab>(initialTab ?? "activity");
   // A tap before the page's JavaScript ran already moved the radio: start from what's checked, else the remembered tab.
   useEffect(() => {
@@ -62,6 +65,7 @@ export function RecordZones({ about, activity, linked, initialTab }: { about: Re
     activity: "max-lg:group-has-[#contact-tab-activity:checked]/zones:block",
     details: "max-lg:group-has-[#contact-tab-details:checked]/zones:block",
     overview: "max-lg:group-has-[#contact-tab-overview:checked]/zones:block",
+    recordings: "max-lg:group-has-[#contact-tab-recordings:checked]/zones:block",
   } satisfies Record<RecordTab, string>;
   return (
     <div className="group/zones">
@@ -99,8 +103,20 @@ export function RecordZones({ about, activity, linked, initialTab }: { about: Re
         <div data-zone="about" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:about]", show.details)}>
           {about}
         </div>
-        <div data-zone="activity" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:activity] lg:max-[1359px]:row-span-2", show.activity)}>
-          {activity}
+        <div data-zone="activity" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:activity] lg:max-[1359px]:row-span-2", "max-lg:group-has-[#contact-tab-recordings:checked]/zones:block", show.activity)}>
+          {/* On a computer the middle column switches between the activity and the contact's recorded calls. */}
+          <div role="group" aria-label="Activity or call recordings" className="flex gap-5 border-b border-line text-sm font-medium max-lg:hidden">
+            {([["activity", "Activity"], ["recordings", "Call Recordings"]] as const).map(([key, label]) => {
+              const on = (tab === "recordings") === (key === "recordings");
+              return (
+                <button key={key} type="button" aria-pressed={on} onClick={() => choose(key)} className={cn("-mb-px border-b-2 pt-1 pb-2.5", on ? "border-brand text-ink" : "border-transparent text-muted hover:border-line-strong hover:text-ink")}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="space-y-3 group-has-[#contact-tab-recordings:checked]/zones:hidden">{activity}</div>
+          <div data-zone="recordings" className="hidden group-has-[#contact-tab-recordings:checked]/zones:block">{recordings}</div>
         </div>
         <div data-zone="linked" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:linked]", show.overview)}>
           {linked}

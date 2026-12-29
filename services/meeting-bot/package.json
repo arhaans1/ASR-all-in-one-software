@@ -1,0 +1,22 @@
+{
+  "name": "@asr/meeting-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Joins Google Meet calls, records their sound and who spoke, and hands it to the app (docs/NOTETAKER.md). Runs on its own server.",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "login": "tsx src/login.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "playwright-core": "1.63.0",
+    "tsx": "^4.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.0.0"
+  }
+}

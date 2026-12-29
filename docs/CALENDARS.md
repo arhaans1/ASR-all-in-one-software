@@ -632,6 +632,12 @@ two team members.
   `calendar_team_busy` use it too.
 - Tests: `packages/core/test/collective-calendars.test.ts`.
 
+## Auto-record meetings
+
+A switch in the calendar's settings (`auto_record_meetings`): the notetaker joins and records every booking with a Google Meet
+link, and the recording follows the booking when it moves or is canceled. It shows on the contact under Call Recordings.
+See docs/NOTETAKER.md.
+
 ## Booking messages
 
 `runAppointmentReminders` (`packages/core/src/calendar-reminders.ts`) sends a calendar's booking messages by email and

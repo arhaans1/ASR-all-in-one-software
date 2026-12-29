@@ -68,6 +68,7 @@ const settings = {
   tags: z.array(z.string()).max(20).optional().describe("Added to the contact when they book"),
   blocked_tags: z.array(z.string()).max(20).optional().describe("Contacts with these tags can't book"),
   meeting_link: z.enum(["none", "google_meet", "zoom"]).optional(),
+  auto_record_meetings: z.boolean().optional().describe("The meeting notetaker joins, records and transcribes every booking that has a Google Meet link, including those already booked"),
   product_id: z.uuid().nullable().optional().describe("Paid bookings: an active one-time product (null = free)"),
   seats_per_slot: z.number().int().min(1).max(500).optional().describe("Group bookings: people per time"),
   duration_options: z
@@ -223,6 +224,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       tags: s.tags,
       blockedTags: s.blocked_tags,
       meetingLink: s.meeting_link,
+      autoRecordMeetings: s.auto_record_meetings,
       productId: s.product_id,
       seatsPerSlot: s.seats_per_slot,
       maxPerDay: s.max_per_day,

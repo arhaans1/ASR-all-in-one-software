@@ -9418,6 +9418,42 @@ describe("client call recordings and transcripts (1514)", () => {
   });
 });
 
+describe("the meeting notetaker (1537)", () => {
+  it("contact meetings: people with Contacts here; client and internal ones: the agency's team; nothing is written directly", async () => {
+    const [c] = await t.admin.execute<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, first_name) values (${ids.agencyA}, ${ids.subA1}, 'Notetaker') returning id`);
+    const add = async (kind: string, contact: string | null) => {
+      const [r] = await t.admin.execute<{ id: string }>(sql`insert into meeting_recordings (agency_id, sub_account_id, kind, title, contact_id, meet_url, starts_at, ends_at, status, path)
+        values (${ids.agencyA}, ${ids.subA1}, ${kind}, 'T', ${contact}, 'https://meet.google.com/abc-defg-hij', now(), now() + interval '1 hour', 'ready', 'x') returning id`);
+      await t.admin.execute(sql`insert into meeting_transcripts (recording_id, agency_id, sub_account_id, text, provider, model) values (${r!.id}, ${ids.agencyA}, ${ids.subA1}, 'Private words', 'groq', 'm')`);
+      return r!.id;
+    };
+    const mine = await add("contact", c!.id);
+    await add("client", null);
+    await add("internal", null);
+    await t.admin.execute(sql`insert into meeting_bot_settings (agency_id, bot_name) values (${ids.agencyA}, 'Scribe')`);
+    const count = (user: string, table: string) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table}`))).length);
+    for (const table of ["meeting_recordings", "meeting_transcripts"]) {
+      expect(await count(ids.ownerA, table)).toBe(3);
+      expect(await count(ids.clientAdmin, table)).toBe(1);
+      expect(await count(ids.ownerB, table)).toBe(0);
+    }
+    expect(await count(ids.ownerA, "meeting_bot_settings")).toBe(1);
+    for (const user of [ids.clientAdmin, ids.ownerB]) expect(await count(user, "meeting_bot_settings")).toBe(0);
+    for (const table of ["meeting_recordings", "meeting_transcripts", "meeting_bot_settings", "meeting_bot_workers"]) {
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(`delete from public.${table}`))))).toBe("42501");
+    }
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select 1 from meeting_bot_workers`)))).toBe("42501");
+    // The bot's and the transcriber's steps aren't for people.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.meeting_bot_sync('w', '1', 1, 1, '[]'::jsonb)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.meeting_run_claim(gen_random_uuid(), true)`)))).toBe("42501");
+    // A transcript can't be hung on another account's recording.
+    await t.admin.execute(sql`delete from meeting_transcripts`);
+    expect(await pgError(t.admin.execute(sql`insert into meeting_transcripts (recording_id, agency_id, sub_account_id, text, provider, model) values (${mine}, ${ids.agencyA}, ${ids.subA2}, 'x', 'groq', 'm')`))).toBe("23503");
+    await t.admin.execute(sql`delete from meeting_recordings; delete from meeting_bot_settings; delete from storage_trash`);
+    await t.admin.execute(sql`delete from contacts where id = ${c!.id}`);
+  });
+});
+
 describe("google ads", () => {
   beforeAll(async () => {
     await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);

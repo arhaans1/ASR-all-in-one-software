@@ -557,6 +557,9 @@ conversation's `timeZone`; Asia/Kolkata for the team's own chats), not the devic
 clock with its short name ("IST"). The meeting card shows the title, the time, the guests, Join (the Meet link) and Add to
 calendar. RLS: people in the chat read meetings; nobody writes the table directly.
 
+The **Meetings** tab of a client (`tab=meetings`) is something else: recorded Google Meets with transcript and summary, for
+the agency's team only (docs/NOTETAKER.md).
+
 ## Extension slots
 
 - `data-comm-slot="header-actions"` in the chat header (`headerActions`); `data-comm-slot="menu"` in the header's ⋯
