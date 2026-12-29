@@ -168,7 +168,18 @@ The page remembers which sections you opened.
 
 **Files** (right column) keeps documents on the contact: contracts, IDs, briefs, photos. Click **Upload**, or drop files on the card, to add up to 10 at a time, up to 20 GB each. Almost any kind of file is fine; programs, installers and Office files with macros aren't (see [Library](/help/library)). Click a name to open it (images, PDFs, videos and recordings open in a new tab, other files download), **Download** to save it, and **Remove** to delete it for good. Everyone with Contacts can see them; adding and removing need permission to edit contacts.
 
-**On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More** (**More** has **Send an email**, booking, tasks, logging a call, blocking and deleting).
+**On a phone** the page has four tabs, **Activity**, **Details**, **Overview** and **Recordings**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More** (**More** has **Send an email**, booking, tasks, logging a call, blocking and deleting).
+
+### Call Recordings
+
+Click **Call Recordings** next to **Activity** (on a phone, **Recordings**) for the Google Meet calls recorded with this contact.
+
+- Play the call. Click **Notes and transcript** for the summary, action items, key decisions and who said what. Click a time to jump there.
+- The search box looks through titles, people and transcripts. **Find in this transcript** looks in one call.
+- **Record a meeting**: paste a Google Meet link and send the notetaker now, or pick a time. Someone in the call has to press **Admit**.
+- **Stop recording** ends it early and keeps what was recorded. **Delete** (in **⋯**) removes the recording and its transcript for good.
+
+To record every booking, turn on **Auto-record meetings** on the calendar (see [Calendars](/help/calendars)). Tell people they're being recorded.
 
 ### Lifecycle stage
 
@@ -270,4 +281,6 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - **"Add a search or filter first."**: a smart list needs at least one filter.
 - **"That file is larger than 5 MB. Split it into smaller files."** or too many rows: split the CSV (up to 20,000 rows each).
 - **Find with AI or AI summary asks for an admin**: the account has no AI key yet. An admin adds one under **Settings → AI** (or your agency adds one for all its client accounts).
+- **"The notetaker isn't set up yet"** or **offline**: your agency has to set it up. Meetings you plan now are recorded if it's running by then.
+- **"Nobody let the notetaker in."**: press **Admit** in Google Meet when it asks to join.
 - **I can't see a contact a colleague sees**: your records setting may be "Only records assigned to them". Ask an admin to assign the contact to you or change your access.

@@ -712,6 +712,8 @@ export function startMocks(port: number) {
                           ? "openai"
                           : host === "api.anthropic.com"
                             ? "anthropic"
+                            : host === "api.groq.com"
+                              ? "groq"
                             : host === "api.x.ai"
                               ? "xai"
                               : host.split(".")[0]!;
@@ -751,6 +753,15 @@ export function startMocks(port: number) {
           const say = (text: string, start: number, speaker: number) => text.split(" ").map((w, i) => ({ text: w, start: start + i * 0.4, end: start + i * 0.4 + 0.3, speaker }));
           const words = [...say("Hello, how is the clinic doing?", 0, 0), ...say("We had twelve new patients this week.", 4, 1)];
           return json(res, 200, { text: words.map((w) => w.text).join(" "), language: "en", duration: 7, words });
+        }
+        // Groq: a meeting's words and its notes (tests/350-meeting-notetaker.spec.ts), the same for any sound.
+        if (service === "groq" && path === "/openai/v1/audio/transcriptions") {
+          const lines = ["Thanks for joining. How did the launch go?", "We got forty leads, so let us double the ad budget.", "Agreed. I will send the new creatives by Friday."];
+          return json(res, 200, { text: lines.join(" "), language: "English", segments: lines.map((text, i) => ({ start: i * 5, end: i * 5 + 4, text: ` ${text}`, no_speech_prob: 0.01, avg_logprob: -0.2 })) });
+        }
+        if (service === "groq") {
+          const notes = { summary: "Asha and Ravi reviewed the launch, which brought forty leads.", action_items: [{ text: "Send the new creatives by Friday", owner: "Asha Rao" }], decisions: ["Double the ad budget"] };
+          return json(res, 200, { choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(notes) }, finish_reason: "stop" }] });
         }
         // Grok (xAI) speaks OpenAI's chat API.
         if (service === "openai" || service === "xai") return openAiChat(req, res, path, raw);

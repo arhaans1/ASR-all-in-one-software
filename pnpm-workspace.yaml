@@ -14,6 +14,6 @@ onlyBuiltDependencies:
 overrides:
   "docx>@types/node": "^22.10.0"
 
-# Local fixes to dependencies, applied by pnpm while installing (the Dockerfiles in apps/worker and services/drive-worker copy patches/ too).
+# Local fixes to dependencies, applied by pnpm while installing (the Dockerfiles in apps/worker, services/drive-worker and services/meeting-bot copy patches/ too).
 patchedDependencies:
   postgres@3.4.9: patches/postgres@3.4.9.patch

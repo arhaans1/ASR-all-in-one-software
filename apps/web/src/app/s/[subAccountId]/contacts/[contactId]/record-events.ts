@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
  */
 export type ComposerTab = "note" | "whatsapp" | "email" | "call" | "task" | "meeting";
 export type RecordAction = { type: "compose"; tab: ComposerTab } | { type: "book" } | { type: "delete" } | { type: "block" } | { type: "tab"; tab: RecordTab };
-export type RecordTab = "activity" | "details" | "overview";
+export type RecordTab = "activity" | "details" | "overview" | "recordings";
 
 const EVENT = "asr:contact-record";
 

@@ -1,0 +1,117 @@
+# Meeting notetaker
+
+Records Google Meet calls, writes down who said what, and sums them up. A bot on its own server (`services/meeting-bot`)
+joins the meeting as "<agency> Notetaker" (**Rename** on the Meetings tab), records sound only, and hands the file straight to R2. The app
+transcribes it with Groq and writes the summary, action items and key decisions.
+
+Everyone in the meeting sees the notetaker in the list of people, someone has to let it in, and it says in the meeting's chat
+that it's recording. In many places the law asks for more: the window that starts a recording says so too.
+
+## Where it shows
+
+- **Calendar → settings → Auto-record meetings** (`calendars.auto_record_meetings`, off by default; `auto_record_meetings`
+  over MCP). Every booking with a Google Meet link gets a recording, linked to the booking's contact. Triggers on
+  `appointments` keep it in line: it moves, gets a new link and is canceled with the booking, also when the link only comes
+  later from the calendar sync. Turning it on takes along bookings still to come; turning it off cancels theirs.
+- **Contact → Call Recordings** (`?tab=recordings`): that contact's meetings.
+- **Client Hub → Meetings** (`?c=<client>&tab=meetings`): the agency's own meetings with that client (Client) or about it
+  (Internal). For the agency's team only: the client's people never see this tab or its files. A client's contacts'
+  meetings are on their contact page, not here.
+- **Record a meeting** on both: a pasted Meet link, now or at a time within 90 days. The same link isn't recorded twice at
+  the same time.
+
+Each recording has a player, the transcript with names and times (click a time to jump there), a search, the
+summary, action items with their owner, and key decisions. **Stop recording** keeps what was recorded so far. **Delete**
+removes the row, the words and the sound.
+
+## How it works
+
+1. `meeting_recordings` holds one row per meeting: `scheduled` → `joining` → `recording` → `ready`, or `failed` / `canceled`.
+2. The bot asks the app every 15 seconds what to do. From 90 seconds before the start it gets the meeting, with a claim.
+3. It opens Meet in Chromium with camera and microphone off, asks to join, and waits up to 15 minutes to be let in. Each
+   meeting plays into a sound device of its own, so meetings at the same time never mix.
+4. It turns on captions only to see who speaks, and writes down names and times, not the caption text.
+   Video is hidden and never recorded; the small window keeps what Meet sends small.
+5. It leaves when the meeting ends, when it has been alone for 2 minutes, when someone presses Stop, or after 150 minutes.
+6. It gets a one-time address for one file and puts the sound there: Opus, 20 kbit/s, about 9 MB an hour.
+7. The app sends Groq a signed link (or the file), matches the words with who spoke then, and sums it up. This starts at once
+   (`/api/meetings/run`) and the jobs tick picks up whatever was left.
+
+If a server restarts during a meeting, it hands in the part it had. A bot that goes quiet while joining is replaced (3 tries while the
+meeting lasts); one that goes quiet while recording marks it failed after 10 minutes. The bot can still hand in that file afterwards.
+
+## The bot's API
+
+`POST /api/meeting-bot/<step>` with `Authorization: Bearer <MEETING_BOT_SECRET>` (at least 32 characters, compared in
+constant time). JSON in and out. Without the setting every step answers 503; a wrong secret 401; a claim it doesn't hold 409.
+
+| Step | Body | Answer |
+|---|---|---|
+| `sync` | `worker`, `version`, `capacity`, `free`, `active: [{ id, claim, state }]` | `jobs` to join, `stop`: ids to leave |
+| `upload` | `id`, `claim`, `mime` (`audio/webm`, `audio/mpeg`) | `url`, `headers`: PUT the file there |
+| `finish` | `id`, `claim`, `mime`, `durationMs`, `startedAt`, `participants`, `turns: [{ s, e, n }]` | the app checks the file in R2, then transcribes |
+| `failed` | `id`, `claim`, `error` (a code of `MEETING_ERRORS`), `retry` | `status` now |
+
+The bot has no database login and no R2 keys: with the secret alone, someone could see the links of meetings about to
+start and hand in sound for meetings it holds, never read a recording.
+
+## Who can see what
+
+- `kind = 'contact'`: people with Contacts who can open that contact (data scope applies). Recording needs the right to edit contacts.
+- `kind = 'client'` or `'internal'`: the agency's team on that client (`app.comm_team_on`), never a client's people.
+- Rows are read through RLS and written only by the `app.meeting_*` functions. Stop, delete and retry check `app.meeting_can_manage`.
+- The sound is in R2's **private** bucket, `<account>/meetings/<id>/audio.webm`, and not at the public `files.asrcdn.com`:
+  a public address would let anyone with the link listen. `/api/meetings/<id>/audio` checks the person's own read of the row, then
+  sends the browser to a signed link (4 hours), so it still streams from R2 and not through the app.
+- Deleting a recording or its contact queues the file in `storage_trash`; the jobs tick removes it. A deleted account's files
+  go with the rest (docs/R2.md).
+
+## Settings
+
+| Where | Setting | What |
+|---|---|---|
+| Vercel and the bot's server | `MEETING_BOT_SECRET` | `openssl rand -hex 32`, the same on both |
+| Vercel | `GROQ_API_KEY` | Speech to text, and summaries for agencies without an AI key |
+| Vercel, optional | `GROQ_TRANSCRIBE_MODEL` | Default `whisper-large-v3-turbo` |
+| Vercel, optional | `MEETING_SUMMARY_MODEL` | Groq's model for summaries, default `openai/gpt-oss-120b` |
+| Vercel | R2's settings | docs/R2.md: recordings are only stored in R2 |
+
+Summaries use the agency's own AI key (Agency → AI settings) when it has one, else `GROQ_API_KEY`. One Groq key and the bot's
+places are shared by every agency on the platform; there's no limit per agency yet.
+
+Until something is set up nothing breaks: the page says what's missing, meetings can still be planned (they fail with "The
+notetaker was offline or busy" if no bot comes), and a recording made without `GROQ_API_KEY` can be played and is transcribed once the key is there.
+
+## Setting it up
+
+1. Apply migration `1536_meeting_notetaker` (it only adds) and deploy.
+2. Add the settings above in Vercel (Production), and deploy again so they're read.
+3. Set up the server: `deploy/meeting-bot/README.md`.
+4. Try it: Client Hub → a client → Meetings → **Record a meeting** with a Meet link you have open, and press Admit.
+
+## Its own Google account
+
+Without one the bot joins as a guest. Google may turn guests away (some Workspaces only allow signed-in people, and Google can refuse
+browsers it takes for robots), so a Google account just for the notetaker is the better choice. People then see that account's
+name, not each agency's notetaker name. How: `deploy/meeting-bot/README.md`.
+
+## Limits
+
+- 25 MB per file is what Groq takes: 150 minutes at 20 kbit/s. Longer meetings are cut there; a bigger recording says so instead of being transcribed.
+- 4 meetings at once per server (`MEETING_BOT_CAPACITY`). A fifth waits for a free place while its meeting lasts. More servers
+  with the same secret share the work.
+- Names come from Meet's captions. With captions unavailable, or two people talking at once, a line can have the wrong name or
+  "Unknown".
+- Google Meet only: Zoom and Teams links aren't recorded.
+
+## When Google changes Meet
+
+Joining and names depend on Meet's page, which Google changes without notice. Everything that knows it is in
+`services/meeting-bot/src/meet-page.ts`, by its English labels. Signs: every meeting fails with "had a problem joining", or
+transcripts lose their names. `docker compose logs` shows the step; fix that file, then run `deploy/meeting-bot/update.sh`.
+
+## Tests
+
+`packages/db/test/meeting-recordings.test.ts` and `rls.test.ts` (who sees what, bookings, the bot's claims),
+`packages/core/test/meetings.test.ts` (Groq and the summary, faked), `services/meeting-bot/test/` (the bot against a stand-in Meet
+page), `apps/e2e/tests/350-meeting-notetaker.spec.ts` (the whole path, with the test as the bot and Groq mocked). None joins a real meeting.

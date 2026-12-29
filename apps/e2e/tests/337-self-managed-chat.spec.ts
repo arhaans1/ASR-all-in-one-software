@@ -56,7 +56,7 @@ test("a self-managed account has My team and support tickets, but no chat with t
   await page.goto(`${hub}?c=${sub}`);
   await expect(page.getByTestId("comm-messages").getByText("Hello agency, are you there?")).toBeVisible();
   const clientNav = page.getByRole("navigation", { name: "Client", exact: true });
-  await expect(clientNav.getByRole("link")).toHaveText(["Chat", "Projects & Tasks", "Library", "Calls", "Tickets"]);
+  await expect(clientNav.getByRole("link")).toHaveText(["Chat", "Projects & Tasks", "Library", "Calls", "Tickets", "Meetings"]);
   const [conv] = await db<{ id: string; topic: string }[]>`select c.id, t.id as topic from comm_conversations c join comm_topics t on t.conversation_id = c.id and t.is_default where c.kind = 'client' and c.sub_account_id = ${sub}`;
   const feed = `/api/comm-hub/feed?conversation=${conv!.id}&topic=${conv!.topic}`;
   expect((await mia.page.request.get(feed)).status()).toBe(200);

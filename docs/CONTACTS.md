@@ -327,6 +327,12 @@ future) and notes. Calls show in the timeline (the **Calls** chip shows only the
   yourself; only the person who logged it, or an admin of the account, can change or delete it. Changes are audited.
 - MCP connector: `log_contact_call` (outcome, direction, minutes, notes, `called_at`) and `list_contact_calls`.
 
+## Call Recordings
+
+The middle column has two tabs, **Activity** and **Call Recordings** (`?tab=recordings`; on phones **Recordings** is a fourth
+tab): the contact's recorded Google Meets with player, transcript, summary and action items. A merge moves them to the kept
+contact; deleting the contact deletes them with their sound. See docs/NOTETAKER.md.
+
 ## Files
 
 The **Files** card in the contact page's right column keeps documents on the contact, like GoHighLevel's contact

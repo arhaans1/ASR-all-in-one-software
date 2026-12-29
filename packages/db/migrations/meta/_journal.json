@@ -5531,6 +5531,13 @@
       "when": 1798521288639,
       "tag": "1535_dashboard_speed",
       "breakpoints": true
+    },
+    {
+      "idx": 792,
+      "version": "7",
+      "when": 1798569103425,
+      "tag": "1536_meeting_notetaker",
+      "breakpoints": true
     }
   ]
 }

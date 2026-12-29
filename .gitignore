@@ -26,3 +26,6 @@ apps/e2e/smoke-report
 apps/web/public/_asr/
 apps/web/src/form-lite/generated/
 apps/web/src/page-lite/generated/
+
+# The notetaker's Google sign-in on its server (deploy/meeting-bot)
+deploy/meeting-bot/secrets/
