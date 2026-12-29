@@ -13,8 +13,8 @@ const select = "h-8 rounded-lg border border-line bg-surface px-2 text-sm text-i
 
 /**
  * The agency's client onboarding checklist (docs/ONBOARDING-REVAMP.md §9). The form-covered steps (form, uploads, Meta,
- * payment, domain) are ticked by the onboarding form; link and custom steps by the client. Required steps lock the
- * client's Project overview until done.
+ * payment, domain) are ticked by the onboarding form; link and custom steps by the client. Onboarding is
+ * complete once the required steps are done.
  */
 export function OnboardingStepsEditor({ agencyId, initial, customised }: { agencyId: string; initial: OnboardingStep[]; customised: boolean }) {
   const router = useRouter();
@@ -81,7 +81,7 @@ export function OnboardingStepsEditor({ agencyId, initial, customised }: { agenc
           </li>
         ))}
       </ol>
-      {!steps.length ? <p className="text-sm text-muted">No onboarding steps: projects start without a Client Onboarding phase and the Project overview is never locked.</p> : null}
+      {!steps.length ? <p className="text-sm text-muted">No onboarding steps: projects start without a Client Onboarding phase.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Add a step" className={select} value={adding} onChange={(e) => e.target.value && add(e.target.value as OnboardingStepKind)}>
           <option value="">Add a step…</option>

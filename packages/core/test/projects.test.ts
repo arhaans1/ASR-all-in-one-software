@@ -179,6 +179,34 @@ describe("project progress", () => {
   });
 });
 
+describe("tasks ticked out of order", () => {
+  const now = new Date("2025-12-15T06:00:00Z");
+  const created = "2025-12-01T04:00:00Z";
+
+  it("counts a later stage's ticks while onboarding is still open, and keeps the statuses in step", () => {
+    const later = camBoard()[3]!;
+    const s = summarizeProject(camBoard({ [later.tasks[0]!.name]: "2025-12-09T10:00:00Z" }), now);
+    expect(s.stage.key).toBe("onboarding");
+    expect(s).toMatchObject({ done: 1, onboardingComplete: false });
+    expect(s.phases[0]).toMatchObject({ status: "active", done: 0 });
+    expect(s.phases[1]).toMatchObject({ status: "upcoming", done: 0 });
+    expect(s.phases[3]).toMatchObject({ status: "active", done: 1, total: later.tasks.length, completedAt: null });
+  });
+
+  it("a stage finished ahead of the others is done on its own day; the road still points at the first open step", () => {
+    const summary = summarizeProject(camBoard({ p3: "2025-12-09T10:00:00Z" }), now);
+    expect(summary.phases[3]).toMatchObject({ status: "done", completedAt: "2025-12-09T10:00:00.000Z", overdue: false });
+    expect(summary.phases[0]!.status).toBe("active");
+    const schedule = projectSchedule(summary, created, now);
+    expect(schedule[3]).toMatchObject({ estimated: false, start: new Date("2025-12-09T10:00:00Z"), end: new Date("2025-12-09T10:00:00Z") });
+    // The stage after it still follows the open ones, not the one finished early.
+    expect(schedule[4]!.start.getTime()).toBeGreaterThanOrEqual(schedule[2]!.end.getTime());
+    const road = buildJourney(summary, now, created)!;
+    expect(road.current).toMatchObject({ kind: "kickoff" });
+    expect(road.milestones.find((m) => m.id === "phase-p3")).toMatchObject({ status: "done", date: "2025-12-09T10:00:00.000Z" });
+  });
+});
+
 describe("project updates", () => {
   it("announces finished work, stages, reviews and nudges at 10am India time", () => {
     expect(lastNudgeTime(new Date("2025-12-15T04:00:00Z"))).toBe("2025-12-14T04:30:00.000Z"); // 9:30am IST → yesterday's 10am
@@ -304,6 +332,24 @@ describe("projects", () => {
     expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(row!.id);
     // The client only sees their own account's project.
     expect(await as(client, (tx) => listProjects(tx, { agencyId }))).toHaveLength(1);
+  });
+
+  it("ticks and unticks tasks in a later stage while onboarding is still open, for the team and for the client", async () => {
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const id = row!.id;
+    const board = async () => (await as(owner, (tx) => getProject(tx, subAccountId, id)))!.phases;
+    const phases = await board();
+    expect(phases[0]!.tasks.some((x) => x.isOnboarding && !x.done)).toBe(true);
+    const last = phases.at(-1)!;
+    const team = last.tasks.find((x) => x.owner === "team")!;
+    const mine = await as(owner, (tx) => applyBoardOp(tx, { agencyId, subAccountId }, id, { op: "addTask", phaseId: last.id, name: "Record the launch video", owner: "client" }));
+    const isDone = async (task: string) => (await board()).flatMap((p) => p.tasks).find((x) => x.id === task)!.done;
+    for (const done of [true, false]) {
+      await as(owner, (tx) => applyBoardOp(tx, { agencyId, subAccountId }, id, { op: "setDone", id: team.id, done }));
+      await as(client, (tx) => setClientTaskDone(tx, mine, done));
+      expect([await isDone(team.id), await isDone(mine)]).toEqual([done, done]);
+    }
+    await as(owner, (tx) => applyBoardOp(tx, { agencyId, subAccountId }, id, { op: "deleteTask", id: mine }));
   });
 
   it("moves a project between the board's statuses; archived and closed projects leave the client's page", async () => {

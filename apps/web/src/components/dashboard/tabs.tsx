@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, EyeOff, LayoutDashboard, Lock, Rocket } from "lucide-react";
+import { ClipboardList, LayoutDashboard, Rocket } from "lucide-react";
 import { IntentLink } from "@/components/intent-link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/components/ui/cn";
@@ -15,10 +15,9 @@ const TABS: Record<DashboardTabKey, { label: string; path: string; icon: typeof 
 
 /**
  * The client account's top tabs (docs/ONBOARDING-REVAMP.md §2): Dashboard | Onboarding | Project overview.
- * Which ones show follows the person's modules (worked out on the server). `badges` adds a small count, a lock (the
- * client's view: locked until onboarding is done) or, for the team, an eye (open to you, hidden from the client).
+ * Which ones show follows the person's modules (worked out on the server). `badges` adds a small count.
  */
-export function DashboardTabs({ base, tabs, badges = {} }: { base: string; tabs: DashboardTabKey[]; badges?: Partial<Record<DashboardTabKey, string | "locked" | "client-hidden">> }) {
+export function DashboardTabs({ base, tabs, badges = {} }: { base: string; tabs: DashboardTabKey[]; badges?: Partial<Record<DashboardTabKey, string>> }) {
   const pathname = usePathname();
   if (tabs.length < 2) return null;
   return (
@@ -41,13 +40,7 @@ export function DashboardTabs({ base, tabs, badges = {} }: { base: string; tabs:
           >
             <t.icon className="size-4" aria-hidden />
             {t.label}
-            {badge === "locked" ? (
-              <Lock className="size-3.5 text-subtle" aria-label="Locked until onboarding is complete" />
-            ) : badge === "client-hidden" ? (
-              <span title="Your client can't open this until onboarding is done">
-                <EyeOff className="size-3.5 text-subtle" aria-label="Hidden from the client until onboarding is complete" />
-              </span>
-            ) : badge ? (
+            {badge ? (
               <span className="rounded-full bg-brand-soft px-1.5 text-xs font-medium text-brand tabular-nums">{badge}</span>
             ) : null}
           </IntentLink>

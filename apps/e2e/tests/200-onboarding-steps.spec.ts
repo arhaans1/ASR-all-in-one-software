@@ -66,12 +66,12 @@ test("onboarding steps per agency: edit the checklist, Meta instructions, the cl
   await signInAdded(client, "Asha Rao", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
-  // The locked overview lists the agency's steps; Meta is optional; the client ticks the contract step.
+  // The overview lists the agency's steps; Meta is optional; the client ticks the contract step.
   await client.goto(`/s/${sub}/dashboard/project`);
-  const locked = client.getByTestId("project-locked");
-  await expect(locked.getByRole("listitem")).toHaveCount(7);
-  await expect(locked.getByText("Share your domain login or DNS access")).toHaveCount(0);
-  await expect(locked.getByRole("link", { name: /Give us Meta Ads access.*\(optional\)/ })).toBeVisible();
+  const missing = client.getByTestId("onboarding-missing");
+  await expect(missing.getByRole("listitem")).toHaveCount(7);
+  await expect(missing.getByText("Share your domain login or DNS access")).toHaveCount(0);
+  await expect(missing.getByRole("link", { name: /Give us Meta Ads access.*\(optional\)/ })).toBeVisible();
   const contract = client.getByTestId("step-step_sign_the_contract");
   await expect(contract).toContainText("We email it to you.");
   await contract.getByRole("button", { name: "Mark done" }).click();

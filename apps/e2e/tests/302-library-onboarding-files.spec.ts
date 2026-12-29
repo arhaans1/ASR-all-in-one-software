@@ -3,7 +3,7 @@ import { db, newWorkspace } from "./helpers";
 
 // docs/ONBOARDING-REVAMP.md "Files from the Library": the team puts the client's logo, photos and testimonials straight
 // into the Library (not through the onboarding form). They show under "Your files" and tick the client's onboarding
-// steps on the next read, so the Project overview opens without a re-upload; an archived file leaves no stale preview.
+// steps on the next read, without a re-upload; an archived file leaves no stale preview.
 test("library files: a logo, photos and testimonials put straight into the Library complete the onboarding file steps", async ({ page }) => {
   const { agencyId, subAccountId: sub } = await newWorkspace(page, "LibFiles");
   const [project] = await db<{ id: string }[]>`select id from projects where sub_account_id = ${sub} order by created_at desc limit 1`;
@@ -25,8 +25,8 @@ test("library files: a logo, photos and testimonials put straight into the Libra
 
   // The Project overview catches the steps up: three of seven done, and none of the file steps missing any more.
   await page.goto(`/s/${sub}/dashboard/project`);
-  const note = page.getByTestId("client-lock-note");
-  await expect(note).toContainText("It unlocks for them when onboarding is done (3/7).");
+  const note = page.getByTestId("onboarding-note");
+  await expect(note).toContainText("Onboarding isn't finished yet (3/7).");
   const missing = note.getByRole("list", { name: "Still missing" });
   await expect(missing.getByRole("listitem")).toHaveCount(4);
   await expect(missing).not.toContainText("Upload your logo");

@@ -11,9 +11,9 @@ const ONBOARDING = [
   "Share your domain login or DNS access",
 ];
 
-// docs/ONBOARDING-REVAMP.md §2: the client account's Dashboard has Onboarding and Project overview tabs; the Project
-// overview stays locked for the client (the team still sees it, with a note) until every onboarding step is done.
-test("dashboard tabs: the project overview is locked for the client until onboarding is complete; list, board and timeline", async ({ page, browser }) => {
+// docs/ONBOARDING-REVAMP.md §2: the client account's Dashboard has Onboarding and Project overview tabs. The
+// client sees the project from the start; what onboarding still needs is listed on top (a note for the team).
+test("dashboard tabs: the project overview is open to the client while onboarding is missing steps; list, board and timeline", async ({ page, browser }) => {
   const { subAccountId: sub } = await newWorkspace(page, "Tabs");
 
   // The account's project started from the first funnel type; the team switches it to VSL call booking and rebuilds it
@@ -27,17 +27,11 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await card.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Funnel type saved and the project rebuilt.")).toBeVisible();
   await expect(page.getByRole("heading", { name: /^VSL Call Booking Funnel/ })).toBeVisible();
-  // The team sees it (it's their board) with a note that the client can't yet, what's missing, and a preview.
-  const note = page.getByTestId("client-lock-note");
-  await expect(note).toContainText("Your client can't see this yet. It unlocks for them when onboarding is done (0/7).");
-  await expect(note).toContainText("You can see it because you're on the team.");
+  // The team sees it (it's their board) with a note of what onboarding still needs.
+  const note = page.getByTestId("onboarding-note");
+  await expect(note).toContainText("Onboarding isn't finished yet (0/7).");
+  await expect(note).toContainText("Your client can see this project and tick their own tasks in any stage.");
   await expect(note.getByRole("list", { name: "Still missing" }).getByRole("listitem")).toHaveCount(7);
-  await expect(page.getByRole("navigation", { name: "Dashboard sections" }).getByLabel("Hidden from the client until onboarding is complete")).toBeVisible();
-  await note.getByRole("link", { name: "Preview as client" }).click();
-  await page.waitForURL(/preview=client/);
-  await expect(page.getByTestId("project-locked").getByRole("heading", { name: "Your project overview unlocks after onboarding" })).toBeVisible();
-  await expect(page.getByLabel(`Done: ${ONBOARDING[0]}`)).toHaveCount(0);
-  await page.getByRole("link", { name: "Back to the team view" }).click();
   await expect(page.getByLabel(`Done: ${ONBOARDING[0]}`)).toBeVisible();
 
   // The client joins with only "Onboarding".
@@ -55,33 +49,32 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await signInAdded(client, "Meera Iyer", email);
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
-  // The client sees the same tabs; Project overview is locked and says what's missing.
+  // The client sees the same tabs; Project overview is open and says what's missing.
   await client.goto(`/s/${sub}/dashboard`);
   const tabs = client.getByRole("navigation", { name: "Dashboard sections" });
   await expect(tabs.getByRole("link")).toHaveText(["Dashboard", "Onboarding0/7 steps", "Project overview"]);
-  await expect(tabs.getByLabel("Locked until onboarding is complete")).toBeVisible();
   await expect(client.getByTestId("project-pulse").getByText("Let's get your project started")).toBeVisible();
   await expect(client.getByTestId("project-pulse").getByText("0/7")).toBeVisible();
   await expect(client.getByTestId("pulse-arc")).toHaveCount(0); // no stray dot at 0 of 7
   await tabs.getByRole("link", { name: /Project overview/ }).click();
-  const locked = client.getByTestId("project-locked");
-  await expect(locked.getByRole("heading", { name: "Your project overview unlocks after onboarding" })).toBeVisible();
-  await expect(locked.getByRole("listitem")).toHaveCount(7);
-  await expect(client.getByLabel(`Done: ${ONBOARDING[0]}`)).toHaveCount(0); // no tasks behind the lock
-  await locked.getByRole("link", { name: "Continue onboarding" }).click();
+  const missing = client.getByTestId("onboarding-missing");
+  await expect(missing.getByRole("heading", { name: "Finish your onboarding" })).toBeVisible();
+  await expect(missing.getByRole("listitem")).toHaveCount(7);
+  await expect(client.getByLabel(`Done: ${ONBOARDING[0]}`)).toBeEnabled();
+  await missing.getByRole("link", { name: "Continue onboarding" }).click();
   await client.waitForURL(/dashboard\/onboarding/);
   await expect(client.getByRole("heading", { name: "Your details" }).first()).toBeVisible();
 
-  // The client's own Account owner holds every module, Projects too, and the lock still holds for them.
+  // The client's own Account owner holds every module, Projects too, and still sees the client's side.
   await db`update memberships set role_id = (select id from roles where key = 'sub_owner')
     where sub_account_id = ${sub} and user_id = (select id from profiles where email = lower(${email}))`;
   await client.goto(`/s/${sub}/dashboard/project`);
-  await expect(client.getByTestId("project-locked")).toBeVisible();
-  await expect(client.getByLabel(`Done: ${ONBOARDING[0]}`)).toHaveCount(0);
+  await expect(client.getByTestId("onboarding-missing")).toBeVisible();
+  await expect(client.getByRole("button", { name: "New task" })).toHaveCount(0);
 
-  // The team ticks the onboarding steps (covered another way); the lock lifts for the client.
+  // The team ticks the onboarding steps (covered another way); the note goes.
   await page.goto(`/s/${sub}/dashboard/project`);
-  const banner = page.getByTestId("client-lock-note");
+  const banner = page.getByTestId("onboarding-note");
   for (const [i, name] of ONBOARDING.entries()) {
     const box = page.getByLabel(`Done: ${name}`);
     await expect(box).toBeEnabled(); // the board waits for the previous tick to save
@@ -95,7 +88,7 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   expect(open[0]!.n).toBe(0);
 
   await client.goto(`/s/${sub}/dashboard/project`);
-  await expect(client.getByTestId("project-locked")).toHaveCount(0);
+  await expect(client.getByTestId("onboarding-missing")).toHaveCount(0);
   await expect(client.getByRole("heading", { name: /^VSL Call Booking Funnel/ })).toBeVisible();
   await expect(client.getByText("Research & Strategy").first()).toBeVisible(); // onboarding is done, the next phase is open
   await client.getByRole("tab", { name: "Board" }).click();

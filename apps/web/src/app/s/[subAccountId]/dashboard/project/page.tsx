@@ -1,6 +1,6 @@
 import { canArchiveProjects, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
 import { formatProjectDate, waitingFor } from "@asr/core/project-progress";
-import { ArrowLeft, CalendarRange, Columns3, Eye, EyeOff, ListChecks, Sparkles } from "lucide-react";
+import { CalendarRange, ClipboardList, Columns3, ListChecks, Sparkles } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -10,7 +10,7 @@ import { ClientSteps, type ClientStep } from "@/components/projects/client-steps
 import { ProjectFields } from "@/components/projects/fields";
 import { FunnelLaunchCard } from "@/components/projects/funnel-launch";
 import { ProjectKanban } from "@/components/projects/kanban";
-import { ProjectLocked } from "@/components/projects/locked";
+import { OnboardingMissing } from "@/components/projects/onboarding-missing";
 import { StatusPill, StatusSelect } from "@/components/projects/status-select";
 import { teamLabel } from "@/components/projects/team-label";
 import { ProjectTimeline } from "@/components/projects/timeline";
@@ -34,11 +34,11 @@ const VIEWS = [
 type View = (typeof VIEWS)[number]["key"];
 
 /**
- * Project overview (docs/ONBOARDING-REVAMP.md §2): the project's tasks as a list, a board or a timeline. Locked for
- * the client until onboarding is complete (the team always sees it, with a note, and can preview the client's locked
- * view with ?preview=client); before there's a project the team picks the funnel type and launches it.
+ * Project overview (docs/ONBOARDING-REVAMP.md §2): the project's tasks as a list, a board or a timeline. The client
+ * sees it from the start and ticks their own tasks in any stage; what's missing from onboarding is listed on top.
+ * Before there's a project the team picks the funnel type and launches it.
  */
-export default async function ProjectOverviewPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ project?: string; view?: string; preview?: string }> }) {
+export default async function ProjectOverviewPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ project?: string; view?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireWorkspace(subAccountId);
@@ -74,7 +74,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
         <FunnelLaunchCard types={funnelTypes} funnelType={ws.funnelType} hasProject={false} onSave={setFunnelTypeAction.bind(null, subAccountId, null)} onLaunch={launchProjectAction.bind(null, subAccountId)} />
         {!ws.onboardingDone ? (
           <p className="text-sm text-muted">
-            Your client can start onboarding now ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length} steps done). Once you launch the project, they can&apos;t see it until onboarding is done; you can, because you&apos;re on the team.
+            Your client can start onboarding now ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length} steps done). They see the project as soon as you launch it.
           </p>
         ) : null}
         <p className="flex flex-wrap items-center gap-3 text-sm text-muted">Need a different board? {newProject}</p>
@@ -83,25 +83,6 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
       <EmptyState icon={Sparkles} title="Your project will appear here">
         Our team sets it up as soon as you&apos;ve finished onboarding. <Link href={onboardingHref} className="font-medium text-brand hover:underline">Go to onboarding</Link>.
       </EmptyState>
-    );
-  }
-
-  if (client && ws.locked) return <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} onTick={setStepAction.bind(null, subAccountId)} />;
-  const projectHref = `${base}/dashboard/project${sp.project ? `?project=${encodeURIComponent(sp.project)}` : ""}`;
-  const previewHref = `${base}/dashboard/project?${new URLSearchParams({ ...(sp.project ? { project: sp.project } : {}), preview: "client" })}`;
-  // The team's look at what the client sees right now (read-only: no ticking from the preview).
-  if (!client && ws.locked && sp.preview === "client") {
-    return (
-      <>
-        <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-brand/30 bg-brand-soft px-4 py-2 text-sm text-ink">
-          <Eye className="size-4 text-brand" aria-hidden />
-          <span className="min-w-0 flex-1">Preview: this is what your client sees on Project overview right now.</span>
-          <Link href={projectHref} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
-            <ArrowLeft className="size-4" aria-hidden /> Back to the team view
-          </Link>
-        </div>
-        <ProjectLocked checklist={ws.checklist} onboardingHref={onboardingHref} projectName={project.name} />
-      </>
     );
   }
 
@@ -133,12 +114,16 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const clientSteps = client ? summary.clientPending.filter((t) => !t.isOnboarding).map(toStep) : [];
   const clientDone = client ? project.phases.flatMap((p) => p.tasks).filter((t) => t.owner === "client" && t.done && !t.isOnboarding).map(toStep) : [];
 
+  // Held by "Lock app until onboarding is complete" (its own setting): the client's logins only open the Onboarding tab.
+  const held = ctx.onboardingLock === "locked" && ctx.subAccount.kind === "client" && ctx.subAccount.management === "managed";
+  const onOwnTick = client && ctx.modules.includes("onboarding") ? setStepAction.bind(null, subAccountId) : undefined;
+
   const board = (
     <>
       {view === "list" ? (
-        <ProjectBoard phases={project.phases} canEdit={team} sequential={Boolean(project.funnelType)} onOp={boardAction.bind(null, subAccountId, project.id)} createdAt={project.createdAt} team={team ? operators : undefined} teamLabel={teamLabel(ctx.agency.name)} />
+        <ProjectBoard phases={project.phases} canEdit={team} onOp={boardAction.bind(null, subAccountId, project.id)} onOwnTick={onOwnTick} createdAt={project.createdAt} team={team ? operators : undefined} teamLabel={teamLabel(ctx.agency.name)} />
       ) : view === "board" ? (
-        <ProjectKanban phases={project.phases} canEdit={team} onOp={team ? boardAction.bind(null, subAccountId, project.id) : undefined} />
+        <ProjectKanban phases={project.phases} canEdit={team} onOp={team ? boardAction.bind(null, subAccountId, project.id) : undefined} onOwnTick={onOwnTick} />
       ) : (
         <Card>
           <CardBody>
@@ -151,17 +136,21 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
 
   return (
     <>
-      {!client && ws.locked ? (
-        <div role="status" data-testid="client-lock-note" className="mb-4 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-ink">
+      {client && ws.onboardingMissing ? <OnboardingMissing checklist={ws.checklist} onboardingHref={onboardingHref} onTick={setStepAction.bind(null, subAccountId)} /> : null}
+      {!client && ws.onboardingMissing ? (
+        <div role="status" data-testid="onboarding-note" className="mb-4 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-ink">
           <div className="flex flex-wrap items-start gap-3">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
-              <EyeOff className="size-4" aria-hidden />
+              <ClipboardList className="size-4" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-semibold">
-                Your client can&apos;t see this yet. It unlocks for them when onboarding is done ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length}).
+                Onboarding isn&apos;t finished yet ({ws.checklist.filter((c) => c.done).length}/{ws.checklist.length}).
               </p>
-              <p className="mt-0.5 text-muted">You can see it because you&apos;re on the team.{team ? " Tick a step on the list if it was covered another way." : ""}</p>
+              <p className="mt-0.5 text-muted">
+                {held ? "The client's app is locked until it is, so they can't open this project yet." : "Your client can see this project and tick their own tasks in any stage."}
+                {team ? " Tick a step on the list if it was covered another way." : ""}
+              </p>
               {missing.length ? (
                 <div className="mt-3">
                   <p className="text-xs font-medium text-muted">Still missing</p>
@@ -178,9 +167,6 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
             </div>
             <div className="flex flex-wrap items-center gap-2 max-sm:basis-full max-sm:pl-11">
               <Link href={onboardingHref} className={buttonClass("secondary", "sm")}>See onboarding</Link>
-              <Link href={previewHref} className={buttonClass("ghost", "sm")}>
-                <Eye className="size-4" aria-hidden /> Preview as client
-              </Link>
             </div>
           </div>
         </div>
@@ -223,9 +209,9 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
       {clientSteps.length || clientDone.length ? (
         <section id="steps" className="mb-6 scroll-mt-20">
           <h3 className="mb-3 flex flex-wrap items-center gap-2 text-base font-semibold text-ink">
-            Waiting on you {clientSteps.length ? <Badge tone="warning">{clientSteps.length} waiting on you</Badge> : <Badge tone="success">Nothing waiting on you</Badge>}
+            Waiting on you {clientSteps.length ? <Badge tone="warning">{clientSteps.length} waiting on you</Badge> : ws.onboardingMissing ? null : <Badge tone="success">Nothing waiting on you</Badge>}
           </h3>
-          <ClientSteps steps={clientSteps} done={clientDone} onSet={setStepAction.bind(null, subAccountId)} />
+          <ClientSteps steps={clientSteps} done={clientDone} quiet={ws.onboardingMissing} onSet={setStepAction.bind(null, subAccountId)} />
         </section>
       ) : null}
 

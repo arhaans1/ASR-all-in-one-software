@@ -26,7 +26,7 @@ export type ClientStep = {
 };
 
 /** The client's steps: each opens to a short guide with the links they need and a "done" button. */
-export function ClientSteps({ steps, done, onSet }: { steps: ClientStep[]; done: ClientStep[]; onSet: (taskId: string, done: boolean) => Promise<{ ok: true; data: boolean } | { ok?: false; error: string }> }) {
+export function ClientSteps({ steps, done, onSet, quiet }: { /** Something else on the page still waits for them: don't say nothing does. */ quiet?: boolean; steps: ClientStep[]; done: ClientStep[]; onSet: (taskId: string, done: boolean) => Promise<{ ok: true; data: boolean } | { ok?: false; error: string }> }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [ticks, setTick] = useOptimistic<Record<string, boolean>, { id: string; done: boolean }>({}, (s, a) => ({ ...s, [a.id]: a.done }));
@@ -49,7 +49,7 @@ export function ClientSteps({ steps, done, onSet }: { steps: ClientStep[]; done:
 
   return (
     <div className="space-y-3">
-      {openSteps.length === 0 ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">Nothing is waiting on you right now. 🎉 We'll let you know here when there is.</p> : null}
+      {openSteps.length === 0 && !quiet ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">Nothing is waiting on you right now. 🎉 We'll let you know here when there is.</p> : null}
       {openSteps.map((s, i) => {
         const expanded = open === s.id;
         const embed = videoEmbed(s.embedUrl);

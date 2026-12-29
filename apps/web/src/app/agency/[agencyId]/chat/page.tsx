@@ -460,7 +460,6 @@ async function ProjectsTab({ agencyId, client, clientName, conversationId, pick,
                 phases={project.phases}
                 createdAt={project.createdAt}
                 canEdit
-                sequential={Boolean(project.funnelType)}
                 onOp={agencyBoardAction.bind(null, agencyId, client, project.id)}
                 team={data.team}
                 teamLabel={teamLabel(access?.agency.name)}

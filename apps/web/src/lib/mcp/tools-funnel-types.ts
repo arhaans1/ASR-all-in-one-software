@@ -171,7 +171,7 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "get_onboarding_steps",
     "An agency's client onboarding checklist, in order. Kinds form, logo, photos, testimonials, meta, payment and domain are covered by the onboarding form, which ticks them; " +
-      "link (opens url) and custom steps are ticked by the client. Required steps lock the client's Project overview until done; optional ones don't. " +
+      "link (opens url) and custom steps are ticked by the client. Onboarding is complete once every required step is done; optional ones don't count. " +
       "customised false means the agency still uses the built-in seven steps.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
