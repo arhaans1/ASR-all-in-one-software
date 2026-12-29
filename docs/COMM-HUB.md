@@ -153,7 +153,9 @@ inside), under them from `lg` (no room for two columns next to the menu and the 
 - **Who**: the agency's team with the Client Hub (`canSeeTeamNotes`; RLS: `app.is_agency_member`). Someone assigned to
   some clients only gets just the **Project notes** tab. The client's side never loads or renders any of it.
 - **Tabs**: each `team_notes` row, oldest first, then **Project notes** (`project_notes`: the project's own box from
-  before; its "Important links" are part of the text, saved as one) when it has text.
+  before; its "Important links" are part of the text, saved as one) when it has text. The strip never scrolls sideways
+  or cuts a tab (`note-tabs.tsx`, `fit-tabs.ts`): the tabs that fit show whole, the open note always among them, and
+  **+N more** beside **+ New** lists every note (with a search box from 8 notes).
 - **Typing saves** a second later, on switching tabs and on leaving. A save names the version it was typed on
   (`saveTeamNote(…, base)`): if a colleague saved since, nothing is written and the person picks **Keep mine** or **Use
   theirs**. The list is read again on opening and every 20 seconds while it's looked at.

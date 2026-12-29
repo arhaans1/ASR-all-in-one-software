@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, CircleAlert, Link2, Loader2, Lock, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, CircleAlert, Link2, Lock, MessagesSquare, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { deleteTeamNoteAction, newTeamNoteAction, saveTeamNoteAction, teamNotesAction } from "@/app/agency/[agencyId]/chat/actions";
 import { saveProjectNoteAction } from "@/app/s/[subAccountId]/projects/actions";
@@ -12,6 +12,7 @@ import { cn } from "@/components/ui/cn";
 import { DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import type { NoteEditorHandle } from "./editor";
+import { NoteTabs } from "./note-tabs";
 import { closeNotesPanel, useNotesPanel } from "./panel-state";
 
 // The editor's code comes only to the team, and only where there's a note.
@@ -200,6 +201,7 @@ export function TeamNotesPanel({ agencyId, subAccountId, clientName, notes: init
   }, [justSaved, notes]);
 
   const note = notes.find((n) => n.id === selected) ?? null;
+  const tabs = useMemo(() => notes.map((n) => ({ id: n.id, title: n.title.trim() || UNTITLED })), [notes]);
   const pick = async (id: string) => {
     if (id === selected) return;
     if (!(await save())) return void toast.error(conflict.current ? "Choose which version to keep first." : "This note isn't saved yet. Try again in a moment.");
@@ -256,7 +258,6 @@ export function TeamNotesPanel({ agencyId, subAccountId, clientName, notes: init
     void save();
   };
 
-  const chip = "inline-flex h-7 shrink-0 items-center rounded-lg px-2.5 text-xs font-medium whitespace-nowrap";
   return (
     <section
       aria-label="Team notes"
@@ -300,21 +301,7 @@ export function TeamNotesPanel({ agencyId, subAccountId, clientName, notes: init
         ) : null}
       </header>
 
-      {/* "+ New" stays in view however many notes there are. */}
-      <div className="flex shrink-0 gap-1.5 px-4 pb-2.5">
-        <div role="tablist" aria-label="Notes" className="no-scrollbar flex min-w-0 gap-1.5 overflow-x-auto">
-          {notes.map((n) => (
-            <button key={n.id} type="button" role="tab" aria-selected={n.id === selected} onClick={() => void pick(n.id)} className={cn(chip, n.id === selected ? "bg-warning/15 text-warning-strong ring-1 ring-warning/30 ring-inset" : "bg-surface-muted text-muted hover:text-ink")}>
-              <span className="max-w-44 truncate">{n.title.trim() || UNTITLED}</span>
-            </button>
-          ))}
-        </div>
-        {hub ? (
-          <button type="button" onClick={() => void add()} disabled={busy} aria-label="New note" className={cn(chip, "gap-1 border border-dashed border-line-strong text-muted hover:text-ink")}>
-            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} New
-          </button>
-        ) : null}
-      </div>
+      <NoteTabs tabs={tabs} selected={selected} onPick={(id) => void pick(id)} onAdd={hub ? () => void add() : undefined} busy={busy} />
 
       {note ? (
         <>
