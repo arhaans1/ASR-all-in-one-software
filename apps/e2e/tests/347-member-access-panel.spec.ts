@@ -42,17 +42,24 @@ test("members table: compact courses and groups, and the panel with all of them"
   expect(tall!.height).toBeLessThan(64);
   expect(await table.innerHTML()).not.toContain("Workshop 02");
 
-  // Nothing runs off the table's edge on a laptop, an iPad or a phone.
+  // Nothing runs off the table's edge on a desktop, a laptop, an iPad or a phone, with long names and a moderator too.
+  await db`update contacts set first_name = 'Venkataraghavan', last_name = 'Subramaniam Krishnamurthy' where id = ${meera!.id}`;
+  await db`insert into community_roles (agency_id, sub_account_id, community_id, contact_id, role)
+    select agency_id, sub_account_id, id, ${meera!.id}, 'moderator' from communities where sub_account_id = ${subAccountId} and name like 'Circle 0%'`;
+  await db`update communities set name = 'The workshop makers main community' where sub_account_id = ${subAccountId} and kind = 'general'`;
+  await page.reload();
+  await expect(row).toContainText("Moderator");
   const overflow = () => table.locator(".scroll-cue").evaluate((el) => el.scrollWidth - el.clientWidth);
-  for (const width of [1366, 820, 390]) {
+  for (const width of [1920, 1536, 1440, 1366, 1280, 820, 390]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await overflow(), `${width}px wide`).toBeLessThanOrEqual(0);
+    if (width >= 1280) await expect(row.getByRole("button", { name: /^Remove member/ })).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize({ width: 1366, height: 844 });
 
   await courses.click();
   const panel = page.getByTestId("member-access");
-  await expect(panel.getByRole("heading", { name: "Meera Iyer" })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Venkataraghavan Subramaniam Krishnamurthy" })).toBeVisible();
   await expect(panel).toContainText("meera@example.com");
   const list = panel.getByTestId("member-access-courses").getByRole("listitem");
   await expect(list).toHaveCount(42);

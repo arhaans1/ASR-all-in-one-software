@@ -151,6 +151,9 @@ export function MembersTable({
   // A narrow table (an iPad held upright, with the menu open) leaves out "Progress", "Joined" and "Remove member" and shortens names, so the rest fits;
   // "All columns" still shows everything, and scrolls.
   const narrow = (cls: string) => (wide ? "" : cls);
+  // The other columns take about 570px, so names, groups and courses share what's left in steps: everything down to
+  // "Remove member" fits from a 1280px laptop up, without scrolling sideways.
+  const pillWidth = "sm:@max-[80rem]:max-w-48 sm:@max-[74rem]:max-w-40 sm:@max-[70rem]:max-w-36 sm:@max-[64rem]:max-w-32";
   const num = (n: number) => (n ? n.toLocaleString("en-IN") : "—");
   const apply = async () => {
     if (!action || !picked.size) return;
@@ -202,7 +205,7 @@ export function MembersTable({
         ) : null}
       </div>
       <div className="scroll-cue @container overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
-        <table className={cn("w-full text-sm", table.stack, wide && "sm:min-w-[1500px]")}>
+        <table className={cn("w-full text-sm", table.stack, wide ? "sm:min-w-[1500px]" : "sm:@max-[64rem]:[&_:is(td,th)]:px-2")}>
           <thead className="border-b border-line bg-surface-muted/50 text-left text-xs font-medium text-muted">
             <tr>
               <th className="w-10 px-3 py-2">
@@ -237,17 +240,17 @@ export function MembersTable({
                 <td className="px-3 py-2 align-top" data-pick="">
                   <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
                 </td>
-                <td className={cn("max-w-56 px-3 py-2 align-top", narrow("sm:@max-[56rem]:max-w-40"))} data-main="">
+                <td className={cn("max-w-56 px-3 py-2 align-top", narrow("sm:@max-[70rem]:max-w-40 sm:@max-[64rem]:max-w-38 sm:@max-[56rem]:max-w-40"))} data-main="">
                   <Link href={`/s/${subAccountId}/learning/members/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
                   {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
                 </td>
                 {showGroups ? (
-                  <td className={cn("max-w-56 px-3 py-2 align-top text-xs text-muted max-sm:flex! max-sm:max-w-full! max-sm:items-center sm:min-w-28", narrow("sm:@max-[72rem]:max-w-40"))} data-label="Groups">
+                  <td className={cn("max-w-56 px-3 py-2 align-top text-xs text-muted max-sm:flex! max-sm:max-w-full! max-sm:items-center sm:min-w-28", narrow(`${pillWidth} sm:@max-[56rem]:max-w-40`))} data-label="Groups">
                     {accessButton(m, "groups")}
                   </td>
                 ) : null}
                 {showCourses ? (
-                  <td className={cn("max-w-64 px-3 py-2 align-top text-xs text-muted max-sm:flex! max-sm:max-w-full! max-sm:items-center", narrow("sm:@max-[72rem]:max-w-40 sm:@max-[56rem]:max-w-36"))} data-label="Courses">
+                  <td className={cn("max-w-64 px-3 py-2 align-top text-xs text-muted max-sm:flex! max-sm:max-w-full! max-sm:items-center", narrow(`${pillWidth} sm:@max-[56rem]:max-w-36`))} data-label="Courses">
                     {accessButton(m, "courses")}
                   </td>
                 ) : null}
@@ -286,7 +289,7 @@ export function MembersTable({
                     {m.blocked ? <Badge tone="danger">Blocked</Badge> : m.team ? <Badge tone="brand">Team</Badge> : <Badge>Member</Badge>}
                     {m.roles.length ? (
                       <span title={m.roles.map((r) => `${r.role === "admin" ? "Admin" : "Moderator"} of ${r.name}`).join(", ")}>
-                        <Badge tone="brand">{m.roles.some((r) => r.role === "admin") ? "Admin" : "Moderator"}{m.roles.length > 1 ? ` · ${m.roles.length}` : ""}</Badge>
+                        <Badge tone="brand" className="whitespace-nowrap">{m.roles.some((r) => r.role === "admin") ? "Admin" : "Moderator"}{m.roles.length > 1 ? ` · ${m.roles.length}` : ""}</Badge>
                       </span>
                     ) : null}
                   </div>
