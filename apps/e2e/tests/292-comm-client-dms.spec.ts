@@ -60,6 +60,13 @@ test("direct messages with clients: person card → Message, the client's Messag
   // The rail lists it under Client messages.
   await expect(page.locator(`[data-rail-client-dm="${cara.id}"]`)).toContainText("Cara Client");
   await shot(page, "02-agency-client-dm-1440");
+  // Client messages follow the stage chips: this client is Active, so its DM isn't under Closed.
+  const stage = (key: string) => page.locator(`[data-stage-chip="${key}"]`);
+  await expect(stage("active")).toHaveAttribute("aria-pressed", "true");
+  await stage("closed").click();
+  await expect(page.locator("[data-rail-client-dms]")).toHaveCount(0);
+  await stage("active").click();
+  await expect(page.locator(`[data-rail-client-dm="${cara.id}"]`)).toBeVisible();
 
   // ── Cara: the Messages tab (with its unread count), the DM, a reply ──
   await cara.page.goto(`/s/${subAccountId}/team-chat`);

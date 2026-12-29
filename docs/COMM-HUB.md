@@ -68,9 +68,11 @@ client's Projects & Tasks with the project, anything else the Hub; the menu item
 permission still lets a role use the project actions).
 
 - **Rail → Clients**: stage chips with counts (Active: onboarding, in progress, pending approval, ready to launch;
-  Launched; Paused: on hold; Closed), each a filter (tap again to clear), and under them three warning counts, also
+  Launched; Paused: on hold; Closed), each a filter, one at a time, and under them three warning counts, also
   filters: In onboarding, Pending client approval and Overdue (a phase is past its due date), counted over Active and
-  Launched projects like the old page's tiles. Each client row shows its project's status, and **Overdue** in red.
+  Launched projects like the old page's tiles. The list opens on **Active** (`commDefaultFilter`; All when no client has
+  a stage), and tapping the chosen chip again goes back to it. **All** lists every client, also those without a project.
+  Opening a client the filter leaves out (`?c=`, a search result, a push) moves to its stage (`commRailFilterFor`). Each client row shows its project's status, and **Overdue** in red.
 - **A client's current project** (`getClientHubRail`, read as the person): its listed (not archived) project that is
   furthest from finished (Active, then Launched, Paused, Closed), newest first.
 - **Client header**: the stage pill (opens Projects & Tasks) and **+ New project** (a template from the agency's funnel
@@ -372,11 +374,13 @@ computer: a client's name has a line to itself, the time is beside the message p
 
 - **Team**: Internal Team, **Groups** (+ for the owner), a faint divider, then **Team**: everyone on the agency's team
   by name, for DMs. Opening a team chat switches to this tab.
-- **Clients**: the stage chips and warning counts ("Projects in the Client Hub"), Unread, the open client DMs
-  (**Client messages**) and the clients the person works with. The agency's owner also has **Archived** ("Archived
+- **Clients**: the stage chips and warning counts ("Projects in the Client Hub"), All, Unread, the open client DMs
+  (**Client messages**) and the clients the person works with. Client messages follow the same filter
+  (`filterCommClientDms`): Active shows active clients' DMs, Unread the unread ones. The tab's badge counts every stage. The agency's owner also has **Archived** ("Archived
   clients").
 
-Search (`app.comm_search`) covers client names, teammates and message text the person can read.
+Search (`app.comm_search`) covers client names, teammates and message text the person can read. Client names are found at
+every stage: the chosen filter's own first, the rest under **Other clients**.
 
 Unread is per topic (`comm_reads`); opening a topic marks it read, also on coming back to the tab. The rail clears
 that chat's badge at once (down to what's unread in its other topics: `markCommRailRead` → `commRailRead`) and reads

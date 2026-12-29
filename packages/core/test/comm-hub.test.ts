@@ -8,7 +8,9 @@ import {
   chatUploadTarget,
   checkChatFileBytes,
   commClientUnread,
+  commDefaultFilter,
   commHubHref,
+  commRailFilterFor,
   commStageCounts,
   commStageOf,
   commTeamRows,
@@ -18,6 +20,7 @@ import {
   createProject,
   createSubAccount,
   ensureCommClientConversation,
+  filterCommClientDms,
   filterCommClients,
   findCommMentions,
   finishChatUploads,
@@ -149,6 +152,52 @@ describe("chat files (no database)", () => {
     expect(commHubHref("ag", { kind: "client", id: "c", subAccountId: "s1" }, { topic: "t1", thread: "m1" })).toBe("/agency/ag/chat?c=s1&topic=t1&thread=m1");
     expect(commHubHref("ag", { kind: "dm", id: "c", otherUserId: "u1" })).toBe("/agency/ag/chat?team=dm%3Au1");
     expect(commHubHref("ag", { kind: "client_dm", id: "c", subAccountId: "s1", otherUserId: "u9" })).toBe("/agency/ag/chat?c=s1&dm=u9");
+  });
+});
+
+describe("the Client Hub's client filter (no database)", () => {
+  const s = (unread = 0) => ({ last: null, unread, last_message_at: null, conversation_id: null });
+  const client = (id: string, unread = 0) => ({ ...s(unread), sub_account_id: id, name: id, mine: false });
+  const dm = (id: string, unread = 0) => ({ ...s(unread), sub_account_id: id, client_name: id, user_id: `u-${id}`, name: "Asha", online: false });
+  const project = (status: string): CommClientProject => ({ id: status, name: "Funnel", status, statusLabel: status, stage: commStageOf(status), overdue: false, onboarding: false, pendingApproval: false, count: 1 });
+  const rail = {
+    clients: [client("live"), client("out"), client("hold"), client("done", 1), client("bare")],
+    archived_clients: [client("old")],
+    client_dms: [dm("live"), dm("done", 2), dm("bare")],
+    projects: { live: project("in_progress"), out: project("launched"), hold: project("on_hold"), done: project("closed"), old: project("archived") },
+  };
+
+  it("opens on Active, or on All when no client has a stage", () => {
+    expect(commDefaultFilter(rail)).toBe("active");
+    expect(filterCommClients(rail.clients, commDefaultFilter(rail), "", rail.projects).map((c) => c.name)).toEqual(["live"]);
+    // Every client closed: still Active, so closed clients never fill the default list.
+    expect(commDefaultFilter({ clients: [client("done")], projects: rail.projects })).toBe("active");
+    expect(commDefaultFilter({ clients: rail.clients, projects: {} })).toBe("all");
+    expect(commDefaultFilter({ clients: [], projects: {} })).toBe("active");
+  });
+
+  it("client messages follow the filter", () => {
+    const of = (f: Parameters<typeof filterCommClientDms>[1]) => filterCommClientDms(rail, f).map((d) => d.sub_account_id);
+    expect(of("active")).toEqual(["live"]);
+    expect(of("closed")).toEqual(["done"]);
+    expect(of("launched")).toEqual([]);
+    expect(of("unread")).toEqual(["done"]);
+    expect(of("all")).toEqual(["live", "done", "bare"]);
+    expect(of("archived")).toEqual([]);
+  });
+
+  it("opening a client moves to a filter that lists it, and only when needed", () => {
+    expect(commRailFilterFor(rail, null, "active")).toBe("active");
+    expect(commRailFilterFor(rail, "live", "active")).toBe("active");
+    expect(commRailFilterFor(rail, "out", "active")).toBe("launched");
+    expect(commRailFilterFor(rail, "hold", "active")).toBe("paused");
+    expect(commRailFilterFor(rail, "done", "active")).toBe("closed");
+    expect(commRailFilterFor(rail, "bare", "active")).toBe("all"); // no project: no stage
+    expect(commRailFilterFor(rail, "old", "active")).toBe("archived");
+    expect(commRailFilterFor(rail, "live", "archived")).toBe("active");
+    expect(commRailFilterFor(rail, "done", "all")).toBe("all");
+    expect(commRailFilterFor(rail, "done", "unread")).toBe("unread");
+    expect(commRailFilterFor(rail, "unknown", "active")).toBe("active");
   });
 });
 

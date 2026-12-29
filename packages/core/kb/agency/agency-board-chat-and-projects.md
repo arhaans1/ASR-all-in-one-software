@@ -111,13 +111,17 @@ isn't on it until you invite their email on that workspace's own **Team** page.
 
 At the top of **Clients**:
 
-- **Active**, **Launched**, **Paused** and **Closed**, each with how many clients are at that stage. Tap one to show just
-  those clients; tap it again to show everyone. Active covers Onboarding, In progress, Pending approval and Ready to
+- **Active**, **Launched**, **Paused** and **Closed**, each with how many clients are at that stage. The list opens
+  on **Active**. Tap another to show just those clients; tap it again to go back to Active. Active covers Onboarding, In progress, Pending approval and Ready to
   launch. Paused is On hold.
 - **In onboarding**, **Pending client approval** and **Overdue**, with their counts (Active and Launched projects
   only). Tap one to show those clients.
+- **All**: every client, also those without a project.
 - **Unread**: clients with messages you haven't read.
 - **Archived** (agency owners only): clients whose projects are all archived. See "Archive a client" below.
+
+**Client messages** follows the same choice. Search looks at every stage: clients outside the one you picked are under
+**Other clients**.
 
 A client with more than one project shows the one furthest from finished (an active one first).
 
@@ -210,7 +214,8 @@ them, never the client.
   your agency team.
 - **"Write a message"** The message is empty.
 - **"That note isn't here any more."** A colleague deleted it. Refresh the page.
-- **I don't see a client.** You see the clients you can open. Ask an agency owner to assign you to it on the **Team**
+- **I don't see a client.** The list opens on **Active**: click **All**, or search for its name. You see the clients you
+  can open. Ask an agency owner to assign you to it on the **Team**
   page. If all its projects are archived, only an agency owner sees it, under **Archived**. A self-managed client is only
   in **Client accounts**.
 - **"… isn't in the Client Hub"** or **"This account is self-managed, so it has no chat with the agency."** The client
