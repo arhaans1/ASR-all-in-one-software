@@ -57,6 +57,25 @@ describe("dismissing alerts", () => {
     await vi.waitFor(() => expect(saved.get("asr-alerts-read")).toBe("{}"));
   });
 
+  it("confirmed while the next page was already being made: that page hides it, a later one shows it if it's back", async () => {
+    let s = await load();
+    fetchMock.mockResolvedValue(Response.json({ ok: true }));
+    await s.readAlerts("sub", [ID]);
+    const answered = Date.now();
+    // Reloaded just before the answer: the page still lists the alert.
+    vi.stubGlobal("performance", { timeOrigin: answered - 50 });
+    s = await load();
+    fetchMock.mockClear();
+    s.resumeAlertReads("sub", [ID]);
+    expect(s.alertsState().hidden.has(ID)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // A page asked for well after it: an alert listed there is unread again.
+    vi.stubGlobal("performance", { timeOrigin: answered + 60_000 });
+    s = await load();
+    s.resumeAlertReads("sub", [ID]);
+    expect(s.alertsState().hidden.has(ID)).toBe(false);
+  });
+
   it("a request cut off by leaving the page is still sent by the next one", async () => {
     let s = await load();
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
