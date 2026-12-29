@@ -66,6 +66,13 @@ start and hand in sound for meetings it holds, never read a recording.
 - Deleting a recording or its contact queues the file in `storage_trash`; the jobs tick removes it. A deleted account's files
   go with the rest (docs/R2.md).
 
+## Alerts
+
+The notetaker sends none: no in-app alert, push or email when a meeting is recorded, written up or failed. The page shows how
+each one went. If alerts are ever added, they follow docs/PUSH.md "Who gets an account's alerts": only people **on that client
+account** hear about its meetings. An agency's owners and admins don't get them for having agency-wide access, and there's no
+fallback to the agency.
+
 ## Settings
 
 | Where | Setting | What |
@@ -84,7 +91,7 @@ notetaker was offline or busy" if no bot comes), and a recording made without `G
 
 ## Setting it up
 
-1. Apply migration `1536_meeting_notetaker` (it only adds) and deploy.
+1. Apply migration `1537_meeting_notetaker` (it only adds) and deploy.
 2. Add the settings above in Vercel (Production), and deploy again so they're read.
 3. Set up the server: `deploy/meeting-bot/README.md`.
 4. Try it: Client Hub → a client → Meetings → **Record a meeting** with a Meet link you have open, and press Admit.

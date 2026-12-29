@@ -3,19 +3,27 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  assignStaff,
   createAgency,
   createContact,
   createSubAccount,
+  ensureCommClientConversation,
+  getCommConversation,
   listTeamNotifications,
   markConversationRead,
   markTeamNotificationRead,
   openConversation,
+  pickCommTopic,
+  postCommMessage,
   pushVapidKeys,
   queueMessage,
   registerNativeDevice,
   runPushNotifications,
+  saveIntakeSection,
   savePushDevice,
+  sendCommMessagePush,
   sendConversationPushes,
+  submitIntake,
 } from "../src";
 import { createECDH } from "node:crypto";
 
@@ -141,28 +149,76 @@ describe("contacts' messages: who is told", () => {
     expect(await as(u.sam, (tx) => listTeamNotifications(tx, sub, u.sam))).toHaveLength(1);
   });
 
-  it("agency people: nothing by default, only when the lead is theirs or they own that very account", async () => {
-    const mine = await lead("Vik", u.operator);
-    await inbound(mine.conv, "Hello");
-    expect(await alerted(mine.conv)).toEqual(["client", "operator"]);
+  it("agency people who aren't on the account's team get nothing, on any channel, even as the lead's owner or assignee", async () => {
+    // How it leaked: whoever adds a contact owns it, so the agency's owner owned leads in clients' accounts.
+    const owned = await lead("Santosh", u.agencyOwner);
+    await t.admin.update(contacts).set({ ownerUserId: u.agencyOwner }).where(eq(contacts.id, owned.contact));
+    await t.admin.insert(contactAssignees).values({ agencyId, subAccountId: sub, contactId: owned.contact, userId: u.operator });
+    for (const channel of ["whatsapp", "whatsapp_qr", "email", "chat", "facebook", "instagram"] as const) {
+      await t.admin.delete(teamNotifications);
+      await inbound(owned.conv, "Hello", channel);
+      expect(await alerted(owned.conv), channel).toEqual(["client"]);
+      expect(await pushed(), channel).toEqual(["client"]);
+    }
 
-    // The agency's owner, now also an Account owner of this account.
-    const [own] = await t.admin.insert(memberships).values({ userId: u.agencyOwner, agencyId, subAccountId: sub, roleId: await roleId("sub_owner") }).returning();
-    const { conv } = await lead("Zoya");
-    await inbound(conv, "Hello");
-    expect(await alerted(conv)).toEqual(["agencyOwner", "client"]);
-    expect(await pushed()).toEqual(["agencyOwner", "client", "client", "operator"]);
+    // An agency role in this one account (assigned staff) isn't being on its team either.
+    await as(u.agencyOwner, async (tx) => assignStaff(tx, agencyId, u.operator, sub, await roleId("agency_staff")));
+    const theirs = await lead("Vik", u.operator);
+    await inbound(theirs.conv, "Hello");
+    expect(await alerted(theirs.conv)).toEqual(["client"]);
+    await as(u.agencyOwner, (tx) => assignStaff(tx, agencyId, u.operator, sub, null));
+  });
 
-    // Owning one account says nothing about the agency's others.
-    const other = await as(u.agencyOwner, (tx) => createSubAccount(tx, { agencyId, name: "Other client" }));
-    const s2 = { agencyId, subAccountId: other, userId: u.agencyOwner };
-    const c2 = (await as(u.agencyOwner, (tx) => createContact(tx, s2, { firstName: "Far", phone: "+919811112222" }))).id;
-    await t.admin.update(contacts).set({ ownerUserId: null }).where(eq(contacts.id, c2));
-    const conv2 = await as(u.agencyOwner, (tx) => openConversation(tx, s2, c2));
-    await t.admin.update(conversations).set({ assignedUserId: null }).where(eq(conversations.id, conv2));
-    await inbound(conv2, "Hello", "whatsapp", { subAccountId: other });
-    expect(await alerted(conv2)).toEqual([]);
-    await t.admin.delete(memberships).where(eq(memberships.id, own!.id));
+  it("an alert already waiting for someone who isn't on the account's team is never pushed", async () => {
+    const { conv } = await lead("Todkar", u.agencyOwner);
+    await t.admin.insert(teamNotifications).values({ agencyId, subAccountId: sub, userId: u.agencyOwner, kind: "conversation_message", title: "Todkar · WhatsApp", body: "Hi", conversationId: conv, messageCount: 1, email: false });
+    expect(await pushed()).toEqual([]);
+  });
+
+  it("an agency owner on their own account's team gets that account's messages, and only that account's", async () => {
+    const own = await as(u.agencyOwner, (tx) => createSubAccount(tx, { agencyId, name: "ASR Media" }));
+    await t.admin.insert(subAccountMembers).values({ subAccountId: own, agencyId, userId: u.agencyOwner, role: "admin", modules: [] });
+    const ownLead = async (first: string, assignee: string | null) => {
+      const s = { agencyId, subAccountId: own, userId: u.agencyOwner };
+      const contact = (await as(u.agencyOwner, (tx) => createContact(tx, s, { firstName: first, phone: `+91981111${String(1000 + n++)}` }))).id;
+      await t.admin.update(contacts).set({ ownerUserId: assignee }).where(eq(contacts.id, contact));
+      const conv = await as(u.agencyOwner, (tx) => openConversation(tx, s, contact));
+      await t.admin.update(conversations).set({ assignedUserId: null }).where(eq(conversations.id, conv));
+      return conv;
+    };
+    // As the lead's owner.
+    const mine = await ownLead("Near", u.agencyOwner);
+    await inbound(mine, "Hello", "whatsapp", { subAccountId: own });
+    expect(await alerted(mine)).toEqual(["agencyOwner"]);
+    expect(await pushed()).toEqual(["agencyOwner"]);
+    // As the Account owner: unassigned leads too.
+    await t.admin.update(memberships).set({ roleId: await roleId("sub_owner") }).where(and(eq(memberships.userId, u.agencyOwner), eq(memberships.subAccountId, own)));
+    const anyone = await ownLead("Zoya", null);
+    await inbound(anyone, "Hello", "whatsapp", { subAccountId: own });
+    expect(await alerted(anyone)).toEqual(["agencyOwner"]);
+    expect(await pushed()).toEqual(["agencyOwner"]);
+    // Being on one account's team says nothing about the agency's others.
+    const client = await lead("Far", u.agencyOwner);
+    await inbound(client.conv, "Hello");
+    expect(await alerted(client.conv)).toEqual(["client"]);
+    expect(await pushed()).toEqual(["client"]);
+  });
+
+  it("the agency's own alerts about a client still reach its owner: Client Hub chats and a submitted onboarding form", async () => {
+    // The client writes in the Client Hub.
+    const hub = await as(u.agencyOwner, (tx) => ensureCommClientConversation(tx, sub));
+    const topic = pickCommTopic((await as(u.client, (tx) => getCommConversation(tx, hub)))!)!.id;
+    const id = await as(u.client, (tx) => postCommMessage(tx, { topicId: topic, body: "Can we talk?" }));
+    got.length = 0;
+    await sendCommMessagePush(run, id, { fetch: service });
+    expect(got.map((g) => endpoints.get(g.endpoint))).toContain("agencyOwner");
+
+    // The client submits their onboarding form.
+    const s = { agencyId, subAccountId: sub, userId: u.client };
+    await as(u.client, (tx) => saveIntakeSection(tx, s, "business", { businessName: "Smile Dental" }));
+    await as(u.client, (tx) => submitIntake(tx, s));
+    expect((await as(u.agencyOwner, (tx) => listTeamNotifications(tx, sub, u.agencyOwner))).map((a) => a.kind)).toEqual(["intake_submitted"]);
+    expect(await pushed()).toContain("agencyOwner");
   });
 
   it("an owner the lead is assigned to, every way at once, gets one", async () => {

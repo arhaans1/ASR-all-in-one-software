@@ -6,7 +6,7 @@ import { subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * The meeting notetaker (1536, docs/NOTETAKER.md): recordings that follow bookings, what people may do, the bot's steps and
+ * The meeting notetaker (1537, docs/NOTETAKER.md): recordings that follow bookings, what people may do, the bot's steps and
  * the transcriber's.
  */
 
@@ -294,5 +294,31 @@ describe("the transcriber", () => {
     expect(await service(sql`select app.meetings_settle() as v`)).toBe(1);
     expect(await claim()).toMatchObject({ id });
     expect(await transcribed(id, dead.claim, "late")).toBe(false);
+  });
+});
+
+// docs/PUSH.md "Who gets an account's alerts": in-app, push and email all come from team_notifications.
+describe("alerts", () => {
+  it("nothing the notetaker does alerts anyone: not the agency's owner, not the account's people", async () => {
+    await t.admin.execute(sql`delete from team_notifications`);
+    // A booking recorded and written up, a client meeting that failed, one no server came for, and one stopped.
+    await book({ inMinutes: 0 });
+    const [done] = (await sync()).jobs;
+    expect(await finish(done!)).toBe(true);
+    const run = randomUUID();
+    const claimed = await service<{ id: string }>(sql`select app.meeting_run_claim(${run}::uuid, true) as v`);
+    expect(claimed.id).toBe(done!.id);
+    await service(sql`select app.meeting_run_failed(${done!.id}::uuid, ${run}::uuid, 'Groq refused it', false) as v`);
+    const failed = await record(U.owner);
+    const job = (await sync()).jobs.find((j) => j.id === failed)!;
+    expect(await service(sql`select app.meeting_bot_failed(${job.id}::uuid, ${job.claim}::uuid, 'not_admitted', false) as v`)).toBe("failed");
+    const missed = await record(U.client, { kind: "contact", contact });
+    await t.admin.execute(sql`update meeting_recordings set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = ${missed}`);
+    await service(sql`select app.meetings_settle() as v`);
+    expect((await rec(missed)).status).toBe("failed");
+    const canceled = await record(U.client, { kind: "contact", contact });
+    await withUser(t.admin, { sub: U.client }, (tx) => tx.execute(sql`select app.meeting_stop(${canceled}::uuid)`));
+    expect((await rec(canceled)).status).toBe("canceled");
+    expect([...(await t.admin.execute(sql`select user_id, kind, title from team_notifications`))]).toEqual([]);
   });
 });

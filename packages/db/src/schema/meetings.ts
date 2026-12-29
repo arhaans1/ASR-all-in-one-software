@@ -7,7 +7,7 @@ import { agencies, profiles, subAccounts } from "./tenancy";
 /**
  * The meeting notetaker (docs/NOTETAKER.md): a bot on its own server joins a Google Meet, records its sound, and the app
  * transcribes and sums it up. Reads go through row-level security; every write goes through the app.meeting_* functions
- * (migration 1536).
+ * (migration 1537).
  */
 
 /** One Google Meet to record, being recorded, or recorded. */

@@ -12,7 +12,7 @@ it shares nothing with the WhatsApp or Drive workers. It opens no ports and need
 
 ## Before you start
 
-1. Migration `1536_meeting_notetaker` is applied to production and the app is deployed.
+1. Migration `1537_meeting_notetaker` is applied to production and the app is deployed.
 2. Cloudflare R2 is on (docs/R2.md).
 3. Make the shared secret: `openssl rand -hex 32`. In Vercel (Production) add it as `MEETING_BOT_SECRET`, add
    `GROQ_API_KEY` (https://console.groq.com/keys), and redeploy.

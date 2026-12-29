@@ -66,7 +66,10 @@ beforeAll(async () => {
   agencyId = await as(u.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Agency', 'trackb-agency') as id`))[0]!.id);
   subId = await as(u.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId, name: "Client" }).returning())[0]!.id);
   await as(u.stranger, (tx) => tx.execute(sql`select app.create_agency('Other', 'trackb-other')`));
-  await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: subId, userId: u.viewer, role: "user", modules: ["community"] });
+  await t.admin.insert(subAccountMembers).values([
+    { agencyId, subAccountId: subId, userId: u.viewer, role: "user", modules: ["community"] },
+    { agencyId, subAccountId: subId, userId: u.owner, role: "admin", modules: [] }, // reward alerts go only to people on the account
+  ]);
   general = (await one<{ id: string }>(sql`select app.ensure_general_community(${subId}) as id`))!.id;
   await t.admin.execute(sql`update communities set status = 'published' where id = ${general}`);
   course = await id(sql`insert into courses (agency_id, sub_account_id, title, status) values (${agencyId}, ${subId}, 'Course', 'published') returning id`);

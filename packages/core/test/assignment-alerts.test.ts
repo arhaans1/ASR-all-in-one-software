@@ -183,7 +183,7 @@ describe("Assignment alerts", () => {
     expect((await enrolled(reviewedApproved)).map((e) => e.c)).toEqual([priya]);
   });
 
-  it("an account without its own reviewers alerts the agency's", async () => {
+  it("an account without its own reviewers alerts nobody, not the agency's owner", async () => {
     const solo = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Solo Coach" }));
     const id = await as(owner, (tx) => createCourse(tx, { agencyId, subAccountId: solo, userId: owner }, "Yoga basics"));
     const course = (await as(owner, (tx) => getCourse(tx, solo, id)))!;
@@ -192,8 +192,6 @@ describe("Assignment alerts", () => {
     await as(owner, (tx) => updateCourse(tx, solo, id, { title: "Yoga basics", ...published }));
     const student = await as(owner, (tx) => enrollByEmail(tx, { agencyId, subAccountId: solo, userId: owner }, id, { email: "asha@example.com", name: "Asha" }));
     await server((tx) => submitAssignment(tx, solo, student, lesson, "Box breathing, 4 counts"));
-    expect(await alerts(owner)).toEqual([
-      expect.objectContaining({ title: "Asha handed in an assignment", link: `/s/${solo}/learning/courses/${id}?tab=assignments` }),
-    ]);
+    expect(await alerts(owner)).toEqual([]);
   });
 });
