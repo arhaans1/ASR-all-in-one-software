@@ -742,6 +742,11 @@ Courses and community columns need Community (RLS returns nothing without the mo
 
 - **Columns**: the key ones show first (person, groups, courses, progress, last active, joined, role); **All columns**
   adds every count and is remembered in the browser. On a phone each person is a card.
+- **Groups and Courses** stay on one line however many there are: the first one and "+41 more", a button that opens a
+  side panel (`member-access-sheet.tsx`) with the person's name and email, every course (progress bar, lessons done,
+  **Bundle** or **Team** tag) and every group, and a search box from 8 courses or groups. The rows are sent with only the
+  first name and the count of each; the panel reads that one person's lists when it opens (`memberAccessAction`, core
+  `portalMemberAccess`, as the person: RLS, the community in view).
 - **Sort** by clicking Person, Progress, Lessons, Watch time, Last active, Active days, Posts (posts and comments),
   Level, Joined (`?sort=&dir=`, a link so it works without JavaScript); names go A to Z and everything else highest
   first by default, and empty values go last either way.

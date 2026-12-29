@@ -4,18 +4,28 @@ import type { MemberSort, PortalMember } from "@asr/core";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { Badge, Button, ButtonLink, Select, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { watchTime } from "@/lib/watch-time";
 import { bulkMembersAction } from "./actions";
+import { MemberAccessSheet, type AccessTab } from "./member-access-sheet";
 
-type Member = Omit<PortalMember, "lastActive" | "stats"> & {
+/**
+ * A row's person: the first course and group and how many there are, never the whole lists (someone can have 50 of each,
+ * times 100 rows); the panel reads those when it opens.
+ */
+type Member = Omit<PortalMember, "lastActive" | "stats" | "courses" | "groups"> & {
+  courses: Summary;
+  groups: Summary;
+  /** Has a course or group that isn't the team's own access, so there's something to remove. */
+  removable: boolean;
   lastActive: string | null;
   stats: Omit<PortalMember["stats"], "joinedAt" | "lastPostAt"> & { joinedAt: string | null; lastPostAt: string | null };
 };
+type Summary = { first: string | null; count: number };
 type Option = { id: string; label: string };
 /** Where "All columns" is remembered in this browser. */
 const WIDE_KEY = "asr:members-all-columns";
@@ -24,7 +34,8 @@ type BulkAction = "course" | "group" | "moderator" | "unmoderator" | "link" | "r
 /**
  * Members & access's list (docs/COURSES.md "Courses & Community area"): tick people, then give a course, add to a
  * group, send sign-in links or remove them. The key columns show first; "All columns" adds every count (remembered in
- * this browser). On a phone each person is a card.
+ * this browser). Rows keep one height: courses and groups are a one-line button that opens the person's full lists
+ * (MemberAccessSheet). On a phone each person is a card.
  */
 export function MembersTable({
   subAccountId,
@@ -78,6 +89,23 @@ export function MembersTable({
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [wide, setWide] = useState(false);
+  const [open, setOpen] = useState<{ member: Member; tab: AccessTab } | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const closePanel = () => {
+    setOpen(null);
+    // The panel has no trigger of its own, so focus goes back to the button that opened it here.
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  };
+  const accessButton = (m: Member, tab: AccessTab) => (
+    <AccessButton
+      summary={m[tab]}
+      label={`: see ${m.name}'s ${tab}`}
+      onOpen={(el) => {
+        opener.current = el;
+        setOpen({ member: m, tab });
+      }}
+    />
+  );
   useEffect(() => setWide(localStorage.getItem(WIDE_KEY) === "1"), []);
   // Ticks belong to the people on screen: another page, sort or filter starts with none.
   useEffect(() => setPicked(new Set()), [pageQuery, page]);
@@ -205,7 +233,7 @@ export function MembersTable({
               <tr><td colSpan={20} className="px-3 py-6 text-center text-muted">Nobody matches these filters.</td></tr>
             ) : null}
             {members.map((m) => (
-              <tr key={m.contactId} className={cn(picked.has(m.contactId) && "bg-brand/5")} data-member={m.email ?? m.name}>
+              <tr key={m.contactId} className={cn("sm:h-14", picked.has(m.contactId) && "bg-brand/5")} data-member={m.email ?? m.name}>
                 <td className="px-3 py-2 align-top" data-pick="">
                   <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
                 </td>
@@ -214,31 +242,19 @@ export function MembersTable({
                   {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
                 </td>
                 {showGroups ? (
-                  <td className="max-w-56 px-3 py-2 align-top text-xs text-muted sm:min-w-28" data-label="Groups">
-                    {m.groups.length ? m.groups.map((g) => g.name).join(", ") : "—"}
+                  <td className={cn("max-w-56 px-3 py-2 align-top text-xs text-muted max-sm:flex! max-sm:max-w-full! max-sm:items-center sm:min-w-28", narrow("sm:@max-[72rem]:max-w-40"))} data-label="Groups">
+                    {accessButton(m, "groups")}
                   </td>
                 ) : null}
                 {showCourses ? (
-                  <td className={cn("max-w-64 px-3 py-2 align-top text-xs", narrow("sm:@max-[56rem]:max-w-36"))} data-label="Courses">
-                    {m.courses.length ? (
-                      <ul className="space-y-0.5">
-                        {m.courses.map((c) => (
-                          <li key={c.id} className="truncate text-muted">
-                            <span className="text-ink">{c.title}</span>
-                            {c.total ? ` · ${c.done}/${c.total}` : ""}
-                            {c.source === "team" ? " · team" : c.source === "bundle" ? " · bundle" : ""}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <span className="text-muted">—</span>
-                    )}
+                  <td className={cn("max-w-64 px-3 py-2 align-top text-xs text-muted max-sm:flex! max-sm:max-w-full! max-sm:items-center", narrow("sm:@max-[72rem]:max-w-40 sm:@max-[56rem]:max-w-36"))} data-label="Courses">
+                    {accessButton(m, "courses")}
                   </td>
                 ) : null}
                 {showCourses ? (
                   <td className={cn("px-3 py-2 align-top tabular-nums", narrow("sm:@max-[56rem]:hidden"))} data-label="Progress">
                     {m.progress == null ? <span className="text-muted">—</span> : (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 max-sm:inline-flex">
                         <span className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-muted"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.round(m.progress * 100)}%` }} /></span>
                         <span className="text-xs text-muted">{Math.round(m.progress * 100)}%</span>
                       </div>
@@ -277,7 +293,7 @@ export function MembersTable({
                 </td>
                 {canRemove ? (
                   <td className={cn("px-3 py-2 text-right align-top", narrow("sm:@max-[56rem]:hidden"))} data-actions="">
-                    {!m.blocked && (m.courses.some((c) => c.source !== "team") || m.groups.some((g) => g.source !== "team")) ? (
+                    {!m.blocked && m.removable ? (
                       <RemoveMemberButton subAccountId={subAccountId} contactId={m.contactId} name={m.name} back={`/s/${subAccountId}/learning/members`} />
                     ) : null}
                   </td>
@@ -300,6 +316,34 @@ export function MembersTable({
           </div>
         </nav>
       ) : null}
+      {open ? (
+        <MemberAccessSheet
+          key={open.member.contactId}
+          subAccountId={subAccountId}
+          member={{ ...open.member, courseCount: open.member.courses.count, groupCount: open.member.groups.count }}
+          first={open.tab}
+          showCourses={showCourses}
+          showGroups={showGroups}
+          onClose={closePanel}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** One line: the first course or group and "+41 more", opening them all. */
+function AccessButton({ summary, label, onOpen }: { summary: Summary; label: string; onOpen: (el: HTMLButtonElement) => void }) {
+  if (!summary.count) return <span>—</span>;
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      onClick={(e) => onOpen(e.currentTarget)}
+      className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-left text-xs text-ink transition-colors hover:border-line-strong hover:bg-surface-muted"
+    >
+      <span className="min-w-0 truncate">{summary.first}</span>
+      {summary.count > 1 ? <span className="shrink-0 font-medium whitespace-nowrap text-brand">+{summary.count - 1} more</span> : null}
+      <span className="sr-only">{label}</span>
+    </button>
   );
 }

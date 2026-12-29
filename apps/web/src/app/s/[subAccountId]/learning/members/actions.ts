@@ -7,6 +7,9 @@ import {
   emailPortalLinkLimit,
   giveCourseToContacts,
   parsePeopleList,
+  portalMemberAccess,
+  type PortalMemberCourse,
+  type PortalMemberGroup,
   removedMemberMessage,
   removeMember,
   setCommunityRole,
@@ -17,6 +20,7 @@ import { z } from "zod";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { plural } from "@/lib/plural";
 import { emailPortalSignIn } from "@/lib/portal-link";
+import { asPortalUser } from "@/lib/learning-portal";
 import { asUser } from "@/lib/session";
 import { requireLearning } from "../access";
 
@@ -110,5 +114,16 @@ export async function addPeopleAction(sub: string, _: ActionState, form: FormDat
         : "No email was sent.",
     ];
     return { message: parts.filter(Boolean).join(" ") };
+  });
+}
+
+/** One person's courses and groups for the table's panel, in the community being worked on, read as the person (RLS). */
+export async function memberAccessAction(sub: string, contactId: string): Promise<DataResult<{ courses: PortalMemberCourse[]; groups: PortalMemberGroup[] }>> {
+  return runDataAction(async () => {
+    const ctx = await requireLearning(sub);
+    const id = z.uuid().parse(contactId);
+    const access = await asPortalUser(ctx.portal.id, (tx) => portalMemberAccess(tx, sub, id));
+    if (!access) throw new UserFacingError("They have no courses or groups here any more. Refresh the page.");
+    return { courses: ctx.courses ? access.courses : [], groups: ctx.community ? access.groups : [] };
   });
 }

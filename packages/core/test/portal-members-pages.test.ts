@@ -15,6 +15,7 @@ import {
   listPortalMembers,
   MEMBER_SORTS,
   normalPortalMember,
+  portalMemberAccess,
   recordPortalVisit,
   setCommunityRole,
   setLessonDone,
@@ -152,6 +153,24 @@ describe("the members table's pages", () => {
     expect((await members({ role: "moderator" })).members.map((m) => m.contactId)).toEqual([people[2]]);
     // A percent sign or underscore is text, not a wildcard.
     expect((await members({ q: "%" })).matching).toBe(0);
+  });
+
+  it("one person's courses and groups for the panel are the ones the list has", async () => {
+    const { members: all } = await members();
+    for (const m of all) {
+      expect(await as((tx) => portalMemberAccess(tx, sub, m.contactId)), m.name).toEqual({ courses: m.courses, groups: m.groups });
+    }
+    // Everyone is in the main community, listed first, with or without a membership row.
+    const five = (await as((tx) => portalMemberAccess(tx, sub, people[5]!)))!;
+    expect(five.groups[0]).toMatchObject({ kind: "general" });
+    expect(five.courses.map((c) => [c.title, c.done, c.total])).toEqual([["Clay", done(5)[0], 3], ["Glaze", done(5)[1], 2]]);
+  });
+
+  it("the panel shows nothing for someone without access, or to a person outside the account", async () => {
+    const [c] = (await t.admin.execute(sql`insert into contacts (agency_id, sub_account_id, first_name) select agency_id, id, 'Lead' from sub_accounts where id = ${sub} returning id`)) as unknown as { id: string }[];
+    expect(await as((tx) => portalMemberAccess(tx, sub, c!.id))).toBeNull();
+    const stranger = await t.createUser("stranger@example.com");
+    expect(await withUser(t.admin, { sub: stranger }, (tx) => portalMemberAccess(tx, sub, people[0]!), sub)).toBeNull();
   });
 
   it("the everyday member to preview as is no team member, moderator or blocked person", async () => {
