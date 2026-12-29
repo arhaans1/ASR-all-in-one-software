@@ -365,3 +365,18 @@ describe("proxy: links from messages on a client's own domain (docs/FUNNELS.md)"
     }
   });
 });
+
+describe("proxy: opening an account", () => {
+  it("sends /s/<account> to its Dashboard without checking the session, keeping the query", async () => {
+    const res = await get(`https://crm.example.test/s/${SUB}?x=1`);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(`https://crm.example.test/s/${SUB}/dashboard?x=1`);
+  });
+
+  it("leaves the account's other addresses, and actions posted to it, alone", async () => {
+    const dashboard = await get(`https://crm.example.test/s/${SUB}/dashboard`);
+    expect(dashboard.headers.get("location")).toBe(`https://crm.example.test/login?next=${encodeURIComponent(`/s/${SUB}/dashboard`)}`);
+    const post = await proxy(new NextRequest(`https://crm.example.test/s/${SUB}`, { method: "POST", headers: { host: "crm.example.test" } }));
+    expect(post.headers.get("location")).not.toContain("/dashboard");
+  });
+});

@@ -169,7 +169,7 @@ export async function saveIntakeForm(tx: UserTx, agencyId: string, input: unknow
  * What a client account's client is asked (app.account_intake_form, also for the client's screens): the agency's form,
  * without the domain, payment and Meta sections or the uploads whose onboarding step the agency removed.
  */
-export async function accountIntakeForm(tx: UserTx, subAccountId: string): Promise<{ sections: IntakeSection[]; uploads: IntakeUploadKind[] }> {
-  const [rows, steps] = await Promise.all([tx.execute<{ form: unknown }>(sql`select app.account_intake_form(${subAccountId}::uuid) as form`), accountOnboardingSteps(tx, subAccountId)]);
+export async function accountIntakeForm(tx: UserTx, subAccountId: string, stepsLoad: Promise<OnboardingStep[]> = accountOnboardingSteps(tx, subAccountId)): Promise<{ sections: IntakeSection[]; uploads: IntakeUploadKind[] }> {
+  const [rows, steps] = await Promise.all([tx.execute<{ form: unknown }>(sql`select app.account_intake_form(${subAccountId}::uuid) as form`), stepsLoad]);
   return formForSteps(resolveIntakeForm(rows[0]?.form ?? null), steps);
 }

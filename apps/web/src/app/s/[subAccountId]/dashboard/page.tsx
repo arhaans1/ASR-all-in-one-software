@@ -1,28 +1,29 @@
 import {
   buildUpdates,
   isOnboardingTask,
-  clientReportParallel,
   countUnread,
   markUpdatesRead,
-  updatesReadAt,
-  dashboardAppointments,
-  dashboardConversations,
-  dashboardDeals,
-  dashboardLeads,
+  loadDashboard,
+  dashboardReports,
   dashboardSlots,
-  dashboardTasks,
   dateRangeQuery,
+  describeReport,
   pickedDates,
+  pinnedReportIds,
+  runCustomReport,
   visibleModules,
+  type CustomReportResult,
   type DashboardWidget,
+  type SavedCustomReport,
 } from "@asr/core";
 import { ArrowRight, LayoutDashboard } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import type { ReactNode } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
 import { StatTile } from "@/components/charts";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { reportDates, type DateSearch } from "@/lib/report-dates";
-import { ProjectPulse } from "@/components/dashboard/project-pulse";
+import { ProjectPulse, ProjectPulseSkeleton } from "@/components/dashboard/project-pulse";
 import {
   Badge,
   Card,
@@ -31,12 +32,12 @@ import {
   EmptyState,
   formatMoney,
 } from "@/components/ui";
+import { rememberDashboard } from "@/lib/dashboard-cache";
 import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
-import { asUser, getShellData, requireSubAccount, startLoading } from "@/lib/session";
+import { asUser, getShellData, requireSubAccount, requireUser, type SubAccountContext } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { CustomizeDashboard } from "./customize";
 import { ReportView } from "../reporting/custom/report-view";
-import { dashboardReports, describeReport, runCustomReport, type CustomReportResult, type SavedCustomReport } from "@asr/core";
 
 export const metadata = { title: "Dashboard" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -67,66 +68,17 @@ export default async function DashboardPage({
   const shown = new Set(slots.filter((s) => s.shown).map((s) => s.key));
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const base = `/s/${subAccountId}`;
-  // Saved custom reports the person pinned (docs/REPORTING.md "On your dashboard"), counted now as them (RLS).
-  // Started here and awaited at the end, with the widgets, instead of before them: neither needs the other.
-  const pinnedLoad = startLoading<{ report: SavedCustomReport; result: CustomReportResult | null }[]>(
-    modules.includes("reporting")
-      ? asUser(async (tx) => {
-          const out: { report: SavedCustomReport; result: CustomReportResult | null }[] = [];
-          for (const report of await dashboardReports(tx, subAccountId, shell.prefs)) {
-            out.push({ report, result: await runCustomReport(tx, subAccountId, report.definition).catch(() => null) });
-          }
-          return out;
-        })
-      : Promise.resolve([]),
+  // The project at a glance and pinned reports come after: they stream in, and the widgets don't wait for them.
+  const hasWorkspace = dashboardTabs(ctx).includes("project");
+  const hasPinned = modules.includes("reporting") && pinnedReportIds(shell.prefs).length > 0;
+  // Every widget in one transaction as the signed-in person (row-level security), kept for a moment for them alone. The
+  // key has everything that decides what they see: who they are, "Log in as", what they may open, the widgets and dates.
+  const user = await requireUser();
+  const { numbers, tasks, appointments, conversations, deals, leads } = await rememberDashboard(
+    subAccountId,
+    [ctx.userId, user.imp ?? null, ctx.level, [...ctx.permissions].sort(), [...modules].sort(), [...shown].sort(), dates.fromDay, dates.toDay],
+    () => asUser((tx) => loadDashboard(tx, subAccountId, { userId: ctx.userId, range: dates, widgets: shown })),
   );
-  const when = <T,>(key: DashboardWidget, load: () => Promise<T>) =>
-    shown.has(key) ? load() : Promise.resolve(null);
-  // Each widget is its own read as the signed-in person (row-level security), side by side.
-  const widgetsLoad = startLoading(
-    Promise.all([
-      when("numbers", () => clientReportParallel(asUser, subAccountId, dates)),
-      when("tasks", () =>
-        asUser((tx) => dashboardTasks(tx, subAccountId, ctx.userId)),
-      ),
-      when("appointments", () =>
-        asUser((tx) => dashboardAppointments(tx, subAccountId)),
-      ),
-      when("conversations", () =>
-        asUser((tx) => dashboardConversations(tx, subAccountId)),
-      ),
-      when("deals", () => asUser((tx) => dashboardDeals(tx, subAccountId))),
-      when("leads", () => asUser((tx) => dashboardLeads(tx, subAccountId))),
-    ]),
-  );
-  // The project at a glance (docs/ONBOARDING-REVAMP.md §2), for people with Client onboarding or Projects.
-  const ws = dashboardTabs(ctx).includes("project")
-    ? await loadWorkspace(subAccountId)
-    : null;
-  const client = isClientView(ctx);
-  // While the Project overview is locked for the client, their updates cover onboarding only (no team work yet).
-  const updates = ws?.project
-    ? buildUpdates(
-        client && ws.locked
-          ? ws.project.phases.map((p) => ({ ...p, tasks: p.tasks.filter(isOnboardingTask) }))
-          : ws.project.phases,
-        { createdAt: ws.project.createdAt },
-      )
-    : [];
-  const readAt = ws?.project
-    ? await asUser((tx) => updatesReadAt(tx, ws.project!.id, ctx.userId))
-    : null;
-  // Only the client's own visits mark updates read (the team can look without changing that).
-  if (ws?.project && client && countUnread(updates, readAt) > 0)
-    await asUser((tx) =>
-      markUpdatesRead(
-        tx,
-        { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
-        ws.project!.id,
-      ),
-    );
-  const [pinned, [report, tasks, appointments, conversations, deals, leads]] =
-    await Promise.all([pinnedLoad(), widgetsLoad()]);
 
   const more = (href: string, label: string) => (
     <Link
@@ -165,8 +117,8 @@ export default async function DashboardPage({
 
   const widgets: Record<DashboardWidget, () => ReactNode> = {
     numbers: () => {
-      if (!report) return null;
-      const k = report.kpis;
+      if (!numbers) return null;
+      const k = numbers;
       const currency = k.revenue?.currency ?? "INR";
       return (
         <Card
@@ -189,7 +141,7 @@ export default async function DashboardPage({
                 label="New leads"
                 value={num(k.newContacts)}
                 current={k.newContacts}
-                previous={report.previous.newContacts}
+                previous={k.previous.newContacts}
               />
               <StatTile
                 label="Appointments booked"
@@ -199,13 +151,13 @@ export default async function DashboardPage({
                 label="Sales"
                 value={num(k.ordersPaid)}
                 current={k.ordersPaid}
-                previous={report.previous.ordersPaid}
+                previous={k.previous.ordersPaid}
               />
               <StatTile
                 label="Revenue"
                 value={formatMoney((k.revenue?.amount ?? 0) / 100, currency)}
                 current={k.revenue?.amount ?? 0}
-                previous={report.previous.revenue}
+                previous={k.previous.revenue}
               />
             </div>
           </CardBody>
@@ -367,14 +319,10 @@ export default async function DashboardPage({
 
   return (
     <>
-      {ws ? (
-        <ProjectPulse
-          ws={ws}
-          base={base}
-          updates={updates}
-          readAt={readAt ? new Date(readAt) : null}
-          client={client}
-        />
+      {hasWorkspace ? (
+        <Suspense fallback={<ProjectPulseSkeleton />}>
+          <ProjectSection subAccountId={subAccountId} base={base} ctx={ctx} />
+        </Suspense>
       ) : null}
       {slots.length ? (
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -384,7 +332,7 @@ export default async function DashboardPage({
           <CustomizeDashboard subAccountId={subAccountId} slots={slots} />
         </div>
       ) : null}
-      {shown.size === 0 && ws ? null : shown.size === 0 ? (
+      {shown.size === 0 && hasWorkspace ? null : shown.size === 0 ? (
         <EmptyState
           icon={LayoutDashboard}
           title={
@@ -400,30 +348,76 @@ export default async function DashboardPage({
           {slots.filter((s) => s.shown).map((s) => widgets[s.key]())}
         </div>
       )}
-      {pinned.length ? (
-        <section aria-labelledby="pinned-reports" className="mt-6">
-          <h2 id="pinned-reports" className="mb-4 text-base font-semibold text-ink">
-            My reports
-          </h2>
-          <div className="grid gap-6 lg:grid-cols-2">
-            {pinned.map(({ report, result }) => (
-              <Card key={report.id} data-dashboard-report={report.name}>
-                <CardHeader
-                  title={
-                    <Link href={`${base}/reporting/custom/${report.id}`} className="hover:underline">
-                      {report.name}
-                    </Link>
-                  }
-                  description={describeReport(report.definition)}
-                />
-                <CardBody>
-                  {result ? <ReportView result={result} title={describeReport(report.definition)} /> : <p className="text-sm text-muted">This report couldn&apos;t be counted.</p>}
-                </CardBody>
-              </Card>
-            ))}
-          </div>
-        </section>
+      {hasPinned ? (
+        <Suspense fallback={null}>
+          <PinnedReports subAccountId={subAccountId} base={base} prefs={shell.prefs} />
+        </Suspense>
       ) : null}
     </>
+  );
+}
+
+/** The project at a glance (docs/ONBOARDING-REVAMP.md §2), for people with Client onboarding or Projects. */
+async function ProjectSection({ subAccountId, base, ctx }: { subAccountId: string; base: string; ctx: SubAccountContext }) {
+  const client = isClientView(ctx);
+  try {
+    const ws = await loadWorkspace(subAccountId);
+    const { project, updatesReadAt: readAt } = ws;
+    // While the Project overview is locked for the client, their updates cover onboarding only (no team work yet).
+    const updates = project
+      ? buildUpdates(
+          client && ws.locked
+            ? project.phases.map((p) => ({ ...p, tasks: p.tasks.filter(isOnboardingTask) }))
+            : project.phases,
+          { createdAt: project.createdAt },
+        )
+      : [];
+    // Only the client's own visits mark updates read (the team can look without changing that).
+    if (project && client && countUnread(updates, readAt) > 0)
+      await asUser((tx) =>
+        markUpdatesRead(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, project.id),
+      );
+    return <ProjectPulse ws={ws} base={base} updates={updates} readAt={readAt} client={client} />;
+  } catch (error) {
+    // The rest of the Dashboard is already on screen: leave this card out rather than replace the page with an error.
+    unstable_rethrow(error);
+    console.error("dashboard project section failed", error);
+    return null;
+  }
+}
+
+/** Saved custom reports the person pinned (docs/REPORTING.md "On your dashboard"), counted now as them (RLS). */
+async function PinnedReports({ subAccountId, base, prefs }: { subAccountId: string; base: string; prefs: Record<string, unknown> }) {
+  const pinned = await asUser(async (tx) => {
+    const out: { report: SavedCustomReport; result: CustomReportResult | null }[] = [];
+    for (const report of await dashboardReports(tx, subAccountId, prefs)) {
+      out.push({ report, result: await runCustomReport(tx, subAccountId, report.definition).catch(() => null) });
+    }
+    return out;
+  });
+  if (!pinned.length) return null;
+  return (
+    <section aria-labelledby="pinned-reports" className="mt-6">
+      <h2 id="pinned-reports" className="mb-4 text-base font-semibold text-ink">
+        My reports
+      </h2>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {pinned.map(({ report, result }) => (
+          <Card key={report.id} data-dashboard-report={report.name}>
+            <CardHeader
+              title={
+                <Link href={`${base}/reporting/custom/${report.id}`} className="hover:underline">
+                  {report.name}
+                </Link>
+              }
+              description={describeReport(report.definition)}
+            />
+            <CardBody>
+              {result ? <ReportView result={result} title={describeReport(report.definition)} /> : <p className="text-sm text-muted">This report couldn&apos;t be counted.</p>}
+            </CardBody>
+          </Card>
+        ))}
+      </div>
+    </section>
   );
 }

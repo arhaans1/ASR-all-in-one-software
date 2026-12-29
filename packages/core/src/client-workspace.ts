@@ -7,8 +7,8 @@ import { UserFacingError } from "./errors";
 import { stepWizardSection, type OnboardingStep } from "./onboarding-steps";
 import { isOnboardingTask, summarizeProject, type ProjectTaskLike } from "./project-progress";
 import { FINISHED_PROJECT_STATUSES } from "./project-templates";
-import { accountFunnelTypeName } from "./agency-funnel-types";
-import { getFunnelType, getProject } from "./projects";
+import { funnelTypeLabel, savedFunnelTypeName } from "./agency-funnel-types";
+import { getFunnelType, getProject, updatesReadAt } from "./projects";
 
 /**
  * The client account's Dashboard tabs (docs/ONBOARDING-REVAMP.md §2): the funnel type, the project in hand, how far
@@ -109,19 +109,28 @@ export function pendingIntakeSteps(tasks: readonly { taskKey: string | null; don
   return [...new Set(tasks.filter((t) => !t.done && (t.owner ?? "client") === "client" && t.taskKey && UPLOAD_STEPS.includes(t.taskKey) && intakeDone.includes(t.taskKey)).map((t) => t.taskKey!))];
 }
 
-export async function getClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null) {
-  const [funnelType, list, intake, uploads, steps, form] = await Promise.all([
+/** `readerId`: the person whose "updates read until" time comes with the project (the Dashboard's Updates card). */
+export async function getClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null, readerId?: string | null) {
+  // Sent together, so nearly all of it is one round trip; only the library files wait for their folders, and the
+  // project for the list (a second one, together). The account's steps are read once, for the checklist and the form.
+  const stepsLoad = accountOnboardingSteps(tx, subAccountId);
+  const wanted = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
+  const listLoad = accountProjects(tx, subAccountId);
+  const projectLoad = (wanted ? Promise.resolve(wanted) : listLoad.then((l) => l[0]?.id ?? null)).then(async (id) =>
+    id ? Promise.all([getProject(tx, subAccountId, id), readerId ? updatesReadAt(tx, id, readerId) : null]) : null,
+  );
+  const [projectAndRead, funnelType, savedName, list, intake, uploads, files, steps, form] = await Promise.all([
+    projectLoad,
     getFunnelType(tx, subAccountId),
-    accountProjects(tx, subAccountId),
+    savedFunnelTypeName(tx, subAccountId),
+    listLoad,
     getClientIntake(tx, subAccountId),
     listIntakeUploads(tx, subAccountId),
-    accountOnboardingSteps(tx, subAccountId),
-    accountIntakeForm(tx, subAccountId),
+    listIntakeQuestionFiles(tx, subAccountId),
+    stepsLoad,
+    accountIntakeForm(tx, subAccountId, stepsLoad),
   ]);
-  const files = await listIntakeQuestionFiles(tx, subAccountId);
-  const wanted = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
-  const id = wanted ?? list[0]?.id ?? null;
-  let project = id ? await getProject(tx, subAccountId, id) : null;
+  let project = projectAndRead?.[0] ?? null;
   const intakeDone = intakeStepsDone(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))], form.sections);
   // Catch up: a file step the Library covers but whose task isn't ticked yet (the team put the logo straight into the
   // Library, or the files were there before the project) is ticked now, so the Project overview opens without a
@@ -139,9 +148,11 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
   return {
     funnelType,
     /** Its name, for the client too (who can't read the agency's list). */
-    funnelTypeName: await accountFunnelTypeName(tx, subAccountId, funnelType),
+    funnelTypeName: funnelTypeLabel(funnelType, savedName),
     projects: list,
     project,
+    /** When `readerId` last saw the project's updates. */
+    updatesReadAt: projectAndRead?.[1] ?? null,
     intake: { status: intake.status, completion: intake.completion },
     checklist,
     /** Every required step done (optional ones don't hold the project back). */

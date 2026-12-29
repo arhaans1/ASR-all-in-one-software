@@ -7,6 +7,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
 import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_ID_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
+import { accountHome } from "@/lib/account-home";
 import { isBotProbe } from "@/lib/bot-probe";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { pagesHostEmbed, pagesHostResponse } from "@/lib/pages-host";
@@ -285,6 +286,9 @@ const LEARN_SLUG_PATH = /^\/learn\/([a-z0-9-]{3,32})(\/.*)?$/;
 
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
+/** A client account's own address, /s/<account>, with nothing after it. */
+const ACCOUNT_PATH = /^\/s\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
   // The isolated pages host: public pages and what they embed only, never the app or a client's domain.
@@ -484,6 +488,14 @@ async function answer(request: NextRequest) {
   if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/page-route|api\/portal-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p === "/api/font/css" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   // Signed preview links (docs/FUNNELS.md "Preview links"): no sign-in; the page checks the link itself.
   if (/^\/preview\/[0-9a-f-]{36}\/[0-9a-f-]{36}(\/html)?$/i.test(p) && request.nextUrl.searchParams.has("pt")) return NextResponse.next();
+  // Opening an account: its Dashboard, before the session check, the layout and the access check, which the Dashboard does
+  // itself (signed out → /login, no access → 404, locked → Onboarding). Doing them here too meant doing them twice.
+  const account = ACCOUNT_PATH.exec(p);
+  if (account && (request.method === "GET" || request.method === "HEAD")) {
+    const url = request.nextUrl.clone();
+    url.pathname = accountHome(account[1]!);
+    return NextResponse.redirect(url, 307);
+  }
   // Where the visit was going, for pages that send people on (the sign-in code page keeps it as `next`). Always set here,
   // so a value sent by the browser never gets through.
   const onward = () => {

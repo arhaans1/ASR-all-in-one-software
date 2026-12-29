@@ -131,7 +131,7 @@ describe("the pages host", () => {
 
   it("changes nothing on the app's own host", async () => {
     expect((await visit("/login", "crm.example.test")).status).not.toBe(404);
-    expect((await visit(`/s/${SUB}`, "crm.example.test")).headers.get("location")).toContain("/login");
+    expect((await visit(`/s/${SUB}/contacts`, "crm.example.test")).headers.get("location")).toContain("/login");
   });
 
   it("the rewrites are never for the app's hosts, however the setting is filled in", () => {

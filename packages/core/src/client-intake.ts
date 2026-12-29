@@ -65,8 +65,10 @@ const SECRET_KINDS: IntakeSecretKind[] = ["domain_login", "domain_password", "ga
 
 /** The intake for a client account (empty if nobody has started it). Nothing for people who can't see it. */
 export async function getClientIntake(tx: UserTx, subAccountId: string): Promise<ClientIntake> {
-  const [row] = await tx.select().from(clientIntake).where(eq(clientIntake.subAccountId, subAccountId));
-  const saved = await tx.execute<{ kind: IntakeSecretKind; updated_at: string | Date }>(sql`select kind, updated_at from app.intake_secrets_saved(${subAccountId}::uuid)`);
+  const [[row], saved] = await Promise.all([
+    tx.select().from(clientIntake).where(eq(clientIntake.subAccountId, subAccountId)),
+    tx.execute<{ kind: IntakeSecretKind; updated_at: string | Date }>(sql`select kind, updated_at from app.intake_secrets_saved(${subAccountId}::uuid)`),
+  ]);
   return {
     answers: (row?.answers ?? {}) as IntakeAnswers,
     status: (row?.status ?? "not_started") as IntakeStatus,

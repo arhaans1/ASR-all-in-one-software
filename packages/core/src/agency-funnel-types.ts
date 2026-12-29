@@ -228,7 +228,13 @@ export async function reorderAgencyFunnelTypes(tx: UserTx, agencyId: string, key
 
 /** The name of the account's funnel type for anyone who can open the account (the client too), or null. */
 export async function accountFunnelTypeName(tx: UserTx, subAccountId: string, key: string | null): Promise<string | null> {
-  if (!key) return null;
-  const [row] = await tx.execute<{ name: string | null }>(sql`select app.funnel_type_name(${subAccountId}::uuid) as name`);
-  return row?.name ?? BUILTIN_FUNNEL_TYPES.find((t) => t.key === key)?.name ?? null;
+  return key ? funnelTypeLabel(key, await savedFunnelTypeName(tx, subAccountId)) : null;
 }
+
+/** The account's funnel type as its agency named it; null for a built-in one or none. */
+export async function savedFunnelTypeName(tx: UserTx, subAccountId: string): Promise<string | null> {
+  const [row] = await tx.execute<{ name: string | null }>(sql`select app.funnel_type_name(${subAccountId}::uuid) as name`);
+  return row?.name ?? null;
+}
+
+export const funnelTypeLabel = (key: string | null, saved: string | null): string | null => (key ? (saved ?? BUILTIN_FUNNEL_TYPES.find((t) => t.key === key)?.name ?? null) : null);
