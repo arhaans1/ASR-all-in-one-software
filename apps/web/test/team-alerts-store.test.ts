@@ -57,9 +57,9 @@ describe("dismissing alerts", () => {
     await vi.waitFor(() => expect(saved.get("asr-alerts-read")).toBe("{}"));
   });
 
-  it("confirmed while the next page was already being made: that page hides it, a later one shows it if it's back", async () => {
+  it("confirmed while the next page was already being made: that page hides it and sends it again, a later one shows it if it's back", async () => {
     let s = await load();
-    fetchMock.mockResolvedValue(Response.json({ ok: true }));
+    fetchMock.mockImplementation(async () => Response.json({ ok: true }));
     await s.readAlerts("sub", [ID]);
     const answered = Date.now();
     // Reloaded just before the answer: the page still lists the alert.
@@ -68,7 +68,9 @@ describe("dismissing alerts", () => {
     fetchMock.mockClear();
     s.resumeAlertReads("sub", [ID]);
     expect(s.alertsState().hidden.has(ID)).toBe(true);
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Sent again: hidden here always means marked read, even if it had just become unread again.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(saved.get("asr-alerts-read")).toBe("{}"));
     // A page asked for well after it: an alert listed there is unread again.
     vi.stubGlobal("performance", { timeOrigin: answered + 60_000 });
     s = await load();

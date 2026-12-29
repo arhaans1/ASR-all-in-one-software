@@ -5,12 +5,12 @@
  * plain keepalive request, so it still arrives when the person leaves or reloads the page straight away. Until the
  * server has confirmed it, it's also kept in sessionStorage: a reload that beats it hides the alert again and sends it
  * again. A page the server drew just before it took the dismissal still lists the alert, though the last page already
- * heard "ok": when each one was confirmed is kept too, so a page asked for before that hides it. One that fails puts the alert back, with a message (without an answer, the next page load tries again too).
+ * heard "ok": when each one was confirmed is kept too, so a page asked for before that hides it and sends it again. One that fails puts the alert back, with a message (without an answer, the next page load tries again too).
  */
 const KEY = "asr-alerts-read";
 const DONE_KEY = "asr-alerts-done";
 /** How far the clock behind performance.timeOrigin may be off from Date.now(). */
-const CLOCK_SLACK_MS = 1000;
+const CLOCK_SLACK_MS = 100;
 const TIMEOUT_MS = 20_000;
 export const ALERT_READ_FAILED = "This alert couldn't be dismissed. Check your connection and try again.";
 
@@ -127,13 +127,13 @@ export async function readAlerts(subAccountId: string, keys: string[]): Promise<
 
 /**
  * After a page load: dismissals the last page sent without hearing back, of alerts that are still here (`shown`: their
- * keys), are hidden and sent again. The others arrived; one that arrived while this page was already being made is only hidden.
+ * keys), are hidden and sent again. So are ones confirmed while this page was already being made: what's hidden is
+ * then always marked read too. The others arrived.
  */
 export function resumeAlertReads(subAccountId: string, shown: string[]) {
   const done = confirmed()[subAccountId] ?? {};
-  const stale = shown.filter((key) => !state.hidden.has(key) && done[key] !== undefined && sincePageStart(done[key]));
-  if (stale.length) update((hidden) => stale.forEach((key) => hidden.add(key)));
-  const unsure = (pending()[subAccountId] ?? []).filter((key) => shown.includes(key) && !state.hidden.has(key));
+  const waiting = pending()[subAccountId] ?? [];
+  const unsure = shown.filter((key) => !state.hidden.has(key) && (waiting.includes(key) || (done[key] !== undefined && sincePageStart(done[key]))));
   setPending(subAccountId, (all) => all.filter((key) => state.hidden.has(key) || unsure.includes(key)));
   void readAlerts(subAccountId, unsure);
 }
