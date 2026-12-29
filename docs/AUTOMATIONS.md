@@ -11,7 +11,7 @@ numbers in `team-phones.ts`, the screen in `notify-whatsapp.tsx` next to the wor
 
 | Field | Meaning |
 |---|---|
-| `recipients` | admins, host (the assigned closer), owner, members (`userIds`), emails (`emails`), phones (`phones`, up to 10 typed numbers) |
+| `recipients` | admins (the account's own, not the agency's owners), host (the assigned closer, or the calendar's host when they're on the account), owner (the contact's, when on the account), members (`userIds`), emails (`emails`), phones (`phones`, up to 10 typed numbers) |
 | `channel` | email (default), whatsapp, both |
 | `whatsappVia` | qr (default): a number linked by QR code, the message as written; api: the official WhatsApp API |
 | `whatsappNumber` | `default` or a QR number's id. An account has one API number, so there's nothing to choose there |

@@ -13,6 +13,31 @@ person's browsers and phones alike, each only when its keys are set. Each person
 - **Team alerts** (`team_notifications`: a WhatsApp (QR) number that stopped working, social post failures and
   approvals, @mentions in notes and docs), with the alert's own link. Alerts older than an hour are never pushed.
 
+### Who gets an account's alerts
+
+An alert about one client account goes only to the people **on that account** (migration 1536): an active membership on
+that very account, so its own team, or agency staff assigned to it. Agency-wide access isn't enough: the agency's owners
+and admins, and super admins, hear about an account only when they're on it. When nobody on the account fits, nobody is
+told; there's no fallback to the agency. The same people get it in the app, by push (browser and phone app) and by email,
+because all three send the same `team_notifications` rows.
+
+| Alert | Who |
+|---|---|
+| Contacts' messages | the account's own team only (below) |
+| WhatsApp (QR) number unlinked or down | its owner and people with "Edit settings", on the account |
+| Social posts (approval asked, decided, failed) | approvers / the post's author, else publishers, on the account |
+| Assignments handed in | people with "Edit courses", on the account |
+| Community rewards for the team | people with "Moderate", on the account |
+| Comments on your doc or sheet, replies in your thread | the author and the thread's people, on the account |
+| "Notify team" in automations (email, WhatsApp) | "admins": the account's own admins; contact's owner and calendar's host: on the account |
+
+**Someone named by a person still hears**, on the account or not: an @mention in a note, doc or sheet, the people picked
+in a form's notifications or a "Notify team" step, a typed address or number, and whoever a booking is assigned to.
+
+**The agency's own alerts** aren't an account's and go to the agency as before: Client Hub chats, calls and callbacks,
+support tickets, onboarding forms submitted or finished (to the assigned staff or project manager, else the owners and
+admins), domains that need attention, and AI budgets.
+
 ### Who gets a contact's messages
 
 `app.conversation_alert_recipients` (migrations 1531 and 1536) decides, each person once:

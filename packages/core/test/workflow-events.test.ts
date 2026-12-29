@@ -1,4 +1,4 @@
-import { opportunities, pipelineStages, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
+import { opportunities, pipelineStages, subAccountMembers, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
 import { asc, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -42,6 +42,7 @@ beforeAll(async () => {
   owner = await t.createUser("owner@example.com");
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: owner, role: "admin", modules: [] });
   await as(owner, (tx) => connectEmailChannel(tx, scope(), { address: "hi@smile.in", displayName: "Smile", host: "smtp.test", port: 465, user: "u", password: "p" }, transport));
 });
 
