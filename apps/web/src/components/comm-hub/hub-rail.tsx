@@ -1,6 +1,6 @@
 "use client";
 
-import { COMM_STAGES, COMM_WARNINGS, commHubHref, commRailRead, commStageCounts, commTeamRows, filterCommClients, newerCommRail, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit, type CommStage } from "@asr/core/comm-hub-client";
+import { COMM_STAGES, COMM_WARNINGS, commDefaultFilter, commHubHref, commRailFilterFor, commRailRead, commStageCounts, commTeamRows, filterCommClientDms, filterCommClients, newerCommRail, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit, type CommStage } from "@asr/core/comm-hub-client";
 import { Hash, Lock, Plus, Search, Users, Webhook, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -30,10 +30,11 @@ export function Unread({ n }: { n: number }) {
 /**
  * The Client Hub's left rail (docs/COMM-HUB.md "Rail"): search (clients, team and messages), then two tabs. Team:
  * Internal Team, Groups, and everyone on the team (DMs). Clients: the stage chips (Active, Launched, Paused, Closed)
- * and warning counts (In onboarding, Pending client approval, Overdue), each a filter, the client DMs, and every client
- * account they work with, newest message first (WhatsApp-style), with its project's stage. The agency's owner also has
- * Archived: clients whose projects are all archived, which are nowhere else (docs/COMM-HUB.md "Archived clients"). The agency's team assigned
- * to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it; opening
+ * and warning counts (In onboarding, Pending client approval, Overdue), each a filter, one at a time and Active to start
+ * with, then the client DMs and client accounts it lists, newest message first (WhatsApp-style), with the project's
+ * stage. Opening a client the filter leaves out moves to its stage; the search box looks at every stage. The agency's
+ * owner also has Archived: clients whose projects are all archived, which are nowhere else (docs/COMM-HUB.md "Archived
+ * clients"). The agency's team assigned to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it; opening
  * a chat clears its badge at once (docs/COMM-HUB.md "Rail, unread and search").
  */
 export function HubRail({ agencyId, initial, active, hidden }: { agencyId: string; initial: CommRail; active: string | null; hidden?: boolean }) {
@@ -42,13 +43,23 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   const wide = rail.agency_wide !== false;
   const onTeamChat = !!active && (active === "internal" || active.startsWith("group:") || active.startsWith("dm:"));
   const [view, setView] = useState<"team" | "clients">(wide && onTeamChat ? "team" : "clients");
-  const [filter, setFilter] = useState<CommRailFilter>("all");
+  // The client whose chat (or one of its people's DMs) is open.
+  const openClient = active?.startsWith("client:") || active?.startsWith("cdm:") ? active.split(":")[1]! : null;
+  const [filter, setFilter] = useState<CommRailFilter>(() => commRailFilterFor(initial, openClient, commDefaultFilter(initial)));
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CommSearchHit[]>([]);
   const [newGroup, setNewGroup] = useState(false);
   useEffect(() => {
     if (wide && onTeamChat) setView("team");
   }, [wide, onTeamChat]);
+  // Opening a client (a deep link, a search result, a push) shows its row, whatever its stage. Only on opening: picking
+  // another chip, or moving the open client to another stage, leaves the filter alone.
+  useEffect(() => {
+    if (!openClient) return;
+    setView("clients");
+    setFilter((cur) => commRailFilterFor(newerCommRail(rail, initial), openClient, cur));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another chat opens, not on every new copy
+  }, [active]);
 
   // Chats opened whose read isn't saved yet: every copy of the list (the page's own, a refetch that started too early)
   // shows them read until the refetch after the save comes back.
@@ -126,12 +137,18 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   const internal = team.filter((r) => r.kind === "internal");
   const groups = team.filter((r) => r.kind === "group");
   const people = team.filter((r) => r.kind === "dm").sort((a, b) => a.name.localeCompare(b.name));
-  const clients = filterCommClients(filter === "archived" ? archived : rail.clients, filter, query, projects);
+  const listed = filterCommClients(filter === "archived" ? archived : rail.clients, filter, query, projects);
+  // Unread keeps the open chat on the list after it's read, so the row doesn't go away under the click.
+  const clients = filter === "unread" ? rail.clients.filter((c) => listed.includes(c) || (c.sub_account_id === openClient && filterCommClients([c], "all", query).length)) : listed;
+  // Searching finds clients at every stage: the filter's own first, then the others.
+  const others = q ? filterCommClients(rail.clients, "all", query).filter((c) => !clients.includes(c)) : [];
   const counts = useMemo(() => commStageCounts(rail.clients, projects), [rail.clients, projects]);
-  const clientDms = (rail.client_dms ?? []).filter((d) => (filter === "all" || filter === "unread") && (filter !== "unread" || d.unread > 0) && (!q || `${d.name} ${d.client_name}`.toLowerCase().includes(q)));
+  const dmKey = (d: CommRail["client_dms"][number]) => `cdm:${d.sub_account_id}:${d.user_id}`;
+  const filteredDms = filterCommClientDms(rail, filter);
+  const clientDms = (rail.client_dms ?? []).filter((d) => (q ? `${d.name} ${d.client_name}`.toLowerCase().includes(q) : filteredDms.includes(d) || (filter === "unread" && active === dmKey(d))));
   const teamUnread = team.reduce((n, r) => n + r.unread, 0);
   const clientsUnread = rail.clients.reduce((n, c) => n + c.unread, 0) + (rail.client_dms ?? []).reduce((n, d) => n + d.unread, 0);
-  const pick = (f: CommRailFilter) => setFilter((cur) => (cur === f ? "all" : f));
+  const pick = (f: CommRailFilter) => setFilter((cur) => (cur === f ? commDefaultFilter(rail) : f));
 
   const openDm = async (userId: string) => {
     const r = await openCommDmAction(agencyId, userId);
@@ -160,6 +177,31 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
       <button key={r.key} type="button" className={cls} onClick={() => void openDm(r.userId)}>{row}</button>
     ) : (
       <Link key={r.key} href={href} className={cls} aria-current={active === key ? "page" : undefined}>{row}</Link>
+    );
+  };
+  const clientRow = (c: CommRail["clients"][number]) => {
+    const key = `client:${c.sub_account_id}`;
+    const p = projects[c.sub_account_id];
+    return (
+      <Link key={c.sub_account_id} href={`/agency/${agencyId}/chat?c=${c.sub_account_id}`} aria-current={active === key ? "page" : undefined} className={cn("flex items-start gap-2.5 border-l-[3px] border-transparent py-2 pr-3 pl-2.5 hover:bg-surface-muted", active === key && "border-brand bg-brand-soft")} data-testid="comm-client-row">
+        <Avatar name={c.name} size="md" />
+        <span className="min-w-0 flex-1">
+          {/* The name has the line to itself, so it can be read in a narrow rail. */}
+          <span className={cn("line-clamp-2 text-sm leading-snug break-words", c.unread ? "font-semibold text-ink" : "font-medium text-ink")} title={c.name}>{c.name}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(c.last)}</span>
+            <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(c.last_message_at)}</span>
+            <Unread n={c.unread} />
+          </span>
+          {p ? (
+            <span className="mt-0.5 flex items-center gap-1.5 text-[11px]" data-client-stage={p.stage ?? ""}>
+              <span className={cn("size-1.5 shrink-0 rounded-full", STAGE_DOT[p.stage ?? "closed"])} aria-hidden />
+              <span className="text-muted">{p.statusLabel}</span>
+              {p.overdue ? <span className="font-medium text-danger">Overdue</span> : null}
+            </span>
+          ) : null}
+        </span>
+      </Link>
     );
   };
   const heading = "px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase";
@@ -198,6 +240,11 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
                   {g.label} <span className={cn("tabular-nums", filter === g.key ? "opacity-80" : "text-subtle")}>{counts.stages[g.key]}</span>
                 </button>
               ))}
+              {/* Every client, also those without a project (no stage). */}
+              <button type="button" onClick={() => pick("all")} aria-pressed={filter === "all"} data-stage-chip="all"
+                className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === "all" ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
+                All <span className={cn("tabular-nums", filter === "all" ? "opacity-80" : "text-subtle")}>{rail.clients.length}</span>
+              </button>
               <button type="button" onClick={() => pick("unread")} aria-pressed={filter === "unread"}
                 className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === "unread" ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
                 Unread
@@ -257,7 +304,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
               <section aria-label="Client messages" className="border-b border-line py-1" data-rail-client-dms>
                 <h3 className={heading}>Client messages</h3>
                 {clientDms.map((d) => {
-                  const key = `cdm:${d.sub_account_id}:${d.user_id}`;
+                  const key = dmKey(d);
                   return (
                     <Link key={d.conversation_id} href={`/agency/${agencyId}/chat?c=${d.sub_account_id}&dm=${d.user_id}`} aria-current={active === key ? "page" : undefined}
                       className={cn("flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-surface-muted", active === key && "bg-brand-soft")} data-rail-client-dm={d.user_id}>
@@ -276,38 +323,20 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
               </section>
             ) : null}
             <section aria-label="Client accounts" className="py-1">
-              <h3 className={heading}>Clients</h3>
+              {clients.length || !others.length ? <h3 className={heading}>Clients</h3> : null}
               {clients.length ? (
-                clients.map((c) => {
-                  const key = `client:${c.sub_account_id}`;
-                  const p = projects[c.sub_account_id];
-                  return (
-                    <Link key={c.sub_account_id} href={`/agency/${agencyId}/chat?c=${c.sub_account_id}`} aria-current={active === key ? "page" : undefined} className={cn("flex items-start gap-2.5 border-l-[3px] border-transparent py-2 pr-3 pl-2.5 hover:bg-surface-muted", active === key && "border-brand bg-brand-soft")} data-testid="comm-client-row">
-                      <Avatar name={c.name} size="md" />
-                      <span className="min-w-0 flex-1">
-                        {/* The name has the line to itself, so it can be read in a narrow rail. */}
-                        <span className={cn("line-clamp-2 text-sm leading-snug break-words", c.unread ? "font-semibold text-ink" : "font-medium text-ink")} title={c.name}>{c.name}</span>
-                        <span className="flex items-center gap-1.5">
-                          <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(c.last)}</span>
-                          <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(c.last_message_at)}</span>
-                          <Unread n={c.unread} />
-                        </span>
-                        {p ? (
-                          <span className="mt-0.5 flex items-center gap-1.5 text-[11px]" data-client-stage={p.stage ?? ""}>
-                            <span className={cn("size-1.5 shrink-0 rounded-full", STAGE_DOT[p.stage ?? "closed"])} aria-hidden />
-                            <span className="text-muted">{p.statusLabel}</span>
-                            {p.overdue ? <span className="font-medium text-danger">Overdue</span> : null}
-                          </span>
-                        ) : null}
-                      </span>
-                    </Link>
-                  );
-                })
-              ) : (
+                clients.map(clientRow)
+              ) : others.length ? null : (
                 <p className="px-4 py-3 text-sm text-muted">
-                  {filter === "unread" ? "All caught up." : filter === "archived" && !q ? "No archived clients." : filter !== "all" ? "No clients here." : q ? "No client accounts match." : wide ? "No client accounts yet." : "You aren't assigned to any client accounts yet."}
+                  {q ? "No client accounts match." : filter === "archived" ? "No archived clients." : !rail.clients.length ? (wide ? "No client accounts yet." : "You aren't assigned to any client accounts yet.") : filter === "unread" ? "All caught up." : filter === "active" ? "No active clients. Tap All to see everyone." : "No clients here."}
                 </p>
               )}
+              {others.length ? (
+                <div data-rail-other-clients>
+                  <h3 className={heading}>Other clients</h3>
+                  {others.map(clientRow)}
+                </div>
+              ) : null}
             </section>
           </>
         )}
