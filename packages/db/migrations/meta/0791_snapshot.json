@@ -1,5 +1,5 @@
 {
-  "id": "ee3839f7-5e43-490e-a46a-19bd6ae14453",
+  "id": "52e6f4af-59e5-4e04-a2c3-74ba94a9e65d",
   "prevId": "6de673b4-084a-44da-aa1b-de7fa9e433d1",
   "version": "7",
   "dialect": "postgresql",
@@ -3358,8 +3358,8 @@
           "method": "btree",
           "with": {}
         },
-        "contacts_sub_account_created_desc_idx": {
-          "name": "contacts_sub_account_created_desc_idx",
+        "contacts_sub_account_created_asc_idx": {
+          "name": "contacts_sub_account_created_asc_idx",
           "columns": [
             {
               "expression": "sub_account_id",
@@ -3370,8 +3370,8 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": false,
-              "nulls": "first"
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,

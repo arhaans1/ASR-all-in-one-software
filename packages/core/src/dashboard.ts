@@ -343,7 +343,7 @@ export async function dashboardLeads(
   subAccountId: string,
 ): Promise<{ today: number; latest: DashboardLead[] }> {
   const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}::uuid), 'Asia/Kolkata')`;
-  // Both read contacts_sub_account_created_desc_idx (1535): only today's contacts, and the first five.
+  // Both read an index on (sub_account_id, created_at), the list 1535's: only today's contacts, and the first five.
   // The day's start and end are subqueries of their own: row-level security only lets a condition use an index when it
   // can't leak a row, and Postgres takes any condition with a coalesce() in it (the time zone's) for one that might. With
   // only a start, it would also expect a third of the table and scan it.

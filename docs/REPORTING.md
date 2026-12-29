@@ -46,7 +46,7 @@ it's also the first item in the menu. Someone with no modules yet still sees "No
   server instance has 3 database connections, so a transaction per widget queued behind the others.
 - **Only what's shown.** "Your numbers" has its own query (`dashboardNumbers`), not the whole Reporting page's; a test
   keeps the two equal.
-- **Newest contacts** and "added today" read `contacts_sub_account_created_desc_idx` (migration 1535): a plain
+- **Newest contacts** and "added today" read `contacts_sub_account_created_asc_idx` (migration 1535, backwards): a plain
   `order by created_at desc` can't use an index that is `desc nulls last`, and under
   row-level security a date filter with `coalesce(<time zone>, …)` in it can't use any index, so the day's start and end are
   subqueries.

@@ -53,8 +53,9 @@ describe("the Dashboard on a big account", () => {
   it("reads the newest contacts and today's from the index, without going through or sorting the rest", async () => {
     const read = await plans((tx) => dashboardLeads(tx, sub));
     expect(read).toHaveLength(2);
+    expect(read[1]).toContain("contacts_sub_account_created_asc_idx");
     for (const plan of read) {
-      expect(plan).toContain("contacts_sub_account_created_desc_idx");
+      expect(plan).toContain("contacts_sub_account_created_");
       expect(plan).not.toContain("Seq Scan on contacts");
       expect(plan).not.toContain("Sort Key");
       // Rows read from contacts: today's (at most 144) or the first five.
