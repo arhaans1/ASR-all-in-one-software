@@ -348,21 +348,42 @@ policies only; `anon` has nothing, and `authenticated` has no INSERT, UPDATE or 
 
 Files go **straight from the browser to storage** (Vercel's request limit is ~4.5 MB):
 
-1. `startChatUploadsAction` checks `app.comm_can_post` as the person, and the type and size (images 15 MB, videos and
-   documents 25 MB, at most 10 a message), then makes one upload address per file with the server's keys: R2
-   (`presignPut`) when the Library uses R2, else a Supabase signed upload URL (`SUPABASE_SECRET_KEY`).
-   - Client chats: images and videos in the `media` bucket, documents in the private `library` bucket, both at
+1. `startChatUploadsAction` checks `app.comm_can_post` as the person, and the type and size (`chatFileType`:
+   images 15 MB, everything else 25 MB, at most 10 a message; "What can be sent" below), then makes one upload address
+   per file with the server's keys: R2 (`presignPut`) when the Library uses R2, else a Supabase signed upload URL
+   (`SUPABASE_SECRET_KEY`).
+   - Client chats: images and videos in the `media` bucket, everything else in the private `library` bucket, both at
      `<sub>/chat/<uuid>.<ext>`.
    - Internal chats and direct messages with clients: the private `library` bucket at
      `<agency>/comm/<conversation>/<uuid>.<ext>` (never the client's Library, so only the two people can read them).
-2. `postCommMessageAction` reads each file back, checks its bytes (`checkChatFileBytes`: images, MP4/WebM, PDF and
-   Office files without macros), then calls `app.comm_post_message` as the person, which checks the path again. If
-   anything is refused, every file of that message is removed.
+2. `postCommMessageAction` reads each file back, checks its bytes (`checkChatFileBytes`: images, MP4 / MOV, PDF,
+   Office files without macros, and CSV, TXT, ZIP and MP3), then calls `app.comm_post_message` as the person, which
+   checks the path again. If anything is refused, every file of that message is removed.
 3. **Library auto-save**: in a client chat (not a direct message) each file also becomes a Library item (`media_assets`) in
    **Chat Uploads / # Topic** (made if missing), so the client and the team find it in the Library. Deleting it in the
    Library marks the chat attachment "removed".
 4. Reading: `/api/comm-hub/files/<attachment>` reads the attachment row as the person (RLS) and then redirects to its
-   public address (media) or a 10-minute signed link.
+   public address (media) or a 10-minute signed link. Types a browser doesn't show in place (CSV, TXT, ZIP, Office) are
+   always a download, whatever the link says.
+
+**What can be sent**, the same in every chat (Client Hub, client DMs, Internal Team, groups, team DMs, My team; one list in
+`comm-hub-client.ts`: `chatFileType`, `CHAT_ACCEPT`, and `CHAT_TYPES_TEXT` for the paperclip's tooltip and the refusal):
+
+| Type | Up to | Checked on the server | In the chat |
+| --- | --- | --- | --- |
+| PNG, JPEG, WebP, GIF | 15 MB | a readable image | a picture |
+| MP4, MOV | 25 MB | the file's header | a chip, downloads |
+| PDF, DOCX, XLSX, PPTX, PPT | 25 MB | the real type, no macros | a chip, downloads |
+| MP3 | 25 MB | an ID3 tag or an MP3 frame | a player and a download button (`[data-comm-audio-file]`) |
+| CSV, TXT | 25 MB | text (no other kind of file, no zero bytes unless UTF-16) | a chip, downloads |
+| ZIP | 25 MB | a readable list of contents; no Office files with macros, no Android or Java programs | a chip, downloads |
+
+CSV, TXT, ZIP and MP3 go by the file's **name**, because browsers disagree on their type (Windows calls a CSV
+`application/vnd.ms-excel`); the type counts only when the name has no extension. The server checks the name again on post, so a script (`.bat`, `.html`)
+can't be sent as text. They aren't in the Library's own document
+list (`LIBRARY_DOC_MIMES`), which forms and assignments use too. CSV, TXT and ZIP are stored as `application/octet-stream`
+(`storedContentType`), like the Library's, so no bucket setting or migration is needed. Programs renamed to one of these
+are refused; a ZIP's other contents aren't looked into, as in the Library.
 
 Known limitation: a file uploaded but never posted (the tab closed between upload and send) stays in storage.
 

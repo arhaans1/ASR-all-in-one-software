@@ -1,8 +1,9 @@
 "use client";
 
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { commMentionToken, commQuoteLabel, type CommCallEvent, type CommConversation, type CommFile, type CommMessage, type CommPerson, type CommQuote, type CommTick } from "@asr/core/comm-hub-client";
-import { Check, CheckCheck, FileText, Film, Paperclip } from "lucide-react";
+import { commMentionToken, commQuoteLabel, isVoiceNoteMime, type CommCallEvent, type CommConversation, type CommFile, type CommMessage, type CommPerson, type CommQuote, type CommTick } from "@asr/core/comm-hub-client";
+import { storedFileType } from "@asr/core/file-types";
+import { Check, CheckCheck, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, Film, Paperclip } from "lucide-react";
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
@@ -164,7 +165,45 @@ export function MessageText({ body, people, me, end }: { body: string; people: C
 
 const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** A message's files (fixed widths, not percentages: the bubble around them is as wide as they are): images as thumbnails, everything else as a chip. Opened through /api/comm-hub/files (RLS first). */
+/** The icon and type name of a file that shows as a chip. */
+function FileIcon({ file, label }: { file: CommFile; label: string }) {
+  const Icon = file.video ? Film : file.mime.startsWith("audio/") ? FileAudio : label === "CSV" || label === "Excel" ? FileSpreadsheet : label === "ZIP" ? FileArchive : FileText;
+  return <Icon className="size-4 shrink-0 text-muted" aria-hidden />;
+}
+/** "CSV · 12 KB". */
+const FileMeta = ({ file, label }: { file: CommFile; label: string }) => <span className="shrink-0 text-xs text-muted">{label} · {sizeOf(file.size)}</span>;
+
+/** An attached MP3: its name, a player and a download. */
+function AudioFile({ file }: { file: CommFile }) {
+  const { label } = storedFileType(file);
+  return (
+    <div className="w-80 max-w-full min-w-0 rounded-lg border border-line bg-surface p-2" data-comm-audio-file>
+      <div className="mb-1.5 flex min-w-0 items-center gap-2 pl-1 text-sm">
+        <FileIcon file={file} label={label} />
+        <span className="min-w-0 flex-1 truncate font-medium text-ink" title={file.name}>{file.name}</span>
+        <FileMeta file={file} label={label} />
+        <a href={`/api/comm-hub/files/${file.id}?download=1`} aria-label={`Download ${file.name}`} title="Download" className="shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-ink">
+          <Download className="size-4" aria-hidden />
+        </a>
+      </div>
+      <audio src={`/api/comm-hub/files/${file.id}`} controls preload="metadata" className="h-10 w-full" aria-label={file.name} />
+    </div>
+  );
+}
+
+/** A file that isn't shown in place: its icon, name, type and size; a click downloads it. */
+function FileChip({ file }: { file: CommFile }) {
+  const { label } = storedFileType(file);
+  return (
+    <a href={`/api/comm-hub/files/${file.id}?download=1`} title={`Download ${file.name}`} className="inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm hover:bg-surface-muted" data-comm-file={label}>
+      <FileIcon file={file} label={label} />
+      <span className="min-w-0 truncate font-medium text-ink">{file.name}</span>
+      <FileMeta file={file} label={label} />
+    </a>
+  );
+}
+
+/** A message's files (fixed widths, not percentages: the bubble around them is as wide as they are): images as thumbnails, recordings and MP3s with a player, everything else as a chip. Opened through /api/comm-hub/files (RLS first). */
 export function MessageFiles({ files }: { files: CommFile[] }) {
   if (!files.length) return null;
   return (
@@ -174,20 +213,18 @@ export function MessageFiles({ files }: { files: CommFile[] }) {
           <span key={f.id} className="inline-flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2 text-xs text-muted">
             <Paperclip className="size-3.5" /> {f.name}: file removed from Library
           </span>
-        ) : f.mime.startsWith("audio/") ? (
+        ) : isVoiceNoteMime(f.mime) ? (
           // A voice note plays here (docs/COMM-HUB.md "Voice notes"); the link is the person's own RLS read.
           <audio key={f.id} src={`/api/comm-hub/files/${f.id}`} controls preload="metadata" className="h-10 w-80 max-w-full" aria-label={f.name} data-comm-voice-note />
+        ) : f.mime.startsWith("audio/") ? (
+          <AudioFile key={f.id} file={f} />
         ) : f.image ? (
           <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block max-w-80 min-w-0 overflow-hidden rounded-lg border border-line bg-surface-muted">
             {/* eslint-disable-next-line @next/next/no-img-element -- a private redirecting link, not a static image */}
             <img src={`/api/comm-hub/files/${f.id}`} alt={f.name} loading="lazy" className="max-h-56 max-w-full object-contain" width={f.width ?? undefined} height={f.height ?? undefined} />
           </a>
         ) : (
-          <a key={f.id} href={`/api/comm-hub/files/${f.id}?download=1`} className="inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm hover:bg-surface-muted">
-            {f.video ? <Film className="size-4 shrink-0 text-muted" /> : <FileText className="size-4 shrink-0 text-muted" />}
-            <span className="min-w-0 truncate font-medium text-ink">{f.name}</span>
-            <span className="shrink-0 text-xs text-muted">{sizeOf(f.size)}</span>
-          </a>
+          <FileChip key={f.id} file={f} />
         ),
       )}
     </div>

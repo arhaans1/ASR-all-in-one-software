@@ -148,6 +148,9 @@ export function fileExtension(name: string): string {
   return dot > 0 ? base.slice(dot + 1).trim().toLowerCase() : "";
 }
 
+/** An Office file with macros, by its name. */
+export const isMacroFile = (name: string) => MACRO.has(fileExtension(name));
+
 /** Why a file can't be kept, from its name, or null. */
 export function blockedFileReason(name: string): string | null {
   const ext = fileExtension(name);

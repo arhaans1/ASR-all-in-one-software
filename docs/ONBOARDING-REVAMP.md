@@ -742,8 +742,9 @@ doesn't repeat it), the agency is told (migrations 1214, 1215):
 × on a banner (`TeamAlerts`) marks it read for good (`team_notifications.read_at`, the person's own row, RLS). It's sent
 to `POST /api/alerts/<account>/read` with `keepalive`, not as a server action: Next runs a page's server actions one at a
 time, so a dismissal used to wait in the browser behind a slow one, and a reload dropped it. Until the server confirms it,
-the tab remembers it (`lib/team-alerts-store.ts`) and sends it again after a reload. One that fails brings the banner back
-with a message.
+the tab remembers it (`lib/team-alerts-store.ts`) and sends it again after a reload. A page that was already being made when
+the server confirmed it still lists the alert, so the tab also keeps when each one was confirmed and hides it (and sends it
+again) on a page asked for before that. One that fails brings the banner back with a message.
 
 The person's `intake_submitted` and `onboarding_complete` alerts are also marked read when they click "See their responses"
 and when they open the answers: Dashboard → Onboarding (either view) or the Library's responses folder

@@ -4,12 +4,16 @@ import { createDecipheriv, createECDH, createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  CHAT_ACCEPT,
+  CHAT_TYPES_TEXT,
+  chatFileStore,
   chatFileType,
   chatUploadTarget,
   checkChatFileBytes,
   commClientUnread,
   commDefaultFilter,
   commHubHref,
+  commQuoteLabel,
   commRailFilterFor,
   commStageCounts,
   commStageOf,
@@ -50,6 +54,41 @@ import {
 
 // A 1×1 PNG.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+/** A ZIP of empty files with these names. */
+function zipOf(names: string[]): Buffer {
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let at = 0;
+  for (const n of names) {
+    const name = Buffer.from(n);
+    const l = Buffer.alloc(30);
+    l.writeUInt32LE(0x04034b50, 0);
+    l.writeUInt16LE(name.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0);
+    c.writeUInt16LE(name.length, 28);
+    c.writeUInt32LE(at, 42);
+    local.push(l, name);
+    central.push(c, name);
+    at += 30 + name.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(names.length, 8);
+  end.writeUInt16LE(names.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...local, dir, end]);
+}
+const MP3 = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(413)]);
+const PLAIN = [
+  { name: "leads.csv", mime: "text/csv", data: Buffer.from("name,phone\nAsha,98765\n") },
+  { name: "notes.txt", mime: "text/plain", data: Buffer.from("Call Asha on Friday") },
+  { name: "assets.zip", mime: "application/zip", data: zipOf(["logo.png", "copy/page.html"]) },
+  { name: "jingle.mp3", mime: "audio/mpeg", data: MP3 },
+];
 
 const hmac = (key: Buffer, data: Buffer) => createHmac("sha256", key).update(data).digest();
 /** A browser's push keys, and a way to read what was sent to it (RFC 8291). */
@@ -105,6 +144,73 @@ describe("chat files (no database)", () => {
     expect(await checkChatFileBytes(PNG, "dot.png", { mime: "image/png", bucket: "media" })).toEqual({ mime: "image/png", width: 1, height: 1 });
     await expect(checkChatFileBytes(PNG, "dot.jpg", { mime: "image/jpeg", bucket: "media" })).rejects.toThrow(UserFacingError);
     await expect(checkChatFileBytes(Buffer.from("not a pdf at all"), "x.pdf", { mime: "application/pdf", bucket: "library" })).rejects.toThrow(UserFacingError);
+  });
+
+  it("takes CSV, TXT, ZIP and MP3 by their name, whatever type the browser gives", () => {
+    const type = (name: string, type: string, size = 10) => chatFileType({ name, type, size });
+    for (const given of ["text/csv", "application/vnd.ms-excel", "text/plain", "application/octet-stream", ""]) expect(type("Leads.CSV", given)).toEqual({ mime: "text/csv", ext: "csv", kind: "doc" });
+    for (const given of ["application/zip", "application/x-zip-compressed", ""]) expect(type("assets.zip", given)).toEqual({ mime: "application/zip", ext: "zip", kind: "doc" });
+    for (const given of ["audio/mpeg", "audio/mp3", ""]) expect(type("jingle.mp3", given)).toEqual({ mime: "audio/mpeg", ext: "mp3", kind: "doc" });
+    expect(type("notes.txt", "text/plain")).toEqual({ mime: "text/plain", ext: "txt", kind: "doc" });
+    // Without an extension the type decides; with another one it doesn't.
+    expect(type("README", "text/plain")).toMatchObject({ ext: "txt" });
+    for (const [name, given] of [["page.html", "text/plain"], ["run.bat", "text/plain"], ["app.jar", "application/zip"], ["book.xlsm", "application/zip"], ["old.xls", "application/vnd.ms-excel"], ["a.wav", "audio/wav"]] as const) {
+      expect(type(name, given), name).toEqual({ problem: `You can send ${CHAT_TYPES_TEXT}.` });
+    }
+    // An Office file some browsers call a ZIP is still one.
+    expect(type("plan.docx", "application/zip")).toMatchObject({ ext: "docx" });
+    for (const f of PLAIN) {
+      expect(type(f.name, f.mime, 25 * 1024 * 1024)).toHaveProperty("mime", f.mime);
+      expect(type(f.name, f.mime, 25 * 1024 * 1024 + 1)).toEqual({ problem: "Files can be up to 25 MB." });
+      expect(CHAT_ACCEPT.split(",")).toContain(`.${f.name.split(".")[1]}`);
+    }
+  });
+
+  it("checks CSV, TXT, ZIP and MP3 files by their bytes", async () => {
+    const check = (data: Buffer, name: string, mime: string) => checkChatFileBytes(data, name, { mime, bucket: "library" });
+    for (const f of PLAIN) expect(await check(f.data, f.name, f.mime), f.name).toEqual({ mime: f.mime, width: null, height: null });
+    // Other encodings: Excel's UTF-16 and Windows-1252.
+    await expect(check(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("a,b", "utf16le")]), "u.csv", "text/csv")).resolves.toBeTruthy();
+    await expect(check(Buffer.from([0x63, 0x61, 0x66, 0xe9]), "cafe.txt", "text/plain")).resolves.toBeTruthy();
+    await expect(check(Buffer.concat([Buffer.from("ID3"), Buffer.alloc(20)]), "tagged.mp3", "audio/mpeg")).resolves.toBeTruthy();
+    await expect(check(zipOf([]), "empty.zip", "application/zip")).resolves.toBeTruthy();
+    // Something else under one of these names.
+    const exe = Buffer.alloc(256);
+    exe.write("MZ", 0, "latin1");
+    exe.writeUInt32LE(128, 60);
+    exe.write("PE", 128, "latin1");
+    for (const f of PLAIN) await expect(check(exe, f.name, f.mime), f.name).rejects.toThrow(/Programs and installers/);
+    await expect(check(PNG, "x.txt", "text/plain")).rejects.toThrow(UserFacingError);
+    await expect(check(Buffer.from("%PDF-1.7 hello"), "x.csv", "text/csv")).rejects.toThrow(UserFacingError);
+    await expect(check(Buffer.from("a\0b"), "x.txt", "text/plain")).rejects.toThrow(UserFacingError);
+    await expect(check(Buffer.from("just text"), "x.mp3", "audio/mpeg")).rejects.toThrow(UserFacingError);
+    await expect(check(Buffer.from("just text"), "x.zip", "application/zip")).rejects.toThrow(/readable ZIP/);
+    // A script is text too: refused by its name, also when that hides behind characters taken out of it.
+    for (const name of ["run.bat", "page.html", "notes.txt.vbs"]) await expect(check(Buffer.from("echo hi"), name, "text/plain"), name).rejects.toThrow(UserFacingError);
+    const chat = { id: "c1", kind: "client" as const, agencyId: "a1", subAccountId: "11111111-1111-1111-1111-111111111111" };
+    const { bucket, path } = chatUploadTarget(chat, { ext: "txt", kind: "doc" });
+    const store = { read: async () => Buffer.from("echo hi"), remove: async () => undefined } as unknown as ChatFileStore;
+    await expect(finishChatUploads(store, chat, [{ bucket, path, storage: "supabase", name: "run.b\\at", mime: "text/plain" }])).rejects.toThrow(UserFacingError);
+    // Macros: an Office file renamed, or one inside.
+    await expect(check(zipOf(["[Content_Types].xml", "xl/workbook.xml", "xl/vbaProject.bin"]), "x.zip", "application/zip")).rejects.toThrow(/macros/);
+    await expect(check(zipOf(["reports/June.xlsm"]), "x.zip", "application/zip")).rejects.toThrow(/macros/);
+  });
+
+  it("stores CSV, TXT and ZIP as plain bytes, and MP3 as audio", async () => {
+    const f = (async () => Response.json({ url: "/object/upload/sign/x?token=t" })) as unknown as typeof fetch;
+    const store = chatFileStore({ NEXT_PUBLIC_SUPABASE_URL: "https://s.test", SUPABASE_SECRET_KEY: "k" }, f);
+    const r2 = chatFileStore({ R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "b", R2_SECRET_ACCESS_KEY: "c", R2_PUBLIC_BUCKET: "pub", R2_PRIVATE_BUCKET: "priv", NEXT_PUBLIC_R2_PUBLIC_URL: "https://files.test" }, f);
+    expect(r2.storage).toBe("r2");
+    for (const s of [store, r2]) {
+      for (const p of PLAIN) expect((await s.startUpload("library", "a/chat/b.bin", p.mime)).headers["content-type"], p.name).toBe(p.mime === "audio/mpeg" ? "audio/mpeg" : "application/octet-stream");
+      expect((await s.startUpload("library", "a/chat/b.pdf", "application/pdf")).headers["content-type"]).toBe("application/pdf");
+    }
+  });
+
+  it("quotes an MP3 by its name and a recording as a voice note", () => {
+    const quote = (name: string, mime: string) => commQuoteLabel({ id: "m", topicId: "t", authorId: null, authorName: "Asha", body: "", deleted: false, file: { name, mime }, files: 1 });
+    expect(quote("jingle.mp3", "audio/mpeg")).toBe("jingle.mp3");
+    expect(quote("Voice note 1.webm", "audio/webm")).toBe("Voice note");
   });
 
   it("finds @mentions by full name, longest first", () => {
@@ -334,6 +440,28 @@ describe("the hub as people use it", () => {
     const bad = chatUploadTarget(view, { ext: "pdf", kind: "doc" });
     await expect(finishChatUploads(store, view, [{ bucket: bad.bucket, storage: "supabase", path: bad.path, name: "x.pdf", mime: "application/pdf" }])).rejects.toThrow(UserFacingError);
     expect(removed).toEqual([bad.path]);
+  });
+
+  it("CSV, TXT, ZIP and MP3 files are posted in a client chat and saved in its Library", async () => {
+    const view = (await as(client, (tx) => getCommConversation(tx, conv)))!;
+    const sent = PLAIN.map((f) => {
+      const type = chatFileType({ name: f.name, type: "", size: f.data.length });
+      if ("problem" in type) throw new Error(type.problem);
+      return { ...f, ...chatUploadTarget(view, type) };
+    });
+    expect(sent.every((f) => f.bucket === "library")).toBe(true);
+    const store = { read: async (_b: string, _s: string, path: string) => sent.find((f) => f.path === path)!.data, remove: async () => undefined } as unknown as ChatFileStore;
+    const files = await finishChatUploads(store, view, sent.map(({ bucket, path, name, mime }) => ({ bucket, path, name, mime, storage: "supabase" as const })));
+    const id = await as(client, (tx) => postCommMessage(tx, { topicId: pickCommTopic(view)!.id, body: "" }, files));
+    const message = (await as(staff, (tx) => getCommMessage(tx, id, { isOperator: true })))!;
+    const want = PLAIN.map((f) => expect.objectContaining({ name: f.name, mime: f.mime }));
+    expect(message.files).toHaveLength(4);
+    expect(message.files).toEqual(expect.arrayContaining(want));
+    const saved = await t.admin.execute(sql`select a.name, a.mime, a.bucket, f.name as folder, p.name as parent from media_assets a
+      join media_folders f on f.id = a.folder_id join media_folders p on p.id = f.parent_id
+      join comm_attachments c on c.media_asset_id = a.id where c.message_id = ${id}`);
+    expect(saved).toHaveLength(4);
+    for (const f of PLAIN) expect(saved).toContainEqual({ name: f.name, mime: f.mime, bucket: "library", folder: "# General", parent: "Chat Uploads" });
   });
 
   it("pushes a new message at once, with high urgency and its topic, to every device (the tick doesn't send it again)", async () => {

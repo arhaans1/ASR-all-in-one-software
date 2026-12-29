@@ -96,6 +96,7 @@ Open **Team Chat** and click **My team**. It's private to the people on your acc
 **In any chat**, on both tabs:
 
 - Point at a message to **React**, **Reply** (quotes it in the chat) or **Reply in thread**. On a phone, press and hold the message, or swipe it right to reply. Tap a quote to go to the original.
+- Attach files with the paperclip, by dragging them in or by pasting: images, MP4 and MOV videos, MP3 audio, PDF, Word, Excel and PowerPoint files, CSV, TXT and ZIP. Up to 10 at a time, 25 MB each (images 15 MB). MP3s play in the chat. Files in the **Agency** tab's group chat are also saved to your [Library](/help/library), under **Chat Uploads**; files in My team aren't.
 - Ticks on your own messages: one grey tick is sent, two grey ticks are delivered, two blue ticks are read (in a group, by everyone). Open **Message info** from the message's menu to see who read it and when.
 - A private chat shows **Online** or **Last seen** under the person's name. Click the people icon at the top of a chat to see it for everyone.
 
