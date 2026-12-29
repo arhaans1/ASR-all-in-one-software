@@ -94,13 +94,8 @@ export function startWorker(s: Settings, api: AppApi, open: OpenCall, o: { log?:
   }
 
   /** Recordings left on disk by a crash, or that couldn't be handed in: mended and tried again. */
-  let recovering = false;
-  async function recover(): Promise<void> {
-    if (recovering) return;
-    recovering = true;
-    await recoverAll().catch((error) => log(message(error)));
-    recovering = false;
-  }
+  let recovering: Promise<void> | null = null;
+  const recover = () => (recovering ??= recoverAll().catch((error) => log(message(error))).finally(() => (recovering = null)));
   async function recoverAll(): Promise<void> {
     for (const id of await readdir(s.dataDir).catch(() => [] as string[])) {
       if (closing || !ID.test(id) || running.has(id)) continue;
@@ -163,6 +158,8 @@ export function startWorker(s: Settings, api: AppApi, open: OpenCall, o: { log?:
       closing = true;
       await Promise.all([...running.values()].map((r) => r.done));
       await loop;
+      // One being handed in from before is finished too, so it isn't sent twice.
+      await recovering;
     },
   };
 }
