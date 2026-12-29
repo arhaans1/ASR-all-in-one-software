@@ -2,6 +2,7 @@
  * The Communication Hub's types and pure helpers (docs/COMM-HUB.md), safe for the browser: the chat's components
  * import this; the server's reads and writes are in comm-hub.ts.
  */
+import { fileTypeOf } from "./file-types";
 import { LIBRARY_DOC_MIMES, libraryDocMime } from "./library-client";
 
 /**
@@ -388,7 +389,7 @@ export function commQuoteLabel(q: CommQuote): string {
   if (q.body) return q.body;
   if (!q.file) return "Message";
   if (q.files > 1) return `${q.files} files`;
-  return q.file.mime.startsWith("image/") ? "Photo" : q.file.mime.startsWith("audio/") ? "Voice note" : q.file.mime.startsWith("video/") ? "Video" : q.file.name;
+  return q.file.mime.startsWith("image/") ? "Photo" : isVoiceNoteMime(q.file.mime) ? "Voice note" : q.file.mime.startsWith("video/") ? "Video" : q.file.name;
 }
 
 /** Who the @mention picker offers, and how a message's text shows a mention. */
@@ -464,11 +465,29 @@ export const CHAT_IMAGE_MAX_BYTES = 15 * MB;
 export const CHAT_FILE_MAX_BYTES = 25 * MB;
 const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 const VIDEO_EXT: Record<string, string> = { "video/mp4": "mp4", "video/quicktime": "mov" };
-export const CHAT_ACCEPT = [...Object.keys(IMAGE_EXT), ...Object.keys(VIDEO_EXT), ".pdf", ".docx", ".pptx", ".ppt", ".xlsx"].join(",");
+/**
+ * What a chat takes besides images, videos and the Library's documents (LIBRARY_DOC_MIMES, which forms and assignments
+ * share, so these stay apart): by extension, since browsers and Windows name CSV and ZIP files' types differently.
+ */
+const PLAIN_EXT = { csv: "text/csv", txt: "text/plain", zip: "application/zip", mp3: "audio/mpeg" } as const;
+export type ChatPlainMime = (typeof PLAIN_EXT)[keyof typeof PLAIN_EXT];
+export const isChatPlainMime = (mime: string): mime is ChatPlainMime => (Object.values(PLAIN_EXT) as string[]).includes(mime);
+/** Voice notes are WebM, MP4 or Ogg recordings (comm-calls); an MP3 is always a file someone attached. */
+export const isVoiceNoteMime = (mime: string) => mime.startsWith("audio/") && mime !== PLAIN_EXT.mp3;
+/** The types a chat takes, for the paperclip's tooltip and the message when a file is refused. */
+export const CHAT_TYPES_TEXT = "images (PNG, JPEG, WebP, GIF), MP4 or MOV videos, MP3 audio, PDF, Word, Excel and PowerPoint files, CSV, TXT or ZIP files";
+export const CHAT_ACCEPT = [
+  ...Object.keys(IMAGE_EXT), ...Object.keys(VIDEO_EXT), ".pdf", ".docx", ".pptx", ".ppt", ".xlsx",
+  // The types too: some phones' pickers don't know the extensions.
+  ...Object.entries(PLAIN_EXT).flatMap(([ext, mime]) => [`.${ext}`, mime]), "application/x-zip-compressed",
+].join(",");
 
 /** What a chat file the browser offers will be, or why it can't be sent. */
 export function chatFileType(file: { name: string; type: string; size: number }): { mime: string; ext: string; kind: "image" | "video" | "doc" } | { problem: string } {
   if (!file.size) return { problem: `${file.name || "That file"} is empty.` };
+  // The name decides (a CSV comes as application/vnd.ms-excel or text/plain); the type only for a name without an extension.
+  const plain = fileTypeOf(file.name, file.type);
+  if (isChatPlainMime(plain.mime)) return file.size > CHAT_FILE_MAX_BYTES ? { problem: "Files can be up to 25 MB." } : { mime: plain.mime, ext: plain.ext, kind: "doc" };
   if (IMAGE_EXT[file.type]) {
     return file.size > CHAT_IMAGE_MAX_BYTES ? { problem: "Images can be up to 15 MB." } : { mime: file.type, ext: IMAGE_EXT[file.type]!, kind: "image" };
   }
@@ -477,5 +496,5 @@ export function chatFileType(file: { name: string; type: string; size: number })
   }
   const doc = libraryDocMime(file.name, file.type);
   if (doc) return file.size > CHAT_FILE_MAX_BYTES ? { problem: "Files can be up to 25 MB." } : { mime: doc, ext: LIBRARY_DOC_MIMES[doc].ext, kind: "doc" };
-  return { problem: "Send images (PNG, JPEG, WebP, GIF), MP4 or MOV videos, or PDF, Word, Excel and PowerPoint files." };
+  return { problem: `You can send ${CHAT_TYPES_TEXT}.` };
 }

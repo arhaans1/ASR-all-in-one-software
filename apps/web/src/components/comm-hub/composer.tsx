@@ -1,6 +1,6 @@
 "use client";
 
-import { CHAT_ACCEPT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, commQuoteOf, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import { CHAT_ACCEPT, CHAT_TYPES_TEXT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, commQuoteOf, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
@@ -262,7 +262,7 @@ export function Composer({
         </ul>
       ) : null}
       <div className="flex items-end gap-2">
-        <button type="button" onClick={() => picker.current?.click()} className="mb-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Attach files">
+        <button type="button" onClick={() => picker.current?.click()} className="mb-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Attach files" title={`Attach ${CHAT_TYPES_TEXT}. Up to 25 MB each (images 15 MB), ${COMM_FILES_PER_MESSAGE} at a time.`}>
           <Paperclip className="size-4" />
         </button>
         <input ref={picker} type="file" multiple accept={CHAT_ACCEPT} className="hidden" onChange={(e) => (e.target.files ? addFiles(e.target.files) : null, (e.target.value = ""))} />

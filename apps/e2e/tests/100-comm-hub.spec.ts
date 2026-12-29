@@ -86,15 +86,50 @@ test("Client Hub: topics, threads, moves the client never sees, chat files saved
   expect(asset).toEqual([expect.objectContaining({ name: "creative.png", folder: "# Ads", parent: "Chat Uploads" })]);
   await shot(page, "01-agency-client-chat-1440");
 
+  // CSV, TXT, ZIP and MP3 files: the MP3 plays in the chat, the others are chips that download; all in the Library too.
+  // An empty ZIP, and one silent MP3 frame. The CSV comes with the type Windows gives it.
+  const zip = Buffer.concat([Buffer.from("PK\x05\x06", "latin1"), Buffer.alloc(18)]);
+  const mp3 = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(413)]);
+  await page.locator('input[type="file"]').first().setInputFiles([
+    { name: "leads.csv", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("name,phone\nAsha,98765\n") },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Call Asha on Friday") },
+    { name: "assets.zip", mimeType: "application/x-zip-compressed", buffer: zip },
+    { name: "jingle.mp3", mimeType: "audio/mpeg", buffer: mp3 },
+    { name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("MZ") },
+  ]);
+  await expect(page.getByRole("list", { name: "Files to send" }).getByRole("listitem")).toHaveCount(4);
+  await expect(page.locator("[data-chat-composer]").getByRole("alert")).toContainText("CSV, TXT or ZIP");
+  await ads.fill("Leads, notes, assets and the jingle");
+  await ads.press("Enter");
+  const filesMessage = list.locator("article", { hasText: "Leads, notes, assets and the jingle" });
+  await expect(filesMessage.locator("[data-comm-file]")).toHaveCount(3);
+  await expect(filesMessage.locator("audio")).toHaveAttribute("aria-label", "jingle.mp3");
+  await expect(filesMessage.getByRole("link", { name: "Download jingle.mp3" })).toBeVisible();
+  for (const [name, text] of [["leads.csv", "Asha,98765"], ["notes.txt", "Call Asha on Friday"]] as const) {
+    const href = (await filesMessage.getByRole("link", { name: new RegExp(name) }).getAttribute("href"))!;
+    expect(await (await page.request.get(href)).text()).toContain(text);
+    // A download even without ?download=1: never opened in place.
+    const res = await page.request.get(href.replace("?download=1", ""), { maxRedirects: 0 });
+    expect(new URL(res.headers().location!, page.url()).searchParams.get("download")).toBe(name);
+  }
+  const plain = await db`select m.name, m.mime, m.bucket, f.name as folder from media_assets m join media_folders f on f.id = m.folder_id where m.sub_account_id = ${subAccountId} and m.bucket = 'library' order by m.name`;
+  expect(plain.map((r) => ({ ...r }))).toEqual([
+    { name: "assets.zip", mime: "application/zip", bucket: "library", folder: "# Ads" },
+    { name: "jingle.mp3", mime: "audio/mpeg", bucket: "library", folder: "# Ads" },
+    { name: "leads.csv", mime: "text/csv", bucket: "library", folder: "# Ads" },
+    { name: "notes.txt", mime: "text/plain", bucket: "library", folder: "# Ads" },
+  ]);
+  await shot(page, "01b-agency-plain-files-1440");
+
   // ── Client: Team Chat (sidebar badge, both topics, a thread reply) ──
   await cara.goto(`/s/${subAccountId}/dashboard`);
   const nav = cara.getByRole("link", { name: /Team Chat/ });
-  await expect(nav).toContainText("2");
+  await expect(nav).toContainText("3");
   await nav.click();
   await expect(cara.getByRole("heading", { name: "Team Chat" })).toBeVisible();
   const caraList = cara.getByTestId("comm-messages");
   await expect(caraList.getByText("Welcome! Share anything with us here.")).toBeVisible();
-  await expect(cara.getByRole("navigation", { name: "Topics" }).getByRole("button", { name: /Ads/ })).toContainText("1");
+  await expect(cara.getByRole("navigation", { name: "Topics" }).getByRole("button", { name: /Ads/ })).toContainText("2");
   await expect(cara.getByRole("button", { name: "New topic" })).toHaveCount(0);
   const welcome = caraList.locator("article", { hasText: "Welcome! Share anything" });
   await welcome.hover();

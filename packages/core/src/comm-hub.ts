@@ -36,8 +36,12 @@ import {
   type CommPerson,
   type CommRail,
   type CommSearchHit,
+  type ChatPlainMime,
+  isChatPlainMime,
 } from "./comm-hub-client";
 import { hasPgCode, UserFacingError } from "./errors";
+import { bytesReader, inspectFile, zipNames } from "./file-inspect";
+import { extensionOfMime, fileTypeOf, isMacroFile, storedContentType } from "./file-types";
 import { listProjects } from "./projects";
 import { projectStatusLabel } from "./project-templates";
 import { libraryStorage, type FileStorage } from "./file-storage";
@@ -448,7 +452,7 @@ export function searchCommHub(tx: UserTx, agencyId: string, query: string): Prom
 // client's chat the file becomes a Library file of that account ("Chat Uploads / # Topic"); internal chats keep their
 // files in the private bucket under the agency's own folder, read only through a short signed link after an RLS read.
 
-/** Where a chat upload goes: a client chat's images and videos to the public "media" bucket, documents (and every internal file) to "library". */
+/** Where a chat upload goes: a client chat's images and videos to the public "media" bucket, documents, MP3s, text and ZIP files (and every internal file) to "library". */
 export function chatUploadTarget(conv: { id: string; kind: CommKind; agencyId: string; subAccountId: string | null }, type: { ext: string; kind: "image" | "video" | "doc" }, id: string = crypto.randomUUID()) {
   if (conv.kind === "client") {
     if (!conv.subAccountId) throw new UserFacingError("This chat can't take files.");
@@ -464,9 +468,45 @@ export function isChatUploadPath(conv: { id: string; kind: CommKind; agencyId: s
   return bucket === "library" && new RegExp(`^${conv.agencyId}/comm/${conv.id}/${file}$`).test(path);
 }
 
+/** Why a CSV, text, ZIP or MP3 file's bytes aren't what its name says, or null. Never a program, nor Office files with macros (also inside a ZIP). */
+async function chatPlainFileProblem(data: Buffer, name: string, mime: ChatPlainMime): Promise<string | null> {
+  if (data.length > CHAT_FILE_MAX_BYTES) return "Files can be up to 25 MB.";
+  const wrong = `${name} isn't the type it says it is.`;
+  // The name comes from the browser again on post: a script is text too, so "x.bat" sent as text/plain must not get through.
+  if (fileTypeOf(name, mime).mime !== mime) return wrong;
+  const reader = bytesReader(data);
+  const { problem } = await inspectFile(reader, { ext: extensionOfMime(mime) ?? "", mime });
+  if (problem) return problem;
+  if (mime === "application/zip") {
+    // "PK\x03\x04", or "PK\x05\x06" for an empty ZIP.
+    const names = data.subarray(0, 2).toString("latin1") === "PK" ? await zipNames(reader) : null;
+    if (!names) return `${name} isn't a readable ZIP file.`;
+    return names.some(isMacroFile) ? "That ZIP has Office files with macros in it. Save them without macros and try again." : null;
+  }
+  if (mime === "audio/mpeg") return isMp3(data) ? null : wrong;
+  // Text in any encoding: nothing we know as another kind of file, and no zero bytes unless it's marked as UTF-16 (Excel's "Unicode text").
+  const utf16 = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
+  return sniffMedia(data) || sniffLibraryDocument(data, name) || (!utf16 && data.includes(0)) ? wrong : null;
+}
+
+/** An ID3 tag, or an MPEG Layer III frame header (after any zero padding). */
+function isMp3(data: Buffer): boolean {
+  if (data.subarray(0, 3).toString("latin1") === "ID3") return true;
+  const at = data.subarray(0, 4096).findIndex((b) => b !== 0);
+  if (at < 0 || at + 4 > data.length) return false;
+  const [a, b, c] = [data[at]!, data[at + 1]!, data[at + 2]!];
+  const sync = a === 0xff && (b & 0xe0) === 0xe0;
+  return sync && (b & 0x18) !== 0x08 && (b & 0x06) === 0x02 && (c & 0xf0) !== 0xf0 && (c & 0x0c) !== 0x0c;
+}
+
 /** A stored chat file's real type, from its bytes (the name and declared type aren't trusted). Throws when it doesn't match. */
 export async function checkChatFileBytes(data: Buffer, name: string, expected: { mime: string; bucket: R2Kind }): Promise<{ mime: string; width: number | null; height: number | null }> {
   if (!data.length) throw new UserFacingError(`${name} didn't arrive. Please send it again.`);
+  if (isChatPlainMime(expected.mime)) {
+    const problem = await chatPlainFileProblem(data, name, expected.mime);
+    if (problem) throw new UserFacingError(problem);
+    return { mime: expected.mime, width: null, height: null };
+  }
   const media = sniffMedia(data);
   if (media) {
     if (media.mime !== expected.mime) throw new UserFacingError(`${name} isn't the type it says it is.`);
@@ -511,14 +551,16 @@ export function chatFileStore(env: Record<string, string | undefined> = process.
   return {
     storage: libraryStorage(env),
     async startUpload(bucket: R2Kind, path: string, mime: string): Promise<ChatUpload> {
+      // CSV, text and ZIP files are kept as plain bytes, like the Library's, so no browser opens them in place.
+      const type = isChatPlainMime(mime) ? storedContentType(mime) : mime;
       if (r2) {
-        const h = r2UploadHeaders(mime);
+        const h = r2UploadHeaders(type);
         return { bucket, path, url: await r2.presignPut(bucket, path, h, 3600), headers: h, storage: "r2" };
       }
       const res = await f(`${base}/storage/v1/object/upload/sign/${bucket}/${enc(path)}`, { method: "POST", headers: { ...headers(), "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(15_000) });
       const body = (await res.json().catch(() => null)) as { url?: string } | null;
       if (!res.ok || !body?.url) throw new UserFacingError("The upload couldn't start. Please try again.");
-      return { bucket, path, url: `${base}/storage/v1${body.url}`, headers: { "content-type": mime, "x-upsert": "false" }, storage: "supabase" };
+      return { bucket, path, url: `${base}/storage/v1${body.url}`, headers: { "content-type": type, "x-upsert": "false" }, storage: "supabase" };
     },
     async read(bucket: R2Kind, storage: FileStorage, path: string, max: number): Promise<Buffer | null> {
       const client = r2For(storage);
@@ -592,9 +634,11 @@ export async function finishChatUploads(store: ChatFileStore, conv: { id: string
       if (conv.kind !== "client" && f.bucket !== "library") throw new UserFacingError("That file isn't one of this chat's uploads.");
       const data = await store.read(f.bucket, f.storage, f.path, CHAT_FILE_MAX_BYTES);
       if (!data) throw new UserFacingError(`${f.name || "A file"} didn't arrive, or is over 25 MB. Please send it again.`);
-      const checked = await checkChatFileBytes(data, f.name || "file", { mime: f.mime, bucket: f.bucket });
+      // The name it's kept and downloaded under, cleaned first so the check sees the same one.
+      const name = (f.name || "file").replace(/[\u0000-\u001f\u007f/\\]/g, "").trim().slice(0, 200) || "file";
+      const checked = await checkChatFileBytes(data, name, { mime: f.mime, bucket: f.bucket });
       if (conv.kind === "client" && (f.bucket === "media") !== /^(image|video)\//.test(checked.mime)) throw new UserFacingError(`${f.name} isn't the type it says it is.`);
-      out.push({ bucket: f.bucket, storage: f.storage, path: f.path, name: (f.name || "file").replace(/[\u0000-\u001f\u007f/\\]/g, "").trim().slice(0, 200) || "file", mime: checked.mime, size: data.length, width: checked.width, height: checked.height });
+      out.push({ bucket: f.bucket, storage: f.storage, path: f.path, name, mime: checked.mime, size: data.length, width: checked.width, height: checked.height });
     }
     return out;
   } catch (error) {
