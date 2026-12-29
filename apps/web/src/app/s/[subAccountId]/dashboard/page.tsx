@@ -1,6 +1,5 @@
 import {
   buildUpdates,
-  isOnboardingTask,
   countUnread,
   markUpdatesRead,
   loadDashboard,
@@ -363,15 +362,7 @@ async function ProjectSection({ subAccountId, base, ctx }: { subAccountId: strin
   try {
     const ws = await loadWorkspace(subAccountId);
     const { project, updatesReadAt: readAt } = ws;
-    // While the Project overview is locked for the client, their updates cover onboarding only (no team work yet).
-    const updates = project
-      ? buildUpdates(
-          client && ws.locked
-            ? project.phases.map((p) => ({ ...p, tasks: p.tasks.filter(isOnboardingTask) }))
-            : project.phases,
-          { createdAt: project.createdAt },
-        )
-      : [];
+    const updates = project ? buildUpdates(project.phases, { createdAt: project.createdAt }) : [];
     // Only the client's own visits mark updates read (the team can look without changing that).
     if (project && client && countUnread(updates, readAt) > 0)
       await asUser((tx) =>

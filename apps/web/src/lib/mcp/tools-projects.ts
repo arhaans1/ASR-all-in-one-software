@@ -20,7 +20,6 @@ import {
   getProject,
   assertTeamSide,
   lockedProjectView,
-  projectLocked,
   seesClientSide,
   deleteTeamTask,
   getTeamBoard,
@@ -78,9 +77,9 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
       }
       const a = await ctx.account(sub_account_id);
       const list = await ctx.as((tx) => listProjects(tx, { subAccountId: a.scope.subAccountId }));
-      // The client's own people get the same locked answer as get_project until onboarding is done.
-      if (!seesClientSide(a)) return list;
-      return list.map((p) => (p.locked ? { id: p.id, name: p.name, locked: true, message: "The project overview unlocks once onboarding is complete.", url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` } : p));
+      // Held by the account's onboarding lock, the client's own people get the same answer as from get_project.
+      if (!a.onboardingLocked) return list;
+      return list.map((p) => ({ id: p.id, name: p.name, locked: true, message: "The project opens once onboarding is complete.", url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` }));
     },
     { readOnly: true },
   );
@@ -89,8 +88,8 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     const p = await ctx.as((tx) => getProject(tx, a.scope.subAccountId, project_id));
     if (!p) throw new UserFacingError("No project with that id.");
-    // The client's own people see what the app shows them: until onboarding is done, only the onboarding steps.
-    if (seesClientSide(a) && projectLocked(p.phases)) return { ...lockedProjectView(p), url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` };
+    // Held by the account's onboarding lock, the client's own people see only the onboarding steps, as in the app.
+    if (a.onboardingLocked) return { ...lockedProjectView(p), url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` };
     // Team notes are the team's only (the database returns none to the client side either).
     return { ...p, notes: seesClientSide(a) ? null : p.notes, url: projectUrl(a.scope.subAccountId, project_id) };
   }, { readOnly: true });

@@ -118,14 +118,18 @@ Project overview tabs show for people with Client onboarding (the client) or Pro
   day, what the client owes, done / with us / with the client, and each milestone with its date (~ is an estimate from the
   phase's due rule), grouped into getting set up, the build and going live. "You're here" is the first step still open; a
   sign-off counts once there's something to sign. On a narrow card it's a short list of steps. Wording is per audience.
-- **Tasks** (`ProjectBoard`): one card. The phase in hand is open, finished ones are under **Completed**. Task dates come from
+- **Tasks** (`ProjectBoard`): one card. The phase in hand is open, finished ones are under **Completed**. A task can be ticked (or
+  unticked) in any phase, whatever is still open in the phases above it, here and in the Client Hub; the client ticks their own
+  tasks the same way (`app.set_client_task`), the team's stay read-only for them. Only a task with **Waits for** set in its
+  template (docs/ONBOARDING-REVAMP.md "Task timing and order") needs that one task done first. Task dates come from
   `taskDates`, the same calendar as the road and the Timeline. A task's badge is who it's with and the "Assign to" menu.
 - **Status** (`StatusSelect`): the pill next to the name; a pick shows at once, saves, and goes back with the reason if it
   fails. The client's is read-only (`StatusPill`).
-- **The lock**: until every onboarding task of the project is done (`projectLocked`), the client sees "Your project
-  overview unlocks after onboarding" with the seven steps (form, logo, photos, testimonials, Meta, Razorpay, domain)
-  and a link to each, and no tasks. The team always sees the project, with a note of what's missing; ticking a step
-  by hand counts. Code: `packages/core/src/client-workspace.ts` (`getClientWorkspace`, `ONBOARDING_CHECKLIST`).
+- **Onboarding still missing** (`onboardingMissing`): the project is open to the client from the start. Until every required
+  onboarding step is done, the client sees **Finish your onboarding** on top (the steps, each with its link) and the team a
+  note of what's missing; ticking a step by hand counts. Only the account's own onboarding lock
+  (docs/ONBOARDING-REVAMP.md "Onboarding lock") keeps the client out. Code: `packages/core/src/client-workspace.ts`
+  (`getClientWorkspace`, `onboardingChecklist`).
 - Old addresses redirect: `/projects` and `/projects/<id>` to the Project overview (`?tab=intake` to Responses),
   `/onboarding` and `/onboarding/intake` to the Onboarding tab.
 

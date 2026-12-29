@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// MCP get_project follows the Project overview's lock (docs/ONBOARDING-REVAMP.md §2): the client's own people, owners
-// included, get only the onboarding steps until onboarding is done; the agency's team gets the whole board.
+// MCP get_project follows the app: the client's own people see the project from the start, whatever onboarding still
+// needs. Only the account's onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock") leaves them the onboarding steps.
 vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
 const PROJECT = "22222222-2222-4333-8444-555555555555";
@@ -25,7 +25,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     getProject: async () => project(),
-    listProjects: async () => [{ id: PROJECT, name: "VSL Call Booking Funnel", status: "onboarding", locked: !onboardingDone, progress: { percent: 10, currentPhase: "Copy & Script" } }],
+    listProjects: async () => [{ id: PROJECT, name: "VSL Call Booking Funnel", status: "onboarding", progress: { percent: 10, currentPhase: "Copy & Script" } }],
     setProjectStatus: async () => void writes.push("status"),
     applyBoardOp: async () => (writes.push("board"), "t9"),
     saveProjectNotes: async () => void writes.push("notes"),
@@ -39,7 +39,7 @@ vi.mock("@asr/core", async (importOriginal) => {
 
 const { projectTools } = await import("../src/lib/mcp/tools-projects");
 
-function setup(access: { level: string; modules: string[]; agencyMember: boolean }) {
+function setup(access: { level: string; modules: string[]; agencyMember: boolean; onboardingLocked?: boolean }) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
   const ctx = {
@@ -54,6 +54,7 @@ function setup(access: { level: string; modules: string[]; agencyMember: boolean
 }
 
 const OWNER = { level: "admin", modules: ["onboarding", "projects"], agencyMember: false };
+const HELD = { ...OWNER, modules: ["onboarding"], onboardingLocked: true };
 const TEAM = { level: "agency_owner", modules: ["projects"], agencyMember: true };
 const WRITE_TOOLS: [string, Record<string, unknown>][] = [
   ["set_project_status", { project_id: PROJECT, status: "launched" }],
@@ -71,7 +72,7 @@ describe("MCP get_project and the onboarding lock", () => {
     writes.length = 0;
   });
 
-  it("refuses every project write to the client's own owner, locked or not; the team still writes", async () => {
+  it("refuses every project write to the client's own owner, before and after onboarding; the team still writes", async () => {
     for (const done of [false, true]) {
       onboardingDone = done;
       const client = setup(OWNER);
@@ -83,29 +84,28 @@ describe("MCP get_project and the onboarding lock", () => {
     expect(writes).toEqual(["status", "board", "notes", "launch", "create", "funnel", "cam"]);
   });
 
-  it("list_projects gives the client the same locked answer as get_project (no stage, phase or dates)", async () => {
-    const locked = (await setup(OWNER).run("list_projects")({})) as unknown as Record<string, unknown>[];
+  it("list_projects gives a client held by the onboarding lock the same answer as get_project (no stage, phase or dates)", async () => {
+    const locked = (await setup(HELD).run("list_projects")({})) as unknown as Record<string, unknown>[];
     expect(locked).toEqual([{ id: PROJECT, name: "VSL Call Booking Funnel", locked: true, message: expect.any(String), url: expect.stringContaining("/dashboard/onboarding") }]);
     const team = (await setup(TEAM).run("list_projects")({})) as unknown as Record<string, unknown>[];
     expect(team[0]).toHaveProperty("progress");
-    onboardingDone = true;
+    // Not held: open while onboarding is still missing something.
     const open = (await setup(OWNER).run("list_projects")({})) as unknown as Record<string, unknown>[];
     expect(open[0]).toHaveProperty("progress");
   });
 
-  it("gives the client's Account owner only the onboarding steps while locked", async () => {
-    const out = await setup(OWNER)({ project_id: PROJECT });
+  it("gives the client only the onboarding steps while the account's onboarding lock holds them", async () => {
+    const out = await setup(HELD)({ project_id: PROJECT });
     expect(out.locked).toBe(true);
     expect(out.onboarding).toEqual([{ id: "t1", name: "Logo", done: false }]);
     expect(out).not.toHaveProperty("phases");
     expect(out).not.toHaveProperty("notes");
   });
 
-  it("gives the whole board to the team, and to the client once onboarding is done", async () => {
+  it("gives the whole board to the team and, before onboarding is done, to the client", async () => {
     const team = await setup(TEAM)({ project_id: PROJECT });
     expect(team).toHaveProperty("phases");
     expect(team.notes).toBe("Team only");
-    onboardingDone = true;
     const client = await setup({ level: "user", modules: ["onboarding"], agencyMember: false })({ project_id: PROJECT });
     expect(client).toHaveProperty("phases");
     expect(client.locked).toBeUndefined();

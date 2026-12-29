@@ -53,7 +53,7 @@ export default async function ClientDeliveryPage({ params }: { params: Promise<{
         <Card className="mt-6">
           <CardHeader
             title="Onboarding steps"
-            description="What a new client gives you before work starts, in order. The onboarding form ticks its steps itself; clients tick link and custom steps. Required steps keep the Project overview locked for the client until they're done."
+            description="What a new client gives you before work starts, in order. The onboarding form ticks its steps itself; clients tick link and custom steps. Onboarding is complete once every required step is done."
           />
           <CardBody>
             <OnboardingStepsEditor key={JSON.stringify(onboarding.steps)} agencyId={agencyId} initial={onboarding.steps} customised={onboarding.customised} />

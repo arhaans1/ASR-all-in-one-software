@@ -124,10 +124,10 @@ afterAll(async () => {
 });
 
 describe("files the team puts straight into the Library (database)", () => {
-  it("has the three upload steps waiting, and the project locked for the client", async () => {
+  it("has the three upload steps waiting, so onboarding is still missing something", async () => {
     expect(await doneKeys()).toEqual([]);
     const ws = await as(client, (tx) => getClientWorkspace(tx, sub));
-    expect(ws.locked).toBe(true);
+    expect(ws.onboardingMissing).toBe(true);
     expect(ws.checklist.filter((c) => !c.done).map((c) => c.key).sort()).toEqual(["upload_images", "upload_logo", "upload_testimonials"]);
     expect(await as(client, (tx) => listIntakeUploads(tx, sub))).toEqual([]);
   });
@@ -173,7 +173,7 @@ describe("files the team puts straight into the Library (database)", () => {
     const ws = await as(client, (tx) => loadClientWorkspace(tx, sub));
     expect(ws.caughtUp.sort()).toEqual(["upload_images", "upload_logo"]);
     expect(ws.checklist.find((c) => c.key === "upload_logo")!.done).toBe(true);
-    expect(ws.locked).toBe(true);
+    expect(ws.onboardingMissing).toBe(true);
     expect(await doneKeys()).toEqual(["upload_images", "upload_logo"]);
     // A second read writes nothing.
     expect((await as(client, (tx) => getClientWorkspace(tx, sub))).caughtUp).toEqual([]);
@@ -192,7 +192,7 @@ describe("files the team puts straight into the Library (database)", () => {
     const doc = (await as(client, (tx) => listIntakeUploads(tx, sub))).find((u) => u.id === id)!;
     expect(doc).toMatchObject({ kind: "testimonial", source: "library", url: null, mime });
     const ws = await as(client, (tx) => getClientWorkspace(tx, sub));
-    expect(ws.locked).toBe(false);
+    expect(ws.onboardingMissing).toBe(false);
     expect(ws.onboardingDone).toBe(true);
     expect((await as(owner, (tx) => getOnboardingLock(tx, sub)))!.lock).toBe("open");
     // Nothing left to do: one small read, no ticks.

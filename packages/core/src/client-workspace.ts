@@ -12,7 +12,7 @@ import { getFunnelType, getProject, updatesReadAt } from "./projects";
 
 /**
  * The client account's Dashboard tabs (docs/ONBOARDING-REVAMP.md §2): the funnel type, the project in hand, how far
- * onboarding is and whether the Project overview is open for the client. Everything is read as the signed-in person
+ * onboarding is and whether some of it is still missing. Everything is read as the signed-in person
  * (RLS), so the client and the team each get what they may see.
  */
 
@@ -60,7 +60,7 @@ export function onboardingChecklist(steps: readonly OnboardingStep[], intakeDone
 }
 
 /**
- * Whether someone sees the client side of Onboarding and the Project overview (and so the lock): everyone who signs in
+ * Whether someone sees the client side of Onboarding and the Project overview: everyone who signs in
  * at the client-account level is the client, whatever their role or modules there (owners and admins included). Only
  * the agency's own team (agency-wide members) and platform staff see the team side. The agency's own (internal)
  * account has no client.
@@ -79,22 +79,22 @@ export function assertTeamSide(a: Parameters<typeof seesClientSide>[0]): void {
   if (seesClientSide(a)) throw new UserFacingError("Only your agency's team can change the project.");
 }
 
-/** What a client login is shown of a project while it's locked: its name and onboarding steps, nothing else. */
+/** What a client login held by the account's onboarding lock is shown of a project: its name and onboarding steps, nothing else. */
 export function lockedProjectView<T extends ProjectTaskLike & { id: string; name: string }>(p: { id: string; name: string; phases: { tasks: T[] }[] }) {
   return {
     id: p.id,
     name: p.name,
     locked: true as const,
-    message: "The project overview unlocks once onboarding is complete. These are the onboarding steps.",
+    message: "The project opens once onboarding is complete. These are the onboarding steps.",
     onboarding: p.phases.flatMap((ph) => ph.tasks.filter(isOnboardingTask).map((t) => ({ id: t.id, name: t.name, done: t.done }))),
   };
 }
 
 /**
- * Whether the Project overview is locked: until every onboarding step of the project is done. Only the client is held
- * back; the team always sees the project (with a note that it's locked for the client).
+ * Whether the project still waits for onboarding: some required onboarding step isn't done. It holds nothing back (the
+ * client sees the project and ticks their tasks in any stage); the Project overview lists what's missing.
  */
-export function projectLocked(phases: Parameters<typeof summarizeProject>[0]): boolean {
+export function onboardingMissing(phases: Parameters<typeof summarizeProject>[0]): boolean {
   const s = summarizeProject(phases);
   return s.hasOnboarding && !s.onboardingComplete;
 }
@@ -133,7 +133,7 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
   let project = projectAndRead?.[0] ?? null;
   const intakeDone = intakeStepsDone(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))], form.sections);
   // Catch up: a file step the Library covers but whose task isn't ticked yet (the team put the logo straight into the
-  // Library, or the files were there before the project) is ticked now, so the Project overview opens without a
+  // Library, or the files were there before the project) is ticked now, without a
   // re-upload. Nothing is written when everything already matches.
   const pending = project ? pendingIntakeSteps(project.phases.flatMap((p) => p.tasks), intakeDone) : [];
   const caughtUp = pending.length
@@ -157,7 +157,8 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
     checklist,
     /** Every required step done (optional ones don't hold the project back). */
     onboardingDone: checklist.every((c) => c.done || !c.required),
-    locked: project ? projectLocked(project.phases) : true,
+    /** Some required onboarding step of the project isn't done yet. */
+    onboardingMissing: project ? onboardingMissing(project.phases) : false,
     /** Steps this read ticked to catch up with the intake and the Library (loadClientWorkspace then finishes onboarding if that completed it). */
     caughtUp,
   };

@@ -3,7 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { DashboardTabs, type DashboardTabKey } from "@/components/dashboard/tabs";
 import { PageHeader } from "@/components/ui";
-import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
+import { dashboardTabs, loadWorkspace } from "@/lib/dashboard-tabs";
 import { requireSubAccount } from "@/lib/session";
 
 /** The account's project and onboarding for the frame; null when it couldn't be read (the page itself still opens). */
@@ -41,7 +41,7 @@ export default async function DashboardLayout({ children, params }: { children: 
       />
       {hasWorkspace ? (
         <Suspense fallback={<DashboardTabs base={base} tabs={tabs} />}>
-          <TabsWithBadges subAccountId={subAccountId} base={base} tabs={tabs} client={isClientView(ctx)} />
+          <TabsWithBadges subAccountId={subAccountId} base={base} tabs={tabs} />
         </Suspense>
       ) : (
         <DashboardTabs base={base} tabs={tabs} />
@@ -61,13 +61,13 @@ async function ProjectLine({ subAccountId }: { subAccountId: string }) {
   );
 }
 
-async function TabsWithBadges({ subAccountId, base, tabs, client }: { subAccountId: string; base: string; tabs: DashboardTabKey[]; client: boolean }) {
+async function TabsWithBadges({ subAccountId, base, tabs }: { subAccountId: string; base: string; tabs: DashboardTabKey[] }) {
   const ws = await frameWorkspace(subAccountId);
   return (
     <DashboardTabs
       base={base}
       tabs={tabs}
-      badges={ws ? { onboarding: ws.onboardingDone ? undefined : `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length} steps`, project: ws.locked ? (client ? "locked" : "client-hidden") : undefined } : {}}
+      badges={ws ? { onboarding: ws.onboardingDone ? undefined : `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length} steps` } : {}}
     />
   );
 }

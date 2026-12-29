@@ -9,6 +9,7 @@ import { Fragment, useOptimistic, useState, useTransition, type ComponentProps }
 import { toast } from "sonner";
 import { Avatar, Badge, Button, buttonClass, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import type { TickAction } from "./step-tick";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 
 export type BoardTask = {
@@ -47,23 +48,25 @@ const nameOf = (m: Person) => m.name || m.email || "Team member";
 
 /**
  * The project's tasks (docs/PROJECTS.md "Dashboard tabs"), one card: whose tasks (All, Team, Client), a filter, "+ New task", then the
- * phases in project order. The phase in hand is open at the top; later ones wait below it (on a template project their
- * tasks can't be ticked until the phase above is done), and finished ones move to "Completed" at the bottom. Dates come
- * from the project's calendar (taskDates), the same as the Road to launch. Clients get it read-only.
+ * phases in project order. The phase in hand is open at the top, later ones are below it, and finished ones move to
+ * "Completed" at the bottom. A task can be ticked in any phase, whatever is still open above it; only a task the
+ * template says waits for another one (`dependsOn`) can't be ticked before that. Dates come from the project's calendar
+ * (taskDates), the same as the Road to launch. Clients can't edit it, but tick their own tasks (`onOwnTick`).
  */
 export function ProjectBoard({
   phases: serverPhases,
   canEdit,
-  sequential,
   onOp,
+  onOwnTick,
   createdAt,
   teamLabel = "Team",
   team,
 }: {
   phases: BoardPhase[];
   canEdit: boolean;
-  sequential: boolean;
   onOp: (op: Op) => Promise<{ ok: true; data: string } | { ok?: false; error: string }>;
+  /** The client's view: ticks one of the client's own tasks (setClientTaskDone). */
+  onOwnTick?: TickAction;
   /** When the project was made: where its calendar starts. */
   createdAt: Date | string;
   /** The badge on the agency's own tasks, e.g. "ASR Team". */
@@ -94,7 +97,7 @@ export function ProjectBoard({
     start(async () => {
       if (op.op === "setDone") setTick({ id: op.id, done: op.done });
       if (op.op === "assignTask") setAssigned({ id: op.id, assigneeId: op.assigneeId });
-      const res = await onOp(op);
+      const res = op.op === "setDone" && !canEdit && onOwnTick ? await onOwnTick(op.id, op.done) : await onOp(op);
       if (!res.ok) return void toast.error(res.error);
       after?.();
       router.refresh();
@@ -137,8 +140,6 @@ export function ProjectBoard({
   const doneRows = shown.filter(isDone);
   const focusId = ordered.find((p) => !isDone(p) && p.tasks.length > 0)?.id ?? openRows[0]?.id ?? null;
   const nextId = ordered.slice(ordered.findIndex((p) => p.id === focusId) + 1).find((p) => !isDone(p) && p.tasks.length > 0)?.id ?? null;
-  /** On a template project the phases go one after another: later ones can be looked at and planned, not ticked. */
-  const waits = (p: BoardPhase) => sequential && p.id !== focusId && !isDone(p);
   const isOpen = (p: BoardPhase) => open[p.id] ?? (p.id === focusId || (filtering && !isDone(p)));
   const clientOpen = allTasks.filter((t) => t.owner === "client" && !t.done).length;
   const doneTasks = doneRows.reduce((n, p) => n + p.tasks.length, 0);
@@ -147,12 +148,11 @@ export function ProjectBoard({
     const s = byId.get(phase.id);
     const expanded = isOpen(phase);
     const done = isDone(phase);
-    const wait = waits(phase);
     const tasks = [...phase.tasks].sort((a, b) => a.position - b.position);
     const ticked = tasks.filter((t) => t.done).length;
     const percent = tasks.length ? Math.round((ticked / tasks.length) * 100) : 0;
     const idx = ordered.findIndex((p) => p.id === phase.id);
-    const status = done ? null : s?.status === "awaiting" ? (["Waiting for approval", "warning"] as const) : s?.overdue ? (["Overdue", "danger"] as const) : phase.id === focusId || s?.status === "active" ? (["In progress", "success"] as const) : phase.id === nextId ? (["Up next", "neutral"] as const) : tasks.length ? (["Upcoming", "neutral"] as const) : null;
+    const status = done ? null : s?.status === "awaiting" ? (["Waiting for approval", "warning"] as const) : s?.overdue ? (["Overdue", "danger"] as const) : phase.id === focusId || s?.status === "active" || ticked > 0 ? (["In progress", "success"] as const) : phase.id === nextId ? (["Up next", "neutral"] as const) : tasks.length ? (["Upcoming", "neutral"] as const) : null;
     return (
       <section key={phase.id} aria-label={phase.name} data-phase={phase.name} className="border-t border-line">
         <div className="flex items-center gap-1 py-2 pr-2 pl-2 @lg:pr-3 @lg:pl-3">
@@ -186,9 +186,8 @@ export function ProjectBoard({
                 <div className="h-full rounded-full bg-success transition-[width] duration-300" style={{ width: `${percent}%` }} />
               </div>
             ) : null}
-            {wait && canEdit && tasks.some((t) => !t.done) ? <p className="px-4 pt-2 text-xs text-muted"><Lock className="mr-1 inline size-3 align-[-1px]" />Tasks here can be ticked once the phase above is done.</p> : null}
             <ul className="divide-y divide-line pt-1">
-              {tasks.filter(matches).map((t) => taskRow(t, tasks, wait))}
+              {tasks.filter(matches).map((t) => taskRow(t, tasks))}
               {canEdit && !filtering ? <AddTask disabled={pending} onAdd={(name, owner) => run({ op: "addTask", phaseId: phase.id, name, owner })} /> : null}
               {!tasks.length && !canEdit ? <li className="px-4 py-3 text-sm text-muted">No tasks yet.</li> : null}
             </ul>
@@ -198,7 +197,8 @@ export function ProjectBoard({
     );
   };
 
-  const taskRow = (t: BoardTask, list: BoardTask[], wait: boolean) => {
+  const taskRow = (t: BoardTask, list: BoardTask[]) => {
+    const canTick = canEdit || (!!onOwnTick && t.owner === "client");
     const before = waitingFor(t, allTasks);
     const date = dates.get(t.id);
     const at = list.findIndex((x) => x.id === t.id);
@@ -215,8 +215,8 @@ export function ProjectBoard({
           type="checkbox"
           className="mt-0.5 size-[18px] shrink-0 accent-[var(--success)] @lg:mt-0"
           checked={t.done}
-          disabled={!canEdit || pending || (!t.done && (wait || !!before))}
-          title={!canEdit || t.done ? undefined : wait ? "Finish the phase above first" : before ? `After “${before.name}”` : undefined}
+          disabled={!canTick || pending || !!before}
+          title={canTick && before ? `After “${before.name}”` : undefined}
           aria-label={`Done: ${t.name}`}
           onChange={(e) => run({ op: "setDone", id: t.id, done: e.target.checked })}
         />

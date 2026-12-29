@@ -5,8 +5,8 @@ import type { TemplatePhase } from "./project-templates";
  * Onboarding steps per agency (docs/ONBOARDING-REVAMP.md §9): the checklist a managed client works through before the
  * project starts. Browser-safe (the Client delivery editor uses it). The built-in kinds are covered by the onboarding
  * form, which ticks them itself, so they keep fixed task keys; "link" and "custom" steps get step_<slug> keys and the
- * client ticks them. Required steps become the project's onboarding tasks (they lock the Project overview for the
- * client); optional ones are ordinary client tasks in the same phase. The database checks the same rules
+ * client ticks them. Required steps become the project's onboarding tasks (onboarding is
+ * complete once they're done); optional ones are ordinary client tasks in the same phase. The database checks the same rules
  * (app.onboarding_steps_check).
  */
 
@@ -90,7 +90,7 @@ export function cleanOnboardingSteps(input: unknown): OnboardingStep[] {
   return out;
 }
 
-/** The project's Client Onboarding phase from the agency's steps: required ones lock the Project overview. */
+/** The project's Client Onboarding phase from the agency's steps: required ones are its onboarding tasks. */
 export function onboardingPhase(steps: readonly OnboardingStep[]): TemplatePhase | null {
   if (!steps.length) return null;
   return { name: "Client Onboarding", tasks: steps.map((s) => ({ name: s.name, owner: "client" as const, taskKey: s.key, ...(s.required ? { isOnboarding: true } : {}) })) };
