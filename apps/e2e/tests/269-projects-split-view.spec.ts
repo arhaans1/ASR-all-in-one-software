@@ -28,16 +28,57 @@ test("projects in the Client Hub: stage chips filter the clients, the header sho
   await expect(chip("closed")).toHaveText("Closed 1");
   for (const w of ["onboarding", "pending_approval", "overdue"]) await expect(rail.locator(`[data-warning="${w}"]`)).toBeVisible();
   const rows = rail.getByTestId("comm-client-row");
+  // The list opens on Active: launched and closed clients aren't on it.
+  const only = async (key: string, name: string) => {
+    await expect(chip(key)).toHaveAttribute("aria-pressed", "true");
+    await expect(rail.getByRole("group", { name: "Stage" }).locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(name);
+  };
+  await only("active", "Second Studio");
+  await chip("active").click(); // tapping it again keeps it
+  await only("active", "Second Studio");
+
+  // A chip switches the list; tapping it again goes back to Active, never to everyone.
+  await chip("launched").click();
+  await only("launched", "Split Clinic");
+  await chip("closed").click();
+  await only("closed", "Third Bakery");
+  await chip("closed").click();
+  await only("active", "Second Studio");
+  await chip("paused").click();
+  await expect(rows).toHaveCount(0);
+  await rail.getByRole("button", { name: "Unread", exact: true }).click();
+  await expect(chip("paused")).toHaveAttribute("aria-pressed", "false");
+  await expect(rail.getByText("All caught up.")).toBeVisible();
+  // All is there when it's asked for.
+  await chip("all").click();
   await expect(rows).toHaveCount(3);
   await expect(rows.filter({ hasText: "Third Bakery" })).toContainText("Closed");
   await expect(rows.filter({ hasText: "Split Clinic" })).toContainText("Launched");
+  await chip("active").click();
 
-  // A chip filters; tapping it again shows everyone.
-  await chip("closed").click();
+  // Search finds clients at every stage; clearing it is Active again.
+  const search = rail.getByRole("searchbox");
+  await search.fill("bakery");
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("Third Bakery");
-  await chip("closed").click();
-  await expect(rows).toHaveCount(3);
+  await expect(rail.locator("[data-rail-other-clients]")).toContainText("Third Bakery");
+  await search.fill("");
+  await only("active", "Second Studio");
+
+  // A link to a client at another stage opens it, with its row on the list and highlighted.
+  await page.goto(`/agency/${agencyId}/chat?c=${third}`);
+  await only("closed", "Third Bakery");
+  await expect(rows).toHaveAttribute("aria-current", "page");
+  // So does opening one from the search, and the next visit starts on Active again.
+  await search.fill("split");
+  await rows.filter({ hasText: "Split Clinic" }).click();
+  await page.waitForURL(new RegExp(`c=${first}`));
+  await search.fill("");
+  await only("launched", "Split Clinic");
+  await expect(rows).toHaveAttribute("aria-current", "page");
+  await page.goto(`/agency/${agencyId}/chat`);
+  await only("active", "Second Studio");
 
   // The client header: its stage, which opens Projects & Tasks; change the status there.
   await rows.filter({ hasText: "Second Studio" }).click();

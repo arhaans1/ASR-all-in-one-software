@@ -103,6 +103,11 @@ export type CommClientDm = CommSummary & { user_id: string; name: string; manage
 export type WorkspaceTeam = { on: boolean; people: { id: string; name: string; role: string; online: boolean; last_seen_at?: string | null; busy: boolean }[] };
 
 export type CommRailFilter = "all" | "mine" | "unread" | "archived" | CommStage | CommWarning;
+/**
+ * What the client list opens on, and goes back to when the chosen chip is tapped again: Active. All when no client has a
+ * stage (no projects yet, or the person can't see projects), where Active would hide everyone.
+ */
+export const commDefaultFilter = (rail: Pick<CommRail, "clients" | "projects">): CommRailFilter => (rail.clients.length && !rail.clients.some((c) => rail.projects?.[c.sub_account_id]?.stage) ? "all" : "active");
 
 /**
  * The client rows for a filter (a stage chip, a warning count, Unread, or the ones where you're the Account Manager) and
@@ -120,6 +125,33 @@ export function filterCommClients(clients: CommRail["clients"], filter: CommRail
     return commWarningsOf(p).includes(filter as CommWarning);
   };
   return clients.filter((c) => keep(c) && (!q || c.name.toLowerCase().includes(q)));
+}
+
+/**
+ * The "Client messages" rows (DMs with clients' people) for the same filter: a stage or warning shows the DMs of the
+ * clients it lists, Unread the unread ones. Archived clients' DMs aren't on the rail, so Archived has none.
+ */
+export function filterCommClientDms(rail: Pick<CommRail, "clients" | "client_dms" | "projects">, filter: CommRailFilter): CommRail["client_dms"] {
+  const dms = rail.client_dms ?? [];
+  if (filter === "all") return dms;
+  if (filter === "archived") return [];
+  if (filter === "unread") return dms.filter((d) => d.unread > 0);
+  const shown = new Set(filterCommClients(rail.clients, filter, "", rail.projects).map((c) => c.sub_account_id));
+  return dms.filter((d) => shown.has(d.sub_account_id));
+}
+
+/**
+ * The filter to be on once a client is open (a deep link, a search result, a push), so its row is on the list: the
+ * current one when it lists the client, else the client's own stage, Archived for an archived one, or All when it has
+ * no project. Unread stays: the list keeps the open chat there after it's read.
+ */
+export function commRailFilterFor(rail: Pick<CommRail, "clients" | "archived_clients" | "projects">, subAccountId: string | null, current: CommRailFilter): CommRailFilter {
+  if (!subAccountId) return current;
+  if (rail.archived_clients?.some((c) => c.sub_account_id === subAccountId)) return "archived";
+  const client = rail.clients.filter((c) => c.sub_account_id === subAccountId);
+  if (!client.length || current === "unread") return current;
+  if (current !== "archived" && filterCommClients(client, current, "", rail.projects).length) return current;
+  return rail.projects?.[subAccountId]?.stage ?? "all";
 }
 
 /** The TEAM section's rows in order: Internal Team, then groups and DMs by newest message, DMs without messages last. */
