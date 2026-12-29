@@ -10,6 +10,7 @@ import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { listTasks, taskCounts, type TaskRow } from "./contact-tasks";
 import type { ModuleKey } from "./modules";
+import { reportWindow, type ReportRange } from "./report-window";
 
 export const DASHBOARD_WIDGETS = [
   { key: "numbers", label: "Key numbers (last 30 days)", module: "reporting" },
@@ -84,6 +85,67 @@ export function layoutFromSlots(
   });
 }
 
+export type DashboardNumbers = {
+  newContacts: number;
+  appointmentsBooked: number;
+  ordersPaid: number;
+  /** The main currency's paid orders (the one with the most), in its smallest unit. */
+  revenue: { amount: number; currency: string } | null;
+  previous: { newContacts: number; ordersPaid: number; revenue: number };
+};
+
+/**
+ * "Your numbers": the four tiles, counted exactly as the Reporting page counts them (clientReport, checked in
+ * test/dashboard-speed.test.ts) but without the rest of that report (automations, messages, webinars, charts), which
+ * the Dashboard doesn't show. The window's instants are worked out once, in `w`, and
+ * read from it as plain values, which row-level security lets the indexes use (see dashboardLeads).
+ */
+export async function dashboardNumbers(
+  tx: UserTx,
+  subAccountId: string,
+  range: ReportRange,
+): Promise<DashboardNumbers> {
+  const { since, until, prevSince } = reportWindow(subAccountId, range);
+  const [r] = await tx.execute<{
+    new_contacts: number;
+    prev_contacts: number;
+    appointments: number;
+    orders_paid: number;
+    prev_orders: number;
+    prev_revenue: string;
+    revenue: { currency: string; amount: number | string } | null;
+  }>(sql`
+    with w as materialized (select ${since} as since, ${until} as until, ${prevSince} as prev_since),
+    o as materialized (
+      select paid_at >= (select since from w) as now, amount, currency from public.orders
+      where sub_account_id = ${subAccountId}::uuid and status = 'paid' and paid_at >= (select prev_since from w) and paid_at < (select until from w))
+    select
+      (select count(*) from public.contacts where sub_account_id = ${subAccountId}::uuid
+        and created_at >= (select since from w) and created_at < (select until from w))::int as new_contacts,
+      (select count(*) from public.contacts where sub_account_id = ${subAccountId}::uuid
+        and created_at >= (select prev_since from w) and created_at < (select since from w))::int as prev_contacts,
+      (select count(*) from public.appointments where sub_account_id = ${subAccountId}::uuid and status <> 'cancelled'
+        and created_at >= (select since from w) and created_at < (select until from w))::int as appointments,
+      (select count(*) from o where now)::int as orders_paid,
+      (select count(*) from o where not now)::int as prev_orders,
+      (select coalesce(sum(amount), 0) from o where not now) as prev_revenue,
+      (select json_build_object('currency', currency, 'amount', sum(amount)) from o where now
+        group by currency order by sum(amount) desc limit 1) as revenue`);
+  return {
+    newContacts: r?.new_contacts ?? 0,
+    appointmentsBooked: r?.appointments ?? 0,
+    ordersPaid: r?.orders_paid ?? 0,
+    revenue: r?.revenue
+      ? { amount: Number(r.revenue.amount), currency: r.revenue.currency }
+      : null,
+    previous: {
+      newContacts: r?.prev_contacts ?? 0,
+      ordersPaid: r?.prev_orders ?? 0,
+      revenue: Number(r?.prev_revenue ?? 0),
+    },
+  };
+}
+
 export type DashboardTasks = {
   counts: { open: number; overdue: number; today: number };
   next: TaskRow[];
@@ -96,13 +158,15 @@ export async function dashboardTasks(
   userId: string,
   now = new Date(),
 ): Promise<DashboardTasks> {
-  const counts = await taskCounts(tx, subAccountId, { assignee: userId, now });
-  const next = await listTasks(tx, subAccountId, {
-    view: "open",
-    assignee: userId,
-    limit: 5,
-    now,
-  });
+  const [counts, next] = await Promise.all([
+    taskCounts(tx, subAccountId, { assignee: userId, now }),
+    listTasks(tx, subAccountId, {
+      view: "open",
+      assignee: userId,
+      limit: 5,
+      now,
+    }),
+  ]);
   return {
     counts: { open: counts.open, overdue: counts.overdue, today: counts.today },
     next,
@@ -279,10 +343,15 @@ export async function dashboardLeads(
   subAccountId: string,
 ): Promise<{ today: number; latest: DashboardLead[] }> {
   const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}::uuid), 'Asia/Kolkata')`;
-  const [counts] = await tx.execute<{ today: number }>(sql`
+  // Both read contacts_sub_account_created_desc_idx (1535): only today's contacts, and the first five.
+  // The day's start and end are subqueries of their own: row-level security only lets a condition use an index when it
+  // can't leak a row, and Postgres takes any condition with a coalesce() in it (the time zone's) for one that might. With
+  // only a start, it would also expect a third of the table and scan it.
+  const day = (add: number) => sql`(select ((now() at time zone ${tz})::date + ${add}::int)::timestamp at time zone ${tz})`;
+  const countLoad = tx.execute<{ today: number }>(sql`
     select count(*)::int as today from public.contacts
-    where sub_account_id = ${subAccountId}::uuid and created_at >= (((now() at time zone ${tz})::date)::timestamp at time zone ${tz})`);
-  const rows = await tx.execute<{
+    where sub_account_id = ${subAccountId}::uuid and created_at >= ${day(0)} and created_at < ${day(1)}`);
+  const rowsLoad = tx.execute<{
     id: string;
     first_name: string | null;
     last_name: string | null;
@@ -293,6 +362,7 @@ export async function dashboardLeads(
   }>(sql`
     select id, first_name, last_name, email, phone, source, created_at from public.contacts
     where sub_account_id = ${subAccountId}::uuid order by created_at desc limit 5`);
+  const [[counts], rows] = await Promise.all([countLoad, rowsLoad]);
   return {
     today: counts?.today ?? 0,
     latest: rows.map((r) => ({
@@ -307,4 +377,41 @@ export async function dashboardLeads(
       createdAt: new Date(r.created_at),
     })),
   };
+}
+
+export type DashboardData = {
+  numbers: DashboardNumbers | null;
+  tasks: DashboardTasks | null;
+  appointments: Awaited<ReturnType<typeof dashboardAppointments>> | null;
+  conversations: Awaited<ReturnType<typeof dashboardConversations>> | null;
+  deals: DashboardDeals | null;
+  leads: Awaited<ReturnType<typeof dashboardLeads>> | null;
+};
+
+/**
+ * Every shown widget in the caller's one transaction, null for the others. The queries go down the connection together
+ * (postgres.js pipelines them), so the page pays for one BEGIN, one row-level security setup and one COMMIT, and holds
+ * one of the server's few connections instead of queuing seven transactions behind them.
+ */
+export async function loadDashboard(
+  tx: UserTx,
+  subAccountId: string,
+  q: {
+    userId: string;
+    range: ReportRange;
+    widgets: ReadonlySet<DashboardWidget>;
+  },
+): Promise<DashboardData> {
+  const when = <T>(key: DashboardWidget, load: () => Promise<T>) =>
+    q.widgets.has(key) ? load() : Promise.resolve(null);
+  const [numbers, tasks, appointments, conversations, deals, leads] =
+    await Promise.all([
+      when("numbers", () => dashboardNumbers(tx, subAccountId, q.range)),
+      when("tasks", () => dashboardTasks(tx, subAccountId, q.userId)),
+      when("appointments", () => dashboardAppointments(tx, subAccountId)),
+      when("conversations", () => dashboardConversations(tx, subAccountId)),
+      when("deals", () => dashboardDeals(tx, subAccountId)),
+      when("leads", () => dashboardLeads(tx, subAccountId)),
+    ]);
+  return { numbers, tasks, appointments, conversations, deals, leads };
 }

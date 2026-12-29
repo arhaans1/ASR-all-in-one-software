@@ -34,4 +34,4 @@ export async function requireWorkspace(subAccountId: string) {
  * The account's workspace (funnel type, project, onboarding), read once per request as the signed-in person. Steps the
  * Library already covers (files the team put straight into Logos, Coach Images, ...) are ticked on the way.
  */
-export const loadWorkspace = cache((subAccountId: string, projectId: string | null = null) => asUser((tx) => loadClientWorkspace(tx, subAccountId, projectId)));
+export const loadWorkspace = cache((subAccountId: string, projectId: string | null = null) => asUser((tx, user) => loadClientWorkspace(tx, subAccountId, projectId, user.sub)));

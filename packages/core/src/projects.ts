@@ -32,8 +32,10 @@ export type ProjectPhase = typeof projectPhases.$inferSelect & { tasks: ProjectT
 
 async function boardFor(tx: UserTx, projectIds: string[]) {
   if (projectIds.length === 0) return new Map<string, ProjectPhase[]>();
-  const phases = await tx.select().from(projectPhases).where(inArray(projectPhases.projectId, projectIds)).orderBy(asc(projectPhases.position), asc(projectPhases.createdAt));
-  const tasks = await tx.select().from(projectTasks).where(inArray(projectTasks.projectId, projectIds)).orderBy(asc(projectTasks.position), asc(projectTasks.createdAt));
+  const [phases, tasks] = await Promise.all([
+    tx.select().from(projectPhases).where(inArray(projectPhases.projectId, projectIds)).orderBy(asc(projectPhases.position), asc(projectPhases.createdAt)),
+    tx.select().from(projectTasks).where(inArray(projectTasks.projectId, projectIds)).orderBy(asc(projectTasks.position), asc(projectTasks.createdAt)),
+  ]);
   const byProject = new Map<string, ProjectPhase[]>();
   for (const p of phases) {
     const list = byProject.get(p.projectId) ?? [];
@@ -104,17 +106,20 @@ export async function projectSubAccount(tx: UserTx, projectId: string): Promise<
 }
 
 export async function getProject(tx: UserTx, subAccountId: string, projectId: string) {
-  const [row] = await tx
-    .select(projectColumns)
-    .from(projects)
-    .innerJoin(subAccounts, eq(subAccounts.id, projects.subAccountId))
-    .leftJoin(profiles, eq(profiles.id, projects.operatorId))
-    .where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId)));
+  // Sent together (one round trip); the board and notes only count when the project is this account's.
+  const [[row], boards, [notes]] = await Promise.all([
+    tx
+      .select(projectColumns)
+      .from(projects)
+      .innerJoin(subAccounts, eq(subAccounts.id, projects.subAccountId))
+      .leftJoin(profiles, eq(profiles.id, projects.operatorId))
+      .where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId))),
+    boardFor(tx, [projectId]),
+    // Team-only: hidden by row-level security from people without the projects module.
+    tx.select({ notes: projectNotes.notes, links: projectNotes.links, updatedAt: projectNotes.updatedAt }).from(projectNotes).where(eq(projectNotes.projectId, projectId)),
+  ]);
   if (!row) return null;
-  const phases = (await boardFor(tx, [projectId])).get(projectId) ?? [];
-  // Team-only: hidden by row-level security from people without the projects module.
-  const [notes] = await tx.select({ notes: projectNotes.notes, links: projectNotes.links, updatedAt: projectNotes.updatedAt }).from(projectNotes).where(eq(projectNotes.projectId, projectId));
-  return { ...row, phases, notes: notes ?? null };
+  return { ...row, phases: boards.get(projectId) ?? [], notes: notes ?? null };
 }
 
 // ── Archiving (the agency owner's only; docs/COMM-HUB.md "Archived clients") ─────────────

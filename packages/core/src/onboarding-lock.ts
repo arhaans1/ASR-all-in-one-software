@@ -78,8 +78,8 @@ export async function completeOnboarding(tx: UserTx, subAccountId: string): Prom
  * The client account's workspace for the Dashboard tabs. When reading it caught steps up (the files were already in
  * the Library), onboarding finishes too if that completed it, so a locked account opens without a re-upload.
  */
-export async function loadClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null) {
-  const ws = await getClientWorkspace(tx, subAccountId, projectId);
+export async function loadClientWorkspace(tx: UserTx, subAccountId: string, projectId?: string | null, readerId?: string | null) {
+  const ws = await getClientWorkspace(tx, subAccountId, projectId, readerId);
   if (ws.caughtUp.length && ws.intake.status === "submitted" && ws.onboardingDone) {
     await tx.transaction((sp) => completeOnboarding(sp, subAccountId)).catch((error: unknown) => console.error("completeOnboarding after catch-up failed", (error as Error)?.message));
   }

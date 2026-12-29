@@ -3,8 +3,25 @@ import { formatProjectDate, summarizeProject } from "@asr/core/project-progress"
 import type { UpdateItem as ProjectUpdate } from "@asr/core/project-updates";
 import { ArrowRight, Bell, CheckCircle2, Rocket } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { Badge, buttonClass, Card, CardHeader } from "@/components/ui";
+import { Badge, buttonClass, Card, CardHeader, Skeleton } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+
+/** In the project card's place while it loads: the same size, so the widgets under it don't jump. */
+export function ProjectPulseSkeleton() {
+  return (
+    <div className="mb-6" role="status" aria-label="Loading the project" data-testid="project-pulse-loading">
+      <Card>
+        <div className="flex items-center gap-5 p-5">
+          <Skeleton className="size-20 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2.5">
+            <Skeleton className="h-5 w-56 max-w-full" />
+            <Skeleton className="h-4 w-80 max-w-full" />
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
 
 /**
  * The project at a glance on the Dashboard tab (docs/ONBOARDING-REVAMP.md §2): onboarding or project progress, what's

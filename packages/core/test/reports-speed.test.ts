@@ -5,6 +5,7 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   clientReport,
   clientReportParallel,
+  dashboardNumbers,
   createAgency,
   createCalendar,
   createContact,
@@ -208,5 +209,18 @@ describe("clientReport: each table read once", () => {
     const r = await as(u.clientUser, (tx) => clientReport(tx, subAccountId, 90));
     expect(r.kpis.newContacts).toBeGreaterThan(0);
     expect([r.kpis.ordersPaid, r.kpis.messagesSent, r.kpis.revenue]).toEqual([0, 0, null]);
+  });
+  it("the Dashboard's own numbers are the report's, for every person, account and range", async () => {
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    let sold = 0;
+    for (const [name, userId] of Object.entries(u))
+      for (const sub of [subAccountId, otherSub])
+        for (const range of [7, 30, 90, { fromDay: day(60), toDay: day(10) }, { fromDay: day(1), toDay: day(1) }]) {
+          const [full, lean] = await as(userId, async (tx) => [await clientReport(tx, sub, range), await dashboardNumbers(tx, sub, range)]);
+          const { newContacts, appointmentsBooked, ordersPaid, revenue } = full.kpis;
+          expect(lean, `${name} ${JSON.stringify(range)}`).toEqual({ newContacts, appointmentsBooked, ordersPaid, revenue, previous: full.previous });
+          sold += ordersPaid;
+        }
+    expect(sold).toBeGreaterThan(0);
   });
 });

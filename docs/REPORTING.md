@@ -37,8 +37,25 @@ it's also the first item in the menu. Someone with no modules yet still sees "No
 - **Customize** shows or hides each widget and moves it up or down. The layout is each person's own (saved in
   `user_preferences.prefs.dashboard` as `{ order, hidden }`) and is the same in every account they open; widgets
   added later appear at the end.
-- Code: `packages/core/src/dashboard.ts` (`dashboardSlots`, `layoutFromSlots` and one loader per widget), the page
-  in `apps/web/src/app/s/[subAccountId]/dashboard/`. No database changes.
+- Code: `packages/core/src/dashboard.ts` (`dashboardSlots`, `layoutFromSlots`, one loader per widget and `loadDashboard`), the page
+  in `apps/web/src/app/s/[subAccountId]/dashboard/`.
+
+### Speed
+
+- **One transaction.** `loadDashboard` reads every shown widget in one transaction, its queries sent together. Each
+  server instance has 3 database connections, so a transaction per widget queued behind the others.
+- **Only what's shown.** "Your numbers" has its own query (`dashboardNumbers`), not the whole Reporting page's; a test
+  keeps the two equal.
+- **Newest contacts** and "added today" read `contacts_sub_account_created_desc_idx` (migration 1535): a plain
+  `order by created_at desc` can't use an index that is `desc nulls last`, and under
+  row-level security a date filter with `coalesce(<time zone>, …)` in it can't use any index, so the day's start and end are
+  subqueries.
+- **Kept for 30 seconds** (`apps/web/src/lib/dashboard-cache.ts`), per person, account, permissions, widgets and dates,
+  in the server instance's memory only. Access is still checked on every visit. An action done in the account forgets it
+  there at once; changes from elsewhere (a form, a webhook, another instance) show within 30 seconds.
+  `DASHBOARD_CACHE_SECONDS` (0-60) changes it; 0 turns it off.
+- **The project card, the tabs' badges and pinned reports stream in** after the widgets.
+- `/s/<account>` is sent to the Dashboard by the proxy, before any page work (`apps/web/src/proxy.ts`).
 
 ## Attribution
 

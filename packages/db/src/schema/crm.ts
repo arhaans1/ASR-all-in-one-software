@@ -147,6 +147,8 @@ export const contacts = pgTable(
     index("contacts_messages_blocked_idx").on(t.subAccountId).where(sql`${t.messagesBlockedAt} is not null`),
     check("contacts_dnd_channels_check", sql`${t.dndChannels} <@ array['email', 'whatsapp']::text[]`),
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
+    // For a plain `order by created_at desc` (nulls first), which the index above (Drizzle's desc() is nulls last) can't sort.
+    index("contacts_sub_account_created_desc_idx").on(t.subAccountId, t.createdAt.desc().nullsFirst()),
     index("contacts_search_idx").using("gin", t.search),
     index("contacts_tags_idx").using("gin", t.tags),
     index("contacts_company_idx").on(t.companyId).where(sql`${t.companyId} is not null`),

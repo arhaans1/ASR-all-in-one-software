@@ -3,6 +3,8 @@ import { isMemberBlocked, MEMBER_BLOCKED_MESSAGE, storageLimitMessage, UserFacin
 import * as Sentry from "@sentry/nextjs";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
+import { forgetDashboards } from "./dashboard-cache";
+import { REQUEST_PATH_HEADER } from "./hosts";
 import { appMainOrigin, isPagesHost } from "./pages-origin";
 
 export type ActionState = { error?: string; code?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
@@ -13,7 +15,8 @@ export type ActionState = { error?: string; code?: string; ok?: boolean; at?: nu
  */
 export async function runAction(fn: () => Promise<void | Partial<NonNullable<ActionState>>>, name = "serverAction"): Promise<ActionState> {
   const { headers } = await import("next/headers");
-  return Sentry.withServerActionInstrumentation(name, { headers: await headers() }, async () => {
+  const requestHeaders = await headers();
+  return Sentry.withServerActionInstrumentation(name, { headers: requestHeaders }, async () => {
     try {
       const extra = await fn();
       return { ok: true, at: Date.now(), ...(extra ?? {}) };
@@ -27,6 +30,9 @@ export async function runAction(fn: () => Promise<void | Partial<NonNullable<Act
       console.error(error);
       Sentry.captureException(error, { tags: { kind: "server_action" } });
       return { error: "Something went wrong. Please try again." };
+    } finally {
+      // Whatever the action changed in the account shows on its Dashboard straight away.
+      forgetDashboards(requestHeaders.get(REQUEST_PATH_HEADER));
     }
   });
 }
