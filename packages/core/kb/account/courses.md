@@ -27,6 +27,7 @@ You see the tabs your access allows: with only Community you don't see **Courses
 ### Members & access
 
 - **Columns**: groups, courses (lessons done of total), progress, courses completed, modules completed, lessons completed, watch time, last active, active days (days they opened the portal), posts, comments, likes received, level, joined and last post.
+- **Someone's courses and groups**: each row shows the first one and how many more there are (for example **+41 more**). Click it to open a panel with all their courses, how far they are in each, and all their groups. Someone with 8 or more also gets a search box there.
 - **Sort**: click a column heading (Person, Progress, Lessons, Watch time, Last active, Active days, Posts, Level or Joined); click it again to reverse.
 - **Filters**: search by name or email, or narrow to a group, a course, members or team, when they **Joined** (a preset such as **This month**, or custom dates), **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no portal visit, lesson opened, post or comment in 30 days).
 - **One person's learning**: click a name (or **Learning** on their contact page) to see each of their courses module by module and lesson by lesson (completed date, how much of each video they watched, quiz scores, assignments, certificate), their posts and comments, and their level. With **Edit courses and give access** you can **Mark complete** or **Reset** a lesson, or **Reset course** (quiz results and certificates are kept). Each change is logged and noted on their contact.

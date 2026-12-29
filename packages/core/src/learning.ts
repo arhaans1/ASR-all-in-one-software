@@ -387,34 +387,8 @@ export async function listPortalMembers(
   const { ids, total, matching } = await memberIds(tx, subAccountId, filters, view, now, max, offset);
   if (!ids.length) return { members: [], total, matching, capped: false };
   const picked = idArray(ids);
-  const enrolled = byContact(
-    rows<{ contact_id: string; course_id: string; title: string; source: string; last_seen_at: string | null; enrolled_at: string; done: number; total: number }>(
-      await tx.execute(sql`
-        with e as (
-          select e.id, e.contact_id, e.course_id, co.title, e.source, e.last_seen_at, e.enrolled_at
-          from course_enrollments e join courses co on co.id = e.course_id
-          where e.sub_account_id = ${subAccountId} and e.contact_id = any(${picked}) and e.status = 'active' and app.in_portal(co.portal_id)
-        ), totals as (
-          select l.course_id, count(*)::int as n from course_lessons l where l.sub_account_id = ${subAccountId} group by l.course_id
-        ), done as (
-          select e.id, count(*)::int as n
-          from e join lesson_progress p on p.enrollment_id = e.id join course_lessons l on l.id = p.lesson_id and l.course_id = e.course_id
-          group by e.id
-        )
-        select e.contact_id, e.course_id, e.title, e.source, e.last_seen_at, e.enrolled_at, coalesce(done.n, 0) as done, coalesce(totals.n, 0) as total
-        from e left join totals on totals.course_id = e.course_id left join done on done.id = e.id
-        order by e.title`),
-    ),
-  );
-  const grouped = byContact(
-    rows<{ contact_id: string; community_id: string; name: string; kind: string; source: string; joined_at: string }>(
-      await tx.execute(sql`
-        select m.contact_id, m.community_id, x.name, x.kind, m.source, m.joined_at
-        from community_members m join communities x on x.id = m.community_id
-        where m.sub_account_id = ${subAccountId} and m.contact_id = any(${picked}) and m.status = 'active' and app.in_portal(x.portal_id)
-        order by x.kind, x.name`),
-    ),
-  );
+  const enrolled = await coursesOf(tx, subAccountId, ids);
+  const grouped = await groupsOf(tx, subAccountId, ids);
   // Without the community module RLS shows no roles.
   const roled = byContact(
     rows<{ contact_id: string; community_id: string; name: string; role: string }>(
@@ -441,16 +415,12 @@ export async function listPortalMembers(
   const stats = await memberStatsFor(tx, subAccountId, ids);
   // Levels as the portal in view names and counts them (its own levels, else the default nine).
   const levels = view.portal ? (await getLevels(tx, subAccountId, view.portal)).levels : null;
-  // Everyone in the portal is in its main community, with or without a membership row (members join groups; the main
-  // community is the portal's own), so it's listed with their groups.
-  const main = view.main;
   const time = (d: string | null | undefined) => (d ? new Date(d).getTime() : null);
   const members = ids.flatMap((id): PortalMember[] => {
     const p = people.get(id);
     if (!p) return [];
     const mine = enrolled.get(id) ?? [];
     const own = grouped.get(id) ?? [];
-    const groups = main && !own.some((g) => g.community_id === main.id) ? [{ community_id: main.id, name: main.name, kind: "general", source: p.team ? "team" : "portal" }, ...own] : own;
     const withLessons = mine.filter((e) => e.total > 0);
     const s = stats.get(id);
     const seen = [p.posted_at, s?.posted_at, s?.visited_at, ...mine.map((e) => e.last_seen_at)].map(time).filter((t): t is number => t != null);
@@ -464,8 +434,8 @@ export async function listPortalMembers(
         email: p.email,
         team: p.team,
         blocked: p.blocked,
-        courses: mine.map((e) => ({ id: e.course_id, title: e.title, source: e.source, done: Math.min(e.done, e.total), total: e.total })),
-        groups: groups.map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source })),
+        courses: courseList(mine),
+        groups: groupList(own, view.main, p.team),
         roles: (roled.get(id) ?? []).map((r) => ({ communityId: r.community_id, name: r.name, role: r.role })),
         progress: withLessons.length ? withLessons.reduce((n, e) => n + Math.min(e.done / e.total, 1), 0) / withLessons.length : null,
         lastActive: seen.length ? new Date(Math.max(...seen)) : null,
@@ -487,6 +457,77 @@ export async function listPortalMembers(
     ];
   });
   return { members, total, matching, capped: matching > offset + ids.length };
+}
+
+/**
+ * One person's courses and groups in the portal in view, as {@link listPortalMembers} lists them: what the Members table's
+ * pop-up reads when it opens. Null when the person can't see them or they have no course or group here any more.
+ */
+export async function portalMemberAccess(
+  tx: UserTx,
+  subAccountId: string,
+  contactId: string,
+): Promise<{ courses: PortalMemberCourse[]; groups: PortalMemberGroup[] } | null> {
+  const [c] = rows<{ team: boolean }>(
+    await tx.execute(sql`select c.team_user_id is not null as team from contacts c where c.sub_account_id = ${subAccountId} and c.id = ${contactId}`),
+  );
+  if (!c) return null;
+  const mine = (await coursesOf(tx, subAccountId, [contactId])).get(contactId) ?? [];
+  const own = (await groupsOf(tx, subAccountId, [contactId])).get(contactId) ?? [];
+  if (!mine.length && !own.length) return null;
+  const { main } = await portalInView(tx, subAccountId);
+  return { courses: courseList(mine), groups: groupList(own, main, c.team) };
+}
+
+type CourseRow = { contact_id: string; course_id: string; title: string; source: string; last_seen_at: string | null; enrolled_at: string; done: number; total: number };
+type GroupRow = { contact_id: string; community_id: string; name: string; kind: string; source: string; joined_at: string };
+
+/** These contacts' active courses in the portal in view, with lessons done, by title. */
+async function coursesOf(tx: UserTx, subAccountId: string, ids: string[]): Promise<Map<string, CourseRow[]>> {
+  return byContact(
+    rows<CourseRow>(
+      await tx.execute(sql`
+        with e as (
+          select e.id, e.contact_id, e.course_id, co.title, e.source, e.last_seen_at, e.enrolled_at
+          from course_enrollments e join courses co on co.id = e.course_id
+          where e.sub_account_id = ${subAccountId} and e.contact_id = any(${idArray(ids)}) and e.status = 'active' and app.in_portal(co.portal_id)
+        ), totals as (
+          select l.course_id, count(*)::int as n from course_lessons l where l.sub_account_id = ${subAccountId} group by l.course_id
+        ), done as (
+          select e.id, count(*)::int as n
+          from e join lesson_progress p on p.enrollment_id = e.id join course_lessons l on l.id = p.lesson_id and l.course_id = e.course_id
+          group by e.id
+        )
+        select e.contact_id, e.course_id, e.title, e.source, e.last_seen_at, e.enrolled_at, coalesce(done.n, 0) as done, coalesce(totals.n, 0) as total
+        from e left join totals on totals.course_id = e.course_id left join done on done.id = e.id
+        order by e.title`),
+    ),
+  );
+}
+
+/** These contacts' active community memberships in the portal in view, the main community first. */
+async function groupsOf(tx: UserTx, subAccountId: string, ids: string[]): Promise<Map<string, GroupRow[]>> {
+  return byContact(
+    rows<GroupRow>(
+      await tx.execute(sql`
+        select m.contact_id, m.community_id, x.name, x.kind, m.source, m.joined_at
+        from community_members m join communities x on x.id = m.community_id
+        where m.sub_account_id = ${subAccountId} and m.contact_id = any(${idArray(ids)}) and m.status = 'active' and app.in_portal(x.portal_id)
+        order by x.kind, x.name`),
+    ),
+  );
+}
+
+const courseList = (mine: CourseRow[]): PortalMemberCourse[] =>
+  mine.map((e) => ({ id: e.course_id, title: e.title, source: e.source, done: Math.min(e.done, e.total), total: e.total }));
+
+/**
+ * Everyone in the portal is in its main community, with or without a membership row (members join groups; the main
+ * community is the portal's own), so it's listed with their groups.
+ */
+function groupList(own: GroupRow[], main: PortalInView["main"], team: boolean): PortalMemberGroup[] {
+  const groups = own.map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source }));
+  return main && !groups.some((g) => g.id === main.id) ? [{ id: main.id, name: main.name, kind: "general", source: team ? "team" : "portal" }, ...groups] : groups;
 }
 
 /** Rows by contact, each person's in the order they came. */

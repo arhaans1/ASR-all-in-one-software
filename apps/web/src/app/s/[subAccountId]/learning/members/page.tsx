@@ -184,6 +184,10 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
           timeZone={tz}
           members={list.members.map((m) => ({
             ...m,
+            // Only a summary goes to the browser; the panel asks for one person's lists (memberAccessAction).
+            courses: { first: m.courses[0]?.title ?? null, count: m.courses.length },
+            groups: { first: m.groups[0]?.name ?? null, count: m.groups.length },
+            removable: m.courses.some((c) => c.source !== "team") || m.groups.some((g) => g.source !== "team"),
             lastActive: m.lastActive?.toISOString() ?? null,
             stats: { ...m.stats, joinedAt: m.stats.joinedAt?.toISOString() ?? null, lastPostAt: m.stats.lastPostAt?.toISOString() ?? null },
           }))}
