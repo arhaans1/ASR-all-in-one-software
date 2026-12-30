@@ -307,7 +307,7 @@ selection, or take them off; the markers can be typed too, as in WhatsApp: `*bol
 - **Shown** by `Formatted` in `message-parts.tsx` as text inside `strong`, `em`, `u` and `s`, never as HTML. What a message says can't become
   a tag: `app.comm_clean_format` keeps only real ranges of the text, and `cleanChatFormat` checks them again. Quotes keep the formatting of the
   part they show (`shortChatText`).
-- **Written** only by `app.comm_post_formatted` and `app.comm_edit_formatted` (migration 1538), which call `app.comm_post_message` and
+- **Written** only by `app.comm_post_formatted` and `app.comm_edit_formatted` (migration 1539), which call `app.comm_post_message` and
   `app.comm_edit_message` first, so the same people may post and edit. An edit that doesn't know formatting, or a delete, clears it
   (trigger `comm_messages_format_reset`).
 

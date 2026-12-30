@@ -4,7 +4,7 @@ import { withAnon, withUser, type UserTx } from "../src/client";
 import { agencyMembers } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
-// Formatting of chat messages (1538, docs/COMM-HUB.md "Formatting"): kept next to the plain text, only ranges of it, and only
+// Formatting of chat messages (1539, docs/COMM-HUB.md "Formatting"): kept next to the plain text, only ranges of it, and only
 // through the functions that decide who may post and edit.
 let t: TestDb;
 const U = {} as Record<"owner" | "staff" | "stranger", string>;
