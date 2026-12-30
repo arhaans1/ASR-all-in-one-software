@@ -126,7 +126,7 @@ describe("MCP Client Hub tools", () => {
     const r = await setup().run("comm_hub_post_message", { agency_id: AGENCY, sub_account_id: "55555555-0000-4000-8000-000000000001", message: "Hi @Priya Shah" });
     // The push is sent right after the post went through (as the server), not left for the every-minute tick.
     expect(calls).toEqual([
-      ["post", { topicId: GENERAL, body: "Hi @Priya Shah", parentId: null, alsoInTopic: false, mentions: [PRIYA] }],
+      ["post", { topicId: GENERAL, body: "Hi @Priya Shah", parentId: null, alsoInTopic: false, mentions: [PRIYA], markers: true }],
       ["push", "function", "m1"],
     ]);
     expect(webhooksSoon).toHaveBeenCalledTimes(1);

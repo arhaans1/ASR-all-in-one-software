@@ -8,8 +8,8 @@ import { Check, CheckCheck, Download, FileArchive, FileAudio, FileSpreadsheet, F
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
-/** The messages and the message box: one column in the middle, however wide the screen is. */
-export const COLUMN = "mx-auto w-full max-w-4xl";
+/** The space left and right of the messages and the message box, which use the chat's whole width: 5% of it on a computer (24 to 64px). */
+export const SIDES = "px-2 sm:px-4 lg:px-[clamp(1.5rem,5%,4rem)]";
 
 /** The chats' own times (bubbles, days, Message info). */
 export const ZONE = "Asia/Kolkata";
