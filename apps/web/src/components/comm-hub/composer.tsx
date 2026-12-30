@@ -2,14 +2,14 @@
 
 import { parseChatFormat, type ChatMark } from "@asr/core/chat-format";
 import { CHAT_ACCEPT, CHAT_TYPES_TEXT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, commQuoteOf, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
-import { Paperclip, SendHorizontal, X } from "lucide-react";
+import { ALargeSmall, Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
 import { chatEnterSends, isTouchDevice } from "@/lib/chat-enter";
 import { insertSpoken } from "@/lib/voice-typing/insert-text";
 import { EmojiButton } from "./emoji-button";
-import { FormatBar, markBox, markOfKey } from "./format-bar";
-import { QuoteBlock } from "./message-parts";
+import { BOX_TOOL, FormatBar, markBox, markOfKey } from "./format-bar";
+import { COLUMN, QuoteBlock } from "./message-parts";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 import { useVoiceTypingBox, VoiceTypingBar, VoiceTypingButton } from "./voice-typing";
 
@@ -41,7 +41,7 @@ async function upload(topicId: string, files: File[]): Promise<Uploaded[]> {
  * The message box (docs/COMM-HUB.md "Composer"): Enter sends, Shift+Enter adds a line, Ctrl/Cmd+Enter sends too (on
  * phones and tablets Enter adds a line and the button sends: lib/chat-enter.ts); "@"
  * opens the people picker; files by the clip, drag and drop or paste; the microphone
- * types what's said (voice-typing.tsx); under the box, emojis and formatting (format-bar.tsx; typed as *bold*, _italic_,
+ * types what's said (voice-typing.tsx); emojis; formatting under the box, or behind its own button on a phone (format-bar.tsx; typed as *bold*, _italic_,
  * __underline__ and ~strike~, and read when it's sent). In a thread, "Also send to #Topic".
  */
 export function Composer({
@@ -84,6 +84,8 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number; index: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  /** The formatting buttons on a phone, over the messages (on a computer they're always under the box). */
+  const [tools, setTools] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
@@ -107,6 +109,8 @@ export function Composer({
   useEffect(() => {
     const el = area.current;
     if (!el) return;
+    // Empty: one line, whatever the length of the hint in it.
+    if (!text) return void (el.style.height = "");
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
@@ -254,7 +258,7 @@ export function Composer({
   return (
     <div
       data-chat-composer=""
-      className={cn("relative shrink-0 border-t border-line bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4", dragging && "ring-2 ring-brand ring-inset")}
+      className={cn("shrink-0 bg-chat px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4", dragging && "ring-2 ring-brand ring-inset")}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -270,8 +274,9 @@ export function Composer({
       }}
       onKeyDownCapture={voice.onKeyDown}
     >
+      <div className={cn(COLUMN, "relative")}>
       {candidates.length ? (
-        <ul role="listbox" aria-label="Mention someone" className="absolute bottom-full left-3 z-20 mb-1 w-72 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg">
+        <ul role="listbox" aria-label="Mention someone" className="absolute bottom-full left-0 z-20 mb-2 w-72 max-w-full overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg">
           {candidates.map((p, i) => (
             <li key={p.id} role="option" aria-selected={i === mention?.index}>
               <button type="button" onMouseDown={(e) => (e.preventDefault(), pick(p))} className={cn("flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm", i === mention?.index ? "bg-surface-muted" : "hover:bg-surface-muted")}>
@@ -286,15 +291,15 @@ export function Composer({
         </ul>
       ) : null}
       {replyTo ? (
-        <div className="mb-2 flex items-start gap-1" data-comm-replying={replyTo.id}>
+        <div className="mb-1.5 flex items-start gap-1 rounded-2xl bg-bubble-other p-1.5 shadow-xs" data-comm-replying={replyTo.id}>
           <div className="min-w-0 flex-1"><QuoteBlock quote={commQuoteOf(replyTo)} me={me} /></div>
-          <button type="button" onClick={() => onReplyTo?.(null)} aria-label="Cancel reply" className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink"><X className="size-4" /></button>
+          <button type="button" onClick={() => onReplyTo?.(null)} aria-label="Cancel reply" className={BOX_TOOL}><X className="size-4" /></button>
         </div>
       ) : null}
       {files.length ? (
         <ul className="mb-2 flex flex-wrap gap-1.5" aria-label="Files to send">
           {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-surface-muted px-2 py-1 text-xs text-ink">
+            <li key={`${f.name}-${i}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-bubble-other px-2.5 py-1 text-xs text-ink shadow-xs">
               <Paperclip className="size-3 shrink-0 text-muted" />
               <span className="max-w-48 truncate">{f.name}</span>
               <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`} className="rounded p-0.5 text-muted hover:text-ink">
@@ -304,12 +309,17 @@ export function Composer({
           ))}
         </ul>
       ) : null}
-      <div className="flex items-end gap-2">
-        <button type="button" onClick={() => picker.current?.click()} className="mb-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Attach files" title={`Attach ${CHAT_TYPES_TEXT}. Up to 25 MB each (images 15 MB), ${COMM_FILES_PER_MESSAGE} at a time.`}>
-          <Paperclip className="size-4" />
-        </button>
+      {tools && !talking ? (
+        <div className="absolute right-0 bottom-full z-10 mb-2 rounded-xl border border-line bg-surface p-0.5 shadow-lg lg:hidden" data-format-strip><FormatBar area={area} onMark={mark} /></div>
+      ) : null}
+      <div className="flex items-end gap-1.5">
         <input ref={picker} type="file" multiple accept={CHAT_ACCEPT} className="hidden" onChange={(e) => (e.target.files ? addFiles(e.target.files) : null, (e.target.value = ""))} />
-        <div className="relative flex min-w-0 flex-1">
+        {/* One rounded box: files, the text, emojis, the microphone. Every part keeps its size while typing and recording. */}
+        <div className={cn("flex min-w-0 flex-1 items-end rounded-[22px] border border-line bg-bubble-other shadow-xs has-[textarea:focus]:border-chat-accent has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-chat-accent/20", talking && "border-chat-accent")} data-message-box>
+        <div className="relative flex min-w-0 flex-1 items-end">
+          <button type="button" onClick={() => picker.current?.click()} disabled={talking} className={cn(BOX_TOOL, "mb-[3px] ml-[3px]")} aria-label="Attach files" title={`Attach ${CHAT_TYPES_TEXT}. Up to 25 MB each (images 15 MB), ${COMM_FILES_PER_MESSAGE} at a time.`}>
+            <Paperclip className="size-5" />
+          </button>
           <textarea
             ref={area}
             readOnly={talking}
@@ -355,30 +365,33 @@ export function Composer({
               e.preventDefault();
               send();
             }}
-            // Under the recording bar it keeps the focus (Enter, Escape), but its own border and focus ring don't show around the bar's.
-            className={cn("max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20", talking && "opacity-0")}
+            // Under the recording bar it keeps the focus (Enter, Escape). The hint stays on one line.
+            className={cn("max-h-[200px] min-h-10 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm leading-6 text-ink outline-none! placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted", talking && "opacity-0")}
           />
+          <button type="button" onClick={() => setTools(!tools)} onMouseDown={(e) => (area.current === document.activeElement ? e.preventDefault() : null)} disabled={talking} aria-expanded={tools} className={cn(BOX_TOOL, "mb-[3px] max-[359px]:hidden lg:hidden", tools && "bg-ink/10 text-ink")} aria-label="Formatting" title="Bold, italic, underline, strikethrough">
+            <ALargeSmall className="size-5" />
+          </button>
+          <div className="mb-[3px] shrink-0"><EmojiButton person={me} area={area} disabled={talking} onPick={insertEmoji} onProblem={setError} /></div>
           <VoiceTypingBar voice={voice} />
         </div>
         <VoiceTypingButton voice={voice} />
-        <Button type="button" size="sm" onClick={send} disabled={(!text.trim() && !files.length) || talking} aria-label="Send" className="mb-0.5">
+        </div>
+        <Button type="button" onClick={send} disabled={(!text.trim() && !files.length) || talking} aria-label="Send" className="size-[42px] rounded-full p-0">
           <SendHorizontal />
         </Button>
       </div>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-subtle">
-        <div className="-ml-1 flex items-center">
-          <EmojiButton person={me} area={area} disabled={talking} onPick={insertEmoji} onProblem={setError} />
-          <FormatBar area={area} disabled={talking} onMark={mark} />
-        </div>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-bubble-meta ">
+        <div className="hidden lg:block"><FormatBar area={area} disabled={talking} onMark={mark} /></div>
         {parentId ? (
-          <label className="inline-flex items-center gap-1.5 text-muted">
+          <label className="inline-flex min-h-6 items-center gap-1.5">
             <input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} className="size-3.5 accent-[var(--color-brand)]" />
             Also send to #{topicName}
           </label>
         ) : (
-          <span className="hidden sm:pointer-fine:inline">Enter to send · Shift+Enter for a new line · @ to mention</span>
+          <span className="hidden lg:pointer-fine:inline">Enter to send · Shift+Enter for a new line · @ to mention</span>
         )}
         {voice.problem ?? error ? <span role="alert" className="text-danger">{voice.problem ?? error}</span> : null}
+      </div>
       </div>
     </div>
   );

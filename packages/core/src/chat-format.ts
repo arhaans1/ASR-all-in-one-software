@@ -208,3 +208,14 @@ function run(value: string, at: number, way: 1 | -1): number {
 }
 /** _ is italic, __ underline, ___ both. */
 const fits = (len: number, k: ChatMark) => (k === "i" ? len === 1 || len === 3 : k === "u" ? len === 2 || len === 3 : true);
+
+/** One emoji: a flag, a keycap, or a picture with its skin tone, tags (England's flag) and joined parts (families). */
+const PICTURE = String.raw`(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\uFE0F\u{1F3FB}-\u{1F3FF}]))\uFE0F?\p{Emoji_Modifier}?[\u{E0020}-\u{E007F}]*`;
+const ONLY_EMOJI = new RegExp(String.raw`^(?:(?:\p{RI}\p{RI}|[0-9#*]\uFE0F?\u20E3|${PICTURE}(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)\s*){1,3}$`, "u");
+const EACH_EMOJI = new RegExp(String.raw`\p{RI}\p{RI}|[0-9#*]\uFE0F?\u20E3|${PICTURE}(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*`, "gu");
+/** How many emojis a message is, when it's nothing but one to three of them (shown large, without a bubble); else 0. */
+export function onlyEmojis(body: string): 0 | 1 | 2 | 3 {
+  const text = body.trim();
+  if (!text || text.length > 80 || !ONLY_EMOJI.test(text)) return 0;
+  return Math.min(3, text.match(EACH_EMOJI)?.length ?? 0) as 0 | 1 | 2 | 3;
+}

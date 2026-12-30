@@ -11,7 +11,7 @@ import { takeTime } from "@/lib/voice-typing/voice-state";
 
 /**
  * Voice typing in a message box (docs/COMM-HUB.md "Voice typing"): the microphone writes what's said into the box, on
- * this device. The parts keep their size in every state, so the composer never moves: the bar lies over the text box,
+ * this device. The parts keep their size in every state, so the composer never moves: the bar lies over the text and the buttons before it,
  * and Stop takes the microphone's place, a little into the language arrow's (hidden meanwhile), clear of the bar.
  */
 export function useVoiceTypingBox(person: string, onText: (text: string) => void) {
@@ -57,7 +57,7 @@ export type VoiceTypingBox = ReturnType<typeof useVoiceTypingBox>;
 
 const percent = (part: number) => `${Math.round(part * 100)}%`;
 
-/** Over the text box while a take is on: what's happening, and Cancel. */
+/** Over the message box, up to the microphone, while a take is on: what's happening, and Cancel. */
 export function VoiceTypingBar({ voice: { state, language, cancel } }: { voice: VoiceTypingBox }) {
   if (state.phase === "idle") return null;
   const recording = state.phase === "recording";
@@ -68,8 +68,8 @@ export function VoiceTypingBar({ voice: { state, language, cancel } }: { voice: 
     : state.written > 0 ? `Writing… ${percent(state.written)}`
     : "Writing…";
   return (
-    <div data-voice-typing={state.phase} className="absolute inset-0 flex items-center gap-2 overflow-hidden rounded-xl border border-brand bg-surface pr-3 pl-1 text-sm text-ink">
-      <button type="button" onClick={cancel} aria-label="Cancel voice typing" title="Cancel (Esc)" className="shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-ink">
+    <div data-voice-typing={state.phase} className="absolute inset-0 flex items-center gap-2 overflow-hidden rounded-[21px] bg-bubble-other pr-2 pl-1 text-sm text-ink">
+      <button type="button" onClick={cancel} aria-label="Cancel voice typing" title="Cancel (Esc)" className="shrink-0 rounded-full p-2 text-muted hover:bg-ink/5 hover:text-ink">
         <X className="size-4" />
       </button>
       {recording ? <span aria-hidden className="size-2.5 shrink-0 animate-pulse rounded-full bg-danger" /> : <Loader2 aria-hidden className="size-4 shrink-0 animate-spin text-brand" />}
@@ -79,7 +79,7 @@ export function VoiceTypingBar({ voice: { state, language, cancel } }: { voice: 
       {recording ? <span className="hidden shrink-0 text-xs text-subtle min-[430px]:inline">{VOICE_LANGUAGES[language].label}</span> : null}
       {/* The first download, also while speaking. */}
       {state.download !== null ? (
-        <span role="progressbar" aria-label="Setting up voice typing" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(state.download * 100)} className="absolute inset-x-0 bottom-0 h-0.5 bg-brand-soft">
+        <span role="progressbar" aria-label="Setting up voice typing" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(state.download * 100)} className="absolute inset-x-4 bottom-0 h-0.5 bg-brand-soft">
           <span className="block h-full bg-brand transition-[width]" style={{ width: percent(state.download) }} />
         </span>
       ) : null}
@@ -94,7 +94,7 @@ export function VoiceTypingButton({ voice }: { voice: VoiceTypingBox }) {
   const busy = state.phase === "asking" || state.phase === "writing";
   const { label } = VOICE_LANGUAGES[language];
   return (
-    <div className="mb-1 flex shrink-0 items-center">
+    <div className="mr-0.5 mb-[3px] flex shrink-0 items-center">
       <button
         type="button"
         onClick={voice.tap}
@@ -102,14 +102,14 @@ export function VoiceTypingButton({ voice }: { voice: VoiceTypingBox }) {
         aria-disabled={busy || unsupported ? true : undefined}
         aria-label={recording ? "Stop and write it down" : "Voice typing"}
         title={unsupported ?? (recording ? "Stop and write it down" : `Voice typing in ${label}. Your voice stays on this device.`)}
-        className={cn("rounded-lg p-2", recording ? "translate-x-2 bg-danger text-white hover:opacity-90" : "text-muted hover:bg-surface-muted hover:text-ink", (busy || unsupported) && "opacity-50")}
+        className={cn("grid size-[34px] place-items-center rounded-full", recording ? "translate-x-2 bg-danger text-white hover:opacity-90" : "text-muted hover:bg-ink/5 hover:text-ink", (busy || unsupported) && "opacity-50")}
       >
-        {recording ? <Square className="size-4 fill-current" /> : <Mic className="size-4" />}
+        {recording ? <Square className="size-4 fill-current" /> : <Mic className="size-5" />}
       </button>
       <DropdownMenu
         className="w-64"
         trigger={
-          <button type="button" disabled={state.phase !== "idle" || !!unsupported} aria-label={`Voice typing language: ${label}`} title={`Voice typing language: ${label}`} className={cn("rounded-lg px-1 py-2 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-50", state.phase !== "idle" && "invisible")}>
+          <button type="button" disabled={state.phase !== "idle" || !!unsupported} aria-label={`Voice typing language: ${label}`} title={`Voice typing language: ${label}`} className={cn("grid h-[34px] w-5 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink disabled:opacity-50", state.phase !== "idle" && "invisible")}>
             <ChevronDown className="size-3.5" />
           </button>
         }

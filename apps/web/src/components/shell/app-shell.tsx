@@ -1,4 +1,4 @@
-import { brandTones, homeLevel, homeLink, resolveBranding, soleAgency, switcherPrefs } from "@asr/core";
+import { brandTones, chatAccent, homeLevel, homeLink, resolveBranding, soleAgency, switcherPrefs } from "@asr/core";
 import { parseTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
 import { getImpersonation, getShellData } from "@/lib/session";
@@ -54,7 +54,8 @@ export async function AppShell({
   // The agency's colour in a light and a dark version, on the page root so dialogs and the help chat (rendered outside
   // this frame) get it too; globals.css (:root:has([data-brand])) picks the one for the mode. Hex values only.
   const tones = brand.primaryColor ? brandTones(brand.primaryColor) : null;
-  const brandCss = tones ? `:root{--brand-light:${tones.light};--on-brand-light:${tones.onLight};--brand-dark:${tones.dark};--on-brand-dark:${tones.onDark}}` : null;
+  const chat = brand.primaryColor ? chatAccent(brand.primaryColor) : null;
+  const brandCss = tones && chat ? `:root{--chat-accent-light:${chat.light};--chat-accent-dark:${chat.dark};--brand-light:${tones.light};--on-brand-light:${tones.onLight};--brand-dark:${tones.dark};--on-brand-dark:${tones.onDark}}` : null;
   const name = profile?.fullName ?? "";
   const level = homeLevel(workspaces, superAdmin);
   const home = homeLink(workspaces, superAdmin);

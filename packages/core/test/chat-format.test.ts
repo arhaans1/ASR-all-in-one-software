@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatPieces, cleanChatFormat, parseChatFormat, shortChatText, toggleChatMark, typedChatFormat, type ChatMark } from "../src/chat-format";
+import { chatPieces, cleanChatFormat, onlyEmojis, parseChatFormat, shortChatText, toggleChatMark, typedChatFormat, type ChatMark } from "../src/chat-format";
 
 const parse = (t: string) => {
   const { body, format } = parseChatFormat(t);
@@ -103,4 +103,11 @@ describe("chat formatting: buttons and shortcuts", () => {
     ["a *b|*", "b", "a *b*|"],
     ["[   ]", "b", "[   ]"],
   ])("%s %s", (box, k, want) => expect(press(box, k)).toBe(want));
+});
+
+describe("messages of nothing but emojis", () => {
+  it.each([
+    ["👍", 1], [" ❤️ ", 1], ["🎉🎉", 2], ["🎉 🎉\n🎉", 3], ["👨‍👩‍👧‍👦 👍🏽", 2], ["🇮🇳🇮🇳", 2], ["1️⃣", 1], ["🏴󠁧󠁢󠁥󠁮󠁧󠁿", 1],
+    ["🎉🎉🎉🎉", 0], ["ok 👍", 0], ["12", 0], ["*", 0], ["©", 0], ["", 0], ["🎉".repeat(2_000), 0],
+  ] as const)("%j is %i", (text, n) => expect(onlyEmojis(text)).toBe(n));
 });

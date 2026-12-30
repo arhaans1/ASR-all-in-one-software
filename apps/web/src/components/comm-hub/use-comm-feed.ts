@@ -188,7 +188,7 @@ export function useCommFeed(
     return () => clearTimeout(t);
   }, [typing]);
 
-  /** Opens another topic (its newest page). */
+  /** Opens another topic (its newest page, which it returns; null when it failed or another was opened meanwhile). */
   const openTopic = useCallback(async (id: string) => {
     setTopicId(id);
     setThreadId(null);
@@ -203,7 +203,9 @@ export function useCommFeed(
       setMessages(feed.messages);
       setMore(feed.messages.length >= 50);
       since.current = feed.now;
+      return feed.messages;
     }
+    return null;
   }, [fetchFeed]);
 
   /** Shows what the server sent for another topic or thread of this conversation, then reads what's new since. */

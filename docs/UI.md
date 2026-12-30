@@ -41,10 +41,13 @@ on `--surface`).
 
 ## Chat bubbles
 
-Team Chat (docs/COMM-HUB.md "How messages look"): your own bubbles are `bg-bubble-own` (the brand colour mixed into the
-surface, `--bubble-own-mix`: 14% in light mode, 32% in dark), everyone else's `bg-surface-muted` with a `border-line`
-hairline. Text is `text-ink` on both; links and mentions in a bubble are `text-bubble-link`, the brand colour pulled
-towards the ink so it reads on either fill.
+Team Chat (docs/COMM-HUB.md "How messages look"): the messages are on `bg-chat`. Your own bubbles are `bg-bubble-own` (`--chat-accent` mixed
+into the surface, `--bubble-own-mix`: 20% in light mode, 28% in dark), everyone else's `bg-bubble-other`; both have a faint
+shadow and a clear border that Windows' high contrast mode draws. `--chat-accent` is the brand colour, or the platform's blue when the
+brand is black, white or grey, whose tint would only look dirty (`chatAccent` in `packages/core/src/branding.ts`).
+Text is `text-ink` on both. Links, mentions, names and reply counts are `text-bubble-link`, the accent pulled towards the ink;
+times, ticks and labels are `text-bubble-meta`. On `bg-chat` use those two, not `text-muted`, `text-subtle` or `text-brand`.
+`apps/web/test/chat-look.test.ts` checks every pair for WCAG AA (4.5:1; 3:1 for the read tick) over a range of brand colours.
 
 ## Chat boxes
 

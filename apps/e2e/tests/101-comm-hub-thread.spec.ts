@@ -41,7 +41,7 @@ test("Client Hub: thread replies and topic switches with a thread open, one send
   await reply.fill("Second reply");
   await thread.getByRole("button", { name: "Send" }).click();
   await expect(thread.getByText("Second reply")).toBeVisible();
-  await expect(thread.getByRole("button", { name: "2 replies" })).toBeVisible();
+  await expect(thread.getByText("2 replies", { exact: true })).toBeVisible();
   await expect(root.getByRole("button", { name: "2 replies" })).toBeVisible();
   await page.waitForTimeout(1_500);
   await expect(crashed).toHaveCount(0);

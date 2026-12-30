@@ -86,6 +86,9 @@ test("chats: formatting and emojis, on both sides, in quotes and edits, plain ev
   expect(scripts.length).toBeGreaterThan(0);
   expect(await composer.boundingBox()).toEqual(size);
   await shot(page, "emoji");
+  // Clear of the message box, inside the same column.
+  const [over, pill] = [(await picker.boundingBox())!, (await composer.locator("[data-message-box]").boundingBox())!];
+  expect(pill.y - over.y - over.height).toBeGreaterThanOrEqual(6);
   await picker.getByRole("button", { name: "Skin tone: Yellow" }).click();
   await picker.getByRole("radio", { name: "Medium", exact: true }).click();
   await search.fill("thumbs up");
@@ -123,7 +126,7 @@ test("chats: formatting and emojis, on both sides, in quotes and edits, plain ev
   await expect(edit).toHaveValue("__Got__ *it*");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(reply.locator("u", { hasText: /^Got$/ })).toBeVisible();
-  await expect(reply.getByText("(edited)")).toBeVisible();
+  await expect(reply.getByText(/^Edited · /)).toBeVisible();
 
   // Previews and search: plain text.
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
@@ -162,9 +165,9 @@ test("chats: formatting and emojis, on both sides, in quotes and edits, plain ev
   const bar = fay.locator("[data-chat-composer]").first();
   const fits = async () => {
     expect(await fay.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    // One row of buttons under the box, next to the microphone and Send above it.
-    const rows = await bar.getByRole("button").evaluateAll((els) => [...new Set(els.filter((e) => e.closest("[data-emoji-picker]") === null && e.getBoundingClientRect().width > 0).map((e) => Math.round(e.getBoundingClientRect().bottom / 20)))].length);
-    expect(rows).toBeLessThanOrEqual(2);
+    // Every button is in the message box's own row.
+    const bottoms = await bar.getByRole("button").evaluateAll((els) => els.filter((e) => e.closest("[data-emoji-picker]") === null && e.getBoundingClientRect().width > 0).map((e) => e.getBoundingClientRect().bottom));
+    expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(8);
   };
   await fits();
   await shot(fay, "phone");
@@ -194,6 +197,7 @@ test("chats: formatting and emojis, on both sides, in quotes and edits, plain ev
   await expect(sheet).toBeHidden();
   await box(fay).fill("Thanks team");
   await select(fay, 0, 6);
+  await bar.getByRole("button", { name: "Formatting" }).tap();
   await bar.getByRole("button", { name: "Italic" }).tap();
   await expect(box(fay)).toHaveValue("_Thanks_ team");
   await bar.getByRole("button", { name: "Send", exact: true }).tap();

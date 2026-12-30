@@ -266,21 +266,39 @@ same shared chat (`client` conversation), Messages and Calls, but between one te
 
 Every chat (client chats, the client's own Team Chat, Internal Team, groups, DMs) and the thread panel draw messages with
 the same `MessageRow` (`chat-pane.tsx`), so they look alike everywhere.
+Before and after the redesign, in both themes and on phones: `docs/images/chat-look/`.
 
 - **One bubble per message** (`MessageBubble` in `message-parts.tsx`), WhatsApp style, only as wide as its text and files
-  (up to 46rem with its actions). Your own are on the right in a brand tint, without a picture or name; everyone else's
-  are on the left in a neutral fill (colours: docs/UI.md "Chat bubbles"). A deleted message is a dashed outline.
-- **Time**: at the bottom right of every bubble (`MessageMeta`), on the text's last line when it fits, with "(edited)"
-  before it; "Sending…" until it's saved.
-- **Grouping**: messages by the same person within 5 minutes of the one before (same day) show the picture and name once,
-  6px apart; a new group starts 16px below. The first bubble of a group has a tighter corner on its sender's side. Thread
-  replies group the same way; a reply also sent to the topic always starts its own group there.
-- **Actions** sit beside the bubble on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
+  (up to 78% of the row on a phone; 65% and 600px on a computer; 85% in a thread). Your own are on the right in a brand
+  tint, without a picture or name; everyone else's are on the left in white, or grey in dark mode, on a soft background
+  (colours: docs/UI.md "Chat bubbles"). A deleted message is a dashed outline.
+- **Time**: at the bottom right of every bubble (`MessageMeta`), on the text's last line when it fits, after "Edited" when
+  it was; "Sending…" until it's saved. On a picture with nothing said, it's in the picture's corner.
+- **Grouping**: messages by the same person within 5 minutes of the one before (same day) show the picture once and the name
+  once, inside the first bubble, 2px apart; a new group starts 10px below. A chat of two shows no names (screen readers
+  still hear them). The first bubble of a group has a tighter corner on its sender's side. Thread replies group the same
+  way; a reply also sent to the topic always starts its own group there.
+- **One to three emojis** and nothing else are shown large, without a bubble (`onlyEmojis` in `chat-format.ts`).
+- **Dates**: a pill in the middle at the start of each day, which stays at the top while that day scrolls (`position: sticky`
+  in a box per day). Calls and moved messages are pills too.
+- **Unread messages**: opening a topic with messages since your last visit shows "3 unread messages" above the first of them
+  (`firstUnread`, from your own read mark in `conv.reads`; `readHere` in `chat-pane.tsx` for what this tab read since the page was made).
+  It stays until you write or open another topic. None on a first visit.
+- **One column** (`COLUMN`, 56rem) in the middle of a wide screen, for the messages and the message box.
+- **Pictures** keep their size free before they load, so nothing moves (`shownSize`; at most 320px).
+- **Actions** sit beside the bubble (over its top in a thread and in narrow windows) on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
   **Reply in thread**, and ⋯ with Copy text, Message info (your own), Create ticket, Move to another topic (operators), Edit
   and Delete (your own). There's no right-click menu of ours. The reply count and the ticket, meeting and callback cards sit
   under the bubble; while a message is being edited its box takes the row.
 - **Reactions** (`comm_reactions`, `app.comm_react`): in every chat you can post in, up to 20 different emojis a message.
   `comm_messages.reacted_at` brings a message again in the live feed. They push nothing and aren't in webhooks.
+
+### The message box
+
+A rounded box with the paperclip, the text, the smiley, the microphone and its language menu inside, and a round Send beside it
+(`composer.tsx`, `data-message-box`). B, I, U and S are under it on a computer, with the keyboard hint; below `lg` the **Aa** button opens them over the
+messages, except on screens under 360px, where the markers can be typed. Its size changes only with the lines of text: the emoji picker, the formatting
+buttons and the recording bar all lie over something. e2e 353.
 
 ### On a phone
 
@@ -295,7 +313,7 @@ A touch screen has no hover, so the buttons beside a message are hidden there (`
 ### Formatting
 
 Bold, italic, underline and strikethrough, in every message box (chats, threads, direct messages, and while editing a message)
-and on both sides. The buttons under the box (`format-bar.tsx`) and Ctrl/Cmd+B, I, U and Ctrl/Cmd+Shift+X put markers around the
+and on both sides. The buttons (`format-bar.tsx`; under the box, or behind **Aa** on a phone) and Ctrl/Cmd+B, I, U and Ctrl/Cmd+Shift+X put markers around the
 selection, or take them off; the markers can be typed too, as in WhatsApp: `*bold*`, `_italic_`, `~strike~`, and `__underline__`.
 
 - **Reading them** (`parseChatFormat` in `packages/core/src/chat-format.ts`, for the sender's own copy and again on the server when it's
@@ -313,7 +331,7 @@ selection, or take them off; the markers can be typed too, as in WhatsApp: `*bol
 
 ### Emoji
 
-The smiley under a message box opens `emoji-picker.tsx` over the messages, so nothing moves: search by name, the last 24 used, a tab per
+The smiley in a message box opens `emoji-picker.tsx` over the messages, so nothing moves: search by name, the last 24 used, a tab per
 kind and skin tones. Recent ones and the skin tone are kept on the device, per person. The picker and its list (about 34 KB) are fetched when
 it's opened (or pointed at), never with the chat. The emojis are the device's own font, from Unicode 15 back, as newer ones are empty boxes on many devices.
 On a phone the keyboard stays down and the picker stays open for more; with a mouse, Shift+click does that.

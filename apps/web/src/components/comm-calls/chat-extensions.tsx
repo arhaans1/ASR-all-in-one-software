@@ -136,7 +136,7 @@ function CallbackCardView({ card, me, agency, onChanged }: { card: CallbackCard;
     onChanged();
   };
   return (
-    <div data-callback-card={card.status} className="mt-1.5 max-w-md rounded-xl border border-line bg-surface-muted/60 p-3 text-sm">
+    <div data-callback-card={card.status} className="mt-1.5 max-w-md rounded-xl border border-line bg-surface p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <PhoneCall className="size-4 text-brand" aria-hidden />
         <span className="font-medium text-ink">Callback request</span>

@@ -21,10 +21,15 @@
   --success: #16a34a;
   --warning: #d97706;
   --shadow-color: 24 24 27;
-  /* How much brand colour is in your own chat bubbles (docs/UI.md "Chat bubbles"). */
-  --bubble-own-mix: 14%;
+  /* Chats (docs/UI.md "Chat bubbles"; contrast checked by chat-look.test.ts): the colour they're tinted with (an agency's
+   * own, set below), how much of it is in your own bubbles and in links, everyone else's bubbles, and what's behind them all. */
+  --chat-accent: #2563eb;
+  --bubble-own-mix: 20%;
+  --bubble-link-mix: 40%;
+  --bubble-other: #ffffff;
+  --chat-canvas: #efeeeb;
   /* The two blue ticks: read (docs/COMM-HUB.md "Ticks and message info"). */
-  --tick-read: #0284c7;
+  --tick-read: #0369a1;
   color-scheme: light;
 }
 
@@ -46,7 +51,10 @@
   --success: #4ade80;
   --warning: #fbbf24;
   --shadow-color: 0 0 0;
-  --bubble-own-mix: 32%;
+  --bubble-own-mix: 28%;
+  --bubble-link-mix: 40%;
+  --bubble-other: #23262e;
+  --chat-canvas: #0b0c0f;
   --tick-read: #38bdf8;
   /* Buttons (docs/UI.md "Buttons in dark mode"): primary is near-white with dark text, whatever the brand colour (a dark
    * brand colour, lightened to grey to show on the dark sidebar, made active buttons look disabled); outline buttons
@@ -71,7 +79,10 @@
     --success: #4ade80;
     --warning: #fbbf24;
     --shadow-color: 0 0 0;
-    --bubble-own-mix: 32%;
+    --bubble-own-mix: 28%;
+    --bubble-link-mix: 40%;
+    --bubble-other: #23262e;
+    --chat-canvas: #0b0c0f;
   --tick-read: #38bdf8;
     --action: #f3f4f6;
     --on-action: #111318;
@@ -89,6 +100,7 @@
 :root:has([data-brand]) {
   --brand: var(--brand-light);
   --on-brand: var(--on-brand-light);
+  --chat-accent: var(--chat-accent-light);
 }
 img[data-logo="dark"] {
   display: none;
@@ -96,6 +108,7 @@ img[data-logo="dark"] {
 :root[data-theme="dark"]:not(:has([data-light-page])):has([data-brand]) {
   --brand: var(--brand-dark);
   --on-brand: var(--on-brand-dark);
+  --chat-accent: var(--chat-accent-dark);
 }
 :root[data-theme="dark"]:not(:has([data-light-page])) img[data-logo="light"] {
   display: none;
@@ -111,6 +124,7 @@ img[data-logo="dark"] {
   :root:not([data-theme="light"]):not(:has([data-light-page])):has([data-brand]) {
     --brand: var(--brand-dark);
     --on-brand: var(--on-brand-dark);
+    --chat-accent: var(--chat-accent-dark);
   }
   :root:not([data-theme="light"]):not(:has([data-light-page])) img[data-logo="light"] {
     display: none;
@@ -139,9 +153,15 @@ img[data-logo="dark"] {
   --color-action-hover: var(--action-hover, color-mix(in srgb, var(--brand) 85%, black));
   --color-control-border: var(--control-border, var(--line));
   --color-tick-read: var(--tick-read);
-  --color-bubble-own: color-mix(in srgb, var(--brand) var(--bubble-own-mix), var(--surface));
-  --color-bubble-own-line: color-mix(in srgb, var(--brand) calc(var(--bubble-own-mix) + 12%), var(--surface));
-  --color-bubble-link: color-mix(in srgb, var(--brand) 60%, var(--ink));
+  --color-chat: var(--chat-canvas);
+  /* Dates and "unread messages": also over a bubble while scrolling. */
+  --color-chat-pill: color-mix(in srgb, var(--ink) 9%, var(--bubble-other));
+  --color-chat-accent: var(--chat-accent);
+  --color-bubble-own: color-mix(in srgb, var(--chat-accent) var(--bubble-own-mix), var(--surface));
+  --color-bubble-other: var(--bubble-other);
+  --color-bubble-link: color-mix(in srgb, var(--chat-accent) var(--bubble-link-mix), var(--ink));
+  /* Times, ticks and other small text in a bubble and on the chat's background. */
+  --color-bubble-meta: color-mix(in srgb, var(--ink) 72%, transparent);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
@@ -846,5 +866,5 @@ main[aria-busy="true"] {
 
 /* Client Hub and Team Chat: a message opened from a ticket's "View chat message" (?m=) or from a quote of it lights up for a moment. */
 .comm-flash { background-color: color-mix(in oklab, var(--color-warning) 18%, transparent); }
-/* The message's own bubble lets the highlight through. */
-.comm-flash [data-comm-bubble] { background-color: transparent; border-color: color-mix(in oklab, var(--color-warning) 60%, transparent); }
+.comm-flash { border-radius: 1rem; }
+.comm-flash [data-comm-bubble] { box-shadow: 0 0 0 2px var(--color-warning); }

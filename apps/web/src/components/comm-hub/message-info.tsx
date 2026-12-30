@@ -34,7 +34,7 @@ export function MessageInfoDialog({ m, conv, onClose }: { m: CommMessage; conv: 
   return (
     <Dialog open onOpenChange={(o) => (o ? null : onClose())} title="Message info" description={info ? (one ? (read.length ? "Read" : "Not read yet") : `Read by ${read.length} of ${info.people.length}`) : "Who has read this message"}>
       <div className="space-y-4" data-message-info>
-        <blockquote className="line-clamp-3 rounded-xl border border-bubble-own-line bg-bubble-own px-3 py-2 text-sm [overflow-wrap:anywhere] text-ink">{commQuoteLabel(commQuoteOf(m))}</blockquote>
+        <blockquote className="line-clamp-3 rounded-xl bg-bubble-own px-3 py-2 text-sm [overflow-wrap:anywhere] text-ink">{commQuoteLabel(commQuoteOf(m))}</blockquote>
         <p className="text-xs text-muted">Sent {commMoment(m.createdAt, { timeZone: ZONE })}</p>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         {!info && !error ? <p className="py-4 text-center text-sm text-muted">Loading…</p> : null}
