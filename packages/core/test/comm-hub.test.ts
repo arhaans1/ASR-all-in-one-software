@@ -208,7 +208,7 @@ describe("chat files (no database)", () => {
   });
 
   it("quotes an MP3 by its name and a recording as a voice note", () => {
-    const quote = (name: string, mime: string) => commQuoteLabel({ id: "m", topicId: "t", authorId: null, authorName: "Asha", body: "", deleted: false, file: { name, mime }, files: 1 });
+    const quote = (name: string, mime: string) => commQuoteLabel({ id: "m", topicId: "t", authorId: null, authorName: "Asha", body: "", format: null, deleted: false, file: { name, mime }, files: 1 });
     expect(quote("jingle.mp3", "audio/mpeg")).toBe("jingle.mp3");
     expect(quote("Voice note 1.webm", "audio/webm")).toBe("Voice note");
   });

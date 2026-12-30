@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agencyMembers, withUser, type UserTx } from "@asr/db";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createCommGroup, getCommConversation, getCommMessageInfo, listCommMessages, postCommMessage, reactToCommMessage } from "../src";
+import { createAgency, createCommGroup, getCommConversation, getCommMessageInfo, editCommMessage, listCommMessages, postCommMessage, reactToCommMessage } from "../src";
 import { COMM_QUOTE_MAX, commOnline, commQuoteLabel, commQuoteOf, commSeenLabel, commTick, newerReceipts, withReceipt, withSeen, type CommConversation, type CommMessage, type CommPerson } from "../src/comm-hub-client";
 
 // Ticks, last seen and quotes (docs/COMM-HUB.md "Online and last seen", "Ticks and message info", "Quoted replies").
@@ -108,5 +108,22 @@ describe("in the database", () => {
     const after = (await as(mate, (tx) => listCommMessages(tx, topicId, { isOperator: false }))).messages.find((m) => m.id === reply)!;
     expect(after.replyTo).toMatchObject({ deleted: true, body: "" });
     await expect(as(mate, (tx) => postCommMessage(tx, { topicId, body: "Again", replyToId: first }))).rejects.toThrow(/isn't here any more/);
+  });
+
+  it("formatting typed in a message box: kept apart from the text, also in a quote; without a box, as it was typed", async () => {
+    const agencyId = await as(owner, (tx) => createAgency(tx, { name: "Format Core" }));
+    const conv = await as(owner, (tx) => createCommGroup(tx, agencyId, "Solo", [owner]));
+    const topicId = (await as(owner, async (tx) => (await getCommConversation(tx, conv))!)).topics[0]!.id;
+    const id = await as(owner, (tx) => postCommMessage(tx, { topicId, body: "Ship\n*it now* <b>x</b>", markers: true }));
+    const old = await as(owner, (tx) => postCommMessage(tx, { topicId, body: "2 *stars*, as typed" }));
+    const reply = await as(owner, (tx) => postCommMessage(tx, { topicId, body: "_ok_", markers: true, replyToId: id }));
+    const list = async () => new Map((await as(owner, (tx) => listCommMessages(tx, topicId, { isOperator: true }))).messages.map((m) => [m.id, m]));
+    const got = await list();
+    expect(got.get(id)).toMatchObject({ body: "Ship\nit now <b>x</b>", format: [{ s: 5, e: 11, k: "b" }], editedAt: null });
+    expect(got.get(old)).toMatchObject({ body: "2 *stars*, as typed", format: null });
+    expect(got.get(reply)).toMatchObject({ body: "ok", format: [{ s: 0, e: 2, k: "i" }], replyTo: { body: "Ship it now <b>x</b>", format: [{ s: 5, e: 11, k: "b" }] } });
+    expect(got.get(reply)!.replyTo).toMatchObject({ body: commQuoteOf(got.get(id)!).body, format: commQuoteOf(got.get(id)!).format });
+    await as(owner, (tx) => editCommMessage(tx, id, "Ship ~later~"));
+    expect((await list()).get(id)).toMatchObject({ body: "Ship later", format: [{ s: 5, e: 10, k: "s" }] });
   });
 });

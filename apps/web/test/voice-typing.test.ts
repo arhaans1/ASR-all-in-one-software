@@ -83,6 +83,12 @@ describe("voice typing: putting the words in", () => {
     expect(at("Send it|.", "today")).toBe("Send it today|.");
   });
   it("replaces the selection", () => expect(at("Meet |tomorrow| at 5", "on Monday")).toBe("Meet on Monday| at 5"));
+  it("stays next to formatting markers", () => {
+    expect(insertSpoken("*" + "*", 1, 1, "kal aana", 100).value).toBe("*kal aana*");
+    expect(insertSpoken("hi ____ ok", 5, 5, "kal", 100).value).toBe("hi __kal__ ok");
+    expect(insertSpoken("*hi* *you*", 5, 5, "kal", 100).value).toBe("*hi* kal *you*");
+    expect(insertSpoken("*hi*", 4, 4, "kal", 100).value).toBe("*hi* kal");
+  });
   it("changes nothing without words", () => expect(insertSpoken("abc", 1, 1, "  ", 10)).toEqual({ value: "abc", caret: 1, cut: false }));
   it("keeps to the message's limit, at a word", () => {
     expect(insertSpoken("12345", 5, 5, "one two three", 13)).toEqual({ value: "12345 one two", caret: 13, cut: true });

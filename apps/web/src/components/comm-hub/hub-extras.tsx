@@ -21,7 +21,7 @@ import { toast } from "sonner";
 import { Badge, Button, Checkbox, cn, Input, Select, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { commTicketProjectsAction, createCommMeetingAction, createCommTicketAction, setCommTicketStatusAction } from "./card-actions";
-import { CommExtensionsContext, useCommExtensions, useCommPane, type CommExtensions } from "./message-parts";
+import { Formatted, CommExtensionsContext, useCommExtensions, useCommPane, type CommExtensions } from "./message-parts";
 
 /**
  * Communication Hub Phase B (docs/COMM-HUB.md "Tickets" and "Meetings"), through the chat's extension slots: "Turn
@@ -143,7 +143,7 @@ function TicketDialog({ m, onClose }: { m: CommMessage; onClose: () => void }) {
       >
         <blockquote className="max-h-32 overflow-y-auto rounded-lg border-l-4 border-brand/40 bg-surface-muted px-3 py-2 text-sm break-words whitespace-pre-wrap text-ink">
           <span className="mb-1 block text-xs font-medium text-muted">{m.authorName}</span>
-          {m.body || (m.files.length ? m.files.map((f) => f.name).join(", ") : "")}
+          {m.body ? <Formatted body={m.body} format={m.format} /> : (m.files.length ? m.files.map((f) => f.name).join(", ") : "")}
         </blockquote>
         <label className="block text-sm font-medium text-ink">
           Ticket title

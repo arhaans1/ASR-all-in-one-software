@@ -1,5 +1,6 @@
 "use client";
 
+import { typedChatFormat } from "@asr/core/chat-format";
 import { describeCall } from "@asr/core/comm-calls-client";
 import type { CommCards } from "@asr/core/comm-cards-client";
 import { commOnline, commTick, isMyTeamKind, isTeamDmKind, pickCommTopic, withReaction, type CommCallEvent, type CommConversation, type CommMessage, type CommPerson, type CommQuote, type CommTopic } from "@asr/core/comm-hub-client";
@@ -20,6 +21,7 @@ import {
   setCommMutedAction,
 } from "./actions";
 import { commRead } from "./browser-rpc";
+import { FormatBar, markBox, markOfKey } from "./format-bar";
 import { Composer } from "./composer";
 import { MessageInfoDialog } from "./message-info";
 import { SwipeArrow, TouchMenu, useMessageTouch } from "./message-touch";
@@ -28,7 +30,7 @@ import { QuickReactions, ReactionPicker, Reactions, type ReactFn } from "./react
 import { useKeepAtBottom } from "@/lib/chat-viewport";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
-import { CommPaneContext, dayKey, dayLabel, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, timeOf, useCommExtensions, type CommPane } from "./message-parts";
+import { CommPaneContext, dayKey, dayLabel, Formatted, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -507,7 +509,8 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
 }) {
   const ext = useCommExtensions();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(m.body);
+  const [draft, setDraft] = useState("");
+  const editBox = useRef<HTMLTextAreaElement>(null);
   const [touchAt, setTouchAt] = useState<MenuPoint | null>(null);
   const live = m.kind === "user" && !m.deleted && !m.pending && !editing;
   const touch = useMessageTouch({ onHold: live ? setTouchAt : null, onSwipe: live && onReply ? onReply : null });
@@ -540,7 +543,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
       {mine ? (
         <>
           <DropdownSeparator />
-          <DropdownItem onSelect={() => (setDraft(m.body), setEditing(true))}><Pencil /> Edit</DropdownItem>
+          <DropdownItem onSelect={() => (setDraft(typedChatFormat(m)), setEditing(true))}><Pencil /> Edit</DropdownItem>
           <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? onDelete(m) : null)}><Trash2 /> Delete</DropdownItem>
         </>
       ) : null}
@@ -577,13 +580,31 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
             className="w-full space-y-2"
             onSubmit={async (e) => {
               e.preventDefault();
+              // Nothing changed: an older message's own *stars* stay as they are.
+              if (draft === typedChatFormat(m)) return setEditing(false);
               if (await run(editCommMessageAction(m.id, draft))) setEditing(false);
             }}
           >
-            <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} maxLength={5000} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm" autoFocus aria-label="Edit message" />
+            <textarea
+              ref={editBox}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                const k = markOfKey(e);
+                if (!k) return;
+                e.preventDefault();
+                markBox(editBox.current, k, 5000, setDraft);
+              }}
+              rows={3}
+              maxLength={5000}
+              className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+              autoFocus
+              aria-label="Edit message"
+            />
             <div className="flex gap-2">
               <Button type="submit" size="sm">Save</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => (setEditing(false), setDraft(m.body))}>Cancel</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+              <FormatBar area={editBox} onMark={(k) => markBox(editBox.current, k, 5000, setDraft)} />
             </div>
           </form>
         ) : (
@@ -595,7 +616,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
                 <>
                   {m.replyTo ? <QuoteBlock quote={m.replyTo} me={me} onOpen={() => onQuote(m.replyTo!)} /> : null}
                   {/* The time ends the text's last line when there's room (WhatsApp style); under the files when there are some. */}
-                  {m.body ? <MessageText body={m.body} people={people} me={me} end={below ? null : meta} /> : null}
+                  {m.body ? <MessageText body={m.body} format={m.format} people={people} me={me} end={below ? null : meta} /> : null}
                   <MessageFiles files={m.files} />
                   {m.pendingFiles ? <p className="text-xs text-muted">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
                   {below ? <div className="flow-root">{meta}</div> : null}
@@ -707,7 +728,7 @@ function MoveDialog({ myTeam, message, topics, onClose, run }: { myTeam: boolean
           if (to && (await run(moveCommMessageAction(message.id, to)))) onClose();
         }}
       >
-        <blockquote className="line-clamp-3 rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink">{message.body || "(files)"}</blockquote>
+        <blockquote className="line-clamp-3 rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink">{message.body ? <Formatted body={message.body} format={message.format} /> : "(files)"}</blockquote>
         <fieldset className="space-y-1">
           <legend className="mb-1 text-sm font-medium text-ink">Move to</legend>
           {topics.map((t) => (

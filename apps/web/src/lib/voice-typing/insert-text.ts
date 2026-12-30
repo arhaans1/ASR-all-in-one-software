@@ -9,8 +9,10 @@ export function insertSpoken(value: string, start: number, end: number, spoken: 
   const after = value.slice(to);
   let words = spoken.trim();
   if (!words) return { value, caret: to, cut: false };
-  const lead = before && !/[\s([{"'“‘]$/u.test(before) ? " " : "";
-  const trail = after && !/^[\s.,!?;:)\]}"'”’।]/u.test(after) ? " " : "";
+  // Between formatting markers (*|*) they stay right next to them: a space there would undo the formatting.
+  const opened = /(?:^|[\s([{"'“‘])[*_~]+$/u.test(before);
+  const lead = before && !opened && !/[\s([{"'“‘]$/u.test(before) ? " " : "";
+  const trail = after && !/^[*_~]+(?:$|[^\p{L}\p{N}*_~])/u.test(after) && !/^[\s.,!?;:)\]}"'”’।]/u.test(after) ? " " : "";
   const room = max - before.length - after.length - lead.length - trail.length;
   const cut = words.length > room;
   if (cut) {

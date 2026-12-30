@@ -101,6 +101,7 @@ test("voice typing: records, writes at the cursor, and sends as a normal message
   await expect(composer.getByText("Listening…")).toBeVisible();
   await expect(composer.getByRole("progressbar", { name: "Setting up voice typing" })).toHaveAttribute("aria-valuenow", "42");
   await expect(composer.getByRole("button", { name: "Send" })).toBeDisabled();
+  for (const name of ["Emoji", "Bold"]) await expect(composer.getByRole("button", { name, exact: true })).toBeDisabled();
   expect(await composer.boundingBox()).toEqual(before);
   await shot(page, "recording");
   await stop(composer).click();

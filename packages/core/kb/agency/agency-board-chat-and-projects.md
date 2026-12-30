@@ -102,6 +102,11 @@ isn't on it until you invite their email on that workspace's own **Team** page.
 
 - Point at a message to **React**, **Reply** (quotes it in the chat) or **Reply in thread**; the three dots have the rest.
   On a phone, press and hold the message, or swipe it right to reply. Tap a quote to go to the original.
+- **Format text:** under the box, click **B**, **I**, **U** or **S** for bold, italic, underline and strikethrough. Select words first to
+  format them. Or press Ctrl+B, Ctrl+I and Ctrl+U (Cmd on a Mac), or type it as in WhatsApp: `*bold*`, `_italic_`, `~strike~`. For underline, type
+  `__underline__`. Notifications and the chat list show plain text.
+- **Emojis:** click the smiley under the box. Search by name, or pick from the ones you used last. The hand next to the search sets
+  your skin tone.
 - Attach files with the paperclip, by dragging them in or by pasting: images, MP4 and MOV videos, MP3 audio, PDF, Word, Excel
   and PowerPoint files, CSV, TXT and ZIP. Up to 10 at a time, 25 MB each (images 15 MB). MP3s play in the chat. Files in a
   client's group chat are also saved to their Library, under **Chat Uploads**.
