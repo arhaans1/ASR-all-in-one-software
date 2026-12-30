@@ -121,6 +121,16 @@ export async function gatewayWindows(page: Page) {
   for (const [match, body] of Object.values(SCRIPTS)) await page.route(match, (r) => r.fulfill({ contentType: "application/javascript", body: `(function(){${BASE}${body}})();` }));
 }
 
+/** PayPal's own page: the app only sends buyers to paypal.com, where the mock's page stands in for it. */
+export async function paypalPage(page: Page) {
+  await page.route(/\/api\/pay\/fallback\//, async (r) => {
+    const res = await r.fetch({ maxRedirects: 0 });
+    const to = new URL(res.headers().location ?? "/", MOCK);
+    if (to.origin !== "https://www.sandbox.paypal.com") return r.fulfill({ response: res });
+    await r.fulfill({ status: 302, headers: { location: `${MOCK}/pp/${to.searchParams.get("token")}` } });
+  });
+}
+
 /** What the last window was opened with. */
 export async function lastWindow(page: Page) {
   await expect(page.locator("[data-gateway-window], [data-stripe-window], [data-paypal-window]")).toBeVisible();

@@ -16,7 +16,7 @@
  *   marks it paid and returns to the app), the link's orders and refunds. Instamojo (test.instamojo.com): tokens and
  *   payment requests. PayU (test.payu.in): verify_payment (the key check and payment status) and refunds.
  *   PayPal (api-m.sandbox.paypal.com): tokens, orders (captured only once approved, in the stand-in window or on the
- *   stand-in page `/pp/<order id>`), refunds and webhooks.
+ *   stand-in page `/pp/<order id>`, where the tests' paypalPage sends PayPal's own address), refunds and webhooks.
  * - Google: OAuth token swaps and the account's email (always GOOGLE_ACCOUNT), and Calendar free/busy and
  *   events (created with a Meet link when asked, moved, deleted). POST /__mock/google sets the busy times
  *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
@@ -257,7 +257,7 @@ export function startMocks(port: number) {
         create_time: o.at,
         update_time: o.at,
         purchase_units: [{ ...o.unit, ...(o.captured ? { payments: { captures: [{ id: `CAP${o.id}`, status: "COMPLETED", amount: o.unit.amount, custom_id: o.unit.custom_id }] } } : {}) }],
-        links: [{ rel: "payer-action", href: `${publicUrl}/pp/${o.id}` }],
+        links: [{ rel: "payer-action", href: `https://www.sandbox.paypal.com/checkoutnow?token=${o.id}` }],
       });
     if (req.method === "POST" && path === "/v2/checkout/orders") {
       const b = JSON.parse(raw) as { purchase_units: PayPalOrder["unit"][]; payment_source: { paypal: { experience_context: { return_url: string } } } };

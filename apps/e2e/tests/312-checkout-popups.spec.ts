@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { connectGateway, gatewayWindows, inWindow, lastWindow, type Gateway } from "./gateway-windows";
+import { connectGateway, gatewayWindows, inWindow, lastWindow, paypalPage, type Gateway } from "./gateway-windows";
 import { db, newWorkspace, sentTo, tick, unique } from "./helpers";
 
 // docs/PAYMENTS.md "Checkout pop-ups": one-time payments open the gateway's own window on our page. The gateways' scripts
@@ -209,7 +209,9 @@ test("PayPal: its button in our window on a computer, its own page on a phone or
   const card = page.locator('[data-gateway="paypal"]');
   await expect(card).toContainText("Not for INR or AED");
   const [saved] = await db`select encrypted_secret, encrypted_webhook_secret is not null as hook, test_mode from payment_accounts where sub_account_id = ${subAccountId}`;
-  expect(saved).toMatchObject({ hook: true, test_mode: 1 });
+  // PayPal only takes https webhook addresses, and this test runs on http: connected, and the card says what is missing.
+  expect(saved).toMatchObject({ hook: false, test_mode: 1 });
+  await expect(card).toContainText(/webhook/i);
   expect(saved!.encrypted_secret).not.toContain("EGe2eSecret");
 
   // An INR product can't be sold through PayPal: it says so and nothing is saved.
@@ -219,7 +221,11 @@ test("PayPal: its button in our window on a computer, its own page on a phone or
   await add.getByLabel("Name", { exact: true }).fill("Rupee course");
   await add.getByLabel("Price", { exact: true }).fill("999");
   await add.getByLabel("Currency").selectOption("INR");
-  await expect(add.getByLabel("Collect with").locator('option[value="paypal"]:not([disabled])')).toHaveCount(0);
+  await add.getByLabel("Collect with").selectOption("paypal");
+  await expect(add.locator("[data-paypal-currency-note]")).toContainText("can't take INR or AED");
+  await add.getByRole("button", { name: "Create product" }).click();
+  await expect(add.getByText(/PayPal can't take INR\b(?! or)/)).toBeVisible();
+  expect(await db`select 1 from products where sub_account_id = ${subAccountId}`).toHaveLength(0);
 
   const product = await newProduct(page, subAccountId, "Breathwork", "49.50", "paypal", "breath", "USD");
 
@@ -251,6 +257,7 @@ test("PayPal: its button in our window on a computer, its own page on a phone or
   // Instagram's browser on a phone: straight to PayPal's page and back, paid.
   const app = await (await browser.newContext({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 350.0.0" })).newPage();
   await gatewayWindows(app);
+  await paypalPage(app);
   const two = `${unique("ppig")}@gmail.com`;
   await app.goto(`/pay/${product}`);
   await fillIn(app, two);
