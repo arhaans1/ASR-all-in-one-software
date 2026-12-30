@@ -17,6 +17,7 @@ export function PaymentsTabs({ subAccountId, current }: { subAccountId: string; 
   return (
     <LinkTabs
       label="Payments sections"
+      fit
       tabs={TABS.map(([path, label]) => ({ href: `/s/${subAccountId}/payments${path}`, label, on: current === path }))}
     />
   );

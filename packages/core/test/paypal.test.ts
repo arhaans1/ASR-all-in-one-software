@@ -25,6 +25,7 @@ import {
   offerToken,
   openOrder,
   orderFallback,
+  paymentAccountInput,
   payPayPalDue,
   processRefund,
   processSubscriptionCancel,
@@ -224,6 +225,13 @@ describe("connecting", () => {
     const { verifyCredentials } = await import("../src");
     const no = (async () => Response.json({ error: "invalid_client" }, { status: 401 })) as unknown as typeof fetch;
     await expect(as((tx) => connectPaymentAccount(tx, s, input, (c) => verifyCredentials(c, no)))).rejects.toThrow(/PayPal rejected these keys/);
+    // The shape is checked first, with its own words: a filled-in field never reads as an empty one.
+    const said = (more: object) => paymentAccountInput.safeParse({ ...input, ...more }).error?.issues.map((i) => i.message);
+    expect(said({ publicKey: "test", secret: "test" })?.[0]).toBe("That doesn't look like a PayPal client ID. Copy it from developer.paypal.com → Apps & Credentials.");
+    expect(said({ secret: "test" })).toEqual(["That doesn't look like a PayPal secret. Copy it from developer.paypal.com → Apps & Credentials."]);
+    expect(said({ publicKey: " " })).toEqual(["Paste the PayPal client ID"]);
+    expect(said({ secret: "" })).toEqual(["Paste the PayPal secret"]);
+    expect(said({ publicKey: ` ${CLIENT} ` })).toBeUndefined();
     expect(await t.admin.select().from(paymentAccounts).where(eq(paymentAccounts.subAccountId, s.subAccountId))).toEqual([]);
   });
 });

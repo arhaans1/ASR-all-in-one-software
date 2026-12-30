@@ -13,6 +13,7 @@ import {
   listProducts,
   listSubscriptions,
   PAYMENT_PROVIDERS,
+  PAYPAL_CURRENCIES,
   PROVIDER_KEYS,
   priceLabel,
   type ProviderKey,
@@ -154,7 +155,7 @@ export default async function PaymentsPage({
   const communityChoices = communityList.map((c) => ({ id: c.id, label: communityLabel(c) }));
   const salesRoles = Object.entries(SALES_ROLES);
   const gstInfo = { profileHref, registered: tax.complete, rate: tax.gstRate };
-  const productDetails = { gateways: PROVIDER_KEYS.map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) })), currencies: CURRENCIES };
+  const productDetails = { gateways: PROVIDER_KEYS.map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k), ...(k === "paypal" ? { currencies: PAYPAL_CURRENCIES } : {}) })), currencies: CURRENCIES };
   const now = Date.now();
 
   // Products a coupon can name: active ones (an edited coupon also keeps any it already names).
@@ -173,20 +174,13 @@ export default async function PaymentsPage({
     <FormDialog trigger="New product" title="New product" description="A one-time payment, a subscription or instalments. Share its checkout link or use it as a button link on your pages." action={createProductAction.bind(null, subAccountId)} submitLabel="Create product">
       <Field label="Name" name="name" required placeholder="e.g. Teeth whitening session" />
       <Field label="Description" name="description" hint="optional" />
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Price" name="price" type="number" min={1} step="0.01" required placeholder="4999" />
-        <SelectField label="Currency" name="currency" defaultValue="INR">
-          {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-        </SelectField>
-      </div>
       <BillingFields
         webhookMissing={!accounts.some((a) => a.provider === "razorpay" || a.provider === "stripe") || accounts.some((a) => (a.provider === "razorpay" || a.provider === "stripe") && !a.hasWebhookSecret)}
         webhookUrls={{ razorpay: `${origin}/api/payments/webhook/razorpay/${subAccountId}`, stripe: `${origin}/api/payments/webhook/stripe/${subAccountId}` }}
-        paypalWebhookMissing={connected.has("paypal") && !withWebhook.has("paypal")}
+        paypalWebhookMissing={!withWebhook.has("paypal")}
         // The form starts in INR, which PayPal can't take.
         provider={accounts.find((a) => gatewayTakes(a.provider, "INR"))?.provider ?? "razorpay"}
-        // Razorpay and Stripe are always offered (connect later); the others once they're connected.
-        gateways={PROVIDER_KEYS.filter((k) => k === "razorpay" || k === "stripe" || connected.has(k)).map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) }))}
+        {...productDetails}
       />
       <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} />
       <Field label="Limited stock" name="stockLimit" type="number" min={1} max={1000000} placeholder="Unlimited" hint="optional: how many can be sold, e.g. seats" />

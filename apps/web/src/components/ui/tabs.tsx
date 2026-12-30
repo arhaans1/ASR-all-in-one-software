@@ -11,8 +11,9 @@ export type LinkTab = { href: string; label: ReactNode; on: boolean; count?: num
 /**
  * Page section tabs (an underline row under the page header), each a link. The row scrolls sideways on a phone with
  * no scrollbar, and the open tab is scrolled into view. The clicked tab lights up at once while its page loads.
+ * `fit`: a few tabs that nearly fit a phone, set closer and spread over its width there so all of them show.
  */
-export function LinkTabs({ tabs, label, className, end }: { tabs: LinkTab[]; label: string; className?: string; end?: ReactNode }) {
+export function LinkTabs({ tabs, label, className, end, fit }: { tabs: LinkTab[]; label: string; className?: string; end?: ReactNode; fit?: boolean }) {
   const [clicked, setClicked] = useState<string | null>(null);
   const current = tabs.find((t) => t.on)?.href ?? null;
   const row = useRef<HTMLDivElement>(null);
@@ -25,7 +26,7 @@ export function LinkTabs({ tabs, label, className, end }: { tabs: LinkTab[]; lab
   return (
     <div className={cn("mb-6 flex items-end gap-4 border-b border-line", className)}>
       <div ref={row} className="no-scrollbar -mb-px flex min-w-0 flex-1 overflow-x-auto">
-        <nav className="flex gap-5 text-sm font-medium" aria-label={label}>
+        <nav className={cn("flex text-sm font-medium", fit ? "gap-5 max-sm:min-w-full max-sm:justify-between max-sm:gap-1.5 max-sm:text-[13px]" : "gap-5")} aria-label={label}>
           {tabs.map((t) => {
             const on = clicked ? clicked === t.href : t.on;
             return (

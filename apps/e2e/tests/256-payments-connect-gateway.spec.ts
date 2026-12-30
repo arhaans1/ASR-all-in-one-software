@@ -115,6 +115,38 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
   expect(await db`select 1 from payment_accounts where sub_account_id = ${subAccountId}`).toHaveLength(0);
 });
 
+test("Connecting PayPal: a wrong-looking key and keys PayPal refuses each say so", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "PayPalKeys");
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
+  await page.getByRole("button", { name: "Connect PayPal" }).click();
+  const dialog = page.getByRole("dialog");
+  const save = async (id: string, secret: string) => {
+    await dialog.getByLabel(/^Client ID/).fill(id);
+    await dialog.getByLabel(/^Secret/).fill(secret);
+    await dialog.getByRole("button", { name: "Check and save" }).click();
+  };
+  await save("test", "test");
+  await expect(dialog.getByText("That doesn't look like a PayPal client ID. Copy it from developer.paypal.com → Apps & Credentials.")).toBeVisible();
+  await save("AYe2eClientId-0123456789_abcdefghij", "wrong-secret-0123456789_abcdefghij");
+  await expect(dialog.getByText("PayPal rejected these keys.")).toBeVisible();
+  expect(await db`select 1 from payment_accounts where sub_account_id = ${subAccountId}`).toHaveLength(0);
+});
+
+test("Payments on a phone: all four tabs show in full on every tab", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "PhoneTabs");
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["", "/transactions", "/revenue", "/gateways"]) {
+      await page.goto(`/s/${subAccountId}/payments${path}`);
+      const nav = page.getByRole("navigation", { name: "Payments sections" });
+      await expect(nav.getByRole("link")).toHaveText(["Products", "Transactions", "Analytics", "Connect Gateway"]);
+      for (const link of await nav.getByRole("link").all()) await expect(link).toBeInViewport({ ratio: 1 });
+      // Nothing left to scroll to, so no edge is faded either.
+      await expect(nav.locator("..")).not.toHaveAttribute("data-fade");
+    }
+  }
+});
+
 test("Payments → Connect Gateway on a phone (390px): one card per row", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "GatewayPhone");
   await page.setViewportSize({ width: 390, height: 844 });

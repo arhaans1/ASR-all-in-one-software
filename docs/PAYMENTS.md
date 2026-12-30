@@ -248,7 +248,8 @@ Live. Tests: `packages/core/test/paypal.test.ts`, `apps/e2e/tests/312-checkout-p
 Nothing is converted. `PAYPAL_CURRENCIES` in `paypal.ts` and `app.gateway_takes` / `products_paypal_currency_check`
 (migration 1538) hold the same list: change both together. So:
 
-- The product form and the MCP tools refuse PayPal with INR or AED, and the database does too.
+- The product form lists PayPal for the currencies it takes, connected or not, and never for INR or AED
+  (`gatewayOptions` in `payments/gateway-choices.tsx`). The server, the MCP tools and the database refuse them too.
 - PayPal is never picked by itself for a product, funnel or document in those currencies, and is last in the default
   order, so connecting it moves nothing that's already on another gateway.
 - A funnel priced in INR with only PayPal connected says so (`funnelGatewayWarning`).

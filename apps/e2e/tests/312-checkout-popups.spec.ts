@@ -214,18 +214,18 @@ test("PayPal: its button in our window on a computer, its own page on a phone or
   await expect(card).toContainText(/webhook/i);
   expect(saved!.encrypted_secret).not.toContain("EGe2eSecret");
 
-  // An INR product can't be sold through PayPal: it says so and nothing is saved.
+  // PayPal is listed for a dollar price and goes away for INR and AED, with the reason.
   await page.goto(`/s/${subAccountId}/payments`);
   await page.getByRole("button", { name: "New product" }).first().click();
   const add = page.getByRole("dialog");
-  await add.getByLabel("Name", { exact: true }).fill("Rupee course");
-  await add.getByLabel("Price", { exact: true }).fill("999");
-  await add.getByLabel("Currency").selectOption("INR");
-  await add.getByLabel("Collect with").selectOption("paypal");
-  await expect(add.locator("[data-paypal-currency-note]")).toContainText("can't take INR or AED");
-  await add.getByRole("button", { name: "Create product" }).click();
-  await expect(add.getByText(/PayPal can't take INR\b(?! or)/)).toBeVisible();
-  expect(await db`select 1 from products where sub_account_id = ${subAccountId}`).toHaveLength(0);
+  const collect = add.getByLabel("Collect with");
+  await expect(collect.locator("option")).toHaveText(["Razorpay (not connected yet)", "Stripe (not connected yet)"]);
+  await expect(add.locator("[data-gateway-currency-note]")).toContainText("PayPal isn't listed because it can't take INR");
+  await add.getByLabel("Currency").selectOption("USD");
+  await expect(collect.locator("option")).toHaveText(["Razorpay (not connected yet)", "Stripe (not connected yet)", "PayPal"]);
+  await expect(collect).toHaveValue("paypal"); // the only one connected
+  await add.getByLabel("Currency").selectOption("AED");
+  await expect(collect.locator('option[value="paypal"]')).toHaveCount(0);
 
   const product = await newProduct(page, subAccountId, "Breathwork", "49.50", "paypal", "breath", "USD");
 

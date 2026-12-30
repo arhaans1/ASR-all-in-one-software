@@ -20,6 +20,8 @@ export function useEdgeFade(ref: RefObject<HTMLElement | null>) {
     el.addEventListener("scroll", update, { passive: true });
     const ro = new ResizeObserver(update);
     ro.observe(el);
+    // The row's content too: it gets wider when the font loads or a count arrives, and the row itself doesn't.
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => {
       el.removeEventListener("scroll", update);
       ro.disconnect();

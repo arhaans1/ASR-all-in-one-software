@@ -85,7 +85,7 @@ Good to know:
 
 1. Click **New product**.
 2. Fill in **Name**, an optional **Description**, the **Price** and the **Currency** (INR, USD, EUR, GBP, AED, SGD or AUD).
-3. Pick **Collect with**: the gateway to use. PayPal can't be used with INR or AED. A provider you haven't connected yet says "(not connected yet)".
+3. Pick **Collect with**: the gateway to use. PayPal is listed when the currency is USD, EUR, GBP, SGD or AUD, not for INR or AED. A provider you haven't connected yet says "(not connected yet)".
 4. Pick **Billing**:
    - **One-time payment** (the default).
    - **Subscription (charged until cancelled)**: set **Charge every** and **Period** (1 to 12 weeks or months, or every year).
@@ -299,6 +299,7 @@ With the [MCP connector](/help/mcp-connector), an AI app can:
 ## Troubleshooting
 
 - **"PayPal can't take INR"**: PayPal doesn't support it. Price the product in USD, EUR, GBP, SGD or AUD, or collect with another gateway.
+- **"That doesn't look like a PayPal client ID"** (or secret): it's too short or has other characters in it. Copy it again from developer.paypal.com, **Apps & Credentials**.
 - **"PayPal rejected these keys"**: check that **Test** goes with Sandbox keys and **Live** with Live keys.
 - **"The payment provider rejected these keys."** The key id or secret is wrong, or from another account. Copy them again from the provider's dashboard.
 - **"Razorpay key ids start with rzp_test_ or rzp_live_"** / **"Stripe secret keys start with sk_test_, sk_live_ or rk_"**: you pasted the wrong key. For Stripe, use the secret key, not the publishable key.
