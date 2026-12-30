@@ -1,11 +1,17 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
+import manifest from "../../web/src/lib/voice-typing/voice-files.json" with { type: "json" };
+import { roomTone, silence, sileroGz, speech, thumps } from "../../web/test/fixtures/voice-typing/sounds";
+import { buildEnv } from "../servers/env";
 import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
+import { chattyRecogniser } from "./voice-model";
 
 // Voice typing in chats (docs/COMM-HUB.md "Voice typing"): the microphone in Team Chat, the Client Hub, a thread and a
 // client's direct messages writes what's said into the box, to edit and send. Chromium's fake microphone; the worker
-// with the speech model is a stand-in that speaks its protocol (lib/voice-typing/protocol.ts). Screenshots go to
+// with the speech model is a stand-in that speaks its protocol (lib/voice-typing/protocol.ts), except in the last test,
+// where the real worker decides whether anyone spoke. Screenshots go to
 // test-results/voice-typing/.
 const SHOTS = join(process.cwd(), "test-results", "voice-typing");
 mkdirSync(SHOTS, { recursive: true });
@@ -241,4 +247,72 @@ test("voice typing: a refused microphone, nothing said, a failed download and an
   await expect(mic(composer)).toHaveAttribute("title", /needs a newer browser/);
   await mic(composer).click({ force: true });
   await expect(composer.getByRole("alert")).toContainText("needs a newer browser");
+});
+
+/** Puts the files the worker needs in its cache, as if downloaded: the real speech detector, and a recogniser that always answers. */
+async function chattyModel(page: Page, words: string[]) {
+  const files = Object.entries(manifest.files).map(([key, f]) => {
+    const data = key.startsWith("wasm") ? chattyRecogniser(words) : key === "vad" ? sileroGz() : gzipSync("a speech model");
+    return { url: `${buildEnv.NEXT_PUBLIC_R2_PUBLIC_URL}/${manifest.folder}/${f.file}`, base64: Buffer.from(data).toString("base64") };
+  });
+  await page.evaluate(
+    async ({ files, name }) => {
+      const cache = await caches.open(name);
+      for (const f of files) await cache.put(f.url, new Response(Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))));
+    },
+    { files, name: `asr-voice-${manifest.commit.slice(0, 12)}` },
+  );
+}
+
+/** From now on the page's microphone hears `sound`, once, then silence. */
+async function hear(page: Page, sound: Float32Array) {
+  const base64 = Buffer.from(sound.buffer, sound.byteOffset, sound.byteLength).toString("base64");
+  await page.evaluate((base64) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const samples = new Float32Array(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer);
+      const audio = new AudioContext();
+      await audio.resume();
+      const buffer = audio.createBuffer(1, samples.length, 16_000);
+      buffer.copyToChannel(samples, 0);
+      const source = audio.createBufferSource();
+      source.buffer = buffer;
+      const out = audio.createMediaStreamDestination();
+      source.connect(out);
+      source.start();
+      return out.stream;
+    };
+  }, base64);
+}
+
+test("voice typing: silence and low noise write nothing in any language, though the recogniser makes words up; speech is written", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { agencyId } = await newWorkspace(page, "Hushly");
+  await page.goto(`/agency/${agencyId}/chat`);
+  await page.getByRole("region", { name: "Client accounts" }).getByRole("link", { name: /Hushly Clinic/ }).click();
+  const composer = page.locator("[data-chat-composer]").first();
+  const box = page.getByRole("textbox", { name: "Message #General" });
+  await expect(mic(composer)).toBeEnabled();
+  await chattyModel(page, ["और", "यह", "एक", "बहुत", "ब"]);
+
+  for (const [language, writes] of [["Hinglish", "Aur yeh ek bahut ba"], ["Hindi", "और यह एक बहुत ब"], ["English", "और यह एक बहुत ब"]] as const) {
+    await composer.getByRole("button", { name: /^Voice typing language/ }).click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${language}`) }).click();
+    await box.fill("Hi");
+    for (const [name, sound] of [["silence", silence(3)], ["room tone", roomTone(3)], ["a far knock", thumps(3, 0.003, 22)], ["speech", speech()]] as const) {
+      await test.step(`${language}: ${name}`, async () => {
+        await hear(page, sound);
+        await mic(composer).click();
+        await expect(composer.getByRole("timer")).toHaveText("0:03");
+        await stop(composer).click();
+        await expect(composer.locator("[data-voice-typing]")).toHaveCount(0);
+        if (name === "speech") {
+          await expect(box).toHaveValue(new RegExp(`^Hi ${writes}`));
+          await expect(composer.getByRole("alert")).toHaveCount(0);
+        } else {
+          await expect(composer.getByRole("alert")).toContainText("Didn't catch any words");
+          await expect(box).toHaveValue("Hi");
+        }
+      });
+    }
+  }
 });
