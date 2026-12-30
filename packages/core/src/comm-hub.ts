@@ -5,6 +5,7 @@
  * app.comm_* function that checks them first (migration 1454). Chat files are stored by the web app with the server's
  * keys only after app.comm_can_post passed for the person (see the "Files" section and CLAUDE.md).
  */
+import { cleanChatFormat, parseChatFormat, shortChatText, type ChatFormat } from "./chat-format";
 import { type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -223,15 +224,15 @@ export async function commHubUnread(tx: UserTx, agencyId: string): Promise<numbe
 // ── Messages ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type MessageRow = {
-  id: string; topic_id: string; parent_id: string | null; kind: "user" | "system"; body: string; author_user_id: string | null; author_name: string | null;
+  id: string; topic_id: string; parent_id: string | null; kind: "user" | "system"; body: string; body_format: unknown; author_user_id: string | null; author_name: string | null;
   created_at: string; edited_at: string | null; deleted_at: string | null; also_in_topic: boolean; mentions: string[] | null; system_event: CommSystemEvent | null;
   moved_from_name: string | null; reply_count: number; last_reply_at: string | null; reply_authors: string[] | null; files: CommFile[] | null; reactions: CommReaction[] | null;
-  reply_to: (Omit<CommQuote, "topicId" | "authorId" | "authorName"> & { topic_id: string; author_id: string | null; author_name: string | null }) | null;
+  reply_to: (Omit<CommQuote, "topicId" | "authorId" | "authorName" | "format"> & { format: unknown; topic_id: string; author_id: string | null; author_name: string | null }) | null;
   placed_at: string; read_before: string[] | null;
 };
 
 const messageColumns = sql`
-  m.id, m.topic_id, m.parent_id, m.kind, m.body, m.author_user_id,
+  m.id, m.topic_id, m.parent_id, m.kind, m.body, m.body_format, m.author_user_id,
   (select coalesce(nullif(btrim(p.full_name), ''), split_part(p.email, '@', 1)) from profiles p where p.id = m.author_user_id) as author_name,
   m.created_at, m.edited_at, m.deleted_at, m.also_in_topic, m.mentions, m.system_event,
   (select t.name from comm_topics t where t.id = m.moved_from_topic_id) as moved_from_name,
@@ -247,16 +248,24 @@ const messageColumns = sql`
   (select jsonb_build_object('id', q.id, 'topic_id', q.topic_id, 'author_id', q.author_user_id,
      'author_name', (select coalesce(nullif(btrim(p.full_name), ''), split_part(p.email, '@', 1)) from profiles p where p.id = q.author_user_id),
      'deleted', q.deleted_at is not null,
-     'body', case when q.deleted_at is null then left(regexp_replace(btrim(q.body), '\\s+', ' ', 'g'), ${COMM_QUOTE_MAX}) || case when length(q.body) > ${COMM_QUOTE_MAX} then '…' else '' end else '' end,
+     -- On one line and short; with formatting, whole, as its positions are in the whole text (shortChatText shortens it).
+     'body', case when q.deleted_at is not null then '' when q.body_format is not null then q.body
+       else left(regexp_replace(btrim(q.body), '\\s+', ' ', 'g'), ${COMM_QUOTE_MAX}) || case when length(q.body) > ${COMM_QUOTE_MAX} then '…' else '' end end,
+     'format', case when q.deleted_at is null then q.body_format end,
      'file', case when q.deleted_at is null then (select jsonb_build_object('name', a.file_name, 'mime', a.mime) from comm_attachments a where a.message_id = q.id order by a.created_at limit 1) end,
      'files', case when q.deleted_at is null then (select count(*) from comm_attachments a where a.message_id = q.id) else 0 end)
    from comm_messages q where q.id = m.reply_to_id) as reply_to,
   coalesce(m.moved_at, m.created_at) as placed_at,
   case when m.moved_at is not null and m.author_user_id = auth.uid() then app.comm_read_before_move(m.id) end as read_before`;
 
+const formatOf = (stored: unknown, body: string): ChatFormat | null => {
+  const f = cleanChatFormat(stored, body.length);
+  return f.length ? f : null;
+};
+
 function toMessage(r: MessageRow, viewer: { isOperator: boolean }): CommMessage {
   return {
-    id: r.id, topicId: r.topic_id, parentId: r.parent_id, kind: r.kind, body: r.deleted_at ? "" : r.body, authorId: r.author_user_id,
+    id: r.id, topicId: r.topic_id, parentId: r.parent_id, kind: r.kind, body: r.deleted_at ? "" : r.body, format: r.deleted_at ? null : formatOf(r.body_format, r.body), authorId: r.author_user_id,
     authorName: r.author_name ?? (r.kind === "system" ? "" : "Former member"), createdAt: String(r.created_at), editedAt: r.edited_at ? String(r.edited_at) : null,
     deleted: !!r.deleted_at, alsoInTopic: r.also_in_topic, mentions: r.mentions ?? [], systemEvent: r.system_event,
     // Clients never see operator actions: no "moved from" note and no move lines.
@@ -264,7 +273,7 @@ function toMessage(r: MessageRow, viewer: { isOperator: boolean }): CommMessage 
     replyCount: r.reply_count, lastReplyAt: r.last_reply_at ? String(r.last_reply_at) : null, replyAuthors: r.reply_authors ?? [],
     files: r.deleted_at ? [] : (r.files ?? []), reactions: r.deleted_at ? [] : (r.reactions ?? []),
     replyTo: r.reply_to && !r.deleted_at
-      ? { id: r.reply_to.id, topicId: r.reply_to.topic_id, authorId: r.reply_to.author_id, authorName: r.reply_to.author_name ?? "Former member", body: r.reply_to.body, deleted: r.reply_to.deleted, file: r.reply_to.file, files: r.reply_to.files }
+      ? { id: r.reply_to.id, topicId: r.reply_to.topic_id, authorId: r.reply_to.author_id, authorName: r.reply_to.author_name ?? "Former member", ...(r.reply_to.format ? shortChatText({ body: r.reply_to.body, format: formatOf(r.reply_to.format, r.reply_to.body) }, COMM_QUOTE_MAX) : { body: r.reply_to.body, format: null }), deleted: r.reply_to.deleted, file: r.reply_to.file, files: r.reply_to.files }
       : null,
     placedAt: String(r.placed_at), readBefore: r.read_before ?? [],
   };
@@ -326,6 +335,8 @@ export const commPostInput = z.object({
   mentions: z.array(z.uuid()).max(50).default([]),
   /** The message it quotes, in the same topic (an inline reply, not a thread reply). */
   replyToId: z.uuid().nullish(),
+  /** `body` was typed in a message box: its *bold*, _italic_, __underline__ and ~strike~ markers are read (docs/COMM-HUB.md "Formatting"). */
+  markers: z.boolean().default(false),
 });
 export type CommPostInput = z.input<typeof commPostInput>;
 
@@ -338,11 +349,15 @@ export async function postCommMessage(tx: UserTx, input: CommPostInput, files: C
   if (!v.body.trim() && !files.length) throw new UserFacingError("Write a message.");
   if (files.length > COMM_FILES_PER_MESSAGE) throw new UserFacingError(`Up to ${COMM_FILES_PER_MESSAGE} files at a time.`);
   const mentions = `{${v.mentions.join(",")}}`;
-  return call<string>(tx, sql`select app.comm_post_message(${v.topicId}::uuid, ${v.body}, ${v.parentId ?? null}::uuid, ${v.alsoInTopic}, ${mentions}::uuid[], ${JSON.stringify(files)}::jsonb, ${v.replyToId ?? null}::uuid) as v`);
+  const { body, format } = v.markers ? parseChatFormat(v.body) : { body: v.body, format: null };
+  const args = sql`${v.topicId}::uuid, ${body}, ${v.parentId ?? null}::uuid, ${v.alsoInTopic}, ${mentions}::uuid[], ${JSON.stringify(files)}::jsonb, ${v.replyToId ?? null}::uuid`;
+  return call<string>(tx, format ? sql`select app.comm_post_formatted(${args}, ${JSON.stringify(format)}::jsonb) as v` : sql`select app.comm_post_message(${args}) as v`);
 }
 
-export function editCommMessage(tx: UserTx, messageId: string, body: string): Promise<void> {
-  return call<void>(tx, sql`select app.comm_edit_message(${messageId}::uuid, ${body}) as v`);
+/** Changes your own message. `typed` is as in the edit box, its markers are read. */
+export function editCommMessage(tx: UserTx, messageId: string, typed: string): Promise<void> {
+  const { body, format } = parseChatFormat(typed);
+  return call<void>(tx, sql`select app.comm_edit_formatted(${messageId}::uuid, ${body}, ${format ? JSON.stringify(format) : null}::jsonb) as v`);
 }
 export function deleteCommMessage(tx: UserTx, messageId: string): Promise<void> {
   return call<void>(tx, sql`select app.comm_delete_message(${messageId}::uuid) as v`);

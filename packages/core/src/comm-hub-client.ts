@@ -2,6 +2,7 @@
  * The Communication Hub's types and pure helpers (docs/COMM-HUB.md), safe for the browser: the chat's components
  * import this; the server's reads and writes are in comm-hub.ts.
  */
+import { shortChatText, type ChatFormat } from "./chat-format";
 import { fileTypeOf } from "./file-types";
 import { LIBRARY_DOC_MIMES, libraryDocMime } from "./library-client";
 
@@ -262,13 +263,15 @@ export type CommCallEvent = {
 };
 export type CommSystemEvent = CommMovedEvent | CommCallEvent;
 /** The start of a quoted message, as the bubble shows it. */
-export type CommQuote = { id: string; topicId: string; authorId: string | null; authorName: string; body: string; deleted: boolean; /** Its first file, when it has any. */ file: { name: string; mime: string } | null; files: number };
+export type CommQuote = { id: string; topicId: string; authorId: string | null; authorName: string; body: string; /** Where `body` is formatted (null: plain). */ format: ChatFormat | null; deleted: boolean; /** Its first file, when it has any. */ file: { name: string; mime: string } | null; files: number };
 export type CommMessage = {
   id: string;
   topicId: string;
   parentId: string | null;
   kind: "user" | "system";
+  /** Plain text: its formatting is in `format` (docs/COMM-HUB.md "Formatting"). */
   body: string;
+  format: ChatFormat | null;
   authorId: string | null;
   authorName: string;
   createdAt: string;
@@ -377,12 +380,9 @@ export const COMM_QUOTE_MAX = 160;
 /** The quote a reply to this message shows. */
 export function commQuoteOf(m: CommMessage): CommQuote {
   const f = m.files[0];
-  return { id: m.id, topicId: m.topicId, authorId: m.authorId, authorName: m.authorName, body: m.deleted ? "" : quoteText(m.body), deleted: m.deleted, file: f && !m.deleted ? { name: f.name, mime: f.mime } : null, files: m.deleted ? 0 : m.files.length };
+  const text = m.deleted ? { body: "", format: null } : shortChatText(m, COMM_QUOTE_MAX);
+  return { id: m.id, topicId: m.topicId, authorId: m.authorId, authorName: m.authorName, ...text, deleted: m.deleted, file: f && !m.deleted ? { name: f.name, mime: f.mime } : null, files: m.deleted ? 0 : m.files.length };
 }
-const quoteText = (body: string) => {
-  const line = [...body.replace(/\s+/g, " ").trim()];
-  return line.length > COMM_QUOTE_MAX ? `${line.slice(0, COMM_QUOTE_MAX).join("")}…` : line.join("");
-};
 /** What a quote says: its text, else what its file is. */
 export function commQuoteLabel(q: CommQuote): string {
   if (q.deleted) return "This message was deleted.";

@@ -1,5 +1,6 @@
 "use client";
 
+import { CHAT_URL_RE, chatPieces, type ChatFormat, type ChatMark } from "@asr/core/chat-format";
 import type { CommCards } from "@asr/core/comm-cards-client";
 import { commMentionToken, commQuoteLabel, isVoiceNoteMime, type CommCallEvent, type CommConversation, type CommFile, type CommMessage, type CommPerson, type CommQuote, type CommTick } from "@asr/core/comm-hub-client";
 import { storedFileType } from "@asr/core/file-types";
@@ -99,7 +100,7 @@ export function QuoteBlock({ quote, me, onOpen }: { quote: CommQuote; me: string
   const text = (
     <>
       <span className="block truncate text-xs font-semibold text-bubble-link">{from}</span>
-      <span className={cn("line-clamp-2 text-xs leading-snug [overflow-wrap:anywhere] text-ink/75", quote.deleted && "italic")}>{commQuoteLabel(quote)}</span>
+      <span className={cn("line-clamp-2 text-xs leading-snug [overflow-wrap:anywhere] text-ink/75", quote.deleted && "italic")}>{quote.body && !quote.deleted ? <Formatted body={quote.body} format={quote.format} /> : commQuoteLabel(quote)}</span>
     </>
   );
   const look = "block w-full min-w-0 rounded-lg border-l-[3px] border-brand bg-ink/5 px-2.5 py-1.5 text-left";
@@ -122,17 +123,37 @@ export function MessageMeta({ at, edited, pending, tick }: { at: string; edited:
   );
 }
 
-const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
+const MARK_TAGS: Record<ChatMark, "strong" | "em" | "u" | "s"> = { b: "strong", i: "em", u: "u", s: "s" };
+/** Text with its bold, italic, underline and strikethrough (docs/COMM-HUB.md "Formatting"): only ever text in these four tags, never HTML from a message. `from`, `to`: that part of it. */
+export function Formatted({ body, format, from = 0, to = body.length }: { body: string; format: ChatFormat | null | undefined; from?: number; to?: number }) {
+  if (!format?.length) return <>{body.slice(from, to)}</>;
+  return chatPieces(body, format).map((p) => {
+    const text = body.slice(Math.max(from, p.from), Math.min(to, p.from + p.text.length));
+    if (!text) return null;
+    return (
+      <Fragment key={p.from}>
+        {p.marks.reduce<ReactNode>((inner, k) => {
+          const Tag = MARK_TAGS[k];
+          return <Tag>{inner}</Tag>;
+        }, text)}
+      </Fragment>
+    );
+  });
+}
 
-/** A message's text: line breaks kept, links clickable, @mentions of people in the chat highlighted. `end` floats at the end of its last line. */
-export function MessageText({ body, people, me, end }: { body: string; people: CommPerson[]; me: string; end?: ReactNode }) {
+/** A message's text: line breaks kept, links clickable, @mentions of people in the chat highlighted, formatting shown. `end` floats at the end of its last line. */
+export function MessageText({ body, format, people, me, end }: { body: string; format: ChatFormat | null; people: CommPerson[]; me: string; end?: ReactNode }) {
   const tokens = people.map((p) => ({ id: p.id, token: commMentionToken(p.name) })).sort((a, b) => b.token.length - a.token.length);
   const parts: ReactNode[] = [];
-  body.split(URL_RE).forEach((chunk, i) => {
+  let at = 0;
+  const part = (from: number, len: number) => <Formatted body={body} format={format} from={from} to={from + len} />;
+  body.split(CHAT_URL_RE).forEach((chunk, i) => {
+    const start = at;
+    at += chunk.length;
     if (i % 2 === 1) {
       parts.push(
         <a key={`u${i}`} href={chunk} target="_blank" rel="noopener noreferrer nofollow" className="text-bubble-link underline underline-offset-2">
-          {chunk}
+          {part(start, chunk.length)}
         </a>,
       );
       return;
@@ -141,19 +162,20 @@ export function MessageText({ body, people, me, end }: { body: string; people: C
     let k = 0;
     while (rest) {
       const lower = rest.toLowerCase();
+      const here = start + chunk.length - rest.length;
       let hit: { at: number; len: number; id: string } | null = null;
       for (const t of tokens) {
         const at = lower.indexOf(t.token.toLowerCase());
         if (at >= 0 && (!hit || at < hit.at)) hit = { at, len: t.token.length, id: t.id };
       }
       if (!hit) {
-        parts.push(<Fragment key={`t${i}-${k}`}>{rest}</Fragment>);
+        parts.push(<Fragment key={`t${i}-${k}`}>{part(here, rest.length)}</Fragment>);
         break;
       }
-      if (hit.at) parts.push(<Fragment key={`t${i}-${k}`}>{rest.slice(0, hit.at)}</Fragment>);
+      if (hit.at) parts.push(<Fragment key={`t${i}-${k}`}>{part(here, hit.at)}</Fragment>);
       parts.push(
         <span key={`m${i}-${k}`} className={cn("rounded px-0.5 font-medium", hit.id === me ? "bg-warning/20 text-ink" : "bg-brand-soft text-bubble-link")}>
-          {rest.slice(hit.at, hit.at + hit.len)}
+          {part(here + hit.at, hit.len)}
         </span>,
       );
       rest = rest.slice(hit.at + hit.len);

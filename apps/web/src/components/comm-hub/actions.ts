@@ -106,7 +106,7 @@ export async function postCommMessageAction(input: z.input<typeof postSchema>): 
     }
     try {
       const saved = await asUser(async (tx) => {
-        const id = await postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [], replyToId: v.replyToId ?? null }, checked);
+        const id = await postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [], replyToId: v.replyToId ?? null, markers: true }, checked);
         // A new message was never moved, so the operator-only "moved from" note doesn't come into it.
         const message = await getCommMessage(tx, id, { isOperator: false });
         if (!message) throw new UserFacingError("That didn't send. Please try again.");

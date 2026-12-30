@@ -5552,6 +5552,13 @@
       "when": 1798615792525,
       "tag": "1538_paypal_gateway",
       "breakpoints": true
+    },
+    {
+      "idx": 795,
+      "version": "7",
+      "when": 1798621015903,
+      "tag": "1539_chat_formatting",
+      "breakpoints": true
     }
   ]
 }

@@ -128,7 +128,10 @@ export const commMessages = pgTable(
     /** Null for system lines. */
     authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
     kind: text("kind").notNull().default("user"),
+    /** What was written, as plain text: formatting is apart, so previews, pushes and search never see markers. */
     body: text("body").notNull().default(""),
+    /** Where the body is bold, italic, underlined or struck through: [{s, e, k}] (docs/COMM-HUB.md "Formatting"). Null: plain. */
+    bodyFormat: jsonb("body_format"),
     /** The thread's root (one level deep). */
     parentId: uuid("parent_id").references((): AnyPgColumn => commMessages.id, { onDelete: "cascade" }),
     /** A thread reply also shown in the topic ("Also send to #Topic"). */
@@ -151,6 +154,7 @@ export const commMessages = pgTable(
     foreignKey({ name: "comm_messages_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("comm_messages_kind_check", sql`${t.kind} in ('user', 'system')`),
     check("comm_messages_body_check", sql`length(${t.body}) <= 5000`),
+    check("comm_messages_format_check", sql`${t.bodyFormat} is null or jsonb_typeof(${t.bodyFormat}) = 'array'`),
     check("comm_messages_author_check", sql`${t.kind} = 'user' or ${t.authorUserId} is null`),
     index("comm_messages_topic_idx").on(t.topicId, t.createdAt).where(sql`${t.parentId} is null`),
     index("comm_messages_parent_idx").on(t.parentId, t.createdAt),

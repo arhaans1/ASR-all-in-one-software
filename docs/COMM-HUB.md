@@ -292,6 +292,33 @@ A touch screen has no hover, so the buttons beside a message are hidden there (`
 - **Swipe right** (56 px, an arrow fades in, then it slides back) quotes the message. Up and down stay the browser's
   scrolling (`touch-action: pan-y`). In a thread there's no swipe: everything there already answers its message.
 
+### Formatting
+
+Bold, italic, underline and strikethrough, in every message box (chats, threads, direct messages, and while editing a message)
+and on both sides. The buttons under the box (`format-bar.tsx`) and Ctrl/Cmd+B, I, U and Ctrl/Cmd+Shift+X put markers around the
+selection, or take them off; the markers can be typed too, as in WhatsApp: `*bold*`, `_italic_`, `~strike~`, and `__underline__`.
+
+- **Reading them** (`parseChatFormat` in `packages/core/src/chat-format.ts`, for the sender's own copy and again on the server when it's
+  sent): a marker opens at the start of a word and closes at the end of one, on the same line. So `2*3*4`, `snake_case`, a lone `*` and
+  links' addresses stay as typed.
+- **Stored** as plain text in `comm_messages.body`, without the markers, and `comm_messages.body_format`, a list of `{s, e, k}`: from, to
+  (JavaScript string positions) and `b`, `i`, `u` or `s`. So pushes, rail previews, search, webhooks, tickets and AI apps get plain text with
+  nothing to strip. Null is plain: every message from before, which keeps any `*` it has, and messages posted by AI apps.
+- **Shown** by `Formatted` in `message-parts.tsx` as text inside `strong`, `em`, `u` and `s`, never as HTML. What a message says can't become
+  a tag: `app.comm_clean_format` keeps only real ranges of the text, and `cleanChatFormat` checks them again. Quotes keep the formatting of the
+  part they show (`shortChatText`).
+- **Written** only by `app.comm_post_formatted` and `app.comm_edit_formatted` (migration 1539), which call `app.comm_post_message` and
+  `app.comm_edit_message` first, so the same people may post and edit. An edit that doesn't know formatting, or a delete, clears it
+  (trigger `comm_messages_format_reset`).
+
+### Emoji
+
+The smiley under a message box opens `emoji-picker.tsx` over the messages, so nothing moves: search by name, the last 24 used, a tab per
+kind and skin tones. Recent ones and the skin tone are kept on the device, per person. The picker and its list (about 34 KB) are fetched when
+it's opened (or pointed at), never with the chat. The emojis are the device's own font, from Unicode 15 back, as newer ones are empty boxes on many devices.
+On a phone the keyboard stays down and the picker stays open for more; with a mouse, Shift+click does that.
+`apps/web/scripts/emoji-data.mjs` writes the list from emojibase-data (MIT; `public/third-party-notices.txt`). e2e 352.
+
 ### Quoted replies
 
 **Reply** puts the message in a bar over the box (X or Esc takes it off) and sends a normal message in the topic that quotes

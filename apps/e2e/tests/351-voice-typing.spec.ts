@@ -101,6 +101,7 @@ test("voice typing: records, writes at the cursor, and sends as a normal message
   await expect(composer.getByText("Listening…")).toBeVisible();
   await expect(composer.getByRole("progressbar", { name: "Setting up voice typing" })).toHaveAttribute("aria-valuenow", "42");
   await expect(composer.getByRole("button", { name: "Send" })).toBeDisabled();
+  for (const name of ["Emoji", "Bold"]) await expect(composer.getByRole("button", { name, exact: true })).toBeDisabled();
   expect(await composer.boundingBox()).toEqual(before);
   await shot(page, "recording");
   await stop(composer).click();
@@ -185,6 +186,22 @@ test("voice typing: records, writes at the cursor, and sends as a normal message
   expect(await box.boundingBox()).toEqual(size);
   expect(await cleo.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await shot(cleo, "phone-recording");
+  // Everything fits with room between, on a small phone too: the bar, Stop and Send in one row, emoji and formatting under it.
+  for (const width of [390, 320]) {
+    await cleo.setViewportSize({ width, height: 844 });
+    const at = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!;
+    const row = [await at(box.getByRole("button", { name: "Attach files" })), await at(box.locator("[data-voice-typing]")), await at(stop(box)), await at(box.getByRole("button", { name: "Send" }))];
+    const under = await Promise.all(["Emoji", "Bold", "Italic", "Underline", "Strikethrough"].map((name) => at(box.getByRole("button", { name, exact: true }))));
+    for (const [line, gap] of [[row, 8], [under, 0]] as const) {
+      expect(line[0]!.x).toBeGreaterThanOrEqual(0);
+      expect(line.at(-1)!.x + line.at(-1)!.width).toBeLessThanOrEqual(width);
+      line.slice(1).forEach((b, i) => expect(b.x - line[i]!.x - line[i]!.width, `${width}px, ${i}`).toBeGreaterThanOrEqual(gap - 0.5));
+    }
+    expect(row[2]!.x - row[1]!.x - row[1]!.width).toBeGreaterThanOrEqual(14);
+    expect(Math.min(...under.map((b) => b.y))).toBeGreaterThanOrEqual(Math.max(...row.map((b) => b.y + b.height)) - 0.5);
+    await shot(cleo, `phone-recording-${width}`);
+  }
+  await cleo.setViewportSize({ width: 390, height: 844 });
   await stop(box).tap();
   const words = box.getByRole("textbox");
   await expect(words).toHaveValue(SAID);

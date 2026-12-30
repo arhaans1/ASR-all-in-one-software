@@ -1,16 +1,20 @@
 "use client";
 
+import { parseChatFormat, type ChatMark } from "@asr/core/chat-format";
 import { CHAT_ACCEPT, CHAT_TYPES_TEXT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, commQuoteOf, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
 import { chatEnterSends, isTouchDevice } from "@/lib/chat-enter";
 import { insertSpoken } from "@/lib/voice-typing/insert-text";
+import { EmojiButton } from "./emoji-button";
+import { FormatBar, markBox, markOfKey } from "./format-bar";
 import { QuoteBlock } from "./message-parts";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 import { useVoiceTypingBox, VoiceTypingBar, VoiceTypingButton } from "./voice-typing";
 
 const MAX_TEXT = 5000;
+const TOO_LONG = "That's as long as a message can be.";
 
 /**
  * Sends in flight, by draft (topic and thread), across composers: each waits for the one before, so messages typed in
@@ -37,7 +41,8 @@ async function upload(topicId: string, files: File[]): Promise<Uploaded[]> {
  * The message box (docs/COMM-HUB.md "Composer"): Enter sends, Shift+Enter adds a line, Ctrl/Cmd+Enter sends too (on
  * phones and tablets Enter adds a line and the button sends: lib/chat-enter.ts); "@"
  * opens the people picker; files by the clip, drag and drop or paste; the microphone
- * types what's said (voice-typing.tsx). In a thread, "Also send to #Topic".
+ * types what's said (voice-typing.tsx); under the box, emojis and formatting (format-bar.tsx; typed as *bold*, _italic_,
+ * __underline__ and ~strike~, and read when it's sent). In a thread, "Also send to #Topic".
  */
 export function Composer({
   topicId,
@@ -132,7 +137,7 @@ export function Composer({
   function track(value: string, caret: number) {
     setText(value);
     const before = value.slice(0, caret);
-    const m = /(^|\s)@([\p{L}\p{N}._-]{0,30}(?: [\p{L}\p{N}._-]{0,30})?)$/u.exec(before);
+    const m = /(^|[\s*_~])@([\p{L}\p{N}._-]{0,30}(?: [\p{L}\p{N}._-]{0,30})?)$/u.exec(before);
     setMention(m ? { query: m[2] ?? "", start: caret - (m[2]?.length ?? 0) - 1, index: 0 } : null);
     if (value.trim() && Date.now() - lastTyping.current > 3_000) {
       lastTyping.current = Date.now();
@@ -152,6 +157,21 @@ export function Composer({
       el?.setSelectionRange(caret, caret);
     });
   }
+  function insertEmoji(emoji: string) {
+    const el = area.current;
+    // What's in the box now: a second emoji can come before this page has drawn the first.
+    const typed = el?.value ?? text;
+    const [from, to] = [el?.selectionStart ?? typed.length, el?.selectionEnd ?? typed.length];
+    const value = typed.slice(0, from) + emoji + typed.slice(to);
+    if (value.length > MAX_TEXT) return setError(TOO_LONG);
+    const caret = from + emoji.length;
+    track(value, caret);
+    if (el) {
+      el.value = value;
+      el.setSelectionRange(caret, caret);
+    }
+  }
+  const mark = (k: ChatMark) => setError(markBox(area.current, k, MAX_TEXT, track) ? null : TOO_LONG);
   const voice = useVoiceTypingBox(me, insertVoice);
   const talking = voice.state.phase !== "idle";
 
@@ -178,7 +198,8 @@ export function Composer({
   function send() {
     if (sending.current || disabled || talking) return;
     const raw = text;
-    const body = raw.trim();
+    // Shown as the server will save it: plain text, and where it's formatted.
+    const { body, format } = parseChatFormat(raw.trim());
     const sent = files;
     const alsoSent = !!parentId && also;
     const quoted = replyTo;
@@ -198,7 +219,7 @@ export function Composer({
     const pendingId = `pending-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     onPending({
-      id: pendingId, topicId, parentId, kind: "user", body, authorId: me, authorName: people.find((p) => p.id === me)?.name ?? "You",
+      id: pendingId, topicId, parentId, kind: "user", body, format, authorId: me, authorName: people.find((p) => p.id === me)?.name ?? "You",
       createdAt: now, placedAt: now, readBefore: [], replyTo: quoted ? commQuoteOf(quoted) : null, editedAt: null, deleted: false, alsoInTopic: alsoSent, mentions, systemEvent: null, movedFromName: null,
       replyCount: 0, lastReplyAt: null, replyAuthors: [], files: [], reactions: [], pending: true, pendingFiles: sent.length,
     });
@@ -207,7 +228,7 @@ export function Composer({
     const job = (queues.get(draftKey) ?? Promise.resolve())
       .catch(() => undefined)
       .then(async () => {
-        const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: alsoSent, mentions, files: await uploading, replyToId: quoted?.id ?? null });
+        const res = await postCommMessageAction({ topicId, body: raw.trim(), parentId, alsoInTopic: alsoSent, mentions, files: await uploading, replyToId: quoted?.id ?? null });
         if (!res.ok) throw new Error(res.error);
         onSent(pendingId, res.data);
       })
@@ -324,12 +345,18 @@ export function Composer({
                   return;
                 }
               }
+              const k = markOfKey(e);
+              if (k) {
+                e.preventDefault();
+                return mark(k);
+              }
               if (e.key === "Escape" && replyTo) return onReplyTo?.(null);
               if (!chatEnterSends(e)) return;
               e.preventDefault();
               send();
             }}
-            className="max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20"
+            // Under the recording bar it keeps the focus (Enter, Escape), but its own border and focus ring don't show around the bar's.
+            className={cn("max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20", talking && "opacity-0")}
           />
           <VoiceTypingBar voice={voice} />
         </div>
@@ -338,7 +365,11 @@ export function Composer({
           <SendHorizontal />
         </Button>
       </div>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-subtle">
+        <div className="-ml-1 flex items-center">
+          <EmojiButton person={me} area={area} disabled={talking} onPick={insertEmoji} onProblem={setError} />
+          <FormatBar area={area} disabled={talking} onMark={mark} />
+        </div>
         {parentId ? (
           <label className="inline-flex items-center gap-1.5 text-muted">
             <input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} className="size-3.5 accent-[var(--color-brand)]" />

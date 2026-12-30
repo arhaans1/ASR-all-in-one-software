@@ -12,7 +12,7 @@ import { takeTime } from "@/lib/voice-typing/voice-state";
 /**
  * Voice typing in a message box (docs/COMM-HUB.md "Voice typing"): the microphone writes what's said into the box, on
  * this device. The parts keep their size in every state, so the composer never moves: the bar lies over the text box,
- * and Stop takes the microphone's place.
+ * and Stop takes the microphone's place, a little into the language arrow's (hidden meanwhile), clear of the bar.
  */
 export function useVoiceTypingBox(person: string, onText: (text: string) => void) {
   const [language, setLanguage] = useState<VoiceLanguage>(DEFAULT_VOICE_LANGUAGE);
@@ -102,14 +102,14 @@ export function VoiceTypingButton({ voice }: { voice: VoiceTypingBox }) {
         aria-disabled={busy || unsupported ? true : undefined}
         aria-label={recording ? "Stop and write it down" : "Voice typing"}
         title={unsupported ?? (recording ? "Stop and write it down" : `Voice typing in ${label}. Your voice stays on this device.`)}
-        className={cn("rounded-lg p-2", recording ? "bg-danger text-white hover:opacity-90" : "text-muted hover:bg-surface-muted hover:text-ink", (busy || unsupported) && "opacity-50")}
+        className={cn("rounded-lg p-2", recording ? "translate-x-2 bg-danger text-white hover:opacity-90" : "text-muted hover:bg-surface-muted hover:text-ink", (busy || unsupported) && "opacity-50")}
       >
         {recording ? <Square className="size-4 fill-current" /> : <Mic className="size-4" />}
       </button>
       <DropdownMenu
         className="w-64"
         trigger={
-          <button type="button" disabled={state.phase !== "idle" || !!unsupported} aria-label={`Voice typing language: ${label}`} title={`Voice typing language: ${label}`} className="rounded-lg px-1 py-2 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-50">
+          <button type="button" disabled={state.phase !== "idle" || !!unsupported} aria-label={`Voice typing language: ${label}`} title={`Voice typing language: ${label}`} className={cn("rounded-lg px-1 py-2 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-50", state.phase !== "idle" && "invisible")}>
             <ChevronDown className="size-3.5" />
           </button>
         }
