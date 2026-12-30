@@ -358,7 +358,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
         <div className="flex min-w-0 flex-1 flex-col bg-chat">
           <div
             ref={list}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 sm:px-4"
+            className="min-h-0 flex-1 scroll-pt-10 overflow-y-auto overscroll-contain px-2 sm:px-4"
             onScroll={(e) => {
               const el = e.currentTarget;
               stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -377,8 +377,9 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
               ) : null}
               {days.map((day) => (
                 // A box per day, so its date stays on top while its messages scroll past, and the next one pushes it away.
+                // Its row is as wide as the list and in the canvas' colour: messages go under the row, never behind the date.
                 <div key={day.key} data-comm-day={day.key}>
-                  <div className="pointer-events-none sticky top-1.5 z-[5] py-1.5 text-center" suppressHydrationWarning data-comm-date><span className={PILL}>{dayLabel(day.messages[0]!.m.createdAt)}</span></div>
+                  <div className="pointer-events-none sticky top-0 z-[5] -mx-2 bg-chat py-1.5 text-center sm:-mx-4" suppressHydrationWarning data-comm-date><span className={PILL}>{dayLabel(day.messages[0]!.m.createdAt)}</span></div>
                   {day.messages.map(({ m, prev }) => (
                     <Fragment key={m.id}>
                       {unread?.id === m.id ? (
@@ -651,8 +652,9 @@ function MessageRow({ m, grouped, panel = false, me, conv, person, people, onThr
             </div>
           </form>
         ) : (
-          // Up to 78% of the row on a phone (beside a picture: of what's left of it), 65% and 600px on a computer.
-          <div className={cn("relative min-w-0", panel ? "max-w-[85%]" : cn("lg:max-w-[min(65%,37.5rem,100%-8rem)]", mine ? "max-w-[78%]" : "max-w-[84%]"))}>
+          // Up to 78% of the row on a phone (beside a picture: of what's left of it), 65% and 600px on a computer. The
+          // narrowest phones give more of it, so a short message keeps its time on its own line there too.
+          <div className={cn("relative min-w-0", panel ? "max-w-[85%] max-[359px]:max-w-[94%]" : cn("lg:max-w-[min(65%,37.5rem,100%-8rem)]", mine ? "max-w-[78%] max-[359px]:max-w-[88%]" : "max-w-[84%] max-[359px]:max-w-[94%]"))}>
             <MessageBubble mine={mine} first={!grouped} kind={m.deleted ? "gone" : picture ? "picture" : bare ? "bare" : "text"}>
               {from}
               {m.deleted ? (

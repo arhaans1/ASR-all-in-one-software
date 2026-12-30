@@ -75,6 +75,9 @@ test("chats look like WhatsApp: bubbles, groups, dates, unread messages and the 
   await readBefore();
   await s.say("dev", null, "Fresh from the studio");
   await s.say("me", null, "And one more");
+  // Short ones that just fit with their time on the narrowest phone: hers, and one from someone else (with their name over it).
+  await s.say("priya", 95, "Test: redesign check 1");
+  await s.say("me", 98, "Test: redesign check 2");
   // A long day, to scroll through.
   for (let i = 0; i < 12; i++) await s.say("dev", 100 + i * 6, `Older note ${i}`);
 
@@ -100,7 +103,13 @@ test("chats look like WhatsApp: bubbles, groups, dates, unread messages and the 
       expect(await priya.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
       expect(await list(priya).evaluate((el) => el.scrollWidth - el.clientWidth), name).toBeLessThanOrEqual(0);
       const widths = await list(priya).locator("[data-comm-bubble]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-      expect(Math.max(...widths), name).toBeLessThanOrEqual(width * 0.8);
+      expect(Math.max(...widths), name).toBeLessThanOrEqual(width * (width < 360 ? 0.85 : 0.8));
+      // On both sides, the time is on the short text's own line.
+      for (const text of ["Test: redesign check 1", "Test: redesign check 2"]) {
+        const [line, time] = [await at(bubble(priya, text).getByText(text)), await at(bubble(priya, text).locator("[data-comm-meta]"))];
+        expect(line.height, `${name}: the time beside "${text}"`).toBeLessThanOrEqual(28);
+        expect(time.y, name).toBeLessThan(line.y + 21);
+      }
       const buttons = await priya.locator("[data-chat-composer]").first().getByRole("button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left, r.right, r.bottom]));
       expect(Math.max(...buttons.map((x) => x[1]!)), name).toBeLessThanOrEqual(width);
       expect(Math.max(...buttons.map((x) => x[2]!)) - Math.min(...buttons.map((x) => x[2]!)), name).toBeLessThanOrEqual(8);
@@ -116,7 +125,18 @@ test("chats look like WhatsApp: bubbles, groups, dates, unread messages and the 
   await list(priya).evaluate((el) => (el.scrollTop = 500));
   const day = list(priya).locator("[data-comm-date]", { hasText: "Yesterday" });
   await expect(day).toBeInViewport();
-  expect((await at(day)).y - (await at(list(priya))).y).toBeLessThanOrEqual(10);
+  // On its own row in the canvas' colour, as wide as the list: wherever it stops, no message is behind the date.
+  for (const width of [390, 320]) {
+    await priya.setViewportSize({ width, height: 700 });
+    for (const top of [480, 497, 514, 531, 548]) {
+      await list(priya).evaluate((el, y) => (el.scrollTop = y), top);
+      const [dayRow, box] = [await at(day), await at(list(priya))];
+      expect(dayRow.y, `${width} ${top}`).toBeCloseTo(box.y, 0);
+      expect([dayRow.x, dayRow.width]).toEqual([box.x, box.width]);
+      expect(await day.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(await color(list(priya).locator("..")));
+    }
+  }
+  await priya.setViewportSize({ width: 390, height: 844 });
 
   // Formatting on a phone: its own button, over the messages.
   await words.fill("Great work");

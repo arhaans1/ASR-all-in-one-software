@@ -269,7 +269,8 @@ the same `MessageRow` (`chat-pane.tsx`), so they look alike everywhere.
 Before and after the redesign, in both themes and on phones: `docs/images/chat-look/`.
 
 - **One bubble per message** (`MessageBubble` in `message-parts.tsx`), WhatsApp style, only as wide as its text and files
-  (up to 78% of the row on a phone; 65% and 600px on a computer; 85% in a thread). Your own are on the right in a brand
+  (up to 78% of the row on a phone, 88% on one narrower than 360px so short messages keep their time beside them; 65% and
+  600px on a computer; 85% in a thread). Your own are on the right in a brand
   tint, without a picture or name; everyone else's are on the left in white, or grey in dark mode, on a soft background
   (colours: docs/UI.md "Chat bubbles"). A deleted message is a dashed outline.
 - **Time**: at the bottom right of every bubble (`MessageMeta`), on the text's last line when it fits, after "Edited" when
@@ -280,7 +281,8 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
   way; a reply also sent to the topic always starts its own group there.
 - **One to three emojis** and nothing else are shown large, without a bubble (`onlyEmojis` in `chat-format.ts`).
 - **Dates**: a pill in the middle at the start of each day, which stays at the top while that day scrolls (`position: sticky`
-  in a box per day). Calls and moved messages are pills too.
+  in a box per day). Its row is as wide as the list and has the canvas' colour, so messages go under it and the date never
+  lies on their text. Calls and moved messages are pills too.
 - **Unread messages**: opening a topic with messages since your last visit shows "3 unread messages" above the first of them
   (`firstUnread`, from your own read mark in `conv.reads`; `readHere` in `chat-pane.tsx` for what this tab read since the page was made).
   It stays until you write or open another topic. None on a first visit.
@@ -321,7 +323,9 @@ selection, or take them off; the markers can be typed too, as in WhatsApp: `*bol
   links' addresses stay as typed.
 - **Stored** as plain text in `comm_messages.body`, without the markers, and `comm_messages.body_format`, a list of `{s, e, k}`: from, to
   (JavaScript string positions) and `b`, `i`, `u` or `s`. So pushes, rail previews, search, webhooks, tickets and AI apps get plain text with
-  nothing to strip. Null is plain: every message from before, which keeps any `*` it has, and messages posted by AI apps.
+  nothing to strip. The markers in messages posted by AI apps (`comm_hub_post_message`) are read too.
+  Null is plain: messages from before formatting (and AI apps' messages up to 30 December 2026, whose markers weren't read) keep any
+  `*` they have.
 - **Shown** by `Formatted` in `message-parts.tsx` as text inside `strong`, `em`, `u` and `s`, never as HTML. What a message says can't become
   a tag: `app.comm_clean_format` keeps only real ranges of the text, and `cleanChatFormat` checks them again. Quotes keep the formatting of the
   part they show (`shortChatText`).
