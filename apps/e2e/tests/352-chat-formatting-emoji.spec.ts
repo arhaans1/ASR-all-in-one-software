@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
+import { db, eventually, newWorkspace, signInAdded, unique, uniquePhone } from "./helpers";
 
 // Bold, italic, underline, strikethrough and the emoji picker in the chats (docs/COMM-HUB.md "Formatting", "Emoji").
 const SHOTS = join(process.cwd(), "test-results", "chat-formatting");
@@ -61,11 +61,16 @@ test("chats: formatting and emojis, on both sides, in quotes and edits, plain ev
     await expect(root.locator("img[src='x']")).toHaveCount(0);
   };
   await looks(first);
-  const stored = await db<{ id: string; body: string; body_format: { k: string }[] }[]>`select id, body, body_format from comm_messages where body = ${PLAIN}`;
-  expect(stored[0]!.body_format.map((r) => r.k)).toEqual(["s", "i", "b", "u"]);
+  // Once it's saved (it shows before that), and in this chat only: a retry finds the first try's message too.
+  const stored = await eventually(
+    async () =>
+      (await db<{ id: string; body_format: { k: string }[] }[]>`select m.id, m.body_format from comm_messages m join comm_conversations c on c.id = m.conversation_id where c.sub_account_id = ${subAccountId} and m.body = ${PLAIN}`)[0],
+    "the saved message",
+  );
+  expect(stored.body_format.map((r) => r.k)).toEqual(["s", "i", "b", "u"]);
 
   // A message from before: its own stars stay.
-  await db`insert into comm_messages (agency_id, conversation_id, topic_id, author_user_id, body) select agency_id, conversation_id, topic_id, author_user_id, 'Old *stars* and _lines_' from comm_messages where id = ${stored[0]!.id}`;
+  await db`insert into comm_messages (agency_id, conversation_id, topic_id, author_user_id, body) select agency_id, conversation_id, topic_id, author_user_id, 'Old *stars* and _lines_' from comm_messages where id = ${stored.id}`;
 
   // ── The emoji picker: loaded when it's opened, not before ──
   expect(scripts).toEqual([]);
