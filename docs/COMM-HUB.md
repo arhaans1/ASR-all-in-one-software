@@ -682,6 +682,58 @@ shown or dialled anywhere.
 - The extension providers merge with any parent `CommExtensionsContext`, so other phases' buttons and footers still
   show next to these.
 
+## Voice typing
+
+The microphone in the message box (`voice-typing.tsx` in the shared `Composer`, so every chat has it: the Client Hub, Team
+Chat's channels, groups and direct messages, My team, client DMs and threads) writes what's said into the box. The words are
+ordinary text to read over, change and send. **The sound never leaves the device**: it's turned into text in the browser by
+[TinyASR](https://github.com/dkaraush/tinyasr) (Telegram, Apache 2.0), nothing is uploaded, stored or logged, and it costs
+nothing per use. It's apart from voice notes, which do send a recording.
+
+**Using it.** Tap the microphone, speak (up to 2 minutes; it stops by itself at 1:59), tap Stop or press Enter: the words go in at
+the cursor, over anything selected. Cancel or Escape drops the take, and so does leaving the chat. The bar with the timer lies
+over the text box and Stop takes the microphone's place, so the composer keeps its size. Only one box records at a time. A refused
+microphone, no words, a failed download and a browser that's too old (no WebAssembly SIMD, `DecompressionStream` or
+MediaRecorder: the button is dimmed, with a tooltip, and a tap says why) each get a plain message under the box.
+
+**Languages** (`lib/voice-typing/languages.ts`; the small menu next to the microphone, remembered per person on the device in
+`localStorage`):
+
+| Choice | Speech model | Written as |
+|---|---|---|
+| Hinglish (default) | Hindi pack, `hi` | Roman letters: the model writes Hindi in Devanagari and English words in Latin letters, then `toHinglish` (`hinglish.ts`) turns the Devanagari into the usual Hinglish spelling |
+| Hindi | the same Hindi pack, `hi-Deva` | Devanagari |
+| English | English pack, `en` | English |
+
+There's no Auto: TinyASR's language detector doesn't know Hinglish and often took it for Punjabi, Gujarati or English. Hinglish
+also understands plain Hindi and simple English, so it's the default. To improve a spelling, add the word to the lists in
+`hinglish.ts` (and a case to `apps/web/test/voice-typing.test.ts`).
+
+**How it runs.** `use-voice-typing.ts` (the hook) drives `voice-state.ts` (the states, a pure reducer), `record.ts` (MediaRecorder, then
+16 kHz mono with `OfflineAudioContext`) and `engine.ts`, which starts `voice-worker.ts` in a Web Worker so the page never freezes.
+The messages between them are in `protocol.ts`. The WebAssembly build is the single-threaded one: threads need the COOP / COEP headers,
+which would break embeds and payment windows. The worker is closed after 3 quiet minutes to give the memory back. It decodes greedily
+(TinyASR's default beam search left some short clips blank) and tries again with a beam of 4 only if nothing came out.
+
+**The files.** Nothing is loaded before the first tap with the microphone allowed. Then the speech model (Hindi 32 MB, English 33 MB, the speech
+detector 2 MB, WebAssembly under 1 MB) downloads once, while the person is already speaking, with its progress shown, is checked against
+its SHA-256 and kept in Cache Storage (`asr-voice-<version>`, which `public/sw.js` leaves alone). `voice-files.json` pins the TinyASR
+commit, sizes and hashes. They're served from our public R2 bucket, `asr-app/voice-typing/<version>/` (docs/R2.md), cached for
+good. `scripts/voice-files.mjs` copies them there from TinyASR's repository during the web build, only when they're missing; it never fails
+the build. Without the R2 settings (CI, a developer's build) nothing is copied and voice typing says it couldn't be downloaded; to try it locally:
+
+```bash
+pnpm --filter @asr/web exec node scripts/voice-files.mjs --local
+```
+
+(into `public/_asr`, after which start the app without `NEXT_PUBLIC_R2_PUBLIC_URL`). **To move to a newer TinyASR**, change the commit, the
+folder, sizes and hashes in `voice-files.json`; people download the new files on their next use and the old cache is dropped.
+
+**The phone app** uses the same code; it already asks for the microphone for calls (`RECORD_AUDIO`, `NSMicrophoneUsageDescription`).
+
+Licences: `apps/web/public/third-party-notices.txt`, linked from the language menu. Tests: `apps/web/test/voice-typing.test.ts`,
+`apps/e2e/tests/351-voice-typing.spec.ts` (with a stand-in for the worker, so no model is downloaded).
+
 ## Group calls, huddles and team calls
 
 Calls with more than two people, and calls between teammates (migration 1512). Audio goes straight between browsers: a

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/build-form-lite.mjs && next dev",
-    "build": "node scripts/build-form-lite.mjs --check && next build",
+    "build": "node scripts/build-form-lite.mjs --check && node scripts/voice-files.mjs && next build",
     "start": "next start",
     "typecheck": "node scripts/build-form-lite.mjs && next typegen && tsc --noEmit",
     "test": "node scripts/build-form-lite.mjs && vitest run"

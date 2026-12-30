@@ -27,7 +27,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos and videos to send in chats and add to your files.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Talk on calls with your team and record voice notes.</string>
+	<string>Talk on calls with your team, record voice notes and type messages by voice.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos and videos to send in chats and add to your files.</string>
 	<key>LSRequiresIPhoneOS</key>
