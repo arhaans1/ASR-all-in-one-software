@@ -6,7 +6,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { buttonClass, Checkbox, Field, Label, SelectField, Textarea } from "@/components/ui";
 import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import type { ActionState } from "@/lib/actions";
-import type { GatewayChoice } from "./billing-fields";
+import { CollectWith, gatewayOptions, pickGateway, type GatewayChoice } from "./gateway-choices";
 import { GstFields } from "./gst-fields";
 
 /**
@@ -273,9 +273,7 @@ export function ProductDialogs({
   );
 }
 
-const RECURRING = ["razorpay", "stripe", "paypal"];
 /** Offered before they're connected (connect later); the others only once connected. */
-const ALWAYS = ["razorpay", "stripe"];
 
 /** A product's name, description, price, currency, gateway, buyer tags and what happens after paying. */
 function DetailsDialog({
@@ -292,9 +290,9 @@ function DetailsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const recurring = p.billing !== "one_time";
-  // Razorpay and Stripe always (connect later), the others once connected, and the product's own gateway.
-  // Subscriptions and instalments stay on Razorpay, Stripe or PayPal.
-  const gateways = details.gateways.filter((g) => (g.connected || ALWAYS.includes(g.key) || g.key === p.provider) && (!recurring || RECURRING.includes(g.key) || g.key === p.provider));
+  const [currency, setCurrency] = useState(p.currency);
+  const [chosen, setChosen] = useState<string | null>(p.provider);
+  const options = gatewayOptions(details.gateways, { currency, recurring, own: p.provider });
   return (
     <FormDialog
       trigger={null}
@@ -312,19 +310,11 @@ function DetailsDialog({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label={recurring ? "Price (each charge)" : "Price"} name="price" type="number" min={1} step="0.01" required defaultValue={p.price} />
-        <SelectField label="Currency" name="currency" defaultValue={p.currency}>
+        <SelectField label="Currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
           {details.currencies.map((c) => <option key={c}>{c}</option>)}
         </SelectField>
       </div>
-      <SelectField label="Collect with" name="provider" defaultValue={p.provider}>
-        {gateways.map((g) => (
-          <option key={g.key} value={g.key}>
-            {g.label}
-            {g.connected ? "" : " (not connected yet)"}
-          </option>
-        ))}
-      </SelectField>
-      {gateways.some((g) => g.key === "paypal") ? <p className="-mt-2 text-xs text-muted">PayPal takes USD, EUR, GBP, SGD and AUD only, not INR or AED.</p> : null}
+      <CollectWith gateways={details.gateways} options={options} picked={pickGateway(options, chosen, p.provider)} chosen={chosen} currency={currency} onPick={setChosen} />
       {p.sales > 0 || recurring ? (
         <p data-edit-price-note className="text-xs text-muted">
           {recurring

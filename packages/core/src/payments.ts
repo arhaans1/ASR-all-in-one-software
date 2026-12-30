@@ -104,6 +104,13 @@ export async function accountPortalReturnPath(tx: UserTx, back: unknown, subAcco
 
 const gatewayMode = z.enum(["test", "live"], { error: "Pick Test or Live" });
 
+const paypalKey = (what: "client ID" | "secret") =>
+  z
+    .string()
+    .trim()
+    .min(1, { error: `Paste the PayPal ${what}`, abort: true })
+    .regex(/^[A-Za-z0-9_-]{20,200}$/, `That doesn't look like a PayPal ${what}. Copy it from developer.paypal.com → Apps & Credentials.`);
+
 export const paymentAccountInput = z.discriminatedUnion("provider", [
   z.object({
     provider: z.literal("razorpay"),
@@ -150,8 +157,9 @@ export const paymentAccountInput = z.discriminatedUnion("provider", [
   z.object({
     provider: z.literal("paypal"),
     mode: z.enum(["test", "live"], { error: "Pick Sandbox or Live" }),
-    publicKey: z.string().trim().regex(/^[A-Za-z0-9_-]{20,200}$/, "Paste the PayPal client ID"),
-    secret: z.string().trim().regex(/^[A-Za-z0-9_-]{20,200}$/, "Paste the PayPal secret key"),
+    // Only the shape: whether the keys are right is for PayPal to say (paypalVerify).
+    publicKey: paypalKey("client ID"),
+    secret: paypalKey("secret"),
     webhookSecret: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().trim().regex(/^[A-Za-z0-9]{10,60}$/, "Paste the webhook ID from PayPal (letters and digits)").optional()),
   }),
 ]);

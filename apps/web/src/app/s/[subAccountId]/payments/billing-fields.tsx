@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { Checkbox, Field, SelectField } from "@/components/ui";
+import { CollectWith, gatewayOptions, pickGateway, RECURRING_GATEWAYS, type GatewayChoice } from "./gateway-choices";
 import { SubscriptionSetupHelp } from "./subscription-setup-help";
 
-export type GatewayChoice = { key: string; label: string; connected: boolean };
-const RECURRING = ["razorpay", "stripe", "paypal"];
-
 /**
- * New product: the gateway it's collected with, one-time, subscription or instalments, and how often it's charged.
- * Subscriptions and instalments are Razorpay, Stripe and PayPal only, so picking one of those narrows the gateway list.
+ * New product: the price and currency, the gateway it's collected with, one-time, subscription or instalments, and how often it's charged.
+ * Subscriptions and instalments are Razorpay, Stripe and PayPal only, so picking one of those narrows the gateway list,
+ * and so does the currency (PayPal can't take INR or AED).
  */
 export function BillingFields({
   webhookMissing,
@@ -17,35 +16,35 @@ export function BillingFields({
   webhookUrls,
   provider: initialProvider,
   gateways,
+  currencies,
 }: {
   webhookMissing: boolean;
-  /** PayPal is connected without its webhook. */
+  /** PayPal's webhook isn't there (or PayPal isn't connected yet). */
   paypalWebhookMissing: boolean;
   webhookUrls: { razorpay: string; stripe: string };
   provider: string;
   gateways: GatewayChoice[];
+  currencies: readonly string[];
 }) {
   const [billing, setBilling] = useState("one_time");
   const [period, setPeriod] = useState("month");
-  const [provider, setProvider] = useState(initialProvider);
+  const [currency, setCurrency] = useState("INR");
+  const [chosen, setChosen] = useState<string | null>(null);
   const recurring = billing !== "one_time";
-  const options = recurring ? gateways.filter((g) => RECURRING.includes(g.key)) : gateways;
-  // A one-time-only gateway can't stay picked for a subscription: fall back to Razorpay or Stripe.
-  const picked = options.some((g) => g.key === provider) ? provider : (options.find((g) => g.connected)?.key ?? options[0]?.key ?? "razorpay");
+  const options = gatewayOptions(gateways, { currency, recurring });
+  const picked = pickGateway(options, chosen, initialProvider);
   return (
     <div className="space-y-3">
-      <SelectField label="Collect with" name="provider" value={picked} onChange={(e) => setProvider(e.target.value)}>
-        {options.map((g) => (
-          <option key={g.key} value={g.key}>
-            {g.label}
-            {g.connected ? "" : " (not connected yet)"}
-          </option>
-        ))}
-      </SelectField>
-      {recurring && gateways.some((g) => !RECURRING.includes(g.key)) ? (
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Price" name="price" type="number" min={1} step="0.01" required placeholder="4999" />
+        <SelectField label="Currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+          {currencies.map((c) => <option key={c}>{c}</option>)}
+        </SelectField>
+      </div>
+      <CollectWith gateways={gateways} options={options} picked={picked} chosen={chosen} currency={currency} onPick={setChosen} />
+      {recurring && gateways.some((g) => g.connected && !RECURRING_GATEWAYS.includes(g.key)) ? (
         <p className="-mt-2 text-xs text-muted">PayU, Cashfree and Instamojo take one-time payments only; subscriptions and instalments use Razorpay, Stripe or PayPal.</p>
       ) : null}
-      {picked === "paypal" ? <p data-paypal-currency-note className="-mt-2 text-xs text-muted">PayPal can&apos;t take INR or AED: price this in USD, EUR, GBP, SGD or AUD.</p> : null}
       <SelectField label="Billing" name="billing" value={billing} onChange={(e) => setBilling(e.target.value)}>
         <option value="one_time">One-time payment</option>
         <option value="subscription">Subscription (charged until cancelled)</option>
@@ -92,7 +91,7 @@ export function BillingFields({
             </p>
           ) : null}
           {picked === "paypal" && paypalWebhookMissing ? (
-            <p className="rounded-lg bg-warning/10 p-3 text-xs text-ink">Renewals are confirmed by webhook. Add PayPal&apos;s webhook (Connect Gateway → PayPal → Manage) before sharing the checkout link.</p>
+            <p className="rounded-lg bg-warning/10 p-3 text-xs text-ink">Renewals are confirmed by webhook. Connect PayPal with its webhook (Connect Gateway → PayPal) before sharing the checkout link.</p>
           ) : null}
           <SubscriptionSetupHelp webhookUrls={webhookUrls} provider={picked} />
         </>

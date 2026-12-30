@@ -37,6 +37,11 @@ test("Products → Edit details: rename, reprice and the checkout follows; linke
   await expect(dialog.getByLabel("Collect with")).toHaveValue("razorpay");
   // Only connected gateways (and Razorpay / Stripe, which can be connected later) are offered.
   await expect(dialog.getByLabel("Collect with").locator("option")).toHaveText(["Razorpay", "Stripe (not connected yet)"]);
+  // PayPal is there to see for a currency it takes, and gone again for INR.
+  await dialog.getByLabel("Currency").selectOption("USD");
+  await expect(dialog.getByLabel("Collect with").locator("option")).toHaveText(["Razorpay", "Stripe (not connected yet)", "PayPal (not connected yet)"]);
+  await dialog.getByLabel("Currency").selectOption("INR");
+  await expect(dialog.getByLabel("Collect with").locator("option")).toHaveCount(2);
 
   await dialog.getByLabel("Name", { exact: true }).fill("Strategy call");
   await dialog.getByLabel("Description").fill("A 45-minute call to plan your next launch.");
