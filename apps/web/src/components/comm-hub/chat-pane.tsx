@@ -1,12 +1,12 @@
 "use client";
 
-import { typedChatFormat } from "@asr/core/chat-format";
+import { onlyEmojis, typedChatFormat } from "@asr/core/chat-format";
 import { describeCall } from "@asr/core/comm-calls-client";
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { commOnline, commTick, isMyTeamKind, isTeamDmKind, pickCommTopic, withReaction, type CommCallEvent, type CommConversation, type CommMessage, type CommPerson, type CommQuote, type CommTopic } from "@asr/core/comm-hub-client";
+import { commOnline, commTick, firstUnread, isMyTeamKind, isTeamDmKind, pickCommTopic, withReaction, type CommCallEvent, type CommConversation, type CommMessage, type CommPerson, type CommQuote, type CommTopic } from "@asr/core/comm-hub-client";
 import { Archive, ArrowRightLeft, BellOff, Bell, Copy, Hash, Info, MessageSquareReply, MoreHorizontal, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Reply, Trash2, Users, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Button, cn, Input } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator, type MenuPoint } from "@/components/ui/overlay";
 import { SHOWING_EVENT } from "@/lib/native-bridge";
@@ -30,7 +30,7 @@ import { QuickReactions, ReactionPicker, Reactions, type ReactFn } from "./react
 import { useKeepAtBottom } from "@/lib/chat-viewport";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
-import { CommPaneContext, dayKey, dayLabel, Formatted, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, timeOf, useCommExtensions, type CommPane } from "./message-parts";
+import { COLUMN, CommPaneContext, dayKey, dayLabel, Formatted, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -44,6 +44,17 @@ export type ChatPaneInitial = {
   /** The chat's tickets and meetings (the cards under their messages). */
   cards?: CommCards;
 };
+
+/** Dates, "unread messages" and system lines, on the chat's background. */
+const PILL = "inline-block max-w-full rounded-full bg-chat-pill px-3 py-1 text-xs font-medium text-bubble-meta shadow-sm";
+const unreadLabel = (n: number) => `${n} unread ${n === 1 ? "message" : "messages"}`;
+
+/** Read in this tab, by topic: a page the router kept, or a mark still on its way, doesn't bring "unread messages" back. */
+const readHere = new Map<string, string>();
+function readUpTo(conv: CommConversation, topicId: string, me: string) {
+  const [saved, here] = [conv.reads[topicId]?.[me], readHere.get(topicId)];
+  return here && (!saved || Date.parse(here) > Date.parse(saved)) ? here : saved;
+}
 
 /** Keeps `topic` and `thread` in the address without a reload (back and links keep working). */
 function writeUrl(topicId: string, threadId: string | null) {
@@ -97,6 +108,8 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   /** The message being quoted in the box, and the one whose "Message info" is open. */
   const [replyTo, setReplyTo] = useState<CommMessage | null>(null);
   const [infoOf, setInfoOf] = useState<CommMessage | null>(null);
+  /** What was unread when this topic was opened: it stays marked until the person writes or opens another. */
+  const [unread, setUnread] = useState(() => firstUnread(initial.messages, me, readUpTo(initial.conversation, initial.topicId, me)));
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const isDm = isTeamDmKind(conv.kind);
@@ -148,6 +161,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   // Client Hub's list drops this chat's unread badge at once (to what's left in its other topics), then reads itself
   // again once the read is saved.
   const newest = messages.at(-1)?.id;
+  const newestAt = messages.at(-1)?.createdAt;
   const convId = conv.id;
   const othersUnread = conv.topics.reduce((n, t) => (t.id === topicId ? n : n + t.unread), 0);
   const left = useRef(othersUnread);
@@ -155,6 +169,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   useEffect(() => {
     const read = () => {
       if (document.visibilityState !== "visible") return;
+      if (newestAt) readHere.set(topicId, newestAt);
       const detail = { conversationId: convId, left: left.current };
       markCommRailRead({ ...detail, saved: false });
       void commRead(me, topicId).then(() => markCommRailRead({ ...detail, saved: true }));
@@ -162,7 +177,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
-  }, [me, convId, topicId, newest]);
+  }, [me, convId, topicId, newest, newestAt]);
   // Online and last seen: a heartbeat every 60 s while the chat is open and visible (presence.tsx). Pushes don't depend
   // on it: every device gets them, and each one skips what it's showing.
   useCommPresence(me, agencyId, topicId, feed.seen);
@@ -212,8 +227,9 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     setMoving(null);
     setReplyTo(null);
     stick.current = true;
+    setUnread(firstUnread(initial.messages, me, readUpTo(initial.conversation, initial.topicId, me)));
     show(initial);
-  }, [initial, show]);
+  }, [initial, show, me]);
 
   const run = async (p: Promise<{ ok?: boolean; error?: string }>) => {
     const r = await p;
@@ -249,7 +265,10 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   /** The composer's three steps: the "Sending…" copy, the saved message in its place, or the copy taken out. */
   const sending = {
     onPending: (m: CommMessage) => {
-      if (!m.parentId) stick.current = true;
+      if (!m.parentId) {
+        stick.current = true;
+        setUnread(null);
+      }
       feed.putMessages([m]);
     },
     onSent: (pendingId: string, saved: CommMessage) => {
@@ -263,7 +282,10 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     if (id === topicId && !threadId) return;
     setMoving(null);
     setReplyTo(null);
-    void feed.openTopic(id);
+    setUnread(null);
+    // Its mark as it is now: opening it reads it.
+    const mark = readUpTo(conv, id, me);
+    void feed.openTopic(id).then((page) => page && setUnread(firstUnread(page, me, mark)));
     stick.current = true;
   };
   const openThread = (id: string | null) => void feed.openThread(id);
@@ -278,6 +300,16 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   };
   const canReply = conv.canPost && !topic.archived;
 
+  const days = useMemo(() => {
+    const list: { key: string; messages: { m: CommMessage; prev: CommMessage | undefined }[] }[] = [];
+    messages.forEach((m, i) => {
+      const key = dayKey(m.createdAt);
+      if (list.at(-1)?.key !== key) list.push({ key, messages: [] });
+      list.at(-1)!.messages.push({ m, prev: messages[i - 1] });
+    });
+    return list;
+  }, [messages]);
+
   const typingNames = feed.typing.filter((u) => u !== me).map((u) => byId.get(u)?.name.split(" ")[0] ?? "Someone");
   const now = useNow();
   const online = people.filter((p) => p.current && p.id !== me && (now === null ? p.online : commOnline(p.last_seen_at, now))).length;
@@ -287,10 +319,11 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   return (
     <CommPaneContext.Provider value={pane}>
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={typeof title === "string" ? title : "Chat"} data-comm-conversation={conv.id}>
-      <header className="flex min-w-0 items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:px-4">
+      <header className="flex min-w-0 items-center gap-1 border-b border-line px-2 py-1.5 sm:gap-2 sm:px-4">
         {back}
+        {other ? <span aria-hidden className="mr-1 shrink-0 max-[359px]:hidden"><Avatar name={other.name} size="md" /></span> : null}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold text-ink">{title}</h2>
+          <h2 className="truncate text-[15px] leading-5 font-semibold text-ink">{title}</h2>
           {other || subtitle ? (
             <p className="truncate text-xs text-muted">
               {other && now !== null ? <span data-dm-seen><SeenLabel lastSeenAt={other.last_seen_at} now={now} className="font-medium" />{subtitle ? " · " : null}</span> : null}
@@ -298,7 +331,8 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
             </p>
           ) : null}
         </div>
-        <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1">
+        {/* On a phone the buttons are icons without boxes, so the name has room. */}
+        <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1 max-sm:gap-0 max-sm:[&_button]:border-transparent max-sm:[&_button]:px-2 max-sm:[&_button]:shadow-none">
           {actions}
           {ext.headerActions}
         </div>
@@ -321,10 +355,10 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col bg-chat">
           <div
             ref={list}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-3"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 sm:px-4"
             onScroll={(e) => {
               const el = e.currentTarget;
               stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -332,35 +366,32 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
             aria-live="polite"
             data-testid="comm-messages"
           >
-            {feed.more ? (
-              <div className="mb-2 text-center">
-                <Button type="button" variant="ghost" size="sm" onClick={() => void feed.loadEarlier()}>Load earlier messages</Button>
-              </div>
-            ) : null}
-            {!messages.length ? (
-              <p className="px-4 py-12 text-center text-sm text-muted">
-                {isDm ? "No messages yet. Say hello." : `This is the start of #${place}.`}
-              </p>
-            ) : null}
-            {messages.map((m, i) => {
-              const prev = messages[i - 1];
-              const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
-              const grouped = !newDay && !m.parentId && follows(prev, m);
-              return (
-                <div key={m.id}>
-                  {newDay ? (
-                    <div className="my-3 flex items-center gap-3 text-xs text-subtle" suppressHydrationWarning>
-                      <span className="h-px flex-1 bg-line" />
-                      {dayLabel(m.createdAt)}
-                      <span className="h-px flex-1 bg-line" />
-                    </div>
-                  ) : null}
-                  <MessageRow m={m} grouped={grouped} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} byId={byId} onReact={conv.canPost ? react : undefined} onReply={canReply ? () => setReplyTo(m) : undefined} onInfo={() => setInfoOf(m)} onQuote={openQuote} />
+            <div className={cn(COLUMN, "py-2")}>
+              {feed.more ? (
+                <div className="py-1 text-center">
+                  <button type="button" onClick={() => void feed.loadEarlier()} className={cn(PILL, "hover:text-ink")}>Load earlier messages</button>
                 </div>
-              );
-            })}
+              ) : null}
+              {!messages.length ? (
+                <p className="py-12 text-center"><span className={PILL}>{isDm ? "No messages yet. Say hello." : `This is the start of #${place}.`}</span></p>
+              ) : null}
+              {days.map((day) => (
+                // A box per day, so its date stays on top while its messages scroll past, and the next one pushes it away.
+                <div key={day.key} data-comm-day={day.key}>
+                  <div className="pointer-events-none sticky top-1.5 z-[5] py-1.5 text-center" suppressHydrationWarning data-comm-date><span className={PILL}>{dayLabel(day.messages[0]!.m.createdAt)}</span></div>
+                  {day.messages.map(({ m, prev }) => (
+                    <Fragment key={m.id}>
+                      {unread?.id === m.id ? (
+                        <div role="separator" aria-label={unreadLabel(unread.count)} className="my-2 rounded-full bg-ink/5 py-1 text-center" data-comm-unread><span className={PILL}>{unreadLabel(unread.count)}</span></div>
+                      ) : null}
+                      <MessageRow m={m} grouped={unread?.id !== m.id && !m.parentId && follows(prev, m)} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} byId={byId} onReact={conv.canPost ? react : undefined} onReply={canReply ? () => setReplyTo(m) : undefined} onInfo={() => setInfoOf(m)} onQuote={openQuote} />
+                    </Fragment>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-          <p className="h-5 px-4 text-xs text-muted" aria-live="polite">
+          <p className={cn(COLUMN, "h-5 shrink-0 truncate px-4 text-xs text-bubble-meta")} aria-live="polite">
             {typingNames.length ? `${typingNames.slice(0, 2).join(" and ")}${typingNames.length > 2 ? " and others" : ""} ${typingNames.length > 1 ? "are" : "is"} typing…` : ""}
           </p>
           <Composer
@@ -466,13 +497,13 @@ function CallLine({ e, at, me, callBack }: { e: CommCallEvent; at: string; me: s
   const Icon = d.missed ? PhoneMissed : d.outgoing ? PhoneOutgoing : e.status === "ended" ? PhoneIncoming : Phone;
   return (
     <div className="my-1.5 flex justify-center" data-call-line={e.status}>
-      <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-line bg-surface-muted/60 px-3 py-1.5 text-xs">
-        <Icon className={cn("size-3.5 shrink-0", d.missed ? "text-danger" : "text-muted")} aria-hidden />
+      <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl bg-bubble-other px-3 py-1.5 text-xs shadow-xs">
+        <Icon className={cn("size-3.5 shrink-0", d.missed ? "text-danger" : "text-bubble-meta")} aria-hidden />
         <span className={cn("font-medium", d.missed ? "text-danger" : "text-ink")}>{d.title}</span>
-        <span className="text-muted">· {d.detail}</span>
-        <time dateTime={at} className="text-subtle">· {timeOf(at)}</time>
+        <span className="text-bubble-meta">· {d.detail}</span>
+        <time dateTime={at} className="text-bubble-meta">· {timeOf(at)}</time>
         {callBack ? (
-          <button type="button" onClick={callBack} className="inline-flex items-center gap-1 font-medium text-brand hover:underline" data-call-back>
+          <button type="button" onClick={callBack} className="inline-flex items-center gap-1 font-medium text-bubble-link hover:underline" data-call-back>
             <Phone className="size-3" /> Call back
           </button>
         ) : null}
@@ -481,13 +512,20 @@ function CallLine({ e, at, me, callBack }: { e: CommCallEvent; at: string; me: s
   );
 }
 
+/** A message's buttons: beside its bubble, or a small bar over its top (a narrow window, the thread panel). */
+const ACTION = "rounded-full p-1.5 text-bubble-meta hover:bg-ink/10 hover:text-ink";
+const OVER = "-top-6 rounded-full border border-line bg-bubble-other px-0.5 shadow-sm";
+const OVER_NARROW = "max-lg:-top-6 max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-bubble-other max-lg:px-0.5 max-lg:shadow-sm";
+
 /** Sent by the same person within 5 minutes of the one before, the same day: no picture and name again. */
 const follows = (prev: CommMessage | undefined, m: CommMessage) =>
   !!prev && prev.kind === "user" && m.kind === "user" && prev.authorId === m.authorId && dayKey(prev.createdAt) === dayKey(m.createdAt) && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
 
-function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run, byId, onReact, onReply, onInfo, onQuote }: {
+function MessageRow({ m, grouped, panel = false, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run, byId, onReact, onReply, onInfo, onQuote }: {
   m: CommMessage;
   grouped: boolean;
+  /** In the thread's narrow panel: its buttons lie over the bubble's top, not beside it. */
+  panel?: boolean;
   me: string;
   conv: CommConversation;
   person: CommPerson | undefined;
@@ -517,11 +555,11 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   if (m.kind === "system" && m.systemEvent?.type === "moved") {
     const e = m.systemEvent;
     return (
-      <p className="my-1 flex items-center justify-center gap-1.5 text-xs text-muted" data-testid="comm-moved">
+      <p className={cn(PILL, "mx-auto my-1.5 flex w-fit flex-wrap items-center justify-center gap-x-1.5 rounded-2xl")} data-testid="comm-moved">
         <ArrowRightLeft className="size-3.5" />
         {e.by_name} moved a message to
-        <button type="button" onClick={() => onOpenTopic(e.to_topic)} className="font-medium text-brand hover:underline">#{e.to_name}</button>
-        <span className="text-subtle">· {timeOf(m.createdAt)}</span>
+        <button type="button" onClick={() => onOpenTopic(e.to_topic)} className="font-medium text-bubble-link hover:underline">#{e.to_name}</button>
+        <span>· {timeOf(m.createdAt)}</span>
       </p>
     );
   }
@@ -529,8 +567,18 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   if (m.kind === "system") return null;
   const mine = m.authorId === me;
   const name = person?.name ?? m.authorName;
-  const meta = <MessageMeta at={m.createdAt} edited={!!m.editedAt} pending={!!m.pending} tick={mine ? commTick(m, people, conv.reads) : null} />;
-  const below = !m.body || !!m.files.length || !!m.pendingFiles;
+  // A picture with nothing said: the time lies in its corner. One to three emojis: large, without a bubble.
+  const picture = !m.body && !m.replyTo && m.files.length > 0 && m.files.every((f) => f.image && !f.removed);
+  const big = m.files.length || m.pendingFiles || m.replyTo ? 0 : onlyEmojis(m.body);
+  const bare = !!big && !m.deleted;
+  const meta = <MessageMeta at={m.createdAt} edited={!!m.editedAt} pending={!!m.pending} tick={mine ? commTick(m, people, conv.reads) : null} over={picture} />;
+  // Who it's from, once per group: not on your own, and not in a chat of two (the picture and the header say it).
+  const from = mine || grouped || conv.otherUserId ? null : (
+    <div className={cn("flex max-w-full min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] leading-5", picture && "px-2 pt-0.5", bare && "px-1")}>
+      <PersonMenu person={person} conv={conv} me={me} label={name}><span className="min-w-0 text-[13px] leading-5 font-semibold break-words text-bubble-link hover:underline">{name}</span></PersonMenu>
+      {person?.label ? <span className="min-w-0 text-[11px] leading-4 break-words text-bubble-meta">{person.label}</span> : null}
+    </div>
+  );
   // The ⋯ menu, also at the end of what a long press opens.
   const options = (
     <>
@@ -553,10 +601,10 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
     <article
       {...touch.handlers}
       className={cn(
-        "group relative flex min-w-0 touch-pan-y gap-2 rounded-lg sm:px-2",
+        "group relative flex min-w-0 touch-pan-y gap-1.5",
         // Holding a message isn't selecting its text. Not while editing: iPhones wouldn't let them type in the box.
         !editing && "[@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]",
-        mine && "justify-end", grouped ? "pt-1.5" : "pt-4", m.pending && "opacity-60",
+        grouped ? "pt-0.5" : "pt-2.5", m.pending && "opacity-60",
       )}
       data-message-id={m.id}
       data-grouped={grouped || undefined}
@@ -567,17 +615,12 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
         <div className="w-8 shrink-0">{grouped ? null : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
       )}
       <SwipeArrow ref={touch.arrow} />
-      <div ref={touch.slide} className={cn("flex max-w-[min(100%,46rem)] min-w-0 flex-col", mine ? "items-end" : "items-start", editing && "flex-1")}>
-        {mine ? <span className="sr-only">You</span> : grouped ? <span className="sr-only">{name}</span> : (
-          <div className="mb-1 flex max-w-full min-w-0 flex-wrap items-baseline gap-x-2 pl-1">
-            <PersonMenu person={person} conv={conv} me={me} label={name}><span className="min-w-0 text-sm font-semibold break-words text-ink hover:underline">{name}</span></PersonMenu>
-            {person?.label ? <span className={cn("min-w-0 text-xs break-words", person.side === "agency" ? "text-brand" : "text-muted")}>{person.label}</span> : null}
-          </div>
-        )}
-        {m.parentId ? <p className="mb-0.5 px-1 text-xs text-muted">replied in a thread</p> : null}
+      <div ref={touch.slide} className={cn("flex min-w-0 flex-1 flex-col", mine ? "items-end" : "items-start")}>
+        {mine ? <span className="sr-only">You</span> : from ? null : <span className="sr-only">{name}</span>}
+        {m.parentId ? <p className="mb-0.5 px-1 text-xs text-bubble-meta">replied in a thread</p> : null}
         {editing && !m.deleted ? (
           <form
-            className="w-full space-y-2"
+            className="w-full max-w-[37.5rem] space-y-2 rounded-[18px] bg-bubble-other p-2 shadow-xs"
             onSubmit={async (e) => {
               e.preventDefault();
               // Nothing changed: an older message's own *stars* stay as they are.
@@ -597,46 +640,60 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
               }}
               rows={3}
               maxLength={5000}
-              className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm"
               autoFocus
               aria-label="Edit message"
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="submit" size="sm">Save</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
               <FormatBar area={editBox} onMark={(k) => markBox(editBox.current, k, 5000, setDraft)} />
             </div>
           </form>
         ) : (
-          <div className={cn("flex max-w-full min-w-0 items-start gap-1", mine && "flex-row-reverse")}>
-            <MessageBubble mine={mine} first={!grouped} faint={m.deleted}>
+          // Up to 78% of the row on a phone (beside a picture: of what's left of it), 65% and 600px on a computer.
+          <div className={cn("relative min-w-0", panel ? "max-w-[85%]" : cn("lg:max-w-[min(65%,37.5rem,100%-8rem)]", mine ? "max-w-[78%]" : "max-w-[84%]"))}>
+            <MessageBubble mine={mine} first={!grouped} kind={m.deleted ? "gone" : picture ? "picture" : bare ? "bare" : "text"}>
+              {from}
               {m.deleted ? (
-                <p className="text-sm text-muted italic">This message was deleted.</p>
+                <p className="text-sm text-bubble-meta italic">This message was deleted.</p>
+              ) : bare ? (
+                <>
+                  <p className={cn("leading-[1.15]", big === 1 ? "text-5xl" : "text-4xl")} data-big-emoji={big}>{m.body.trim()}</p>
+                  <div className="-mt-2 flow-root pb-1">{meta}</div>
+                </>
               ) : (
                 <>
                   {m.replyTo ? <QuoteBlock quote={m.replyTo} me={me} onOpen={() => onQuote(m.replyTo!)} /> : null}
-                  {/* The time ends the text's last line when there's room (WhatsApp style); under the files when there are some. */}
-                  {m.body ? <MessageText body={m.body} format={m.format} people={people} me={me} end={below ? null : meta} /> : null}
                   <MessageFiles files={m.files} />
-                  {m.pendingFiles ? <p className="text-xs text-muted">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
-                  {below ? <div className="flow-root">{meta}</div> : null}
+                  {m.pendingFiles ? <p className="text-xs text-bubble-meta">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
+                  {/* The time ends the text's last line when there's room (WhatsApp style); under the files when nothing's said. */}
+                  {m.body ? <MessageText body={m.body} format={m.format} people={people} me={me} end={meta} /> : picture ? meta : <div className="flow-root">{meta}</div>}
                 </>
               )}
             </MessageBubble>
-            {/* Beside the bubble: on hover or keyboard focus, and while its menu is open. A touch screen has no hover: there
-                it's a long press (all of this) and a swipe to the right (Reply). */}
+            {/* Beside the bubble (over its top where there's no room): on hover or keyboard focus, and while its menu is
+                open. A touch screen has no hover: there it's a long press (all of this) and a swipe to the right (Reply). */}
             {!m.deleted && !m.pending ? (
-              <div className="flex shrink-0 items-center gap-0.5 pt-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:hidden" data-comm-actions>
+              <div
+                className={cn(
+                  "absolute z-[4] flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:z-[6] has-[[data-state=open]]:opacity-100 [@media(hover:none)]:hidden",
+                  panel ? OVER : cn(OVER_NARROW, "lg:top-0", mine ? "lg:right-full lg:pr-1" : "lg:left-full lg:pl-1"),
+                  mine ? "max-lg:right-1" : "max-lg:left-1",
+                  panel && (mine ? "right-1" : "left-1"),
+                )}
+                data-comm-actions
+              >
                 {onReact ? <ReactionPicker m={m} me={me} onReact={onReact} end={mine} /> : null}
                 {onReply ? (
-                  <button type="button" onClick={onReply} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply" title="Reply">
+                  <button type="button" onClick={onReply} className={ACTION} aria-label="Reply" title="Reply">
                     <Reply className="size-4" />
                   </button>
                 ) : null}
-                <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
+                <button type="button" onClick={onThread} className={ACTION} aria-label="Reply in thread" title="Reply in thread">
                   <MessageSquareReply className="size-4" />
                 </button>
-                <DropdownMenu trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Message options"><MoreHorizontal className="size-4" /></button>}>
+                <DropdownMenu trigger={<button type="button" className={ACTION} aria-label="Message options"><MoreHorizontal className="size-4" /></button>}>
                   {options}
                 </DropdownMenu>
               </div>
@@ -650,9 +707,9 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
           </div>
         )}
         <Reactions m={m} me={me} byId={byId} onReact={onReact} />
-        {m.movedFromName ? <p className="mt-0.5 px-1 text-xs text-muted">Moved from #{m.movedFromName}</p> : null}
-        {!m.parentId && m.replyCount ? (
-          <button type="button" onClick={onThread} className="mt-1 inline-flex items-center gap-1.5 rounded-md px-1 text-xs font-medium text-brand hover:underline">
+        {m.movedFromName ? <p className="mt-0.5 px-1 text-xs text-bubble-meta">Moved from #{m.movedFromName}</p> : null}
+        {!panel && !m.parentId && m.replyCount ? (
+          <button type="button" onClick={onThread} className="mt-0.5 inline-flex min-h-6 items-center gap-1.5 rounded-full px-2 text-xs font-semibold text-bubble-link hover:underline">
             <MessageSquareReply className="size-3.5" /> {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
           </button>
         ) : null}
@@ -695,18 +752,15 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
         </div>
         <button type="button" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Close thread"><X className="size-4" /></button>
       </header>
-      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3">
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-chat px-2 py-3 sm:px-3">
         {!thread ? (
-          <p className="px-3 py-8 text-center text-sm text-muted">Loading…</p>
+          <p className="px-3 py-8 text-center text-sm text-bubble-meta">Loading…</p>
         ) : (
           <>
-            <MessageRow m={thread.root} grouped={false} me={me} conv={conv} person={thread.root.authorId ? byId.get(thread.root.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} onInfo={() => onInfo(thread.root)} onQuote={onQuote} />
-            <div className="my-2 flex items-center gap-3 px-2 text-xs text-subtle">
-              {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
-              <span className="h-px flex-1 bg-line" />
-            </div>
+            <MessageRow m={thread.root} panel grouped={false} me={me} conv={conv} person={thread.root.authorId ? byId.get(thread.root.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} onInfo={() => onInfo(thread.root)} onQuote={onQuote} />
+            <div className="mt-3 mb-1 text-center"><span className={PILL}>{thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}</span></div>
             {thread.replies.map((r, i) => (
-              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={follows(thread.replies[i - 1], r)} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} onInfo={() => onInfo(r)} onQuote={onQuote} />
+              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} panel grouped={follows(thread.replies[i - 1], r)} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} byId={byId} onReact={onReact} onInfo={() => onInfo(r)} onQuote={onQuote} />
             ))}
             <div ref={end} />
           </>
@@ -755,7 +809,7 @@ function PeopleButton({ people, me, online, now }: { people: CommPerson[]; me: s
   return (
     <DropdownMenu
       trigger={
-        <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-muted hover:bg-surface-muted hover:text-ink" aria-label={`${current.length} people`}>
+        <button type="button" className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm text-muted hover:bg-surface-muted hover:text-ink sm:px-2" aria-label={`${current.length} people`}>
           <Users className="size-4" /> {current.length}
           {online ? <span className="size-2 rounded-full bg-success" aria-label={`${online} online`} /> : null}
         </button>

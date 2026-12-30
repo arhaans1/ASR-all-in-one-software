@@ -333,6 +333,15 @@ type TickMessage = Pick<CommMessage, "topicId" | "createdAt" | "placedAt" | "rea
 const reached = (marker: string | null | undefined, at: string) => !!marker && Date.parse(marker) >= Date.parse(at);
 export const commReadBy = (m: TickMessage, userId: string, reads: CommReads) => m.readBefore.includes(userId) || reached(reads[m.topicId]?.[userId], m.placedAt);
 /**
+ * Where "unread messages" goes when a topic is opened: the first message by someone else after the person's last read
+ * mark, and how many there are. None on a first visit (no mark): everything would be unread.
+ */
+export function firstUnread(messages: Pick<CommMessage, "id" | "kind" | "authorId" | "createdAt" | "deleted">[], me: string, readAt: string | null | undefined): { id: string; count: number } | null {
+  if (!readAt) return null;
+  const unread = messages.filter((m) => m.kind === "user" && !m.deleted && m.authorId !== me && !reached(readAt, m.createdAt));
+  return unread[0] ? { id: unread[0].id, count: unread.length } : null;
+}
+/**
  * The ticks on your own message: read once everyone else in the chat has read it (the other person in a DM), delivered
  * once it reached all of them (they had the chats open since it was sent). People who joined later don't hold it back.
  */

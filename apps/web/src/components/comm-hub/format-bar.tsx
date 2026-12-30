@@ -6,6 +6,8 @@ import type { KeyboardEvent, RefObject } from "react";
 
 /** A small button under a message box, bigger under a finger. */
 export const TOOL = "grid size-7 place-items-center rounded-md text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-50 pointer-coarse:size-9";
+/** A round button inside the message box. */
+export const BOX_TOOL = "grid size-[34px] shrink-0 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink disabled:opacity-50";
 
 const TOOLS: { k: ChatMark; label: string; keys: string; typed: string; Icon: typeof Bold }[] = [
   { k: "b", label: "Bold", keys: "Ctrl+B", typed: "*bold*", Icon: Bold },

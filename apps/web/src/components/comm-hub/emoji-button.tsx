@@ -3,13 +3,13 @@
 import { Loader2, Smile } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
 import { isTouchDevice } from "@/lib/chat-enter";
-import { TOOL } from "./format-bar";
+import { BOX_TOOL } from "./format-bar";
 
 type Picker = ComponentType<{ person: string; onPick: (emoji: string, keepOpen: boolean) => void }>;
 const load = () => import("./emoji-picker").then((m) => m.default as Picker);
 
 /**
- * "Emoji" under a message box (docs/COMM-HUB.md "Emoji"). The picker lies over the messages, so nothing moves. With a
+ * "Emoji" in a message box (docs/COMM-HUB.md "Emoji"). The picker lies over the messages, so nothing moves. With a
  * mouse, picking one closes it and goes back to the box (Shift+click keeps it open); on a phone it stays open and the keyboard stays down.
  */
 export function EmojiButton({ person, area, disabled, onPick, onProblem }: { person: string; area: RefObject<HTMLTextAreaElement | null>; disabled?: boolean; onPick: (emoji: string) => void; onProblem: (text: string | null) => void }) {
@@ -58,11 +58,11 @@ export function EmojiButton({ person, area, disabled, onPick, onProblem }: { per
         close(!isTouchDevice());
       }}
     >
-      <button type="button" onClick={toggle} disabled={disabled} onPointerEnter={() => void load().catch(() => undefined)} aria-label="Emoji" aria-expanded={open} aria-haspopup="dialog" title="Emoji" className={TOOL}>
-        <Smile className="size-4" />
+      <button type="button" onClick={toggle} disabled={disabled} onPointerEnter={() => void load().catch(() => undefined)} aria-label="Emoji" aria-expanded={open} aria-haspopup="dialog" title="Emoji" className={BOX_TOOL}>
+        <Smile className="size-5" />
       </button>
       {open ? (
-        <div role="dialog" aria-label="Emojis" data-emoji-picker className="absolute bottom-full left-3 z-20 mb-1 flex h-[min(22rem,calc(var(--chat-height,100dvh)-12rem))] min-h-48 w-[min(22rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg">
+        <div role="dialog" aria-label="Emojis" data-emoji-picker className="absolute right-0 bottom-full z-20 mb-2 flex h-[min(22rem,calc(var(--chat-height,100dvh)-12rem))] min-h-48 w-[min(22rem,100%)] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg">
           {Picker ? (
             <Picker
               person={person}

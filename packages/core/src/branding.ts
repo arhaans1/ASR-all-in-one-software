@@ -158,3 +158,16 @@ export function brandTones(hex: string) {
   }
   return { light: hex.toLowerCase(), onLight: textOn(hex), dark, onDark: textOn(dark) };
 }
+
+/** The platform's own colour (--brand in globals.css), for chats of agencies whose colour is black, white or grey. */
+const CHAT_FALLBACK = "#2563eb";
+/**
+ * The colour chats are tinted with (your own bubbles, links and names in them; docs/UI.md "Chat bubbles"), for light and dark
+ * mode: the brand colour, unless it has almost no colour in it: a tint of black is grey, and your own bubbles would look
+ * like everyone else's, only dirtier.
+ */
+export function chatAccent(hex: string) {
+  const c = channels(hex);
+  const { light, dark } = brandTones(Math.max(...c) - Math.min(...c) < 48 ? CHAT_FALLBACK : hex);
+  return { light, dark };
+}

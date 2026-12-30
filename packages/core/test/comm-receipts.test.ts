@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agencyMembers, withUser, type UserTx } from "@asr/db";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { createAgency, createCommGroup, getCommConversation, getCommMessageInfo, editCommMessage, listCommMessages, postCommMessage, reactToCommMessage } from "../src";
-import { COMM_QUOTE_MAX, commOnline, commQuoteLabel, commQuoteOf, commSeenLabel, commTick, newerReceipts, withReceipt, withSeen, type CommConversation, type CommMessage, type CommPerson } from "../src/comm-hub-client";
+import { COMM_QUOTE_MAX, commOnline, commQuoteLabel, commQuoteOf, commSeenLabel, commTick, firstUnread, newerReceipts, withReceipt, withSeen, type CommConversation, type CommMessage, type CommPerson } from "../src/comm-hub-client";
 
 // Ticks, last seen and quotes (docs/COMM-HUB.md "Online and last seen", "Ticks and message info", "Quoted replies").
 const NOW = Date.parse("2026-12-26T14:20:00Z");
@@ -125,5 +125,17 @@ describe("in the database", () => {
     expect(got.get(reply)!.replyTo).toMatchObject({ body: commQuoteOf(got.get(id)!).body, format: commQuoteOf(got.get(id)!).format });
     await as(owner, (tx) => editCommMessage(tx, id, "Ship ~later~"));
     expect((await list()).get(id)).toMatchObject({ body: "Ship later", format: [{ s: 5, e: 10, k: "s" }] });
+  });
+});
+
+describe("where unread messages start", () => {
+  const m = (id: string, s: number, more: object = {}) => ({ id, kind: "user" as const, authorId: "a", createdAt: ago(s), deleted: false, ...more });
+  it("the first message by someone else after the last read mark, and how many", () => {
+    const list = [m("1", 500), m("2", 400, { authorId: "me" }), m("3", 300, { deleted: true }), m("4", 200, { kind: "system" }), m("5", 100), m("6", 50, { authorId: "me" }), m("7", 10)];
+    expect(firstUnread(list, "me", ago(450))).toEqual({ id: "5", count: 2 });
+    expect(firstUnread(list, "me", ago(100))).toEqual({ id: "7", count: 1 });
+    expect(firstUnread(list, "me", ago(5))).toBeNull();
+    // Never opened before: everything would be unread.
+    expect(firstUnread(list, "me", null)).toBeNull();
   });
 });

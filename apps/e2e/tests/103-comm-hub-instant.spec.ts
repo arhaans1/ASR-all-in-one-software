@@ -46,7 +46,8 @@ test("Client Hub: messages, thread replies and deletes show at once on a slow se
     expect(row!.x + row!.width - (bubble!.x + bubble!.width)).toBeLessThanOrEqual(12);
   }
   const [first, second] = [await quick.locator("[data-comm-bubble]").boundingBox(), await another.locator("[data-comm-bubble]").boundingBox()];
-  expect(second!.y - (first!.y + first!.height)).toBeGreaterThanOrEqual(5);
+  expect(second!.y - (first!.y + first!.height)).toBeGreaterThanOrEqual(1);
+  expect(second!.y - (first!.y + first!.height)).toBeLessThanOrEqual(4);
   await expect(another.locator("[data-comm-bubble]")).toHaveCSS("border-top-width", "1px");
 
   // A thread reply shows at once in the thread.

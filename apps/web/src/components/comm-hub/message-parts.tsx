@@ -8,6 +8,9 @@ import { Check, CheckCheck, Download, FileArchive, FileAudio, FileSpreadsheet, F
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 
+/** The messages and the message box: one column in the middle, however wide the screen is. */
+export const COLUMN = "mx-auto w-full max-w-4xl";
+
 /** The chats' own times (bubbles, days, Message info). */
 export const ZONE = "Asia/Kolkata";
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, hour: "numeric", minute: "2-digit" });
@@ -65,18 +68,21 @@ export const useCommPane = () => useContext(CommPaneContext);
 
 /**
  * One message's own bubble (docs/COMM-HUB.md "How messages look"): its text and files, as wide as they need. Yours are
- * tinted with the brand colour, everyone else's neutral; the first of a group has a tighter corner on its sender's side.
- * `faint`: a deleted message (outline only).
+ * tinted, everyone else's white (grey in dark mode); the first of a group has its top corner on its sender's side flattened.
+ * `kind`: "picture" has only a thin edge around its image; "bare" (an emoji or two) has no bubble; "gone" (deleted) is an outline.
  */
-export function MessageBubble({ mine, first, faint, children }: { mine: boolean; first: boolean; faint: boolean; children: ReactNode }) {
+export function MessageBubble({ mine, first, kind = "text", children }: { mine: boolean; first: boolean; kind?: "text" | "picture" | "bare" | "gone"; children: ReactNode }) {
   return (
     <div
       className={cn(
-        "w-fit max-w-full min-w-0 rounded-2xl border px-3 py-1.5",
-        first && (mine ? "rounded-tr-md" : "rounded-tl-md"),
-        faint ? "border-dashed border-line-strong" : mine ? "border-bubble-own-line bg-bubble-own" : "border-line bg-surface-muted",
+        // The border is clear (Windows' high contrast mode draws it).
+        "relative w-fit max-w-full min-w-0 rounded-[18px] border border-transparent",
+        kind === "picture" ? "p-[3px]" : kind === "bare" ? "px-1" : "px-3 py-1.5",
+        first && kind !== "bare" && (mine ? "rounded-tr-[4px]" : "rounded-tl-[4px]"),
+        kind === "gone" ? "border-dashed border-line-strong" : kind !== "bare" && cn("shadow-xs", mine ? "bg-bubble-own" : "bg-bubble-other"),
       )}
       data-comm-bubble={mine ? "own" : "other"}
+      data-kind={kind}
     >
       {children}
     </div>
@@ -88,7 +94,7 @@ const TICKS: Record<CommTick, string> = { sent: "Sent", delivered: "Delivered", 
 export function Ticks({ tick }: { tick: CommTick }) {
   const Icon = tick === "sent" ? Check : CheckCheck;
   return (
-    <span role="img" aria-label={TICKS[tick]} title={TICKS[tick]} data-tick={tick} className={cn("inline-flex align-[-3px]", tick === "read" ? "text-tick-read" : "text-ink/55")}>
+    <span role="img" aria-label={TICKS[tick]} title={TICKS[tick]} data-tick={tick} className={cn("inline-flex align-[-3px]", tick === "read" ? "text-tick-read" : "text-current")}>
       <Icon className="size-[15px]" strokeWidth={2.25} aria-hidden />
     </span>
   );
@@ -100,23 +106,32 @@ export function QuoteBlock({ quote, me, onOpen }: { quote: CommQuote; me: string
   const text = (
     <>
       <span className="block truncate text-xs font-semibold text-bubble-link">{from}</span>
-      <span className={cn("line-clamp-2 text-xs leading-snug [overflow-wrap:anywhere] text-ink/75", quote.deleted && "italic")}>{quote.body && !quote.deleted ? <Formatted body={quote.body} format={quote.format} /> : commQuoteLabel(quote)}</span>
+      <span className={cn("line-clamp-2 text-[13px] leading-snug [overflow-wrap:anywhere] text-ink/80", quote.deleted && "italic")}>{quote.body && !quote.deleted ? <Formatted body={quote.body} format={quote.format} /> : commQuoteLabel(quote)}</span>
     </>
   );
-  const look = "block w-full min-w-0 rounded-lg border-l-[3px] border-brand bg-ink/5 px-2.5 py-1.5 text-left";
+  const look = "block w-full min-w-0 rounded-lg border-l-[3px] border-chat-accent bg-ink/5 px-2.5 py-1.5 text-left";
   if (!onOpen) return <div className={look}>{text}</div>;
   return (
-    <button type="button" onClick={onOpen} className={cn(look, "mt-0.5 mb-1.5 hover:bg-ink/10")} data-comm-quote={quote.id} aria-label={`Go to the quoted message. ${from}: ${commQuoteLabel(quote)}`}>
+    <button type="button" onClick={onOpen} className={cn(look, "-mx-1.5 mb-1 w-[calc(100%+0.75rem)] hover:bg-ink/10")} data-comm-quote={quote.id} aria-label={`Go to the quoted message. ${from}: ${commQuoteLabel(quote)}`}>
       {text}
     </button>
   );
 }
 
-/** The end of a bubble: "(edited)" and the time (and your own message's ticks), or "Sending…". Floats so it shares the text's last line when it fits. */
-export function MessageMeta({ at, edited, pending, tick }: { at: string; edited: boolean; pending: boolean; tick?: CommTick | null }) {
+/**
+ * The end of a bubble: "Edited", the time and your own message's ticks, or "Sending…". It floats at the end of the text,
+ * so it shares the last line when it fits. `over`: on a picture, in its corner.
+ */
+export function MessageMeta({ at, edited, pending, tick, over = false }: { at: string; edited: boolean; pending: boolean; tick?: CommTick | null; over?: boolean }) {
   return (
-    <span className="float-right mt-1.5 ml-3 text-[11px] leading-4 whitespace-nowrap text-ink/65 tabular-nums select-none" data-comm-meta>
-      {edited ? "(edited) " : null}
+    <span
+      className={cn(
+        "text-[11px] leading-4 whitespace-nowrap tabular-nums select-none",
+        over ? "pointer-events-none absolute right-2.5 bottom-2.5 rounded-full bg-black/60 px-2 py-0.5 text-white [--tick-read:#7dd3fc]" : "relative top-1 float-right mt-1 ml-2.5 text-bubble-meta",
+      )}
+      data-comm-meta
+    >
+      {edited ? "Edited · " : null}
       {pending ? "Sending…" : <time dateTime={at} suppressHydrationWarning>{timeOf(at)}</time>}
       {tick && !pending ? <> <Ticks tick={tick} /></> : null}
     </span>
@@ -174,7 +189,7 @@ export function MessageText({ body, format, people, me, end }: { body: string; f
       }
       if (hit.at) parts.push(<Fragment key={`t${i}-${k}`}>{part(here, hit.at)}</Fragment>);
       parts.push(
-        <span key={`m${i}-${k}`} className={cn("rounded px-0.5 font-medium", hit.id === me ? "bg-warning/20 text-ink" : "bg-brand-soft text-bubble-link")}>
+        <span key={`m${i}-${k}`} className={cn("rounded px-0.5 font-medium", hit.id === me ? "bg-warning/25 text-ink" : "bg-ink/5 text-bubble-link")}>
           {part(here + hit.at, hit.len)}
         </span>,
       );
@@ -182,29 +197,36 @@ export function MessageText({ body, format, people, me, end }: { body: string; f
       k++;
     }
   });
-  return <div className="flow-root min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap text-ink">{parts}{end}</div>;
+  return <div className="flow-root min-w-0 text-[15px] leading-[1.4] [overflow-wrap:anywhere] lg:text-sm lg:leading-[1.45] break-words whitespace-pre-wrap text-ink">{parts}{end}</div>;
 }
 
 const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+/** An image's size in its bubble, kept free before it loads so nothing moves: at most 320 × 320, never stretched. */
+function shownSize(f: CommFile) {
+  if (!f.width || !f.height) return undefined;
+  const scale = Math.min(1, 320 / f.width, 320 / f.height);
+  return { width: Math.round(f.width * scale), height: "auto", aspectRatio: `${f.width} / ${f.height}` };
+}
+
 /** The icon and type name of a file that shows as a chip. */
 function FileIcon({ file, label }: { file: CommFile; label: string }) {
   const Icon = file.video ? Film : file.mime.startsWith("audio/") ? FileAudio : label === "CSV" || label === "Excel" ? FileSpreadsheet : label === "ZIP" ? FileArchive : FileText;
-  return <Icon className="size-4 shrink-0 text-muted" aria-hidden />;
+  return <Icon className="size-4 shrink-0 text-bubble-meta" aria-hidden />;
 }
 /** "CSV · 12 KB". */
-const FileMeta = ({ file, label }: { file: CommFile; label: string }) => <span className="shrink-0 text-xs text-muted">{label} · {sizeOf(file.size)}</span>;
+const FileMeta = ({ file, label }: { file: CommFile; label: string }) => <span className="shrink-0 text-xs text-bubble-meta">{label} · {sizeOf(file.size)}</span>;
 
 /** An attached MP3: its name, a player and a download. */
 function AudioFile({ file }: { file: CommFile }) {
   const { label } = storedFileType(file);
   return (
-    <div className="w-80 max-w-full min-w-0 rounded-lg border border-line bg-surface p-2" data-comm-audio-file>
+    <div className="w-80 max-w-full min-w-0 rounded-xl bg-ink/5 p-2" data-comm-audio-file>
       <div className="mb-1.5 flex min-w-0 items-center gap-2 pl-1 text-sm">
         <FileIcon file={file} label={label} />
         <span className="min-w-0 flex-1 truncate font-medium text-ink" title={file.name}>{file.name}</span>
         <FileMeta file={file} label={label} />
-        <a href={`/api/comm-hub/files/${file.id}?download=1`} aria-label={`Download ${file.name}`} title="Download" className="shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-ink">
+        <a href={`/api/comm-hub/files/${file.id}?download=1`} aria-label={`Download ${file.name}`} title="Download" className="shrink-0 rounded-lg p-1.5 text-bubble-meta hover:bg-ink/10 hover:text-ink">
           <Download className="size-4" aria-hidden />
         </a>
       </div>
@@ -217,7 +239,7 @@ function AudioFile({ file }: { file: CommFile }) {
 function FileChip({ file }: { file: CommFile }) {
   const { label } = storedFileType(file);
   return (
-    <a href={`/api/comm-hub/files/${file.id}?download=1`} title={`Download ${file.name}`} className="inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm hover:bg-surface-muted" data-comm-file={label}>
+    <a href={`/api/comm-hub/files/${file.id}?download=1`} title={`Download ${file.name}`} className="inline-flex max-w-full items-center gap-2 rounded-xl bg-ink/5 px-3 py-2 text-sm hover:bg-ink/10" data-comm-file={label}>
       <FileIcon file={file} label={label} />
       <span className="min-w-0 truncate font-medium text-ink">{file.name}</span>
       <FileMeta file={file} label={label} />
@@ -229,10 +251,10 @@ function FileChip({ file }: { file: CommFile }) {
 export function MessageFiles({ files }: { files: CommFile[] }) {
   if (!files.length) return null;
   return (
-    <div className="mt-1.5 flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1 not-first:mt-1.5" data-comm-files>
       {files.map((f) =>
         f.removed ? (
-          <span key={f.id} className="inline-flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2 text-xs text-muted">
+          <span key={f.id} className="inline-flex items-center gap-2 rounded-lg border border-dashed border-line-strong px-3 py-2 text-xs text-bubble-meta">
             <Paperclip className="size-3.5" /> {f.name}: file removed from Library
           </span>
         ) : isVoiceNoteMime(f.mime) ? (
@@ -241,9 +263,9 @@ export function MessageFiles({ files }: { files: CommFile[] }) {
         ) : f.mime.startsWith("audio/") ? (
           <AudioFile key={f.id} file={f} />
         ) : f.image ? (
-          <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block max-w-80 min-w-0 overflow-hidden rounded-lg border border-line bg-surface-muted">
+          <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block max-w-full min-w-0 overflow-hidden rounded-[14px] bg-ink/5" data-comm-image>
             {/* eslint-disable-next-line @next/next/no-img-element -- a private redirecting link, not a static image */}
-            <img src={`/api/comm-hub/files/${f.id}`} alt={f.name} loading="lazy" className="max-h-56 max-w-full object-contain" width={f.width ?? undefined} height={f.height ?? undefined} />
+            <img src={`/api/comm-hub/files/${f.id}`} alt={f.name} loading="lazy" className="max-h-80 max-w-full object-cover" style={shownSize(f)} />
           </a>
         ) : (
           <FileChip key={f.id} file={f} />
