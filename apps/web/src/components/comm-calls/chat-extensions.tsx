@@ -17,6 +17,7 @@ import {
 import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
 import { isMyTeamKind, type CommCallEvent, type CommKind, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { useMyTeamChannel } from "@/components/comm-hub/my-team-live";
+import { recorderType } from "@/lib/recorder-type";
 import { CalendarClock, Check, ChevronDown, Headphones, Mic, Phone, PhoneCall, RotateCcw, Send, Square, Video, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
@@ -433,13 +434,6 @@ function CallbackForm({ subAccountId, timeZone, onDone }: { subAccountId: string
       </div>
     </form>
   );
-}
-
-/** The best recording type this browser makes (Chrome and Firefox: Opus in WebM / Ogg; Safari: MP4). */
-function recorderType(): string {
-  if (typeof MediaRecorder === "undefined") return "";
-  for (const t of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) if (MediaRecorder.isTypeSupported(t)) return t;
-  return "";
 }
 
 /** Records in the browser, plays it back, and sends it (checked by its bytes on the server, then kept in the Library). */

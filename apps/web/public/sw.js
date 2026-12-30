@@ -2,6 +2,7 @@
  * ASR's service worker: makes the team app installable and gives it an offline screen. It never stores
  * account data: pages and API answers always come from the network. Only Next's fingerprinted build files
  * (/_next/static/, which never change) and the app icons are cached, so an installed app opens quickly.
+ * Voice typing keeps its speech model in its own "asr-voice-…" cache (src/lib/voice-typing/voice-worker.ts): left alone here.
  * Clients' published pages, forms, checkouts and portals are left completely alone.
  * It also shows push notifications (docs/PUSH.md) and opens the app at the notification's link when tapped.
  */
@@ -24,7 +25,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION) && !k.startsWith("asr-voice-")).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

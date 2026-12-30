@@ -4,9 +4,13 @@ import { CHAT_ACCEPT, CHAT_TYPES_TEXT, chatFileType, COMM_FILES_PER_MESSAGE, com
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
-import { chatEnterSends } from "@/lib/chat-enter";
+import { chatEnterSends, isTouchDevice } from "@/lib/chat-enter";
+import { insertSpoken } from "@/lib/voice-typing/insert-text";
 import { QuoteBlock } from "./message-parts";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
+import { useVoiceTypingBox, VoiceTypingBar, VoiceTypingButton } from "./voice-typing";
+
+const MAX_TEXT = 5000;
 
 /**
  * Sends in flight, by draft (topic and thread), across composers: each waits for the one before, so messages typed in
@@ -32,7 +36,8 @@ async function upload(topicId: string, files: File[]): Promise<Uploaded[]> {
 /**
  * The message box (docs/COMM-HUB.md "Composer"): Enter sends, Shift+Enter adds a line, Ctrl/Cmd+Enter sends too (on
  * phones and tablets Enter adds a line and the button sends: lib/chat-enter.ts); "@"
- * opens the people picker; files by the clip, drag and drop or paste. In a thread, "Also send to #Topic".
+ * opens the people picker; files by the clip, drag and drop or paste; the microphone
+ * types what's said (voice-typing.tsx). In a thread, "Also send to #Topic".
  */
 export function Composer({
   topicId,
@@ -135,6 +140,21 @@ export function Composer({
     }
   }
 
+  /** Voice typing's words go in at the cursor, to read over and send like anything typed. */
+  function insertVoice(spoken: string) {
+    const el = area.current;
+    const { value, caret, cut } = insertSpoken(text, el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, spoken, MAX_TEXT);
+    track(value, caret);
+    setError(cut ? "That's as long as a message can be, so the end of what you said was left off." : null);
+    requestAnimationFrame(() => {
+      // Not on phones: the keyboard would jump up over the text that's to be read.
+      if (!isTouchDevice()) el?.focus();
+      el?.setSelectionRange(caret, caret);
+    });
+  }
+  const voice = useVoiceTypingBox(me, insertVoice);
+  const talking = voice.state.phase !== "idle";
+
   function pick(p: CommPerson) {
     if (!mention) return;
     const caret = area.current?.selectionStart ?? text.length;
@@ -156,7 +176,7 @@ export function Composer({
    * error the copy goes and what was typed comes back, unless something new was typed meanwhile.
    */
   function send() {
-    if (sending.current || disabled) return;
+    if (sending.current || disabled || talking) return;
     const raw = text;
     const body = raw.trim();
     const sent = files;
@@ -167,6 +187,7 @@ export function Composer({
     sending.current = true;
     setTimeout(() => (sending.current = false), 0);
     setError(null);
+    voice.cancel();
     setText("");
     setFiles([]);
     setAlso(false);
@@ -226,6 +247,7 @@ export function Composer({
         setDragging(false);
         addFiles(e.dataTransfer.files);
       }}
+      onKeyDownCapture={voice.onKeyDown}
     >
       {candidates.length ? (
         <ul role="listbox" aria-label="Mention someone" className="absolute bottom-full left-3 z-20 mb-1 w-72 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg">
@@ -266,48 +288,53 @@ export function Composer({
           <Paperclip className="size-4" />
         </button>
         <input ref={picker} type="file" multiple accept={CHAT_ACCEPT} className="hidden" onChange={(e) => (e.target.files ? addFiles(e.target.files) : null, (e.target.value = ""))} />
-        <textarea
-          ref={area}
-          value={text}
-          rows={1}
-          autoFocus={autoFocus}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          maxLength={5000}
-          enterKeyHint="enter"
-          onChange={(e) => track(e.target.value, e.target.selectionStart)}
-          onPaste={(e) => {
-            if (e.clipboardData.files.length) {
+        <div className="relative flex min-w-0 flex-1">
+          <textarea
+            ref={area}
+            readOnly={talking}
+            value={text}
+            rows={1}
+            autoFocus={autoFocus}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            maxLength={MAX_TEXT}
+            enterKeyHint="enter"
+            onChange={(e) => track(e.target.value, e.target.selectionStart)}
+            onPaste={(e) => {
+              if (e.clipboardData.files.length) {
+                e.preventDefault();
+                addFiles(e.clipboardData.files);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (candidates.length && mention) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const n = candidates.length;
+                  setMention({ ...mention, index: (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n });
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pick(candidates[mention.index] ?? candidates[0]!);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  setMention(null);
+                  return;
+                }
+              }
+              if (e.key === "Escape" && replyTo) return onReplyTo?.(null);
+              if (!chatEnterSends(e)) return;
               e.preventDefault();
-              addFiles(e.clipboardData.files);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (candidates.length && mention) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const n = candidates.length;
-                setMention({ ...mention, index: (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n });
-                return;
-              }
-              if (e.key === "Enter" || e.key === "Tab") {
-                e.preventDefault();
-                pick(candidates[mention.index] ?? candidates[0]!);
-                return;
-              }
-              if (e.key === "Escape") {
-                setMention(null);
-                return;
-              }
-            }
-            if (e.key === "Escape" && replyTo) return onReplyTo?.(null);
-            if (!chatEnterSends(e)) return;
-            e.preventDefault();
-            send();
-          }}
-          className="max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20"
-        />
-        <Button type="button" size="sm" onClick={send} disabled={!text.trim() && !files.length} aria-label="Send" className="mb-0.5">
+              send();
+            }}
+            className="max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20"
+          />
+          <VoiceTypingBar voice={voice} />
+        </div>
+        <VoiceTypingButton voice={voice} />
+        <Button type="button" size="sm" onClick={send} disabled={(!text.trim() && !files.length) || talking} aria-label="Send" className="mb-0.5">
           <SendHorizontal />
         </Button>
       </div>
@@ -320,7 +347,7 @@ export function Composer({
         ) : (
           <span className="hidden sm:pointer-fine:inline">Enter to send · Shift+Enter for a new line · @ to mention</span>
         )}
-        {error ? <span role="alert" className="text-danger">{error}</span> : null}
+        {voice.problem ?? error ? <span role="alert" className="text-danger">{voice.problem ?? error}</span> : null}
       </div>
     </div>
   );

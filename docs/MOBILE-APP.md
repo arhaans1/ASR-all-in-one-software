@@ -358,3 +358,5 @@ Then on both, with the caller on a computer:
 - Signed out: it doesn't ring. After more than an hour closed: Decline still works and the person is still signed in.
 - Android 14+: turn full-screen off in the phone's settings: the call shows as a banner, and the button is there in Your account → Notifications.
 - A phone still on version 1.0: the ordinary notification with the 28-second ring.
+- Voice typing (docs/COMM-HUB.md "Voice typing"): the first tap on a chat's microphone asks for the microphone, the setup runs once, and the words go into the box.
+  Refused: it says where to allow it. The iPhone's microphone text in `Info.plist` mentions it from the next build on.
