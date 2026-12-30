@@ -26,7 +26,7 @@ export function LinkTabs({ tabs, label, className, end, fit }: { tabs: LinkTab[]
   return (
     <div className={cn("mb-6 flex items-end gap-4 border-b border-line", className)}>
       <div ref={row} className="no-scrollbar -mb-px flex min-w-0 flex-1 overflow-x-auto">
-        <nav className={cn("flex text-sm font-medium", fit ? "gap-5 max-sm:min-w-full max-sm:justify-between max-sm:gap-2.5 max-sm:text-[13px]" : "gap-5")} aria-label={label}>
+        <nav className={cn("flex text-sm font-medium", fit ? "gap-5 max-sm:min-w-full max-sm:justify-between max-sm:gap-1.5 max-sm:text-[13px]" : "gap-5")} aria-label={label}>
           {tabs.map((t) => {
             const on = clicked ? clicked === t.href : t.on;
             return (
