@@ -269,8 +269,8 @@ the same `MessageRow` (`chat-pane.tsx`), so they look alike everywhere.
 Before and after the redesign, in both themes and on phones: `docs/images/chat-look/`.
 
 - **One bubble per message** (`MessageBubble` in `message-parts.tsx`), WhatsApp style, only as wide as its text and files
-  (up to 78% of the row on a phone, 88% on one narrower than 360px so short messages keep their time beside them; 65% and
-  600px on a computer; 85% in a thread). Your own are on the right in a brand
+  (up to 78% of the row on a phone, 88% on one narrower than 360px so short messages keep their time beside them; about
+  65% of the chat on a computer; 85% in a thread). Your own are on the right in a brand
   tint, without a picture or name; everyone else's are on the left in white, or grey in dark mode, on a soft background
   (colours: docs/UI.md "Chat bubbles"). A deleted message is a dashed outline.
 - **Time**: at the bottom right of every bubble (`MessageMeta`), on the text's last line when it fits, after "Edited" when
@@ -286,7 +286,8 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
 - **Unread messages**: opening a topic with messages since your last visit shows "3 unread messages" above the first of them
   (`firstUnread`, from your own read mark in `conv.reads`; `readHere` in `chat-pane.tsx` for what this tab read since the page was made).
   It stays until you write or open another topic. None on a first visit.
-- **One column** (`COLUMN`, 56rem) in the middle of a wide screen, for the messages and the message box.
+- **The whole width**: the messages and the message box use all of the chat, as in WhatsApp on a computer, with 5% of it (24 to
+  64px) free on each side there (`SIDES`). Your own bubbles end at the right side, everyone else's start at the left.
 - **Pictures** keep their size free before they load, so nothing moves (`shownSize`; at most 320px).
 - **Actions** sit beside the bubble (over its top in a thread and in narrow windows) on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
   **Reply in thread**, and ⋯ with Copy text, Message info (your own), Create ticket, Move to another topic (operators), Edit

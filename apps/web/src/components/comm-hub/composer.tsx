@@ -9,7 +9,7 @@ import { chatEnterSends, isTouchDevice } from "@/lib/chat-enter";
 import { insertSpoken } from "@/lib/voice-typing/insert-text";
 import { EmojiButton } from "./emoji-button";
 import { BOX_TOOL, FormatBar, markBox, markOfKey } from "./format-bar";
-import { COLUMN, QuoteBlock } from "./message-parts";
+import { QuoteBlock, SIDES } from "./message-parts";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 import { useVoiceTypingBox, VoiceTypingBar, VoiceTypingButton } from "./voice-typing";
 
@@ -258,7 +258,7 @@ export function Composer({
   return (
     <div
       data-chat-composer=""
-      className={cn("shrink-0 bg-chat px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4", dragging && "ring-2 ring-brand ring-inset")}
+      className={cn("shrink-0 bg-chat pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]", parentId ? "px-2 sm:px-4" : SIDES, dragging && "ring-2 ring-brand ring-inset")}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -274,7 +274,7 @@ export function Composer({
       }}
       onKeyDownCapture={voice.onKeyDown}
     >
-      <div className={cn(COLUMN, "relative")}>
+      <div className="relative">
       {candidates.length ? (
         <ul role="listbox" aria-label="Mention someone" className="absolute bottom-full left-0 z-20 mb-2 w-72 max-w-full overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg">
           {candidates.map((p, i) => (

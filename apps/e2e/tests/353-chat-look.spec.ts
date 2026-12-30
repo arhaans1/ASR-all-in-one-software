@@ -31,14 +31,26 @@ test("chats look like WhatsApp: bubbles, groups, dates, unread messages and the 
   const mine = await at(bubble(page, "Morning Priya"));
   expect(mine.y - b.y - b.height).toBeGreaterThanOrEqual(8);
   // Mine on the right, without my name, tinted although the brand is black.
-  const column = await at(list(page).locator("> div"));
-  expect(column.width).toBeLessThanOrEqual(896);
-  expect(column.x + column.width - mine.x - mine.width).toBeLessThanOrEqual(2);
+  // The whole chat is used, however wide: 5% of it (24 to 64px) is free on each side, for the messages and the message box.
+  for (const width of [2200, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const pane = await at(list(page));
+    const side = Math.min(64, Math.max(24, pane.width * 0.05));
+    const [own, pic, box] = [await at(bubble(page, "Morning Priya")), await at(row(page, "Good morning team!").locator("[data-person]").first()), await at(page.locator("[data-chat-composer] > div").first())];
+    expect(Math.abs(pane.x + pane.width - own.x - own.width - side), `${width}: mine, right`).toBeLessThanOrEqual(16); // a scrollbar's width
+    expect(Math.abs(pic.x - pane.x - side), `${width}: theirs, left`).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.x - pane.x - side), `${width}: message box`).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.width - pane.width + 2 * side), `${width}: message box`).toBeLessThanOrEqual(2);
+    // Long ones stop at about 65% of the chat; short ones are as wide as their text.
+    const long = (await at(bubble(page, "All 14 videos"))).width / pane.width;
+    expect(long, `${width}: long`).toBeLessThanOrEqual(0.68);
+    if (width === 1440) expect(long, `${width}: long`).toBeGreaterThan(0.55);
+    expect((await at(bubble(page, "Done"))).width, `${width}: short`).toBeLessThan(200);
+  }
   await expect(row(page, "Morning Priya").locator("[data-person]")).toHaveCount(0);
   const [r, , bl] = (await color(bubble(page, "Morning Priya"))).match(/[\d.]+/g)!.map(Number);
   expect(bl! - r!).toBeGreaterThan(0.05);
-  // Long ones stop at 65%; short ones have the time on the text's line.
-  expect((await at(bubble(page, "All 14 videos"))).width).toBeLessThanOrEqual(Math.min(600, column.width * 0.65) + 1);
+  // Short ones have the time on the text's line.
   expect((await at(bubble(page, "Done"))).height).toBeLessThanOrEqual(38);
   // An emoji alone: large, without a bubble.
   await expect(list(page).locator('[data-big-emoji="1"]')).toHaveText("👍");

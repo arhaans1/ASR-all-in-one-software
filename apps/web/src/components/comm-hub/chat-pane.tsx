@@ -30,7 +30,7 @@ import { QuickReactions, ReactionPicker, Reactions, type ReactFn } from "./react
 import { useKeepAtBottom } from "@/lib/chat-viewport";
 import { markCommRailRead, refreshCommRail } from "./rail-refresh";
 import { PersonMenu } from "./person-menu";
-import { COLUMN, CommPaneContext, dayKey, dayLabel, Formatted, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, timeOf, useCommExtensions, type CommPane } from "./message-parts";
+import { CommPaneContext, dayKey, dayLabel, Formatted, MessageBubble, MessageFiles, MessageMeta, MessageText, QuoteBlock, SIDES, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -358,7 +358,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
         <div className="flex min-w-0 flex-1 flex-col bg-chat">
           <div
             ref={list}
-            className="min-h-0 flex-1 scroll-pt-10 overflow-y-auto overscroll-contain px-2 sm:px-4"
+            className="min-h-0 flex-1 scroll-pt-10 overflow-y-auto overscroll-contain"
             onScroll={(e) => {
               const el = e.currentTarget;
               stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -366,7 +366,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
             aria-live="polite"
             data-testid="comm-messages"
           >
-            <div className={cn(COLUMN, "py-2")}>
+            <div className="py-2">
               {feed.more ? (
                 <div className="py-1 text-center">
                   <button type="button" onClick={() => void feed.loadEarlier()} className={cn(PILL, "hover:text-ink")}>Load earlier messages</button>
@@ -379,20 +379,22 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
                 // A box per day, so its date stays on top while its messages scroll past, and the next one pushes it away.
                 // Its row is as wide as the list and in the canvas' colour: messages go under the row, never behind the date.
                 <div key={day.key} data-comm-day={day.key}>
-                  <div className="pointer-events-none sticky top-0 z-[5] -mx-2 bg-chat py-1.5 text-center sm:-mx-4" suppressHydrationWarning data-comm-date><span className={PILL}>{dayLabel(day.messages[0]!.m.createdAt)}</span></div>
-                  {day.messages.map(({ m, prev }) => (
-                    <Fragment key={m.id}>
-                      {unread?.id === m.id ? (
-                        <div role="separator" aria-label={unreadLabel(unread.count)} className="my-2 rounded-full bg-ink/5 py-1 text-center" data-comm-unread><span className={PILL}>{unreadLabel(unread.count)}</span></div>
-                      ) : null}
-                      <MessageRow m={m} grouped={unread?.id !== m.id && !m.parentId && follows(prev, m)} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} byId={byId} onReact={conv.canPost ? react : undefined} onReply={canReply ? () => setReplyTo(m) : undefined} onInfo={() => setInfoOf(m)} onQuote={openQuote} />
-                    </Fragment>
-                  ))}
+                  <div className="pointer-events-none sticky top-0 z-[5] bg-chat py-1.5 text-center" suppressHydrationWarning data-comm-date><span className={PILL}>{dayLabel(day.messages[0]!.m.createdAt)}</span></div>
+                  <div className={SIDES}>
+                    {day.messages.map(({ m, prev }) => (
+                      <Fragment key={m.id}>
+                        {unread?.id === m.id ? (
+                          <div role="separator" aria-label={unreadLabel(unread.count)} className="my-2 rounded-full bg-ink/5 py-1 text-center" data-comm-unread><span className={PILL}>{unreadLabel(unread.count)}</span></div>
+                        ) : null}
+                        <MessageRow m={m} grouped={unread?.id !== m.id && !m.parentId && follows(prev, m)} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} byId={byId} onReact={conv.canPost ? react : undefined} onReply={canReply ? () => setReplyTo(m) : undefined} onInfo={() => setInfoOf(m)} onQuote={openQuote} />
+                      </Fragment>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
           </div>
-          <p className={cn(COLUMN, "h-5 shrink-0 truncate px-4 text-xs text-bubble-meta")} aria-live="polite">
+          <p className={cn(SIDES, "h-5 shrink-0 truncate text-xs text-bubble-meta")} aria-live="polite">
             {typingNames.length ? `${typingNames.slice(0, 2).join(" and ")}${typingNames.length > 2 ? " and others" : ""} ${typingNames.length > 1 ? "are" : "is"} typing…` : ""}
           </p>
           <Composer
@@ -652,9 +654,10 @@ function MessageRow({ m, grouped, panel = false, me, conv, person, people, onThr
             </div>
           </form>
         ) : (
-          // Up to 78% of the row on a phone (beside a picture: of what's left of it), 65% and 600px on a computer. The
-          // narrowest phones give more of it, so a short message keeps its time on its own line there too.
-          <div className={cn("relative min-w-0", panel ? "max-w-[85%] max-[359px]:max-w-[94%]" : cn("lg:max-w-[min(65%,37.5rem,100%-8rem)]", mine ? "max-w-[78%] max-[359px]:max-w-[88%]" : "max-w-[84%] max-[359px]:max-w-[94%]"))}>
+          // Up to 78% of the row on a phone (beside a picture: of what's left of it), about 65% of the chat's
+          // width on a computer (72% of the row, which has the sides off). The narrowest phones give more of it, so a short
+          // message keeps its time on its own line there too.
+          <div className={cn("relative min-w-0", panel ? "max-w-[85%] max-[359px]:max-w-[94%]" : cn("lg:max-w-[min(72%,100%-8rem)]", mine ? "max-w-[78%] max-[359px]:max-w-[88%]" : "max-w-[84%] max-[359px]:max-w-[94%]"))}>
             <MessageBubble mine={mine} first={!grouped} kind={m.deleted ? "gone" : picture ? "picture" : bare ? "bare" : "text"}>
               {from}
               {m.deleted ? (
