@@ -83,7 +83,24 @@ export const GATEWAY_SETUP: Record<
     keyLabel: "Client ID",
     secretLabel: "Client secret",
   },
+  paypal: {
+    blurb: "PayPal balance and cards worldwide. Not for INR or AED.",
+    help: "You need a PayPal Business account. developer.paypal.com → Apps & Credentials: pick Sandbox or Live, create an app (type Merchant), then copy its Client ID and Secret.",
+    events:
+      "Added to your PayPal app by itself when you connect. If it says the webhook is missing: developer.paypal.com → Apps & Credentials → your app → Add webhook, paste this URL, tick All events, then paste the Webhook ID here under Replace keys. Webhooks record renewals, failed payments, cancellations and refunds made in PayPal.",
+    popup: {
+      how: "One-time payments open PayPal's window from your checkout page. On phones and in the Instagram and Facebook apps, buyers go to PayPal's page and come back.",
+      steps: [
+        "PayPal can't take INR or AED: it takes USD, EUR, GBP, SGD and AUD here. Prices are never converted for you, so sell in one of those currencies, or use another gateway for INR.",
+        "Test first with Sandbox keys and a sandbox buyer account (developer.paypal.com → Testing Tools → Sandbox Accounts).",
+      ],
+    },
+    keyLabel: "Client ID",
+    secretLabel: "Secret",
+  },
 };
 
-/** Razorpay and Stripe take a webhook secret and sell subscriptions; the others are hosted one-time checkouts. */
-export const isHostedGateway = (p: ProviderKey) => p !== "razorpay" && p !== "stripe";
+/** Razorpay, Stripe and PayPal sell subscriptions, confirmed by webhook; the others are hosted one-time checkouts. */
+export const isHostedGateway = (p: ProviderKey) => p !== "razorpay" && p !== "stripe" && p !== "paypal";
+/** Gateways told Test or Live when connecting; Razorpay's and Stripe's keys say so themselves. */
+export const picksMode = (p: ProviderKey) => p !== "razorpay" && p !== "stripe";

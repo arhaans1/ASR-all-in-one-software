@@ -1,4 +1,4 @@
-import { listPaymentAccounts, PAYMENT_PROVIDERS, PROVIDER_KEYS, type ProviderKey } from "@asr/core";
+import { listPaymentAccounts, PAYMENT_PROVIDERS, PAYPAL_CURRENCIES, PROVIDER_KEYS, type ProviderKey } from "@asr/core";
 import { FileText, PlugZap } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, Card, CardBody, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
@@ -7,7 +7,7 @@ import { asUser, requireModule } from "@/lib/session";
 import { connectAccountAction, disconnectAccountAction } from "../actions";
 import { GatewayLogo } from "../gateway-logo";
 import { GatewayManage } from "../gateway-manage";
-import { GATEWAY_SETUP, isHostedGateway } from "../gateway-setup";
+import { GATEWAY_SETUP, isHostedGateway, picksMode } from "../gateway-setup";
 import { PaymentsTabs } from "../payments-tabs";
 
 export const metadata = { title: "Connect Gateway" };
@@ -21,7 +21,7 @@ function KeyFields({ p, testMode, publishableKey }: { p: ProviderKey; testMode: 
   const keepSecret = stripe && testMode !== null;
   return (
     <>
-      {hosted ? (
+      {picksMode(p) ? (
         <SelectField label="Mode" name="mode" defaultValue={testMode === false ? "live" : "test"}>
           <option value="test">Test (sandbox: no real money)</option>
           <option value="live">Live</option>
@@ -30,10 +30,15 @@ function KeyFields({ p, testMode, publishableKey }: { p: ProviderKey; testMode: 
       {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required={!stripe} hint={stripe ? "opens the payment on your page" : undefined} defaultValue={publishableKey ?? undefined} placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
       <Field label={g.secretLabel} name="secret" type="password" required={!keepSecret} hint={keepSecret ? "leave empty to keep the current one" : undefined} autoComplete="off" placeholder={g.secretPlaceholder} />
       {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
-      {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
+      {hosted ? null : p === "paypal" ? <Field label="Webhook ID" name="webhookSecret" hint="optional: we add the webhook for you" autoComplete="off" /> : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
+      {p === "paypal" ? (
+        <p data-paypal-currencies className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-ink">
+          PayPal takes {PAYPAL_CURRENCIES.join(", ")} here. It can&apos;t take INR or AED, so it isn&apos;t offered for products priced in them, and prices are never converted.
+        </p>
+      ) : null}
       <p className="text-xs text-muted">
         Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.
-        {hosted ? ` ${PAYMENT_PROVIDERS[p]} takes one-time payments here; use Razorpay or Stripe for subscriptions and instalments.` : null}
+        {hosted ? ` ${PAYMENT_PROVIDERS[p]} takes one-time payments here; use Razorpay, Stripe or PayPal for subscriptions and instalments.` : null}
       </p>
     </>
   );
@@ -57,7 +62,7 @@ function StatusPill({ connected }: { connected: boolean }) {
 
 /**
  * Payments → Connect Gateway (docs/PAYMENTS.md "Tabs"): one card per gateway (logo, methods and region, status, and
- * Connect or Manage). Keys go into the account's own Razorpay, Stripe, PayU, Cashfree or Instamojo; the same is on
+ * Connect or Manage). Keys go into the account's own Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal; the same is on
  * the MCP tools `connect_payment_gateway`, `get_payment_gateway_status` and `disconnect_payment_gateway`.
  */
 export default async function GatewaysPage({ params }: { params: Promise<{ subAccountId: string }> }) {
@@ -134,7 +139,7 @@ export default async function GatewaysPage({ params }: { params: Promise<{ subAc
                   </div>
                   <p className="mt-2 text-xs text-muted">
                     {acc ? `Key ending ${acc.keyHint}` : hosted ? "One-time payments" : "One-time, subscriptions and instalments"}
-                    {acc && !hosted && !acc.hasWebhookSecret ? <span className="text-warning"> · webhook secret missing</span> : null}
+                    {acc && !hosted && !acc.hasWebhookSecret ? <span className="text-warning"> · {p === "paypal" ? "webhook" : "webhook secret"} missing</span> : null}
                     {acc && p === "stripe" && !acc.publicKey ? <span className="text-warning"> · add the publishable key to take payments on your page</span> : null}
                   </p>
                   <div className="mt-auto pt-5">

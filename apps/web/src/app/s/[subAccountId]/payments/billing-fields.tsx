@@ -5,19 +5,22 @@ import { Checkbox, Field, SelectField } from "@/components/ui";
 import { SubscriptionSetupHelp } from "./subscription-setup-help";
 
 export type GatewayChoice = { key: string; label: string; connected: boolean };
-const RECURRING = ["razorpay", "stripe"];
+const RECURRING = ["razorpay", "stripe", "paypal"];
 
 /**
  * New product: the gateway it's collected with, one-time, subscription or instalments, and how often it's charged.
- * Subscriptions and instalments are Razorpay / Stripe only, so picking one of those narrows the gateway list.
+ * Subscriptions and instalments are Razorpay, Stripe and PayPal only, so picking one of those narrows the gateway list.
  */
 export function BillingFields({
   webhookMissing,
+  paypalWebhookMissing,
   webhookUrls,
   provider: initialProvider,
   gateways,
 }: {
   webhookMissing: boolean;
+  /** PayPal is connected without its webhook. */
+  paypalWebhookMissing: boolean;
   webhookUrls: { razorpay: string; stripe: string };
   provider: string;
   gateways: GatewayChoice[];
@@ -40,8 +43,9 @@ export function BillingFields({
         ))}
       </SelectField>
       {recurring && gateways.some((g) => !RECURRING.includes(g.key)) ? (
-        <p className="-mt-2 text-xs text-muted">PayU, Cashfree and Instamojo take one-time payments only; subscriptions and instalments use Razorpay or Stripe.</p>
+        <p className="-mt-2 text-xs text-muted">PayU, Cashfree and Instamojo take one-time payments only; subscriptions and instalments use Razorpay, Stripe or PayPal.</p>
       ) : null}
+      {picked === "paypal" ? <p data-paypal-currency-note className="-mt-2 text-xs text-muted">PayPal can&apos;t take INR or AED: price this in USD, EUR, GBP, SGD or AUD.</p> : null}
       <SelectField label="Billing" name="billing" value={billing} onChange={(e) => setBilling(e.target.value)}>
         <option value="one_time">One-time payment</option>
         <option value="subscription">Subscription (charged until cancelled)</option>
@@ -82,10 +86,13 @@ export function BillingFields({
             defaultChecked
             label={billing === "instalments" ? "Remove course and community access if the instalments stop early" : "Remove course and community access when the subscription ends"}
           />
-          {webhookMissing ? (
+          {picked === "paypal" ? null : webhookMissing ? (
             <p className="rounded-lg bg-warning/10 p-3 text-xs text-ink">
               Renewals are confirmed by webhook. Save the webhook secret for this provider (above) before sharing the checkout link.
             </p>
+          ) : null}
+          {picked === "paypal" && paypalWebhookMissing ? (
+            <p className="rounded-lg bg-warning/10 p-3 text-xs text-ink">Renewals are confirmed by webhook. Add PayPal&apos;s webhook (Connect Gateway → PayPal → Manage) before sharing the checkout link.</p>
           ) : null}
           <SubscriptionSetupHelp webhookUrls={webhookUrls} provider={picked} />
         </>

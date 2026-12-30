@@ -22,9 +22,9 @@ const timestamps = {
 };
 
 /**
- * A client's own Razorpay, Stripe, PayU, Cashfree or Instamojo account (money goes straight to them). Secrets are
+ * A client's own Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal account (money goes straight to them). Secrets are
  * encrypted by the app (APP_ENCRYPTION_KEY) and aren't readable through the API roles. `test_mode` picks the sandbox
- * hosts of PayU, Cashfree and Instamojo (Razorpay / Stripe test keys say so themselves).
+ * hosts of PayU, Cashfree, Instamojo and PayPal (Razorpay / Stripe test keys say so themselves).
  */
 export const paymentAccounts = pgTable(
   "payment_accounts",
@@ -32,9 +32,10 @@ export const paymentAccounts = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
     provider: text("provider").notNull(),
-    /** Razorpay key id, PayU merchant key, Cashfree App ID or Instamojo client id; null for Stripe. */
+    /** Razorpay key id, PayU merchant key, Cashfree App ID, Instamojo or PayPal client id; Stripe's publishable key or null. */
     publicKey: text("public_key"),
     encryptedSecret: text("encrypted_secret").notNull(),
+    /** What checks the gateway's webhooks. PayPal: the webhook's id, which PayPal's own signature check asks for. */
     encryptedWebhookSecret: text("encrypted_webhook_secret"),
     /** Readable by admins (the secret itself isn't): recurring products need webhooks. */
     hasWebhookSecret: boolean("has_webhook_secret").generatedAlwaysAs(sql`encrypted_webhook_secret is not null`),
@@ -46,7 +47,7 @@ export const paymentAccounts = pgTable(
   (t) => [
     foreignKey({ name: "payment_accounts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("payment_accounts_provider_key").on(t.subAccountId, t.provider),
-    check("payment_accounts_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')`),
+    check("payment_accounts_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')`),
   ],
 );
 
@@ -145,9 +146,11 @@ export const products = pgTable(
     check("products_offers_not_self", sql`(${t.upsellProductId} is null or ${t.upsellProductId} <> ${t.id}) and (${t.downsellProductId} is null or ${t.downsellProductId} <> ${t.id})`),
     check("products_amount_check", sql`${t.amount} between 100 and 100000000`),
     check("products_currency_check", sql`${t.currency} in ('INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD')`),
-    check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo')`),
-    // Subscriptions and instalments are Razorpay / Stripe only (docs/PAYMENTS.md "PayU, Cashfree and Instamojo").
-    check("products_recurring_provider_check", sql`${t.billing} = 'one_time' or ${t.provider} in ('razorpay', 'stripe')`),
+    check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'payu', 'cashfree', 'instamojo', 'paypal')`),
+    // Subscriptions and instalments are Razorpay, Stripe and PayPal only (docs/PAYMENTS.md "PayU, Cashfree and Instamojo").
+    check("products_recurring_provider_check", sql`${t.billing} = 'one_time' or ${t.provider} in ('razorpay', 'stripe', 'paypal')`),
+    // PayPal takes neither rupees nor dirhams (docs/PAYMENTS.md "PayPal"); the same list as PAYPAL_CURRENCIES and app.gateway_takes().
+    check("products_paypal_currency_check", sql`${t.provider} <> 'paypal' or ${t.currency} in ('USD', 'EUR', 'GBP', 'SGD', 'AUD')`),
     check("products_status_check", sql`${t.status} in ('active', 'archived')`),
     check("products_sales_role_check", sql`${t.salesRole} is null or ${t.salesRole} in ('l1', 'course', 'upsell', 'bump', 'subscription', 'other')`),
     check("products_gst_check", sql`(not ${t.gstApplicable} or ${t.currency} = 'INR') and (${t.hsnSac} is null or ${t.hsnSac} ~ '^[0-9]{4,8}$')`),
@@ -163,7 +166,7 @@ export const products = pgTable(
 );
 
 /**
- * A buyer's subscription or instalment plan with the client's own Razorpay or Stripe. Each charge
+ * A buyer's subscription or instalment plan with the client's own Razorpay, Stripe or PayPal. Each charge
  * becomes a paid order (orders.subscription_id). Status: pending (checkout started) → active ⇄
  * past_due → cancelled or completed (all instalments paid). Only the server's app_service
  * functions write it; docs/PAYMENTS.md.
@@ -179,7 +182,7 @@ export const subscriptions = pgTable(
     provider: text("provider").notNull(),
     /** Razorpay subscription id or Stripe checkout session id. */
     providerRef: text("provider_ref").notNull(),
-    /** Razorpay or Stripe subscription id (Stripe: known once the checkout is completed). */
+    /** Razorpay, Stripe or PayPal subscription id (Stripe: known once the checkout is completed). */
     providerSubscriptionId: text("provider_subscription_id"),
     billing: text("billing").notNull(),
     status: text("status").notNull().default("pending"),
@@ -250,7 +253,9 @@ export const subscriptions = pgTable(
     uniqueIndex("subscriptions_provider_sub_key").on(t.subAccountId, t.provider, t.providerSubscriptionId).where(sql`${t.providerSubscriptionId} is not null`),
     index("subscriptions_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("subscriptions_contact_idx").on(t.contactId),
-    check("subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
+    // PayPal subscriptions cancelled at the end of the paid period, which the jobs tick ends (app.end_paypal_cancelled).
+    index("subscriptions_paypal_ending_idx").on(t.currentPeriodEnd).where(sql`${t.provider} = 'paypal' and ${t.cancelAtPeriodEnd}`),
+    check("subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe', 'paypal')`),
     check("subscriptions_billing_check", sql`${t.billing} in ('subscription', 'instalments')`),
     check("subscriptions_status_check", sql`${t.status} in ('pending', 'active', 'past_due', 'cancelled', 'completed')`),
     check("subscriptions_interval_check", sql`${t.interval} in ('week', 'month', 'year') and ${t.intervalCount} between 1 and 12`),

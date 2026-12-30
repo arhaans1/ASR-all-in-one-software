@@ -31,7 +31,7 @@ import {
   type ProviderKey,
 } from "../src";
 
-// Checkout pop-ups (docs/PAYMENTS.md "Checkout pop-ups") for every gateway: database and fake gateways, no network.
+// Checkout pop-ups (docs/PAYMENTS.md "Checkout pop-ups") for every gateway but PayPal (paypal.test.ts): database and fake gateways, no network.
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 const ORIGIN = "https://crm.example.com";
@@ -264,7 +264,7 @@ describe("what each gateway's window gets", () => {
 });
 
 describe("counted once, however the news arrives", () => {
-  const REFS: Record<ProviderKey, (g: ReturnType<typeof gateways>, id: string) => Promise<void>> = {
+  const REFS: Record<Exclude<ProviderKey, "paypal">, (g: ReturnType<typeof gateways>, id: string) => Promise<void>> = {
     razorpay: async (g, id) => {
       const ref = (await row(id)).providerRef;
       for (const body of [

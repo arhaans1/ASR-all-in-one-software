@@ -176,7 +176,7 @@ export const paidLongFormCall: FunnelTemplate = {
     },
   ],
   checklist: ({ settings: s }) => [
-    { key: "razorpay", label: "Connect your payment gateway (Payments → Connect)", detail: "The checkout uses your own account: Razorpay, PayU, Cashfree, Instamojo or Stripe. The funnel's product switches to the gateway you connect; the checkout shows which one, or says it can't take orders yet." },
+    { key: "razorpay", label: "Connect your payment gateway (Payments → Connect)", detail: "The checkout uses your own account: Razorpay, PayU, Cashfree, Instamojo, Stripe or PayPal (PayPal can't take INR). The funnel's product switches to the gateway you connect; the checkout shows which one, or says it can't take orders yet." },
     { key: "product", label: `Check the ${s.price || "₹499"} call booking product in Payments`, detail: "The funnel made it; it goes on sale when you publish. After paying, buyers go straight to the booking page.", done: s.offerProductId !== "" },
     { key: "calendar", label: "Pick the booking calendar in settings", detail: "Then open the booking page and choose it in the booking section. Only people who paid are sent to it.", done: s.calendarId !== "" },
     { key: "questions", label: "Edit the qualifying questions and revenue ranges", detail: "Forms → Application. The options are placeholders." },

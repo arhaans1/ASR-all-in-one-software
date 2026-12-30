@@ -33,6 +33,7 @@ import type { PageContent } from "./page-schema";
 import { createPage, publishPage, unpublishPage, withIds } from "./pages";
 import type { ProviderKey } from "./payment-provider-base";
 import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, connectedGateways, PAYMENT_PROVIDERS } from "./payments";
+import { gatewayTakes, PAYPAL_CURRENCIES } from "./paypal";
 import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
@@ -678,13 +679,16 @@ export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workf
   return left;
 }
 
-/** The gateway the funnel's own product sells through and the gateways the account has connected (null: no product). */
-export async function funnelGateway(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<{ provider: ProviderKey; connected: ProviderKey[] } | null> {
+/**
+ * The gateway the funnel's own product sells through, the connected gateways it can use, and those that can't take its
+ * currency (PayPal and INR). Null: no product.
+ */
+export async function funnelGateway(tx: UserTx, subAccountId: string, productId: string | null | undefined): Promise<{ provider: ProviderKey; connected: ProviderKey[]; unsuitable: ProviderKey[]; currency: string } | null> {
   if (!productId) return null;
-  const [p] = await tx.select({ provider: products.provider }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  const [p] = await tx.select({ provider: products.provider, currency: products.currency }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
   if (!p) return null;
-  const connected = await connectedGateways(tx, subAccountId);
-  return { provider: p.provider as ProviderKey, connected: connected.map((a) => a.provider as ProviderKey) };
+  const connected = (await connectedGateways(tx, subAccountId)).map((a) => a.provider);
+  return { provider: p.provider as ProviderKey, connected: connected.filter((x) => gatewayTakes(x, p.currency)), unsuitable: connected.filter((x) => !gatewayTakes(x, p.currency)), currency: p.currency };
 }
 
 /**
@@ -696,7 +700,8 @@ export async function funnelGatewayWarning(tx: UserTx, subAccountId: string, pro
   if (!g || g.connected.includes(g.provider)) return null;
   const name = PAYMENT_PROVIDERS[g.provider] ?? g.provider;
   if (g.connected.length) return `The checkout uses ${name}, which isn't connected. Pick a connected gateway in the funnel settings, or connect ${name} (Payments → Connect), before going live.`;
-  return `Connect a payment gateway (${Object.values(PAYMENT_PROVIDERS).join(", ")}: Payments → Connect) before going live. Until then the checkout says the product isn't available.`;
+  if (g.unsuitable.length) return `PayPal is connected, but it can't take ${g.currency}. Connect another gateway (Payments → Connect) before going live, or sell a product priced in ${PAYPAL_CURRENCIES.join(", ")}.`;
+  return `Connect a payment gateway (${(Object.keys(PAYMENT_PROVIDERS) as ProviderKey[]).filter((k) => gatewayTakes(k, g.currency)).map((k) => PAYMENT_PROVIDERS[k]).join(", ")}: Payments → Connect) before going live. Until then the checkout says the product isn't available.`;
 }
 
 /** Most problems listed for one live funnel on the funnels list (the rest are counted). */

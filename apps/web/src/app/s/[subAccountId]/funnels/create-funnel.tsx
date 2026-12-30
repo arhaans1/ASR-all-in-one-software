@@ -133,7 +133,7 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                 <VslVideoHint url={videoUrl} />
               </div>
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">
-                Buyers pay into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe) in Payments → Connect before going live. The funnel uses the one connected; you can change it in the funnel&apos;s settings.
+                Buyers pay into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe; PayPal can&apos;t take ₹) in Payments → Connect before going live. The funnel uses the one connected; you can change it in the funnel&apos;s settings.
               </p>
               <div>
                 <Label htmlFor="pvsl-channel">Reminders on WhatsApp</Label>
@@ -167,7 +167,7 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                 </div>
               </div>
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">
-                Qualified applicants pay this before they can pick a time, into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe) in Payments → Connect before going live. The funnel makes the product at this price (on sale once you publish).
+                Qualified applicants pay this before they can pick a time, into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe; PayPal can&apos;t take ₹) in Payments → Connect before going live. The funnel makes the product at this price (on sale once you publish).
               </p>
             </>
           ) : null}

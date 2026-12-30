@@ -96,9 +96,25 @@ const SCRIPTS: Record<string, [RegExp, string]> = {
       } };
     } };
   };`],
+  // PayPal's button goes inside ours; clicking it opens PayPal's own pop-up, where the buyer approves.
+  paypal: [/^https:\/\/www\.paypal\.com\/sdk\/js/, `
+  var src = document.currentScript && document.currentScript.src;
+  window.paypal = { FUNDING: { PAYPAL: "paypal" }, Buttons: function (o) {
+    return { isEligible: function () { return true; }, close: function () {}, render: async function (el) {
+      var ref = await o.createOrder();
+      window.asrOpened.push({ gateway: "paypal", options: { orderRef: ref, src: src } });
+      [["Pay", async function () { await asrPay("paypal", ref); await o.onApprove({ orderID: ref }, { restart: function () {} }); }], ["Close", async function () { o.onCancel(); }]].forEach(function (x) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = x[0] + " in window";
+        b.onclick = x[1];
+        el.appendChild(b);
+      });
+    } };
+  } };`],
 };
 
-export type Gateway = "razorpay" | "stripe" | "cashfree" | "payu" | "instamojo";
+export type Gateway = "razorpay" | "stripe" | "cashfree" | "payu" | "instamojo" | "paypal";
 
 /** Serves the stand-in scripts on this page (before it's opened). */
 export async function gatewayWindows(page: Page) {
@@ -107,7 +123,7 @@ export async function gatewayWindows(page: Page) {
 
 /** What the last window was opened with. */
 export async function lastWindow(page: Page) {
-  await expect(page.locator("[data-gateway-window], [data-stripe-window]")).toBeVisible();
+  await expect(page.locator("[data-gateway-window], [data-stripe-window], [data-paypal-window]")).toBeVisible();
   const all = await page.evaluate(() => (window as unknown as { asrOpened?: { gateway: string; options: Record<string, unknown> }[] }).asrOpened ?? []);
   expect(all.length).toBeGreaterThan(0);
   return { ...all.at(-1)!, count: all.length };
@@ -118,7 +134,7 @@ export const inWindow = (page: Page, what: "Pay" | "Fail" | "Close") => page.get
 /** Connects a gateway in test mode on the Payment gateways page. */
 export async function connectGateway(page: Page, subAccountId: string, gateway: Gateway) {
   await page.goto(`/s/${subAccountId}/payments/gateways`);
-  const name = { razorpay: "Razorpay", stripe: "Stripe", cashfree: "Cashfree", payu: "PayU", instamojo: "Instamojo" }[gateway];
+  const name = { razorpay: "Razorpay", stripe: "Stripe", cashfree: "Cashfree", payu: "PayU", instamojo: "Instamojo", paypal: "PayPal" }[gateway];
   await page.getByRole("button", { name: `Connect ${name}` }).click();
   const dialog = page.getByRole("dialog");
   const fill = async (fields: [RegExp, string][]) => {
@@ -129,6 +145,7 @@ export async function connectGateway(page: Page, subAccountId: string, gateway: 
   if (gateway === "cashfree") await fill([[/^App ID/, "TEST_e2e_app_02"], [/^Secret key/, "cfsk_ma_test_e2esecret02"]]);
   if (gateway === "payu") await fill([[/key/i, "e2eKey1"], [/salt/i, "e2eSalt12345"]]);
   if (gateway === "instamojo") await fill([[/^Client ID/i, "e2eClientId00001"], [/^Client secret/i, "e2eClientSecret01"], [/salt/i, "e2ePrivateSalt01"]]);
+  if (gateway === "paypal") await fill([[/^Client ID/, "AYe2eClientId-0123456789_abcdefghij"], [/^Secret/, "EGe2eSecret-0123456789_abcdefghijkl"]]);
   await dialog.getByRole("button", { name: "Check and save" }).click();
   await expect(page.getByRole("button", { name: `Manage ${name}` })).toBeVisible();
 }

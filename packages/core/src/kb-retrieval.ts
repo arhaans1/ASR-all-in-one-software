@@ -91,6 +91,7 @@ const SYNONYMS: Record<string, string[]> = {
   subscription: ["subscription", "payment"],
   stripe: ["payment", "stripe"],
   razorpay: ["payment", "razorpay"],
+  paypal: ["payment", "paypal"],
   product: ["product", "payment"],
   products: ["product", "payment"],
   workflow: ["automation", "workflow"],

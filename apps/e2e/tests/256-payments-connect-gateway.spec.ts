@@ -21,13 +21,14 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
 
   // One card per gateway, none connected yet, each with its own Connect button.
   const cards = page.locator("[data-gateway]");
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   for (const [key, name, methods] of [
     ["razorpay", "Razorpay", "UPI, cards and netbanking (India)."],
     ["stripe", "Stripe", "Cards worldwide."],
     ["payu", "PayU", "UPI, cards, netbanking and wallets (India)."],
     ["cashfree", "Cashfree", "UPI, cards, netbanking and wallets (India)."],
     ["instamojo", "Instamojo", "UPI, cards and netbanking (India)."],
+    ["paypal", "PayPal", "Not for INR or AED."],
   ] as const) {
     const card = page.locator(`[data-gateway="${key}"]`);
     await expect(card.getByRole("heading", { name })).toBeVisible();
@@ -36,8 +37,8 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
     await expect(card.getByRole("button", { name: `Connect ${name}` })).toBeVisible();
   }
 
-  // PayU, Cashfree and Instamojo show their official logos (local files), loaded.
-  for (const [key, file] of [["payu", "payu.svg"], ["cashfree", "cashfree.svg"], ["instamojo", "instamojo.png"]] as const) {
+  // PayU, Cashfree, Instamojo and PayPal show their official logos (local files), loaded.
+  for (const [key, file] of [["payu", "payu.svg"], ["cashfree", "cashfree.svg"], ["instamojo", "instamojo.png"], ["paypal", "paypal.svg"]] as const) {
     const img = page.locator(`[data-gateway="${key}"] [data-logo="${key}"] img`);
     await expect(img).toHaveAttribute("src", `/brand/gateways/${file}`);
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
@@ -53,7 +54,7 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
   await page.waitForURL(new RegExp(`${gateways}$`));
   await page.goto(`${products}#gateways`);
   await page.waitForURL(new RegExp(`${gateways}$`));
-  await expect(page.locator("[data-gateway]")).toHaveCount(5);
+  await expect(page.locator("[data-gateway]")).toHaveCount(6);
 
   // Connect Razorpay (test keys, checked against the mock).
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
@@ -66,7 +67,7 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
   await expect(rzp.locator("[data-gateway-status]")).toHaveText("Connected");
   await expect(rzp).toContainText("Key ending");
   await expect(rzp).toContainText("webhook secret missing");
-  await expect(page.locator("[data-gateways-summary]")).toHaveText("1 of 5 connected");
+  await expect(page.locator("[data-gateways-summary]")).toHaveText("1 of 6 connected");
 
   // Manage: the webhook URL, new keys and Disconnect.
   await rzp.getByRole("button", { name: "Manage Razorpay" }).click();
@@ -119,7 +120,7 @@ test("Payments → Connect Gateway on a phone (390px): one card per row", async 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/s/${subAccountId}/payments/gateways`);
   const cards = page.locator("[data-gateway]");
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   const [a, b] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
   expect(Math.abs(a!.x - b!.x)).toBeLessThan(2);
   expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1);

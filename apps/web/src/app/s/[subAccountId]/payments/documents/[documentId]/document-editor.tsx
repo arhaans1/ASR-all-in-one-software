@@ -1,7 +1,7 @@
 "use client";
 
 import type { DocumentClient, DocumentField, DocumentLine } from "@asr/db";
-import { CHOICE_KINDS, computeLines, DOCUMENT_FIELD_LABELS, DOCUMENT_FIELD_TYPES, DEFAULT_MAX_QTY, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
+import { CHOICE_KINDS, computeLines, DOCUMENT_FIELD_LABELS, DOCUMENT_FIELD_TYPES, DEFAULT_MAX_QTY, DOCUMENT_CURRENCIES, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
 import { GST_STATES } from "@asr/core/gst-states";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -11,7 +11,7 @@ import type { ActionState } from "@/lib/actions";
 import { LookFields, type LookValues } from "../look-fields";
 import { DocumentText } from "./document-text";
 
-type Product = { id: string; name: string; description: string | null; hsnSac: string | null; rate: number; unitPrice: number; billing: string };
+type Product = { id: string; name: string; description: string | null; hsnSac: string | null; rate: number; unitPrice: number; billing: string; currency: string };
 
 export type EditableDocument = {
   kind: DocumentKind;
@@ -63,7 +63,6 @@ const toPaise = (v: string) => {
   const n = Number(v.replace(/[,\s₹]/g, ""));
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : 0;
 };
-const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
 /** A field for the client as typed (a new one has no id yet: the server gives it one). */
 type FieldRow = { key: number; id?: string; label: string; type: DocumentField["type"]; required: boolean };
@@ -105,6 +104,8 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
     return p && p !== (doc.client.stateCode || doc.sellerState) ? p : "";
   });
   const gst = gstMode === "gst";
+  const [currency, setCurrency] = useState(doc.currency);
+  const money = new Intl.NumberFormat("en-IN", { style: "currency", currency });
   const [parts, setParts] = useState<Part[]>(() => (doc.paymentSchedule?.length ? doc.paymentSchedule.map((p) => part(p)) : []));
   const [fieldRows, setFieldRows] = useState<FieldRow[]>(() => (doc.fields ?? []).map((f) => ({ key: nextKey++, ...f })));
   const updateField = (key: number, patch: Partial<FieldRow>) => setFieldRows((fs) => fs.map((f) => (f.key === key ? { ...f, ...patch } : f)));
@@ -151,6 +152,13 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
           <SelectField label="Tax" name="gstMode" value={gstMode} onChange={(e) => setGstMode(e.target.value)}>
             <option value="gst">GST bill</option>
             <option value="non_gst">Non-GST bill</option>
+          </SelectField>
+          <SelectField label="Currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            {DOCUMENT_CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
           </SelectField>
           {gst ? (
             <SelectField label="Place of supply" name="placeOfSupply" value={pos} onChange={(e) => setPos(e.target.value)}>
@@ -224,6 +232,7 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
                   <option key={p.id} value={p.id}>
                     {p.name}
                     {p.billing !== "one_time" ? " (recurring)" : ""}
+                    {p.currency !== currency ? ` (priced in ${p.currency})` : ""}
                   </option>
                 ))}
               </Select>
@@ -239,7 +248,7 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
                 <legend className="sr-only">Line {i + 1}</legend>
                 <Input className="sm:col-span-5" aria-label={`Line ${i + 1} item`} placeholder="Item" maxLength={200} value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} />
                 <Input className="sm:col-span-2" aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={r.qty} onChange={(e) => update(r.key, { qty: e.target.value })} />
-                <Input className="sm:col-span-2" aria-label={`Line ${i + 1} unit price in rupees`} inputMode="decimal" placeholder="Price" value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
+                <Input className="sm:col-span-2" aria-label={`Line ${i + 1} unit price in ${currency === "INR" ? "rupees" : currency}`} inputMode="decimal" placeholder="Price" value={r.price} onChange={(e) => update(r.key, { price: e.target.value })} />
                 {gst ? (
                   <Select className="sm:col-span-2" aria-label={`Line ${i + 1} GST rate`} value={String(r.rate)} onChange={(e) => update(r.key, { rate: Number(e.target.value) })}>
                     {[...new Set([...GST_RATES, r.rate])].sort((a, b) => a - b).map((n) => (
@@ -414,7 +423,7 @@ export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDoc
                 <input type="hidden" name="paymentLinkShown" value="1" />
                 <Checkbox
                   name="paymentLink"
-                  label={`Add a Razorpay payment link (the client can pay online${doc.kind === "invoice" ? "" : ` once they ${doc.kind === "contract" ? "sign" : "accept"}`})`}
+                  label={`Add ${currency === "INR" ? "a Razorpay" : "an online"} payment link (the client can pay online${doc.kind === "invoice" ? "" : ` once they ${doc.kind === "contract" ? "sign" : "accept"}`})`}
                   defaultChecked={doc.paymentLink}
                 />
               </>

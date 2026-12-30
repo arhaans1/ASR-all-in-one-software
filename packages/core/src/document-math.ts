@@ -3,6 +3,8 @@
  * database's app.document_lines (which is what's saved), so the editor can show totals as you type.
  */
 
+/** What a document can be in (the same as products: CURRENCIES in payments.ts). */
+export const DOCUMENT_CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
 export const DOCUMENT_KINDS = ["proposal", "estimate", "contract", "invoice"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

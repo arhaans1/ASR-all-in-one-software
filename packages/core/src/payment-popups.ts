@@ -2,6 +2,7 @@ import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { cashfreeOrder, cashfreeSession, instamojoPage, payuPaymentForm, payuTxnId, payuUsed } from "./payment-gateways";
+import { paypalOrder, paypalOrderState } from "./paypal";
 import { createCheckout, providerForm, providerJson, razorpayAuth } from "./payment-providers";
 import { ProviderError, type CheckoutBrand, type CheckoutPopup, type CheckoutRequest, type CheckoutResult, type Credentials, type RazorpayOrderOptions } from "./payment-provider-base";
 import { gatewayE164 } from "./phone";
@@ -17,6 +18,7 @@ import { gatewayE164 } from "./phone";
  * | Cashfree  | Orders API, JS SDK v3 in `_modal`                 | asr_…                       |
  * | PayU      | Bolt                                              | txnid                       |
  * | Instamojo | checkout.js with the payment request's page       | the payment request         |
+ * | PayPal    | PayPal's button in our window (JS SDK)            | the PayPal order            |
  */
 
 type Fetch = typeof fetch;
@@ -137,6 +139,15 @@ function payuPopup(c: Credentials, ref: string, req: PopupRequest): CheckoutPopu
   return { gateway: "payu", mode: c.testMode ? "test" : "live", fields };
 }
 
+const paypalPopup = (c: Credentials, ref: string, req: PopupRequest): CheckoutPopup => ({
+  gateway: "paypal",
+  clientId: c.publicKey ?? "",
+  orderRef: ref,
+  currency: req.currency.toUpperCase(),
+  amount: req.amount,
+  brand: req.brand,
+});
+
 /** Makes the payment at the gateway and what opens its window. */
 async function createPopup(c: Credentials, req: PopupRequest, f: Fetch): Promise<{ providerRef: string; popup: CheckoutPopup; url: string | null }> {
   if (c.provider === "razorpay") {
@@ -151,6 +162,11 @@ async function createPopup(c: Credentials, req: PopupRequest, f: Fetch): Promise
     const o = await cashfreeOrder(c, req, f);
     return { providerRef: o.providerRef, popup: { gateway: "cashfree", sessionId: o.sessionId, mode: o.mode }, url: null };
   }
+  if (c.provider === "paypal") {
+    // Its own page is asked for only when it's needed (orderFallback), as PayPal's orders lapse after three hours.
+    const o = await paypalOrder(c, req, f);
+    return { providerRef: o.providerRef, popup: paypalPopup(c, o.providerRef, req), url: null };
+  }
   // PayU and Instamojo: the same payment as their page, which is therefore its own fallback.
   const r = await createCheckout(c, req, f);
   return { ...r, url: c.provider === "payu" ? null : r.url, popup: c.provider === "payu" ? payuPopup(c, payuTxnId(req.orderId), req) : { gateway: "instamojo", url: r.url } };
@@ -158,9 +174,16 @@ async function createPopup(c: Credentials, req: PopupRequest, f: Fetch): Promise
 
 /**
  * The reference to try a pending order's payment with again: PayU's transaction ids work once, so after a failed or
- * cancelled try it gets a new one. Other gateways take the same order again.
+ * cancelled try it gets a new one, and a PayPal order that lapsed is made again (`req`). Other gateways take the same
+ * order again.
  */
-export async function retryRef(tx: UserTx, c: Credentials, orderId: string, ref: string, f: Fetch = fetch): Promise<string> {
+export async function retryRef(tx: UserTx, c: Credentials, orderId: string, ref: string, f: Fetch = fetch, req?: PopupRequest): Promise<string> {
+  if (c.provider === "paypal") {
+    if (!req || (await paypalOrderState(c, ref, f)).state !== "lapsed") return ref;
+    const made = await paypalOrder(c, req, f);
+    const [n] = await tx.execute<{ ref: string | null }>(sql`select app.order_new_ref(${orderId}::uuid, ${ref}, ${made.providerRef}) as ref`);
+    return n?.ref ?? ref;
+  }
   if (c.provider !== "payu" || !(await payuUsed(c, ref, f).catch(() => false))) return ref;
   const [r] = await tx.execute<{ ref: string | null }>(sql`select app.order_new_ref(${orderId}::uuid, ${ref}, ${payuTxnId(randomUUID())}) as ref`);
   return r?.ref ?? ref;
@@ -171,6 +194,7 @@ export async function resumePopup(c: Credentials, ref: string, req: PopupRequest
   if (!canPopup(c)) return null;
   if (c.provider === "razorpay") return ref.startsWith("order_") ? { gateway: "razorpay", options: razorpayOptions(c, ref, req) } : null;
   if (c.provider === "payu") return payuPopup(c, ref, req);
+  if (c.provider === "paypal") return (await paypalOrderState(c, ref, f)).state === "open" ? paypalPopup(c, ref, req) : null;
   if (c.provider === "cashfree") {
     const s = await cashfreeSession(c, ref, f);
     return s ? { gateway: "cashfree", ...s } : null;

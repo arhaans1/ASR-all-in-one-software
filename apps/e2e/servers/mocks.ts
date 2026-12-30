@@ -15,6 +15,8 @@
  * - Cashfree (sandbox.cashfree.com): key check, payment links with a stand-in hosted page (`/cf/<link id>`, "Pay now"
  *   marks it paid and returns to the app), the link's orders and refunds. Instamojo (test.instamojo.com): tokens and
  *   payment requests. PayU (test.payu.in): verify_payment (the key check and payment status) and refunds.
+ *   PayPal (api-m.sandbox.paypal.com): tokens, orders (captured only once approved, in the stand-in window or on the
+ *   stand-in page `/pp/<order id>`), refunds and webhooks.
  * - Google: OAuth token swaps and the account's email (always GOOGLE_ACCOUNT), and Calendar free/busy and
  *   events (created with a Meet link when asked, moved, deleted). POST /__mock/google sets the busy times
  *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
@@ -32,7 +34,7 @@
  * - Checkout pop-ups (docs/PAYMENTS.md "Checkout pop-ups"): Razorpay orders, Cashfree orders, Stripe's embedded checkout
  *   sessions, Instamojo payment requests and PayU transactions; the stand-in windows (tests/gateway-windows.ts) pay one
  *   with POST /__mock/window-pay { gateway, ref } and get back what the real window would tell the page.
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai|clarity|neverbounce|twilio.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|paypal|openai|anthropic|xai|clarity|neverbounce|twilio.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -54,6 +56,8 @@ type CfLink = { id: string; amount: number; currency: string; returnUrl: string;
 /** A payment made in a gateway's own window: what the app created at the gateway, and whether it was paid. */
 type WindowPay = { gateway: string; ref: string; amount: number; currency: string; secret: string; paymentId: string | null; page: string };
 
+type PayPalOrder = { id: string; unit: { custom_id: string; amount: { currency_code: string; value: string } }; returnUrl: string; approved: boolean; captured: boolean; at: string };
+
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
 function snsKeys() {
   const dir = mkdtempSync(join(tmpdir(), "e2e-sns-"));
@@ -66,6 +70,7 @@ export function startMocks(port: number) {
   const links = new Map<string, Link>();
   const cfLinks = new Map<string, CfLink>();
   const windows = new Map<string, WindowPay>();
+  const ppOrders = new Map<string, PayPalOrder>();
   const openWindow = (w: Omit<WindowPay, "paymentId">) => void windows.set(w.ref, { ...w, paymentId: null });
   // ASR's own plans for agencies (PLATFORM_RAZORPAY_PLAN_*), made once in ASR's Razorpay dashboard.
   const plans = new Map<string, { amount: number; currency: string }>(Object.entries(PLATFORM_PLANS));
@@ -234,6 +239,46 @@ export function startMocks(port: number) {
     if (req.method === "GET" && w)
       return json(res, 200, { id: w.ref, status: w.paymentId ? "Completed" : "Pending", longurl: w.page, amount: (w.amount / 100).toFixed(2), payments: w.paymentId ? [`https://test.instamojo.com/v2/payments/${w.paymentId}/`] : [] });
     return json(res, 400, { success: false, message: `mock instamojo: ${req.method} ${path} isn't implemented` });
+  }
+
+  /** PayPal (sandbox): tokens, orders approved by the buyer and captured by the app, refunds, webhooks. */
+  function paypal(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (path === "/v1/oauth2/token") {
+      const secret = basicSecret(req);
+      return !secret || secret.startsWith("wrong") ? json(res, 401, { error: "invalid_client", error_description: "Client Authentication failed" }) : json(res, 200, { access_token: "pptok_e2e", token_type: "Bearer", expires_in: 32400 });
+    }
+    if (req.headers.authorization !== "Bearer pptok_e2e") return json(res, 401, { name: "AUTHENTICATION_FAILURE" });
+    if (path === "/v1/notifications/webhooks") return req.method === "GET" ? json(res, 200, { webhooks: [] }) : json(res, 201, { id: "WHE2E0000000001" });
+    const refuse = (status: number, issue: string) => json(res, status, { name: "UNPROCESSABLE_ENTITY", details: [{ issue, description: issue }] });
+    const show = (o: PayPalOrder) =>
+      json(res, 200, {
+        id: o.id,
+        status: o.captured ? "COMPLETED" : o.approved ? "APPROVED" : "PAYER_ACTION_REQUIRED",
+        create_time: o.at,
+        update_time: o.at,
+        purchase_units: [{ ...o.unit, ...(o.captured ? { payments: { captures: [{ id: `CAP${o.id}`, status: "COMPLETED", amount: o.unit.amount, custom_id: o.unit.custom_id }] } } : {}) }],
+        links: [{ rel: "payer-action", href: `${publicUrl}/pp/${o.id}` }],
+      });
+    if (req.method === "POST" && path === "/v2/checkout/orders") {
+      const b = JSON.parse(raw) as { purchase_units: PayPalOrder["unit"][]; payment_source: { paypal: { experience_context: { return_url: string } } } };
+      if (b.purchase_units[0]!.amount.currency_code === "INR") return refuse(422, "CURRENCY_NOT_SUPPORTED");
+      const o: PayPalOrder = { id: randomBytes(8).toString("hex").toUpperCase(), unit: b.purchase_units[0]!, returnUrl: b.payment_source.paypal.experience_context.return_url, approved: false, captured: false, at: new Date().toISOString() };
+      ppOrders.set(o.id, o);
+      return show(o);
+    }
+    const order = /^\/v2\/checkout\/orders\/(\w+)(\/capture)?$/.exec(path);
+    if (order) {
+      const o = ppOrders.get(order[1]!);
+      if (!o) return refuse(404, "INVALID_RESOURCE_ID");
+      if (order[2]) {
+        if (o.captured) return refuse(422, "ORDER_ALREADY_CAPTURED");
+        if (!o.approved) return refuse(422, "ORDER_NOT_APPROVED");
+        o.captured = true;
+      }
+      return show(o);
+    }
+    if (/^\/v2\/payments\/captures\/CAP\w+\/refund$/.test(path)) return json(res, 201, { id: `REF${randomBytes(6).toString("hex")}`, status: "COMPLETED" });
+    return json(res, 400, { message: `mock paypal: ${req.method} ${path} isn't implemented` });
   }
 
   /** Stripe (test): the key check, embedded checkout sessions and their hosted stand-ins (`/stripe/<id>`). */
@@ -706,6 +751,8 @@ export function startMocks(port: number) {
                     ? "instamojo"
                     : host === "test.payu.in"
                       ? "payu"
+                    : host === "api-m.sandbox.paypal.com"
+                      ? "paypal"
                       : /^email\./.test(host)
                         ? "ses"
                         : host === "api.openai.com"
@@ -730,6 +777,7 @@ export function startMocks(port: number) {
         if (service === "cashfree") return cashfree(req, res, path, raw);
         if (service === "instamojo") return instamojo(req, res, path, raw);
         if (service === "payu") return payu(req, res, path, raw);
+        if (service === "paypal") return paypal(req, res, path, raw);
         if (service === "stripe") return stripe(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
@@ -841,6 +889,23 @@ export function startMocks(port: number) {
         );
       }
 
+      // PayPal's own page, for buyers whose browser can't open its window: "Pay now" approves and goes back to the app.
+      const pp = /^\/pp\/(\w+)(\/pay)?$/.exec(url.pathname);
+      if (pp) {
+        const o = ppOrders.get(pp[1]!);
+        if (!o) return json(res, 404, { error: "unknown order" });
+        if (pp[2]) {
+          o.approved = true;
+          const back = new URL(o.returnUrl);
+          back.searchParams.set("token", o.id);
+          back.searchParams.set("PayerID", "E2EPAYER");
+          res.writeHead(303, { location: back.toString() });
+          return res.end();
+        }
+        res.writeHead(200, { "content-type": "text/html" });
+        return res.end(`<!doctype html><title>PayPal test page</title><p data-amount>${o.unit.amount.currency_code} ${o.unit.amount.value}</p><a href="/pp/${o.id}/pay">Pay now</a>`);
+      }
+
       // The payment page of Stripe's or Instamojo's stand-in, when the window couldn't open.
       const hosted = /^\/(?:stripe|im)\/(\w+)$/.exec(url.pathname);
       if (hosted) {
@@ -859,6 +924,11 @@ export function startMocks(port: number) {
         const b = JSON.parse(raw) as { gateway: string; ref: string; amount?: number; fail?: boolean };
         // PayU's transactions start in its window.
         if (b.gateway === "payu") openWindow({ gateway: "payu", ref: b.ref, amount: b.amount ?? 0, currency: "INR", secret: "", page: "" });
+        if (b.gateway === "paypal") {
+          const o = ppOrders.get(b.ref);
+          if (o) o.approved = true;
+          return json(res, o ? 200 : 404, {}, cors);
+        }
         const w = windows.get(b.ref);
         if (!w) return json(res, 404, { error: "unknown payment" }, cors);
         if (b.fail) return json(res, 200, {}, cors);

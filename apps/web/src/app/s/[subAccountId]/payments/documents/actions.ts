@@ -34,6 +34,7 @@ import {
   removeDocumentSigner,
   sendToSigner,
   countersignDocument,
+  type DocumentInput,
   type DocumentKind,
   type DocumentStyle,
   type SendChannel,
@@ -124,6 +125,7 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
         issueDate: formText(form, "issueDate"),
         dueDate: formText(form, "dueDate"),
         gstMode: formText(form, "gstMode") === "non_gst" ? "non_gst" : "gst",
+        currency: form.has("currency") ? (formText(form, "currency") as DocumentInput["currency"]) : undefined,
         placeOfSupply: formText(form, "placeOfSupply"),
         client: {
           name: formText(form, "clientName"),

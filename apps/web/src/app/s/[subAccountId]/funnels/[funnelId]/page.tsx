@@ -160,6 +160,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         <div role="status" data-gateway-missing className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
           <p className="font-medium">{gateway.connected.length ? `The checkout uses ${PAYMENT_PROVIDERS[gateway.provider]}, which isn't connected` : "Connect a payment gateway before going live"}</p>
           <p className="mt-0.5 text-muted">
+            {gateway.unsuitable.length && !gateway.connected.length ? `PayPal is connected, but it can't take ${gateway.currency}. ` : null}
             Until then the checkout says &ldquo;This product isn&apos;t available for purchase right now&rdquo;. Connect {gateway.connected.length ? PAYMENT_PROVIDERS[gateway.provider] : `one (${Object.values(PAYMENT_PROVIDERS).join(", ")})`} in{" "}
             <Link href={`${base}/payments`} className="font-medium text-ink underline underline-offset-2">
               Payments → Connect
@@ -246,7 +247,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
             <Card>
               <CardHeader title="Payment gateway" description="The funnel's product is paid through this gateway, into your own account." />
               <CardBody>
-                <GatewayPicker subAccountId={subAccountId} funnelId={f.id} provider={gateway.provider} gateways={Object.entries(PAYMENT_PROVIDERS).map(([key, name]) => ({ key, name, connected: gateway.connected.includes(key as typeof gateway.provider) }))} canEdit={admin} />
+                <GatewayPicker subAccountId={subAccountId} funnelId={f.id} provider={gateway.provider} gateways={Object.entries(PAYMENT_PROVIDERS).map(([key, name]) => ({ key, name, connected: gateway.connected.includes(key as typeof gateway.provider), ...(gateway.unsuitable.includes(key as typeof gateway.provider) ? { wrongCurrency: gateway.currency } : {}) }))} canEdit={admin} />
               </CardBody>
             </Card>
           ) : null}

@@ -6,6 +6,7 @@ const because = (reason: string, names: string[]) => Object.fromEntries(names.ma
 const coveredBy = (tools: Record<string, string>) => Object.fromEntries(Object.entries(tools).map(([n, t]) => [n, `Covered by ${t}`]));
 
 export const NOT_IN_MCP: Record<string, string> = {
+  ...because("The buyer's own step on a signed pay link (PayPal charges their account), never the team's or an AI app's", ["payPayPalDue"]),
   ...because("A helper inside an action (parsing, checks, paths, pickers, labels), not an action of its own", [
     "aiPromptInput",
     "communityPortalId",

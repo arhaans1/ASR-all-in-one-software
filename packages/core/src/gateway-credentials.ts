@@ -7,7 +7,7 @@ import { isHostedGateway } from "./payment-gateways";
 /**
  * The client's keys for a gateway, from a row a trusted (app_service) function returned, with the account's test /
  * live mode (payment_accounts.test_mode) for the gateways whose sandbox is on other hosts (PayU, Cashfree,
- * Instamojo). Razorpay and Stripe don't need it, so they cost no extra query.
+ * Instamojo, PayPal). Razorpay and Stripe don't need it, so they cost no extra query.
  */
 export async function gatewayCredentials(
   service: UserTx,
@@ -15,7 +15,7 @@ export async function gatewayCredentials(
   row: { provider: ProviderKey; public_key: string | null; encrypted_secret: string },
 ): Promise<Credentials> {
   const creds: Credentials = { provider: row.provider, publicKey: row.public_key, secret: decryptSecret(row.encrypted_secret) };
-  if (!isHostedGateway(row.provider)) return creds;
+  if (!isHostedGateway(row.provider) && row.provider !== "paypal") return creds;
   const [m] = await service.execute<{ t: boolean | null }>(sql`select app.payment_account_test_mode(${subAccountId}, ${row.provider}) as t`);
   return { ...creds, testMode: m?.t !== false };
 }

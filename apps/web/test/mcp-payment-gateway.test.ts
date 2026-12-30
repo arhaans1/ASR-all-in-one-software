@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
 let rows: { provider: string; publicKey: string | null; keyHint: string | null; testMode: number; hasWebhookSecret: boolean }[] = [];
 let fail: Error | null = null;
+let hookRefused = false;
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -19,6 +20,7 @@ vi.mock("@asr/core", async (importOriginal) => {
         ...rows.filter((r) => r.provider !== input.provider),
         { provider: input.provider, publicKey: input.publicKey ?? null, keyHint: input.secret.slice(-4), testMode: testMode ? 1 : 0, hasWebhookSecret: !!input.webhookSecret || input.provider === "payu" || input.provider === "cashfree" },
       ];
+      return { webhookMissing: hookRefused };
     },
     listPaymentAccounts: async () => rows,
   };
@@ -69,6 +71,7 @@ describe("MCP payment gateway tools", () => {
       { provider: "payu", connected: false, mode: null, keyLast4: null },
       { provider: "cashfree", connected: false, mode: null, keyLast4: null },
       { provider: "instamojo", connected: false, mode: null, keyLast4: null },
+      { provider: "paypal", connected: false, mode: null, keyLast4: null },
     ]);
   });
 
@@ -101,6 +104,19 @@ describe("MCP payment gateway tools", () => {
     expect(calls.length).toBe(before);
     // Test keys in Live mode are refused by the input's own check.
     await expect(setup("admin")("connect_payment_gateway")({ provider: "cashfree", mode: "live", key_id: "TEST12345APP", key_secret: CF_SECRET })).rejects.toThrow("pick Test");
+  });
+
+  it("connects PayPal with a mode, says what it can't take, and whether its webhook was added", async () => {
+    const PP = { provider: "paypal", mode: "live", key_id: "AYSq3RDGsmBLJE-otTkBtM-jBRd1TCQwFf9RGfwddNXWz0uFU9ztymyl", key_secret: "EGnHDxD_qRPdaLdZz8iCr8N7_MzF-YHPTkjs6NKYQvQSBngp4PTTVWkP" };
+    const ok = (await setup("admin")("connect_payment_gateway")(PP)) as { note?: string };
+    expect(ok).toMatchObject({ provider: "paypal", connected: true, mode: "live", keyLast4: "VWkP" });
+    expect(JSON.stringify(ok)).toContain("INR");
+    expect(JSON.stringify(ok)).not.toContain(PP.key_secret);
+    hookRefused = true;
+    const missing = await setup("admin")("connect_payment_gateway")(PP);
+    hookRefused = false;
+    expect(JSON.stringify(missing)).toMatch(/webhook/i);
+    await expect(setup("admin")("connect_payment_gateway")({ ...PP, mode: undefined })).rejects.toThrow("mode");
   });
 
   it("a rejected key or bad input says why without echoing the value", async () => {

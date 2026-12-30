@@ -493,7 +493,8 @@ really watched for the set time → the booking calendar with qualifying questio
   reference (`?asr_ty=`).
 - **The gateway** is the account's own: the product takes the first connected of Razorpay, PayU, Cashfree, Instamojo
   and Stripe when the funnel is made, and **gateway** (`update_paid_vsl_funnel`, or the product's provider in
-  Payments, or the funnel's Settings tab → **Payment gateway**) switches it to another connected one. PayU, Cashfree
+  Payments, or the funnel's Settings tab → **Payment gateway**) switches it to another connected one. PayPal is
+  picked only when it's the only one that takes the product's currency, never for INR. PayU, Cashfree
   and Instamojo return through `/pay/return` like the others, so the thank-you reference and the paid automations
   work the same (docs/PAYMENTS.md). Connecting or removing a gateway, and publishing, move funnel products whose
   gateway isn't connected to the first connected one (`alignFunnelProductGateways`), so connecting PayU later is

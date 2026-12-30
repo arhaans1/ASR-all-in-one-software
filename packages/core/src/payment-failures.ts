@@ -6,6 +6,7 @@ import { deliverMessage } from "./conversations";
 import type { EmailPresentation } from "./email-layout";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { formatMoney } from "./payments";
+import { paypalAmountDue } from "./paypal-events";
 import { appOrigin } from "./trigger-links";
 
 /**
@@ -50,6 +51,8 @@ export function safePayUrl(url: string | null | undefined): string | null {
 
 export type RetryTarget =
   | { kind: "redirect"; url: string; business: string }
+  /** PayPal has no page for it: PayPal collects it from the buyer's own PayPal account when they confirm (payPayPalDue). */
+  | { kind: "paypal"; business: string; productName: string; amount: number; currency: string }
   | { kind: "up_to_date"; business: string }
   | { kind: "contact_business"; business: string; productName: string }
   | { kind: "not_found" };
@@ -58,11 +61,15 @@ export type RetryTarget =
 export async function getRetryTarget(service: UserTx, token: string): Promise<RetryTarget> {
   const id = verifyRetryToken(token);
   if (!id) return { kind: "not_found" };
-  const [t] = await service.execute<{ status: string; pay_url: string | null; product_name: string; business: string }>(
+  const [t] = await service.execute<{ status: string; pay_url: string | null; product_name: string; business: string; provider: string }>(
     sql`select * from app.subscription_retry_target(${id}::uuid)`,
   );
   if (!t) return { kind: "not_found" };
   if (t.status !== "past_due") return { kind: "up_to_date", business: t.business };
+  if (t.provider === "paypal") {
+    const due = await paypalAmountDue(service, id);
+    return due ? { kind: "paypal", business: t.business, productName: t.product_name, ...due } : { kind: "contact_business", business: t.business, productName: t.product_name };
+  }
   const url = safePayUrl(t.pay_url);
   return url ? { kind: "redirect", url, business: t.business } : { kind: "contact_business", business: t.business, productName: t.product_name };
 }

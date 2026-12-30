@@ -20,6 +20,7 @@ import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { PayRefresh } from "@/components/pay-refresh";
 import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 import { clientDomain, linkForRequest, requestHost } from "@/lib/hosts";
 
@@ -91,7 +92,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   // on the funnel's own domain, with the buyer and their campaign carried.
   if (result.redirectUrl) redirect(await next(result.redirectUrl, paid ? (subscription ? thankYouRef("s", subscription) : thankYouRef("o", order!)) : null));
   // Failed or cancelled: the product's "payment failed" page (e.g. the funnel's step), the buyer still known there.
-  const failed = !paid && failedHint(query);
+  const failed = !paid && (failedHint(query) || ("declined" in result && result.declined));
   if (failed && step?.failedUrl) redirect(await next(step.failedUrl, null));
   const retry = !paid && step ? retryCheckoutUrl(step) : null;
   const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
@@ -113,6 +114,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
               ? "Your payment was cancelled or declined, and you haven't been charged. You can try again."
               : "If you completed the payment, it can take a minute to confirm. Refresh this page shortly. If you cancelled, you haven't been charged."}
         </p>
+        {!paid && !failed && result.provider === "paypal" ? <PayRefresh /> : null}
         {retry ? (
           <a href={retry} data-testid="pay-retry" className="mt-6 inline-flex items-center justify-center rounded-full bg-[#0b0b10] px-6 py-3 text-sm font-semibold text-white">
             Try again

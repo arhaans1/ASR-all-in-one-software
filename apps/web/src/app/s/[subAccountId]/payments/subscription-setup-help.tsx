@@ -47,6 +47,11 @@ export function SubscriptionSetupHelp({ webhookUrls, provider }: { webhookUrls: 
           <li>Save. The signing secret must match the webhook secret saved here.</li>
         </ol>
       </details>
+      {provider === "paypal" ? (
+        <p className="text-muted">
+          <b className="text-ink">PayPal:</b> nothing to add. Its webhook is set up when you connect it (Connect Gateway → PayPal → Manage shows it). Test one subscription with Sandbox keys first.
+        </p>
+      ) : null}
       <p className="text-muted">Without these, the first payment works but renewals, failed payments and cancellations won&apos;t reach your account.</p>
     </div>
   );

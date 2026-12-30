@@ -1,18 +1,18 @@
 ---
 title: Payments
-summary: Sell products with your own Razorpay or Stripe account. Set up one-time products, subscriptions and instalments, order bumps, upsells, coupons, refunds and automatic GST invoices, and see every transaction in one place.
+summary: Sell products with your own Razorpay, Stripe, PayPal or other payment account. Set up one-time products, subscriptions and instalments, order bumps, upsells, coupons, refunds and automatic GST invoices, and see every transaction in one place.
 area: payments
 position: 160
 ---
 
-Payments lets a client account take money straight into **its own** Razorpay or Stripe account. Your agency and the app never hold the money: the keys you save are checked, stored encrypted and used only to create checkouts and confirm payments. Every sale creates or updates the buyer as a contact, so tags, courses, communities and automations follow on their own.
+Payments lets a client account take money straight into **its own** payment account (Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal). Your agency and the app never hold the money: the keys you save are checked, stored encrypted and used only to create checkouts and confirm payments. Every sale creates or updates the buyer as a contact, so tags, courses, communities and automations follow on their own.
 
 Open it from **Payments** in the account's menu. It has four tabs:
 
 - **Products**: **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any). While no gateway is connected (or a product's gateway isn't), one line at the top links to **Connect Gateway**.
 - **Transactions**: every sale, subscription or instalment payment, refund and failed payment, with search, filters and a CSV download. Click **Details** on a row for the order, its refunds, GST invoice and credit notes, and the **Refund** button. See [Transactions](#transactions).
 - **Analytics**: the revenue report. See [Revenue report](#revenue-report).
-- **Connect Gateway**: a card for each payment gateway (Razorpay, Stripe, PayU, Cashfree and Instamojo) with its payment methods and region, **Connected** or **Not connected**, and a **Connect** or **Manage** button. See [Connect Razorpay or Stripe](#connect-razorpay-or-stripe).
+- **Connect Gateway**: a card for each payment gateway (Razorpay, Stripe, PayU, Cashfree, Instamojo and PayPal) with its payment methods and region, **Connected** or **Not connected**, and a **Connect** or **Manage** button. See [Connect Razorpay or Stripe](#connect-razorpay-or-stripe) and [Connect PayPal](#connect-paypal).
 
 **Proposals & invoices** is a button at the top (see [Proposals, estimates, contracts and invoices](/help/documents-and-invoices)).
 
@@ -60,11 +60,32 @@ Once connected, the card shows **Connected**, a **Test mode** or **Live** badge 
 
 In **Manage**, use **Replace keys** to change keys (for example to go from test to live) and **Disconnect** to remove them (it asks first). Test keys work for trying things out.
 
+## Connect PayPal
+
+PayPal is for selling to buyers outside India. **PayPal can't take INR or AED.** Here it takes USD, EUR, GBP, SGD and AUD. Prices are never converted for you, so set the product's own price in one of those currencies, and use another gateway for INR.
+
+You need a PayPal **Business** account.
+
+1. Go to developer.paypal.com and open **Apps & Credentials**. Pick **Sandbox** to test or **Live** for real payments.
+2. Create an app and copy its **Client ID** and **Secret**.
+3. In **Payments → Connect Gateway**, click **Connect** on the **PayPal** card, choose **Test** or **Live** to match, and paste both.
+4. Click **Check and save**. The keys are checked with PayPal, saved encrypted, and the webhook is added to your PayPal app for you.
+
+If it says the webhook couldn't be added, one-time payments still work. For subscriptions, add the **Webhook URL** from **Manage** to your PayPal app yourself, tick **All events**, and paste the **Webhook ID** under **Replace keys**.
+
+Good to know:
+
+- On a computer, PayPal opens in a window on your page. On phones, and inside Instagram and Facebook, buyers go to PayPal's page and come back.
+- Connecting PayPal doesn't change your other gateways or products. To sell through it, pick **PayPal** under **Collect with**.
+- PayPal sometimes holds a payment for review. The order stays **Pending**, without access, until PayPal clears it.
+- Subscriptions, instalments, free trials, pausing, cancelling and refunds work. Changing the plan of a running PayPal subscription doesn't, because PayPal asks the buyer to approve again: cancel it and send them the new plan's link.
+- PayPal cancels at once. If you cancel at the end of the period, no more payments are taken and the buyer keeps access until the period they paid for is over.
+
 ## Create a product
 
 1. Click **New product**.
 2. Fill in **Name**, an optional **Description**, the **Price** and the **Currency** (INR, USD, EUR, GBP, AED, SGD or AUD).
-3. Pick **Collect with**: Razorpay or Stripe. A provider you haven't connected yet says "(not connected yet)".
+3. Pick **Collect with**: the gateway to use. PayPal can't be used with INR or AED. A provider you haven't connected yet says "(not connected yet)".
 4. Pick **Billing**:
    - **One-time payment** (the default).
    - **Subscription (charged until cancelled)**: set **Charge every** and **Period** (1 to 12 weeks or months, or every year).
@@ -100,6 +121,7 @@ Open **Connect Gateway**, choose **Manage** on your gateway and read **Payment w
 - **Cashfree**: for live payments, add every domain your checkout is on under Developers › Whitelisting.
 - **PayU**: if buyers keep going to PayU's own page, ask PayU to turn on Bolt for your merchant key.
 - **Instamojo**: nothing to change.
+- **PayPal**: nothing to change.
 
 When a payment is confirmed:
 
@@ -219,7 +241,7 @@ Buyers can also manage their own subscriptions from **My account** in the member
 4. **Also remove the course and community access this order gave (full refunds only)** is ticked already. Untick it if the buyer should keep their access. Only access that came from the payment is removed; access added by hand or by an automation stays. A partial refund never removes access.
 5. Click **Refund**.
 
-The money goes back through your own Razorpay or Stripe to how the buyer paid, usually in 5 to 7 working days. A full refund marks the order **Refunded** and starts "Payment refunded in full" automations. Refunds made in your Razorpay or Stripe dashboard are picked up through the webhook too (no access is removed for those; use an automation if you need that).
+The money goes back through your own gateway to how the buyer paid, usually in 5 to 7 working days. A full refund marks the order **Refunded** and starts "Payment refunded in full" automations. Refunds made in your Razorpay or Stripe dashboard are picked up through the webhook too (no access is removed for those; use an automation if you need that).
 
 ## GST invoices and credit notes
 
@@ -265,7 +287,7 @@ The report shows the account's main currency; sales in other currencies are note
 
 With the [MCP connector](/help/mcp-connector), an AI app can:
 
-- `connect_payment_gateway`, `get_payment_gateway_status`, `disconnect_payment_gateway`: connect, check or remove Razorpay or Stripe keys.
+- `connect_payment_gateway`, `get_payment_gateway_status`, `disconnect_payment_gateway`: connect, check or remove a gateway's keys (Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal).
 - `export_csv` with `kind: "transactions"`: the same CSV as **Export** on Transactions, with the same filters (search, dates, type, status, product, gateway).
 - `list_products`, `create_product`, `update_product`, `duplicate_product`, `set_product_access`: manage products, billing, GST, stock, bumps, upsells and access.
 - `list_coupons`, `create_coupon`, `update_coupon`: manage coupon codes.
@@ -276,6 +298,8 @@ With the [MCP connector](/help/mcp-connector), an AI app can:
 
 ## Troubleshooting
 
+- **"PayPal can't take INR"**: PayPal doesn't support it. Price the product in USD, EUR, GBP, SGD or AUD, or collect with another gateway.
+- **"PayPal rejected these keys"**: check that **Test** goes with Sandbox keys and **Live** with Live keys.
 - **"The payment provider rejected these keys."** The key id or secret is wrong, or from another account. Copy them again from the provider's dashboard.
 - **"Razorpay key ids start with rzp_test_ or rzp_live_"** / **"Stripe secret keys start with sk_test_, sk_live_ or rk_"**: you pasted the wrong key. For Stripe, use the secret key, not the publishable key.
 - **The checkout says the product isn't available**: the product is archived, its provider isn't connected, or (for subscriptions and instalments) the webhook secret isn't saved.

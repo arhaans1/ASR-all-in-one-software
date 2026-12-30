@@ -31,6 +31,10 @@ What the client agreed to can't be changed once a document is accepted, signed, 
 number, client, lines, GST setting, place of supply, text, terms and currency (enforced by the database). Make the
 next document, or a new one, instead.
 
+**Currency** (INR by default) is set per document in the editor, or with `currency` in the MCP tools. It only says what
+the numbers are in: changing it converts nothing, and a product priced in another currency says so in the list. It can't
+change once part of an invoice is paid.
+
 ## Write with AI
 
 Under a proposal's or contract's text: describe it in a line (for example "3-month Meta ads plan to get more patient
@@ -167,7 +171,7 @@ Each estimate, contract and invoice has its own **Add a Razorpay payment link** 
 transfers stay the norm; turn on **Show bank details** too to offer both). A converted document keeps the setting.
 
 - The client sees **Pay ₹X online** once an invoice is sent, an estimate is accepted or a contract signed, as long as
-  it isn't paid or void and the account has connected Razorpay (or Stripe) in Payments settings. The payment goes to
+  it isn't paid or void and the account has connected a gateway that takes the document's currency in Payments settings (Razorpay first; PayPal takes USD, EUR, GBP, SGD and AUD, never INR). The payment goes to
   the account's own Razorpay, so the fees are theirs.
 - Pressing it opens the gateway's window (docs/PAYMENTS.md "Checkout pop-ups"; a payment link if it can't) for the document's total (an order with `document_id`, no product).
   Pressing it again within 7 days opens the same link.

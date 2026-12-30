@@ -42,9 +42,11 @@ import {
 import { descNullsLast } from "./sql-order";
 import { gatewayCredentials, paymentWebhookUrl, payuReturnUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
 import { checkoutBrand, fallbackUrl, startPayment } from "./payment-popups";
+import { createPayPalPlan, ensurePayPalWebhook, gatewayTakes, PAYPAL_CURRENCIES, paypalPaidRef, paypalPlanKey, type ExpectedPayment } from "./paypal";
+import { handlePayPalWebhook, syncPayPalSubscription } from "./paypal-events";
 import { requirePlanCheckoutTarget } from "./saas-plan-link";
 
-export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo" } as const satisfies Record<ProviderKey, string>;
+export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo", paypal: "PayPal" } as const satisfies Record<ProviderKey, string>;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
 
 // Making an Intl formatter costs 30-70 µs and pages format a value per row, so each currency's is made once.
@@ -144,6 +146,14 @@ export const paymentAccountInput = z.discriminatedUnion("provider", [
     secret: z.string().trim().regex(/^[A-Za-z0-9]{10,200}$/, "Paste the Instamojo client secret"),
     webhookSecret: z.string().trim().regex(/^[A-Za-z0-9]{10,100}$/, "Paste the Instamojo private salt"),
   }),
+  // PayPal: a REST app's client id and secret. Its webhook is added for them (its id is what checks PayPal's webhooks).
+  z.object({
+    provider: z.literal("paypal"),
+    mode: z.enum(["test", "live"], { error: "Pick Sandbox or Live" }),
+    publicKey: z.string().trim().regex(/^[A-Za-z0-9_-]{20,200}$/, "Paste the PayPal client ID"),
+    secret: z.string().trim().regex(/^[A-Za-z0-9_-]{20,200}$/, "Paste the PayPal secret key"),
+    webhookSecret: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().trim().regex(/^[A-Za-z0-9]{10,60}$/, "Paste the webhook ID from PayPal (letters and digits)").optional()),
+  }),
 ]);
 
 export async function listPaymentAccounts(tx: UserTx, subAccountId: string) {
@@ -169,13 +179,16 @@ export async function connectedGateways(tx: UserTx, subAccountId: string): Promi
   return rows.map((r) => ({ provider: r.provider, testMode: r.test_mode, hasWebhookSecret: r.has_webhook_secret }));
 }
 
-/** The order a product made for the person (e.g. a funnel's own product) picks its gateway in: the first one connected. */
-export const DEFAULT_GATEWAY_ORDER = ["razorpay", "payu", "cashfree", "instamojo", "stripe"] as const satisfies readonly ProviderKey[];
+/**
+ * The order a product made for the person (e.g. a funnel's own product) picks its gateway in: the first one connected that
+ * takes the price's currency (PayPal can't take INR).
+ */
+export const DEFAULT_GATEWAY_ORDER = ["razorpay", "payu", "cashfree", "instamojo", "stripe", "paypal"] as const satisfies readonly ProviderKey[];
 
 /** The gateway for a new one-time product the app makes: the first connected in DEFAULT_GATEWAY_ORDER, else Razorpay. */
-export async function defaultOneTimeGateway(tx: UserTx, subAccountId: string): Promise<ProviderKey> {
+export async function defaultOneTimeGateway(tx: UserTx, subAccountId: string, currency = "INR"): Promise<ProviderKey> {
   const connected = new Set((await connectedGateways(tx, subAccountId)).map((a) => a.provider));
-  return DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p)) ?? "razorpay";
+  return DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p) && gatewayTakes(p, currency)) ?? "razorpay";
 }
 
 /** Adds (or changes) a connected Stripe account's publishable key, without asking for its secret key again. */
@@ -191,13 +204,18 @@ export async function saveStripePublishableKey(tx: UserTx, subAccountId: string,
 /** Also how the intake knows the client can't connect it themselves, so the key goes to the team (client-intake.ts). */
 export const GATEWAY_ADMINS_ONLY = "Only admins (people who can change the account's settings) can connect payment gateways.";
 
-/** Checks the keys with the provider, then stores them encrypted (replacing any earlier ones). */
+/**
+ * Checks the keys with the provider, then stores them encrypted (replacing any earlier ones). PayPal: `webhookUrl` (this
+ * account's, https) is added to the client's PayPal app too; when PayPal refuses that, the account is still connected
+ * and `webhookMissing` says so (subscriptions need it).
+ */
 export async function connectPaymentAccount(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
   input: z.input<typeof paymentAccountInput>,
   verify: typeof verifyCredentials = verifyCredentials,
-) {
+  opts: { webhookUrl?: string | null; addWebhook?: typeof ensurePayPalWebhook } = {},
+): Promise<{ webhookMissing: boolean }> {
   const data = paymentAccountInput.parse(input);
   const publicKey = ("publicKey" in data ? data.publicKey : null) ?? null;
   if (data.provider === "stripe" && publicKey && /_test_/.test(publicKey) !== /_test_/.test(data.secret)) {
@@ -206,12 +224,18 @@ export async function connectPaymentAccount(
   // Razorpay and Stripe keys say whether they're test keys; the other gateways are told (Test / Live).
   const testMode = "mode" in data ? data.mode === "test" : /_test_/.test(data.provider === "razorpay" ? data.publicKey : data.secret);
   // PayU and Cashfree sign their webhooks with the salt / secret key itself; Instamojo with its private salt.
-  const webhookSecret = data.provider === "payu" || data.provider === "cashfree" ? data.secret : data.webhookSecret;
+  let webhookSecret = data.provider === "payu" || data.provider === "cashfree" ? data.secret : data.webhookSecret;
   try {
     await verify({ provider: data.provider, publicKey, secret: data.secret, testMode });
   } catch (error) {
     if (error instanceof ProviderError) throw new UserFacingError(error.message);
     throw new UserFacingError(`Couldn't reach ${PAYMENT_PROVIDERS[data.provider]}. Try again in a minute.`);
+  }
+  if (data.provider === "paypal" && !webhookSecret && opts.webhookUrl?.startsWith("https://")) {
+    webhookSecret = await (opts.addWebhook ?? ensurePayPalWebhook)({ provider: "paypal", publicKey, secret: data.secret, testMode }, opts.webhookUrl).catch((error) => {
+      console.warn("paypal webhook not added", error instanceof ProviderError ? error.message : "error");
+      return undefined;
+    });
   }
   const values = {
     publicKey,
@@ -230,6 +254,7 @@ export async function connectPaymentAccount(
     throw error;
   }
   await alignFunnelProductGateways(tx, scope.subAccountId);
+  return { webhookMissing: !webhookSecret };
 }
 
 export async function disconnectPaymentAccount(tx: UserTx, subAccountId: string, provider: ProviderKey) {
@@ -245,16 +270,17 @@ export async function disconnectPaymentAccount(tx: UserTx, subAccountId: string,
  */
 export async function alignFunnelProductGateways(tx: UserTx, subAccountId: string): Promise<{ productId: string; from: ProviderKey; to: ProviderKey }[]> {
   const connected = new Set((await connectedGateways(tx, subAccountId)).map((a) => a.provider));
-  const to = DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p));
-  if (!to) return [];
+  if (!connected.size) return [];
   const rows = await tx
-    .select({ id: products.id, provider: products.provider })
+    .select({ id: products.id, provider: products.provider, currency: products.currency })
     .from(products)
     .innerJoin(funnels, and(eq(funnels.subAccountId, products.subAccountId), sql`(${funnels.assets}->>'productId' = ${products.id}::text or ${funnels.settings}->>'offerProductId' = ${products.id}::text)`))
     .where(eq(products.subAccountId, subAccountId));
   const moved: { productId: string; from: ProviderKey; to: ProviderKey }[] = [];
   for (const r of rows) {
     if (connected.has(r.provider as ProviderKey) || moved.some((m) => m.productId === r.id)) continue;
+    const to = DEFAULT_GATEWAY_ORDER.find((p) => connected.has(p) && gatewayTakes(p, r.currency));
+    if (!to) continue;
     await tx.update(products).set({ provider: to }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, r.id)));
     moved.push({ productId: r.id, from: r.provider as ProviderKey, to });
   }
@@ -325,9 +351,10 @@ export const productInput = z
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
     if (d.quantityMax && d.billing && d.billing !== "one_time") ctx.addIssue({ code: "custom", path: ["quantityMax"], message: "Buyers choose a quantity on one-time products only" });
     if (INR_ONLY_GATEWAYS.includes(d.provider) && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["currency"], message: `${PAYMENT_PROVIDERS[d.provider]} takes INR prices only` });
+    if (!gatewayTakes(d.provider, d.currency)) ctx.addIssue({ code: "custom", path: ["currency"], message: `PayPal can't take ${d.currency}. Use ${PAYPAL_CURRENCIES.join(", ")}, or another gateway` });
     if (!d.billing || d.billing === "one_time") return;
     if (!isRecurringProvider(d.provider)) {
-      ctx.addIssue({ code: "custom", path: ["provider"], message: `${PAYMENT_PROVIDERS[d.provider]} takes one-time payments only: pick Razorpay or Stripe for subscriptions and instalments` });
+      ctx.addIssue({ code: "custom", path: ["provider"], message: `${PAYMENT_PROVIDERS[d.provider]} takes one-time payments only: pick Razorpay, Stripe or PayPal for subscriptions and instalments` });
     }
     if (!d.billingInterval) ctx.addIssue({ code: "custom", path: ["billingInterval"], message: "Pick how often to charge" });
     if (d.billingInterval === "year" && (d.billingIntervalCount ?? 1) !== 1) ctx.addIssue({ code: "custom", path: ["billingIntervalCount"], message: "Yearly plans are charged every year" });
@@ -1036,7 +1063,7 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
   const b = await billingRowOf(tx, productId);
   const recurring = !!b && b.billing !== "one_time";
   const stock = await productStock(tx, productId);
-  // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved (and Razorpay or Stripe).
+  // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved (and Razorpay, Stripe or PayPal).
   const unavailable: PublicProduct["unavailable"] =
     r.status !== "active" ? "inactive" : !r.encrypted_secret ? "no_gateway" : recurring && !(b.has_webhook_secret && isRecurringProvider(r.provider)) ? "no_webhook" : null;
   return {
@@ -1282,7 +1309,7 @@ async function startRecurringCheckout(
   afterRecorded?: (subscriptionId: string) => Promise<void>,
 ) {
   if (!b.has_webhook_secret || !b.billing_interval || !isRecurringProvider(r.provider)) throw new UserFacingError("This product can't be bought right now.");
-  const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
+  const creds = await gatewayCredentials(tx, r.sub_account_id, { provider: r.provider, public_key: r.public_key, encrypted_secret: r.encrypted_secret! });
   const intervalCount = b.billing_interval_count ?? 1;
   const totalCount = b.billing === "instalments" ? b.instalment_count : null;
   const subscriptionId = randomUUID();
@@ -1291,7 +1318,7 @@ async function startRecurringCheckout(
   const trialDays = b.billing === "subscription" ? await productTrialDays(tx, r.id, customer.email) : 0;
   let result;
   try {
-    const planId = r.provider === "razorpay" ? await razorpayPlanFor(tx, creds, r, b, amount, f) : null;
+    const planId = r.provider === "paypal" ? await paypalPlanFor(tx, creds, r, b, amount, totalCount, f) : r.provider === "razorpay" ? await razorpayPlanFor(tx, creds, r, b, amount, f) : null;
     result = await createRecurringCheckout(
       creds,
       {
@@ -1349,6 +1376,24 @@ async function razorpayPlanFor(
   return planId;
 }
 
+/** The same for PayPal, whose plans also belong to one PayPal app and mode, and know how many instalments there are. */
+async function paypalPlanFor(
+  tx: UserTx,
+  creds: Credentials,
+  r: { id: string; name: string; currency: string },
+  b: BillingRow,
+  amount: number,
+  totalCount: number | null,
+  f: typeof fetch,
+) {
+  const plan = { amount, currency: r.currency, interval: b.billing_interval!, intervalCount: b.billing_interval_count ?? 1, totalCount };
+  const key = paypalPlanKey(creds, plan);
+  if (b.razorpay_plan_key === key && b.razorpay_plan_id) return b.razorpay_plan_id;
+  const planId = await createPayPalPlan(creds, { ...plan, productName: r.name }, f);
+  await tx.execute(sql`select app.save_razorpay_plan(${r.id}, ${planId}, ${key})`);
+  return planId;
+}
+
 /** The database re-prices the order; if something changed in between, say so plainly. */
 async function guardedOrder<T>(run: () => Promise<T>): Promise<T> {
   try {
@@ -1388,8 +1433,26 @@ async function orderFallbackRef(tx: UserTx, orderId: string): Promise<string | n
   return r?.ref ?? null;
 }
 
-/** The first of an order's references its gateway says was paid (null: none, or the gateway can't be reached). */
-export async function firstPaidRef(creds: Credentials, refs: string[], f: typeof fetch = fetch): Promise<{ ref: string; paymentId: string | null } | null> {
+/**
+ * The first of an order's references its gateway says was paid (null: none, or the gateway can't be reached). PayPal: an
+ * order the buyer approved is captured, when it's for exactly `expected`; `onDeclined` is told when PayPal refused the card.
+ */
+export async function firstPaidRef(
+  creds: Credentials,
+  refs: string[],
+  f: typeof fetch = fetch,
+  expected?: ExpectedPayment,
+  onDeclined?: () => void,
+): Promise<{ ref: string; paymentId: string | null } | null> {
+  if (creds.provider === "paypal") {
+    if (!expected) return null;
+    const r = await paypalPaidRef(creds, refs, expected, f).catch((error) => {
+      console.error("paypal payment check failed", error instanceof ProviderError ? error.message : ((error as { name?: string })?.name ?? "error"));
+      return null;
+    });
+    if (r?.declined) onDeclined?.();
+    return r?.ref ? { ref: r.ref, paymentId: r.paymentId } : null;
+  }
   for (const ref of refs) {
     const r = await checkPaid(creds, ref, f).catch(() => null);
     if (r?.paid) return { ref, paymentId: r.paymentId };
@@ -1412,6 +1475,7 @@ export async function confirmOrder(
   const [o] = await tx.execute<OrderRow>(sql`select * from app.get_order(${orderId})`);
   if (!o) return null;
   let status = o.status;
+  let declined = false;
   if (status === "pending" && o.encrypted_secret) {
     const creds = await gatewayCredentials(tx, o.sub_account_id, { provider: o.provider, public_key: o.public_key, encrypted_secret: o.encrypted_secret });
     // Razorpay's payment link sends the buyer back with a signed result. A valid signature for
@@ -1427,7 +1491,7 @@ export async function confirmOrder(
       const p = await getRazorpayPayment(creds, popup.paymentId, f).catch(() => null);
       if (p?.status === "captured" && p.amount === o.amount) res = { ref: popup.orderRef, paymentId: popup.paymentId };
     }
-    res ??= await firstPaidRef(creds, refs, f);
+    res ??= await firstPaidRef(creds, refs, f, { orderId: o.id, amount: o.amount, currency: o.currency }, () => (declined = true));
     if (res) {
       await tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${o.provider}, ${res.ref}, ${res.paymentId})`);
       status = "paid";
@@ -1436,6 +1500,9 @@ export async function confirmOrder(
   }
   return {
     status,
+    provider: o.provider,
+    /** The gateway refused the buyer's card just now (PayPal): they can pick another way to pay. */
+    declined,
     subAccountId: o.sub_account_id,
     productName: o.product_name,
     amount: o.amount,
@@ -1525,6 +1592,7 @@ export async function handlePaymentWebhook(
   f: typeof fetch = fetch,
 ) {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return false;
+  if (provider === "paypal") return handlePayPalWebhook(tx, subAccountId, rawBody, headers, afterPaid, f);
   const [row] = await tx.execute<{ secret: string | null }>(sql`select app.get_webhook_secret(${subAccountId}, ${provider}) as secret`);
   if (!row?.secret) return false;
   let event;
@@ -1568,7 +1636,7 @@ export async function handlePaymentWebhook(
 type ChargeRow = { subscription_id: string; order_id: string; seq: number; completed: boolean; needs_cancel: boolean; is_new: boolean };
 
 /** Records a subscription charge as a paid order. After the last Stripe instalment, asks Stripe to stop. */
-async function recordCharge(
+export async function recordCharge(
   tx: UserTx,
   subAccountId: string,
   provider: ProviderKey,
@@ -1589,7 +1657,7 @@ async function recordCharge(
 }
 
 /** The buyer finished a free-trial checkout: access now, first charge when the trial ends (idempotent). */
-async function startTrial(
+export async function startTrial(
   tx: UserTx,
   subAccountId: string,
   provider: ProviderKey,
@@ -1606,12 +1674,12 @@ async function startTrial(
 
 type TrialInfo = { trial_days: number | null; trial_ends_at: Date | string | null; paid_count: number };
 
-async function trialInfo(tx: UserTx, subscriptionId: string): Promise<TrialInfo | null> {
+export async function trialInfo(tx: UserTx, subscriptionId: string): Promise<TrialInfo | null> {
   const [t] = await tx.execute<TrialInfo>(sql`select * from app.subscription_trial_info(${subscriptionId})`);
   return t ?? null;
 }
 
-type SubscriptionCheckoutRow = {
+export type SubscriptionCheckoutRow = {
   id: string;
   sub_account_id: string;
   status: string;
@@ -1669,7 +1737,7 @@ export async function confirmRazorpaySubscriptionCallback(
 }
 
 /**
- * After the buyer returns from checkout: for Stripe, asks Stripe whether it was paid and records the
+ * After the buyer returns from checkout: for Stripe and PayPal, asks them whether it was paid and records the
  * first charge (renewals arrive by webhook). Razorpay's first charge is recorded by its signed
  * callback (confirmRazorpaySubscriptionCallback) or its webhook.
  */
@@ -1687,11 +1755,19 @@ export async function confirmSubscription(tx: UserTx, subscriptionId: string, f:
       await startTrial(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.trialEnd, afterPaid);
     }
   }
+  if (status === "pending" && s.provider === "paypal" && s.encrypted_secret) {
+    const creds = await gatewayCredentials(tx, s.sub_account_id, { provider: s.provider, public_key: s.public_key, encrypted_secret: s.encrypted_secret });
+    // In a savepoint: a database error in it leaves this page's own reads working.
+    await tx.transaction((t) => syncPayPalSubscription(t as unknown as UserTx, s, creds, f, afterPaid)).catch((error) => console.error("paypal subscription check failed", error instanceof ProviderError ? error.message : "error"));
+    const [now] = await tx.execute<{ status: string }>(sql`select status from app.get_subscription_checkout(${subscriptionId})`);
+    status = now?.status ?? status;
+  }
   const trial = await trialInfo(tx, s.id);
   if (status === "pending" && trial?.trial_ends_at) status = "active";
   const live = status === "active" || status === "completed";
   return {
     status,
+    provider: s.provider,
     subAccountId: s.sub_account_id,
     productName: s.product_name,
     amount: s.amount,
@@ -1756,6 +1832,15 @@ export async function requestSubscriptionPause(tx: UserTx, subscriptionId: strin
 
 type PauseClaimRow = { id: string; provider: ProviderKey; provider_subscription_id: string; action: "pause" | "resume"; public_key: string | null; encrypted_secret: string | null };
 
+/** The keys behind a claimed pause or cancellation. PayPal's also need the account's mode, which the claims don't carry. */
+async function subscriptionCredentials(service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, subscriptionId: string, provider: ProviderKey, publicKey: string | null, sealed: string): Promise<Credentials> {
+  if (provider !== "paypal") return { provider, publicKey, secret: decryptSecret(sealed) };
+  return service(async (tx) => {
+    const [s] = await tx.execute<{ sub_account_id: string }>(sql`select sub_account_id from app.get_subscription_checkout(${subscriptionId}::uuid)`);
+    return gatewayCredentials(tx, s!.sub_account_id, { provider, public_key: publicKey, encrypted_secret: sealed });
+  });
+}
+
 /** Sends a pause or resume with the client's own keys (trusted server step; claimed once). */
 export async function processSubscriptionPause(
   service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
@@ -1772,7 +1857,7 @@ export async function processSubscriptionPause(
   const verb = c.action === "pause" ? "pause" : "resume";
   if (!c.encrypted_secret) return finish(false, `${name} isn't connected any more. Connect it again, or ${verb} it in your ${name} dashboard.`);
   try {
-    await pauseRecurring({ provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) }, c.provider_subscription_id, c.action === "pause", f);
+    await pauseRecurring(await subscriptionCredentials(service, subscriptionId, c.provider, c.public_key, c.encrypted_secret), c.provider_subscription_id, c.action === "pause", f);
     return finish(true, null);
   } catch (error) {
     if (error instanceof ProviderError) return finish(false, `${name}: ${error.message}`);
@@ -1871,7 +1956,7 @@ export async function processSubscriptionCancel(
     return { status: (r?.r ?? "failed") as "cancelled" | "period_end" | "failed", error };
   };
   if (!c.encrypted_secret) return finish(false, `${name} isn't connected any more. Connect it again, or cancel in your ${name} dashboard.`);
-  const creds = { provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) };
+  const creds = await subscriptionCredentials(service, subscriptionId, c.provider, c.public_key, c.encrypted_secret);
   try {
     try {
       await cancelRecurring(creds, c.provider_subscription_id, c.cancel_mode === "period_end", f);
@@ -2054,7 +2139,7 @@ export async function processRefund(
   }
   if (!paymentId) return finish(false, null, `Couldn't find this payment at ${name}. Refund it in your ${name} dashboard.`, null);
   try {
-    const r = await createRefund(creds, { paymentId, amount: c.amount, refundId, reason: c.reason }, f);
+    const r = await createRefund(creds, { paymentId, amount: c.amount, refundId, reason: c.reason, currency: c.currency }, f);
     return finish(r.ok, r.id, r.ok ? null : `${name} couldn't make this refund.`, foundId);
   } catch (error) {
     if (error instanceof ProviderError) return finish(false, null, `${name}: ${error.message}`, foundId);
