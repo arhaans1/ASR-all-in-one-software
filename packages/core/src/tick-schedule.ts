@@ -38,6 +38,7 @@ export const TICK_SCHEDULE = {
   storageTrash: { every: 5, at: 0 },
   warmConnections: { every: 5, at: 2 },
   // Every 15 minutes: day-based reminders, once-a-day syncs, and clean-up in batches.
+  paypalCancelled: { every: 15, at: 9 },
   invoiceReminders: { every: 15, at: 6 },
   signReminders: { every: 15, at: 11 },
   recurringInvoices: { every: 15, at: 8 },

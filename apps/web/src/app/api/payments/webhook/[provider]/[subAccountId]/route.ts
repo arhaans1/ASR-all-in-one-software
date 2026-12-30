@@ -5,8 +5,8 @@ import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 export const dynamic = "force-dynamic";
 
 /**
- * Payment confirmations from a client's own Razorpay, Stripe, PayU, Cashfree or Instamojo account (signature-checked:
- * JSON for most, a form post for Instamojo and PayU).
+ * Payment confirmations from a client's own Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal account
+ * (signature-checked: JSON for most, a form post for Instamojo and PayU).
  */
 export async function POST(request: Request, { params }: { params: Promise<{ provider: string; subAccountId: string }> }) {
   const { provider, subAccountId } = await params;

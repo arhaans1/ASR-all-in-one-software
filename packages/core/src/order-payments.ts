@@ -4,6 +4,7 @@ import { UserFacingError } from "./errors";
 import { gatewayCredentials, paymentWebhookUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
 import { productHasOffers } from "./offers";
 import { checkoutBrand, expireStripeSession, fallbackUrl, resumePopup, retryRef, type PopupRequest } from "./payment-popups";
+import { paypalOrderState } from "./paypal";
 import { createCheckout } from "./payment-providers";
 import { ProviderError, type CheckoutBrand, type CheckoutPopup, type Credentials } from "./payment-provider-base";
 import { confirmOrder, firstPaidRef, portalBack, type AfterPaid, type OrderRow } from "./payments";
@@ -77,7 +78,8 @@ export async function openOrder(tx: UserTx, orderId: string, origin: string, bac
   const b = portalBack(back);
   const req = await requestFor(tx, o, origin, b);
   const open = payable(o);
-  const popup = open ? await resumePopup(o.creds!, await retryRef(tx, o.creds!, orderId, o.order.provider_ref, f), req, f).catch(() => null) : null;
+  const reopen = async () => resumePopup(o.creds!, await retryRef(tx, o.creds!, orderId, o.order.provider_ref, f, req), req, f);
+  const popup = open ? await reopen().catch(() => null) : null;
   return { status: o.order.status, subAccountId: o.order.sub_account_id, title: o.details.title, amount: o.order.amount, currency: o.order.currency, brand: req.brand, url: open ? fallbackUrl(origin, orderId, b) : null, popup };
 }
 
@@ -118,6 +120,17 @@ export async function orderFallback(
   if (!o || !payable(o)) return null;
   const { order, details } = o;
   const creds = o.creds!;
+  if (order.provider === "paypal") {
+    // The same PayPal order as the pop-up's, so only one of them can be paid; made again when it lapsed.
+    const paypal = await requestFor(tx, o, origin, back, opts.cancelUrl);
+    try {
+      const page = await paypalOrderState(creds, await retryRef(tx, creds, orderId, order.provider_ref, f, paypal), f);
+      return page.state === "open" ? page.url : done;
+    } catch (error) {
+      console.error("paypal page unavailable", (error as { name?: string })?.name ?? "error");
+      throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
+    }
+  }
   // A payment page from before pop-ups, or made here already.
   if (details.checkoutUrl && !ownFallback(details.checkoutUrl)) return details.checkoutUrl;
   const req = await requestFor(tx, o, origin, back, opts.cancelUrl);
@@ -166,7 +179,7 @@ export async function runPaymentChecks(
         try {
           const o = await run((tx) => load(tx, id));
           if (!o?.creds || o.order.status !== "pending") return false;
-          const res = await firstPaidRef(o.creds, [o.order.provider_ref, o.details.fallbackRef].filter((r): r is string => !!r), timed);
+          const res = await firstPaidRef(o.creds, [o.order.provider_ref, o.details.fallbackRef].filter((r): r is string => !!r), timed, { orderId: o.order.id, amount: o.order.amount, currency: o.order.currency });
           if (!res) return false;
           await run(async (tx) => {
             const [m] = await tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${o.order.sub_account_id}, ${o.order.provider}, ${res.ref}, ${res.paymentId}) as id`);

@@ -66,7 +66,7 @@ export function GatewayManage({
           <p className="mt-2 text-xs text-muted">{events}</p>
           {missingSecret ? (
             <p className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-ink" data-webhook-secret-missing>
-              No webhook secret saved: subscriptions and instalments can&apos;t be sold until you add one under Replace keys.
+              {name === "PayPal" ? "No webhook saved: subscriptions and instalments can't be sold until it's added. Save your keys again under Replace keys, or paste the webhook ID there." : "No webhook secret saved: subscriptions and instalments can't be sold until you add one under Replace keys."}
             </p>
           ) : null}
         </section>

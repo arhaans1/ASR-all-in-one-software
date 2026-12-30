@@ -1,17 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { connectGateway, gatewayWindows, inWindow, lastWindow, type Gateway } from "./gateway-windows";
+import { connectGateway, gatewayWindows, inWindow, lastWindow, paypalPage, type Gateway } from "./gateway-windows";
 import { db, newWorkspace, sentTo, tick, unique } from "./helpers";
 
 // docs/PAYMENTS.md "Checkout pop-ups": one-time payments open the gateway's own window on our page. The gateways' scripts
 // are stand-ins (gateway-windows.ts) and their servers the local mock; no real gateway is ever reached.
 
-async function newProduct(page: Page, subAccountId: string, name: string, price: string, gateway: Gateway, tag: string) {
+async function newProduct(page: Page, subAccountId: string, name: string, price: string, gateway: Gateway, tag: string, currency = "INR") {
   await page.goto(`/s/${subAccountId}/payments`);
   await page.getByRole("button", { name: "New product" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Price", { exact: true }).fill(price);
+  if (currency !== "INR") await dialog.getByLabel("Currency").selectOption(currency);
   await dialog.getByLabel("Collect with").selectOption(gateway);
   await dialog.getByLabel("Tag buyers").fill(tag);
   await dialog.getByRole("button", { name: "Create product" }).click();
@@ -199,4 +200,72 @@ test("Stripe opens in our window with the business's name; without the publishab
   await fillIn(other, `${unique("hosted")}@gmail.com`);
   await payButton(other).click();
   await other.waitForURL(/localhost:4010\/stripe\//);
+});
+
+test("PayPal: its button in our window on a computer, its own page on a phone or in Instagram, never for INR", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const { subAccountId } = await newWorkspace(page, "PopPayPal");
+  await connectGateway(page, subAccountId, "paypal");
+  const card = page.locator('[data-gateway="paypal"]');
+  await expect(card).toContainText("Not for INR or AED");
+  const [saved] = await db`select encrypted_secret, encrypted_webhook_secret is not null as hook, test_mode from payment_accounts where sub_account_id = ${subAccountId}`;
+  // PayPal only takes https webhook addresses, and this test runs on http: connected, and the card says what is missing.
+  expect(saved).toMatchObject({ hook: false, test_mode: 1 });
+  await expect(card).toContainText(/webhook/i);
+  expect(saved!.encrypted_secret).not.toContain("EGe2eSecret");
+
+  // An INR product can't be sold through PayPal: it says so and nothing is saved.
+  await page.goto(`/s/${subAccountId}/payments`);
+  await page.getByRole("button", { name: "New product" }).first().click();
+  const add = page.getByRole("dialog");
+  await add.getByLabel("Name", { exact: true }).fill("Rupee course");
+  await add.getByLabel("Price", { exact: true }).fill("999");
+  await add.getByLabel("Currency").selectOption("INR");
+  await add.getByLabel("Collect with").selectOption("paypal");
+  await expect(add.locator("[data-paypal-currency-note]")).toContainText("can't take INR or AED");
+  await add.getByRole("button", { name: "Create product" }).click();
+  await expect(add.getByText(/PayPal can't take INR\b(?! or)/)).toBeVisible();
+  expect(await db`select 1 from products where sub_account_id = ${subAccountId}`).toHaveLength(0);
+
+  const product = await newProduct(page, subAccountId, "Breathwork", "49.50", "paypal", "breath", "USD");
+
+  // A computer: our window with the amount and PayPal's button. Closed, then paid; our server takes the money.
+  const buyer = await browser.newPage();
+  await gatewayWindows(buyer);
+  const one = `${unique("pp")}@gmail.com`;
+  await buyer.goto(`/pay/${product}`);
+  await fillIn(buyer, one);
+  await payButton(buyer).click();
+  const dialog = buyer.getByRole("dialog", { name: "Pay PopPayPal Clinic with PayPal" });
+  await expect(dialog.locator("[data-paypal-amount]")).toHaveText("$49.50");
+  await expect(inWindow(buyer, "Pay")).toBeVisible();
+  const opened = await lastWindow(buyer);
+  expect(opened.options.src).toContain("currency=USD");
+  await buyer.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(buyer.getByLabel("Email")).toHaveValue(one);
+  await payButton(buyer).click();
+  await inWindow(buyer, "Pay").click();
+  await buyer.waitForURL(/\/pay\/return/);
+  await expect(buyer.getByText(/thank|payment received/i).first()).toBeVisible();
+  const paid = await orderOf(one);
+  expect(paid).toMatchObject({ status: "paid", amount: 4950, provider_ref: opened.options.orderRef, provider_payment_id: `CAP${opened.options.orderRef}` });
+  expect(paid.tags).toContain("breath");
+  const captures = async (ref: unknown) => (await sentTo("paypal")).filter((r) => r.path === `/v2/checkout/orders/${ref}/capture`);
+  expect(await captures(opened.options.orderRef)).toHaveLength(1);
+
+  // Instagram's browser on a phone: straight to PayPal's page and back, paid.
+  const app = await (await browser.newContext({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 350.0.0" })).newPage();
+  await gatewayWindows(app);
+  await paypalPage(app);
+  const two = `${unique("ppig")}@gmail.com`;
+  await app.goto(`/pay/${product}`);
+  await fillIn(app, two);
+  await payButton(app).click();
+  await app.waitForURL(/localhost:4010\/pp\//);
+  await expect(app.locator("[data-amount]")).toHaveText("USD 49.50");
+  await app.getByRole("link", { name: "Pay now" }).click();
+  await app.waitForURL(/\/pay\/return/);
+  await expect(app.getByText(/thank|payment received/i).first()).toBeVisible();
+  expect((await orderOf(two)).status).toBe("paid");
 });

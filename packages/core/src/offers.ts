@@ -5,6 +5,7 @@ import { UserFacingError } from "./errors";
 import { gatewayCredentials, paymentWebhookUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
 import { checkoutBrand, fallbackUrl, resumePopup, retryRef, startPayment, type PopupRequest } from "./payment-popups";
 import type { CheckoutPopup } from "./payment-provider-base";
+import { paypalOrderState } from "./paypal";
 import {
   checkPaid,
   confirmSavedCardPayment,
@@ -160,18 +161,25 @@ export async function acceptOffer(tx: UserTx, token: string, origin: string, f: 
   // Said yes before and left the checkout open: paid since? Else the same checkout page again.
   if (o.existing?.status === "pending") {
     const [d] = await tx.execute<{ ref: string | null }>(sql`select app.order_payment_details(${o.existing.id}::uuid) ->> 'fallbackRef' as ref`);
+    const [was] = await tx.execute<{ amount: number; currency: string }>(sql`select amount, currency from app.get_order(${o.existing.id}::uuid)`);
+    const expected = was ? { orderId: o.existing.id, ...was } : undefined;
     for (const ref of [o.existing.provider_ref, d?.ref]) {
-      const res = ref ? await checkPaid(creds, ref, f).catch(() => null) : null;
+      const res = ref ? await checkPaid(creds, ref, f, expected).catch(() => null) : null;
       if (!ref || !res?.paid) continue;
       await markPaid(ref, res.paymentId);
       return { url: ret(o.existing.id) };
     }
     if (o.existing.checkout_url && Date.now() - new Date(o.existing.created_at).getTime() < CHECKOUT_REUSE_MS) {
-      const ref = await retryRef(tx, creds, o.existing.id, o.existing.provider_ref, f);
-      const popup = opts.popup ? await resumePopup(creds, ref, await request(o.existing.id), f).catch(() => null) : null;
-      return { url: o.existing.checkout_url, orderId: o.existing.id, popup };
+      const again = await request(o.existing.id);
+      const ref = await retryRef(tx, creds, o.existing.id, o.existing.provider_ref, f, again);
+      const popup = opts.popup ? await resumePopup(creds, ref, again, f).catch(() => null) : null;
+      // PayPal's own page lapses: asked for again when it's opened (orderFallback).
+      return { url: creds.provider === "paypal" ? fallbackUrl(origin, o.existing.id) : o.existing.checkout_url, orderId: o.existing.id, popup };
     }
   }
+
+  // PayPal still reviews the payment (an eCheck can take days): another one would charge the buyer twice.
+  if (creds.provider === "paypal" && o.existing?.status === "pending" && (await paypalOrderState(creds, o.existing.provider_ref, f).catch(() => null))?.state === "done") return { url: ret(o.existing.id) };
 
   const orderId = o.existing?.id ?? randomUUID();
   const record = (ref: string, url: string | null) =>

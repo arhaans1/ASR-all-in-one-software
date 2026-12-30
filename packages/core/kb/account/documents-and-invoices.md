@@ -153,7 +153,9 @@ Click **Split into parts** to start with 50% Advance and 50% Balance. Each part 
 
 ### Pay online with Razorpay
 
-Turn on **Add a Razorpay payment link** on an estimate, contract or invoice (off by default, so bank transfers stay the norm; turn on bank details too to offer both). The account needs Razorpay (or Stripe) connected in [Payments](/help/payments).
+Turn on **Add a Razorpay payment link** on an estimate, contract or invoice (off by default, so bank transfers stay the norm; turn on bank details too to offer both). The account needs Razorpay, or another gateway that takes the document's currency, connected in [Payments](/help/payments).
+
+To bill a client abroad, set the document's **Currency** (INR by default) under **Details**. Prices aren't converted: the client pays exactly the numbers you enter, in that currency. PayPal can take USD, EUR, GBP, SGD and AUD, not INR or AED.
 
 - The client sees **Pay ₹X online** once an invoice is sent, an estimate accepted or a contract signed.
 - When the payment is confirmed, an invoice turns **Paid**. A paid estimate or contract gets its invoice made straight away, already paid.
@@ -162,7 +164,7 @@ Turn on **Add a Razorpay payment link** on an estimate, contract or invoice (off
 
 ### Recurring estimates and contracts
 
-If an estimate or contract includes **subscription** or **instalment** products, it bills on a schedule. The page shows the recurring total, how often and how many payments. With the payment link on, the client's Pay button (after they accept or sign) starts a subscription with your Razorpay or Stripe, with one-time lines added to the first charge. Each charge creates a paid invoice ("... · payment N") that is emailed to the client. The subscription appears under Payments, where you can cancel it. This needs your payment webhook set up. Products with different billing periods on one document can't be paid online.
+If an estimate or contract includes **subscription** or **instalment** products, it bills on a schedule. The page shows the recurring total, how often and how many payments. With the payment link on, the client's Pay button (after they accept or sign) starts a subscription with your Razorpay, Stripe or PayPal, with one-time lines added to the first charge. Each charge creates a paid invoice ("... · payment N") that is emailed to the client. The subscription appears under Payments, where you can cancel it. This needs your payment webhook set up. Products with different billing periods on one document can't be paid online.
 
 ## Templates
 

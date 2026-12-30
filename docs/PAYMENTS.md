@@ -1,14 +1,15 @@
 # Payments
 
-Client accounts take payments into **their own** Razorpay, Stripe, PayU, Cashfree or Instamojo account. ASR never
+Client accounts take payments into **their own** Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal account. ASR never
 holds the money: the client's keys are checked, stored encrypted (`payment_accounts`) and used only by the
 server to create a hosted checkout and to confirm payments. PayU, Cashfree and Instamojo take one-time payments
-only (see "PayU, Cashfree and Instamojo"); subscriptions and instalments use Razorpay or Stripe.
+only (see "PayU, Cashfree and Instamojo"); subscriptions and instalments use Razorpay, Stripe or
+PayPal. PayPal can't take INR or AED (see "PayPal").
 
 ## How a sale works
 
 1. **Product** (Payments → New product): a price in one currency, collected with Razorpay,
-   Stripe, PayU, Cashfree or Instamojo (the last three: one-time only), charged once, as a subscription or in instalments (below). Optional: tags for buyers, a course or community it gives access to, a client plan it
+   Stripe, PayPal, PayU, Cashfree or Instamojo (the last three: one-time only), charged once, as a subscription or in instalments (below). Optional: tags for buyers, a course or community it gives access to, a client plan it
    sells (agency's own account only), a thank-you message or redirect.
 2. **Checkout page** `/pay/<productId>` (public): buyer's name, email and phone, the order bump
    tick-box and the coupon box. The server (`withService`) reads the product through
@@ -55,6 +56,7 @@ page the buyer is on. Their name, email and phone are already in it, so they are
 | **Cashfree** | JS SDK v3, `redirectTarget: "_modal"` | An order (`POST /pg/orders`, id `asr_<order id>_<6 hex>`) and its payment session | Name, email, phone | Logo and colour come from the Cashfree dashboard. Live needs the domains whitelisted |
 | **PayU** | Bolt (`jssdk.payu.in`, test `jssdk-uat.payu.in`) | Nothing: the signed fields go to the window | Name, email, phone | A transaction id works once, so another try after a failed one gets a new one (`app.order_new_ref`) |
 | **Instamojo** | `js.instamojo.com/v1/checkout.js` | A payment request | Name, email, phone | |
+| **PayPal** | PayPal's button (`www.paypal.com/sdk/js`) in a window of ours (`apps/web/src/lib/paypal-window.ts`), which opens PayPal's own pop-up | An order (`POST /v2/checkout/orders`, `intent: CAPTURE`) | Nothing: the buyer signs in to PayPal | Phones and apps' own browsers (Instagram, Facebook) go to PayPal's page instead and come back: its pop-up is a new tab there, which gets lost |
 | **Stripe** | Embedded Checkout, in a window of ours (`stripe-window.ts`) | A Checkout Session with `ui_mode: embedded` (API version pinned to 2024-06-20) | Email. Stripe can't be given the phone and doesn't ask for it; the name on a card is typed there | Needs the **publishable key**. Without it, Stripe's hosted page as before |
 
 There's no PhonePe or PayPal integration in the app. Subscriptions and instalments are unchanged (Razorpay's
@@ -107,6 +109,7 @@ and invoices all hang on the order as before.
 - **Cashfree:** in live mode, whitelist every checkout domain (Developers → Whitelisting).
 - **PayU:** ask PayU to turn on Bolt for the merchant key if buyers keep going to PayU's page.
 - **Instamojo:** nothing.
+- **PayPal:** nothing: its webhook is added when the account is connected.
 
 Database (migration `1508_checkout_popups`): `orders.fallback_ref`, `orders.checked_at`, and the `app_service` functions
 `order_payment_details`, `order_set_fallback`, `orders_to_check` and `order_new_ref`. Tests:
@@ -126,6 +129,8 @@ product's thank-you message or sending them to its redirect URL (`/pay/return`, 
 | Razorpay subscription or instalments | Razorpay Checkout (`checkout.js`, opened by the checkout page with `subscription_id`, `callback_url` and `redirect: true`) posts to `/api/pay/razorpay/callback/<subscriptionId>`, which redirects (303) to `/pay/return?subscription=<id>` | HMAC-SHA256 of `payment_id\|subscription_id` with the client's key secret, the Razorpay subscription must be this one, and `GET /v1/payments/<id>` must say `captured`. Then the first charge is recorded (`subscription_charged`, idempotent with the `subscription.charged` webhook). If the script can't load, the buyer is sent to the hosted subscription page and the webhook records the charge |
 | Stripe (all) | `success_url` → `/pay/return?order=<id>` or `?subscription=<id>` | The server asks Stripe for the session |
 | Cashfree | The payment link's `return_url` → `/pay/return?order=<id>` | The server asks Cashfree (`GET /links/<id>`: `PAID`) |
+| PayPal, on its own page | The order's `return_url` → `/pay/return?order=<id>` | The server reads the order at PayPal, checks our order id, amount and currency, and captures it |
+| PayPal subscription or instalments | The subscription's `return_url` → `/pay/return?subscription=<id>` | The server asks PayPal for the subscription and its transactions |
 | Instamojo | The payment request's `redirect_url` → `/pay/return?order=<id>` | The server asks Instamojo (the request is `Completed` and its payment's status is true) |
 | PayU | PayU posts to `surl` / `furl` = `/api/pay/payu/return/<order>`, which redirects (303) to `/pay/return?order=<id>` | The reverse hash with the salt, for this order's txnid and `udf1`, then PayU's Verify Payment API (`verify_payment`: `success`) |
 
@@ -222,15 +227,68 @@ How each one opens on our page is in "Checkout pop-ups"; these are their payment
   work; an invalid hash or key means they don't.
 - PayU and Instamojo take INR only (the product form refuses another currency). Cashfree sends the product's currency.
 - Proposals, estimates, contracts and invoices paid online use Razorpay, else Stripe, else PayU, Cashfree or
-  Instamojo (the first connected that takes the document's currency); recurring estimates and contracts need Razorpay
-  or Stripe (`app.document_checkout`, migration 0442).
+  Instamojo, else PayPal (the first connected that takes the document's currency); recurring estimates and contracts need
+  Razorpay, Stripe or PayPal (`app.document_checkout`, migrations 0442 and 1538).
 - The MCP connector: `connect_payment_gateway` takes `provider` payu / cashfree / instamojo with `mode` test or live
   (`key_id`, `key_secret`, and Instamojo's private salt as `webhook_secret`); `get_payment_gateway_status` lists all
-  five. `create_product` / `update_product` accept the new providers (one-time only).
+  six. `create_product` / `update_product` accept the new providers (one-time only).
 - Tests: `packages/core/test/payment-gateways.test.ts` (request shapes, sandbox vs live hosts, paid / unpaid, refunds,
   signatures and hashes), `packages/core/test/payments-gateways.test.ts` (connect, checkout, webhook, refund and the
   PayU return against the database), `apps/e2e/tests/163-payment-gateways.spec.ts` (the mock gateways in
   `apps/e2e/servers/mocks.ts`). All fetch is mocked; no test reaches a real gateway.
+
+## PayPal
+
+`packages/core/src/paypal.ts` (the client: plain fetch, no SDK) and `paypal-events.ts` (webhooks, subscriptions). Each
+client account connects its own PayPal **Business** account with a REST app's Client ID and Secret, in Test (sandbox) or
+Live. Tests: `packages/core/test/paypal.test.ts`, `apps/e2e/tests/312-checkout-popups.spec.ts`.
+
+**Currencies.** Of the app's currencies PayPal takes USD, EUR, GBP, SGD and AUD. **INR and AED aren't on
+[PayPal's list](https://developer.paypal.com/reference/currency-codes)**, for one-time payments or subscriptions.
+Nothing is converted. `PAYPAL_CURRENCIES` in `paypal.ts` and `app.gateway_takes` / `products_paypal_currency_check`
+(migration 1538) hold the same list: change both together. So:
+
+- The product form and the MCP tools refuse PayPal with INR or AED, and the database does too.
+- PayPal is never picked by itself for a product, funnel or document in those currencies, and is last in the default
+  order, so connecting it moves nothing that's already on another gateway.
+- A funnel priced in INR with only PayPal connected says so (`funnelGatewayWarning`).
+- An INR invoice shows no Pay button when only PayPal is connected. Documents have a **Currency** (INR by default).
+
+**Connecting.** Save checks the keys (`/v1/oauth2/token`) at the chosen mode's host, then adds the webhook to their PayPal
+app (or finds it). Its id is kept, encrypted, as the account's webhook secret. If PayPal refuses the webhook the account
+is still connected for one-time payments, and the card says what to do; subscriptions need the webhook.
+
+**One-time payments.**
+
+- The server makes the order with the exact total (bump, coupon, quantity, GST) and our order id as `custom_id`. The
+  same PayPal order serves the window and the page, so a buyer can't pay twice by switching. One that lapsed (PayPal
+  keeps an unapproved order three hours) or was voided is replaced (`app.order_new_ref`).
+- The browser never captures. Once the buyer approves, `confirmOrder` reads the order from PayPal, checks `custom_id`,
+  amount and currency, and only then captures it, with an idempotency key. The status address, the return page, the webhook
+  and the jobs tick all go through it; `app.mark_order_paid` counts one payment once.
+- Declined: the buyer picks another way to pay in the same window. A payment PayPal still reviews isn't paid: the return
+  page says so and refreshes, and the webhook or the tick finishes it.
+
+**Webhooks** (`/api/payments/webhook/paypal/<subAccountId>`) are checked with PayPal (`verify-webhook-signature`) for that
+account's webhook id (`app.payment_webhook_account`). They are only a nudge: what's recorded is what PayPal's API then
+says. A webhook that can't be checked gets a 400, so PayPal sends it again.
+
+**Subscriptions and instalments.**
+
+- A plan is made once per product and price (`products` keep it) and the buyer approves on PayPal's page. Instalments end
+  by themselves (`total_cycles`); a free trial starts the plan later (`start_time`). An estimate's one-time lines are
+  added to the first payment.
+- Each charge is one order, by PayPal's transaction id, when its amount and currency match.
+- A failed renewal makes it **past due** and pauses access, as with the other gateways. The pay link charges what's owed
+  (`payPayPalDue`), restarts a suspended subscription and gives access back. PayPal suspends after three failed tries.
+- Pause and resume suspend and activate it at PayPal.
+- PayPal can only cancel at once. "At the end of the period" cancels there straight away and keeps access until the paid
+  period is over; the tick then ends it (`endPayPalCancelled`, `app.end_paypal_cancelled`). A buyer who cancels in their
+  PayPal account is treated the same.
+- **Not offered: changing the plan** of a running subscription, because the buyer has to approve it at PayPal again.
+
+**Refunds**, full or partial, go back on the capture or, for a renewal, the sale. Ones made at PayPal are recorded from
+the webhook, once.
 
 ### Adding a gateway
 
@@ -433,7 +491,7 @@ a sensitive key, so custom roles get it only when it's ticked).
   `revoke_access` stays off unless asked): takes away the course and community access the order's product (and order
   bump) gave **through a payment**. Access added by hand or by an automation stays. On a partial refund the database
   clears it (`app.check_refund`), so nothing is removed.
-- The money goes back with the client's own gateway (Razorpay, Stripe, PayU, Cashfree or Instamojo), to how the buyer
+- The money goes back with the client's own gateway (Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal), to how the buyer
   paid; providers say 5–7 working days. Razorpay refunds at normal speed (instant refunds cost extra there).
 
 How it runs:
@@ -647,7 +705,7 @@ The Payments page (`/s/<id>/payments`) has four tabs (`payments-tabs.tsx`, the s
 - **Analytics** (`/payments/revenue`, the address kept): the revenue report below.
 - **Connect Gateway** (`/payments/gateways`): a responsive card grid (1 column on phones, 2 from `sm`, 3 from `xl`), one
   card per `PROVIDER_KEYS` gateway (`gateways/page.tsx`, texts in `gateway-setup.ts`, marks in `gateway-logo.tsx`):
-  logo (Razorpay and Stripe inline in `brand-logos.tsx`; PayU, Cashfree and Instamojo's official files in
+  logo (Razorpay and Stripe inline in `brand-logos.tsx`; PayU, Cashfree, Instamojo and PayPal's official files in
   `apps/web/public/brand/gateways/`, on a white tile in both themes), methods and region, a Connected / Not connected pill, Test mode / Live, and **Connect** (the keys dialog) or
   **Manage** (`gateway-manage.tsx`: webhook URL and events, Replace keys, Disconnect with a confirm). Admins only; others
   see a note. Each card has the anchor `#gateway-<provider>`.
@@ -961,6 +1019,8 @@ phone. Often the team doesn't have these yet, so they can ask the client for the
   `app.payment_account_test_mode` (whether the account's gateway is in Test mode, so the server calls the sandbox
   hosts) and `app.pending_order_payer` (the buyer's name, email and phone for a pending PayU order under a day old,
   for the start page's signed form). Neither is granted to `anon` or `authenticated`.
+- PayPal adds three `app_service` functions (migration 1538): `app.payment_webhook_account` (the account's sealed keys and
+  webhook id, to check a webhook), `app.paypal_subscription_cancelled` and `app.end_paypal_cancelled`.
 
 ## Not built yet
 

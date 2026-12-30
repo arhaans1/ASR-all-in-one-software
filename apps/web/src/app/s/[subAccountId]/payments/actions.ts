@@ -37,7 +37,7 @@ import {
 } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
-import { formText, runAction, type ActionState } from "@/lib/actions";
+import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (subAccountId: string) => `/s/${subAccountId}/payments`;
@@ -68,10 +68,14 @@ export async function connectAccountAction(subAccountId: string, provider: Provi
           ? { provider, publicKey: formText(form, "publicKey"), secret, webhookSecret }
           : provider === "instamojo"
             ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret: webhookSecret ?? "" }
-            : { provider, mode, publicKey: formText(form, "publicKey"), secret };
-    await asUser((tx) => connectPaymentAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input));
+            : provider === "paypal"
+              ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret }
+              : { provider, mode, publicKey: formText(form, "publicKey"), secret };
+    const webhookUrl = `${await requestOrigin()}/api/payments/webhook/${provider}/${subAccountId}`;
+    const saved = await asUser((tx) => connectPaymentAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input, undefined, { webhookUrl }));
     revalidatePath(path(subAccountId));
     revalidatePath(`${path(subAccountId)}/gateways`);
+    if (provider === "paypal" && saved.webhookMissing) return { message: "PayPal connected. One-time payments work. PayPal's webhook couldn't be added: subscriptions need it (see Manage)." };
     return { message: `${PAYMENT_PROVIDERS[provider] ?? provider} connected.` };
   });
 }

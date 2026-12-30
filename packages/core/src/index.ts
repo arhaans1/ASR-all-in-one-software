@@ -87,6 +87,7 @@ export * from "./payment-providers";
 export * from "./payment-popups";
 export * from "./order-payments";
 export * from "./payments";
+export * from "./paypal-events";
 export * from "./payment-options";
 export * from "./payment-records";
 export * from "./offers";

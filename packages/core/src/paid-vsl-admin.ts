@@ -18,6 +18,7 @@ import { funnelGatewayWarning, getFunnel, saveFunnelSettings, type FunnelDetail 
 import { emptyAutomationsReport } from "./funnel-automation-sync";
 import { getPage, publishPage, savePageContent } from "./pages";
 import { connectedGateways, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
+import { gatewayTakes, PAYPAL_CURRENCIES } from "./paypal";
 import type { ProviderKey } from "./payment-providers";
 import { renameStage } from "./pipelines";
 import type { WorkflowStep } from "./workflow-schema";
@@ -243,6 +244,8 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
     if (!productId) throw new UserFacingError("The funnel has no product of its own to change.");
     const accounts = await connectedGateways(tx, sub);
     if (!accounts.some((a) => a.provider === input.gateway)) throw new UserFacingError(`Connect ${PAYMENT_PROVIDERS[input.gateway]} first (Payments → Connect, or connect_payment_gateway).`);
+    const [priced] = await tx.select({ currency: products.currency }).from(products).where(and(eq(products.subAccountId, sub), eq(products.id, productId)));
+    if (priced && !gatewayTakes(input.gateway, priced.currency)) throw new UserFacingError(`PayPal can't take ${priced.currency}. Pick another gateway, or sell a product priced in ${PAYPAL_CURRENCIES.join(", ")}.`);
     const rows = await tx.update(products).set({ provider: input.gateway }).where(and(eq(products.subAccountId, sub), eq(products.id, productId))).returning({ id: products.id });
     if (!rows.length) throw new UserFacingError("The funnel's product no longer exists.");
     changed.push("gateway");

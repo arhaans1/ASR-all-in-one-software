@@ -25,7 +25,7 @@ export default defineConfig({
     launchOptions: {
       // The gateways' own scripts never load in tests: a checkout without a stand-in window (tests/gateway-windows.ts)
       // goes to the payment page, which is the automatic fallback for real buyers too.
-      args: [`--host-resolver-rules=${["checkout.razorpay.com", "js.stripe.com", "sdk.cashfree.com", "*.payu.in", "js.instamojo.com"].map((h) => `MAP ${h} ~NOTFOUND`).join(",")}`],
+      args: [`--host-resolver-rules=${["checkout.razorpay.com", "js.stripe.com", "sdk.cashfree.com", "*.payu.in", "js.instamojo.com", "www.paypal.com"].map((h) => `MAP ${h} ~NOTFOUND`).join(",")}`],
       ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
     },
   },

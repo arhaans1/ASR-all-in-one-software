@@ -33,7 +33,7 @@ import {
   UserFacingError,
   voidDocument,
 } from "@asr/core";
-import { DOCUMENT_KINDS, DOCUMENT_STATUSES, PAYMENT_METHODS } from "@asr/core/document-math";
+import { DOCUMENT_CURRENCIES, DOCUMENT_KINDS, DOCUMENT_STATUSES, PAYMENT_METHODS } from "@asr/core/document-math";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -139,6 +139,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       contact_id: z.uuid().optional(),
       deal_id: z.uuid().optional().describe("The deal (opportunity) it's for: shown in the deal's panel; its contact is used when contact_id is left out"),
       gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
+      currency: z.enum(DOCUMENT_CURRENCIES).optional().describe("What the amounts are in: INR, USD, EUR, GBP, AED, SGD or AUD (default INR). Nothing is converted. PayPal can take online payments in USD, EUR, GBP, SGD and AUD, not INR or AED"),
       title: z.string().max(200).optional(),
       ...ownLook,
       number: z.string().max(30).optional(),
@@ -152,7 +153,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
       fields: fieldsArg,
-      payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
+      payment_link: z.boolean().optional().describe("Let the client pay online with the account's connected gateway (estimates, contracts and invoices)"),
       payment_schedule: z
         .array(z.object({ percent: z.number().positive().lt(100), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().max(60).optional() }))
         .min(2)
@@ -174,6 +175,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           contactId: i.contact_id ?? null,
           dealId: i.deal_id ?? null,
           gstMode: i.gst_mode,
+          currency: i.currency,
           title: i.title,
           ...toLook(i),
           number: i.number,
@@ -206,6 +208,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       title: z.string().max(200).optional(),
       ...ownLook,
       gst_mode: z.enum(["gst", "non_gst"]).optional(),
+      currency: z.enum(DOCUMENT_CURRENCIES).optional().describe("What the amounts are in: INR, USD, EUR, GBP, AED, SGD or AUD (default INR). Nothing is converted. PayPal can take online payments in USD, EUR, GBP, SGD and AUD, not INR or AED"),
       place_of_supply: z.string().length(2).optional(),
       lines: z.array(lineArg).max(100).optional(),
       client: clientArg,
@@ -216,7 +219,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
       fields: fieldsArg,
-      payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
+      payment_link: z.boolean().optional().describe("Let the client pay online with the account's connected gateway (estimates, contracts and invoices)"),
       payment_schedule: z
         .array(z.object({ percent: z.number().positive().lt(100), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().max(60).optional() }))
         .min(2)
@@ -234,6 +237,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           title: i.title,
           ...toLook(i),
           gstMode: i.gst_mode,
+          currency: i.currency,
           placeOfSupply: i.place_of_supply,
           lines: i.lines ? toLines(i.lines) : undefined,
           client: toClient(i.client),

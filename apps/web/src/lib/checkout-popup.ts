@@ -1,10 +1,11 @@
 import type { CheckoutPopup } from "@asr/core";
 import { forgetDetails } from "./checkout-details";
+import { openPayPalWindow, paypalScript, type CaptureResult, type PayPalSdk } from "./paypal-window";
 import { openStripeWindow } from "./stripe-window";
 
 /**
  * Opens a one-time payment's own window on top of our page (docs/PAYMENTS.md "Checkout pop-ups"): Razorpay Standard
- * Checkout, Stripe Embedded Checkout, Cashfree's modal, PayU Bolt or Instamojo's. What the window says is only a hint:
+ * Checkout, Stripe Embedded Checkout, Cashfree's modal, PayU Bolt, Instamojo's or PayPal's. What the window says is only a hint:
  * the server asks the gateway before anything counts as paid. When a window can't open (its script is blocked or fails,
  * or the gateway refuses), the buyer goes on to the gateway's payment page (`url`) by itself.
  */
@@ -15,7 +16,7 @@ export type GatewayName = CheckoutPopup["gateway"];
 export type PayOutcome = "leaving" | "closed" | "failed";
 type WindowResult = { kind: "paid"; params?: Record<string, string> } | { kind: "closed" | "failed" | "unavailable" | "leaving" };
 
-export const GATEWAY_NAMES: Record<GatewayName, string> = { razorpay: "Razorpay", stripe: "Stripe", cashfree: "Cashfree", payu: "PayU", instamojo: "Instamojo" };
+export const GATEWAY_NAMES: Record<GatewayName, string> = { razorpay: "Razorpay", stripe: "Stripe", cashfree: "Cashfree", payu: "PayU", instamojo: "Instamojo", paypal: "PayPal" };
 
 /** Told to our own pop-ups (page/popup-dialog.tsx), which let go of the keyboard and clicks while a gateway's window is open. */
 export const GATEWAY_WINDOW_EVENT = "asr:gateway-window";
@@ -158,12 +159,32 @@ async function instamojoWindow(p: Extract<CheckoutPopup, { gateway: "instamojo" 
   });
 }
 
-async function openWindow(p: CheckoutPopup, color?: string): Promise<WindowResult> {
+/** Phones, where PayPal's pop-up is a new tab the buyer can lose: they pay on PayPal's page instead. */
+const isPhone = (ua: string) => /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+
+async function paypalWindow(p: Extract<CheckoutPopup, { gateway: "paypal" }>, orderId: string, color?: string): Promise<WindowResult> {
+  if (isPhone(navigator.userAgent) || isInAppBrowser(navigator.userAgent)) return { kind: "unavailable" };
+  // PayPal's script is made for one client id and currency.
+  const src = paypalScript(p);
+  const w = window as { paypal?: PayPalSdk };
+  if (paypalLoaded !== src || !w.paypal) {
+    if (paypalLoaded && paypalLoaded !== src) delete w.paypal;
+    loading.delete(src);
+    if (!(await loadScript(src))) return { kind: "unavailable" };
+    paypalLoaded = src;
+  }
+  if (!w.paypal) return { kind: "unavailable" };
+  return openPayPalWindow(p, w.paypal, () => askServer(orderId), color);
+}
+let paypalLoaded: string | null = null;
+
+async function openWindow(p: CheckoutPopup, orderId: string, color?: string): Promise<WindowResult> {
   try {
     if (p.gateway === "razorpay") return await razorpayWindow(p, color);
     if (p.gateway === "cashfree") return await cashfreeWindow(p);
     if (p.gateway === "payu") return await payuWindow(p);
     if (p.gateway === "instamojo") return await instamojoWindow(p);
+    if (p.gateway === "paypal") return await paypalWindow(p, orderId, color);
     if (!(window as { Stripe?: unknown }).Stripe && !(await loadScript(SCRIPTS.stripe))) return { kind: "unavailable" };
     return await openStripeWindow(p, color);
   } catch {
@@ -179,12 +200,15 @@ export const paymentPageHref = (p: StartedPayment) => (p.popup && p.url.includes
 /** Whether the same payment can be opened again after its window was closed. */
 export const canReopen = (p: StartedPayment) => !!p.popup;
 
-/** PayU takes a transaction id once: another try asks the server for the order's payment again (a new id if needed). */
-const openedPayu = new WeakSet<StartedPayment>();
+/**
+ * PayU takes a transaction id once, and PayPal's orders lapse after a few hours: another try asks the server for the
+ * order's payment again (a new id if needed).
+ */
+const opened = new WeakSet<StartedPayment>();
 async function forThisTry(p: StartedPayment): Promise<StartedPayment> {
-  if (p.popup?.gateway !== "payu") return p;
-  if (!openedPayu.has(p)) {
-    openedPayu.add(p);
+  if (p.popup?.gateway !== "payu" && p.popup?.gateway !== "paypal") return p;
+  if (!opened.has(p)) {
+    opened.add(p);
     return p;
   }
   try {
@@ -209,15 +233,20 @@ function leaveFrame(p: StartedPayment): boolean {
   return true;
 }
 
-/** Whether the gateway says the order was paid after all (paid in a UPI app, then the window was closed). */
-async function wasPaid(orderId: string): Promise<boolean> {
+/** Has our server ask the gateway about the order (and, for PayPal, take a payment the buyer approved). */
+async function askServer(orderId: string): Promise<CaptureResult> {
   try {
     const res = await fetch(`/api/pay/status/${orderId}`, { method: "POST" });
-    return res.ok && ((await res.json()) as { paid?: boolean }).paid === true;
+    if (!res.ok) return null;
+    const r = (await res.json()) as { paid?: boolean; declined?: boolean };
+    return { paid: r.paid === true, declined: r.declined === true };
   } catch {
-    return false;
+    return null;
   }
 }
+
+/** Whether the gateway says the order was paid after all (paid in a UPI app, then the window was closed). */
+const wasPaid = async (orderId: string) => (await askServer(orderId))?.paid === true;
 
 /**
  * Takes a started payment to its end: "leaving" when the browser is on its way to another page (paid, or the payment page),
@@ -233,7 +262,7 @@ export async function pay(started: StartedPayment, opts: { color?: string } = {}
   tell(true);
   let r: WindowResult;
   try {
-    r = await openWindow(p.popup!, opts.color);
+    r = await openWindow(p.popup!, p.orderId!, opts.color);
   } finally {
     tell(false);
   }

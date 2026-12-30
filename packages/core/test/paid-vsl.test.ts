@@ -148,7 +148,7 @@ describe("updatePaidVsl", () => {
 
   it("warns the owner while the checkout's gateway isn't connected: on the funnel and when publishing", async () => {
     const f = (await as((tx) => getFunnel(tx, subAccountId, funnelId)))!;
-    expect(await as((tx) => funnelGateway(tx, subAccountId, f.assets.productId))).toEqual({ provider: "razorpay", connected: [] });
+    expect(await as((tx) => funnelGateway(tx, subAccountId, f.assets.productId))).toEqual({ provider: "razorpay", connected: [], unsuitable: [], currency: "INR" });
     expect(await as((tx) => funnelGatewayWarning(tx, subAccountId, f.assets.productId))).toBe("Connect a payment gateway (Razorpay, Stripe, PayU, Cashfree, Instamojo: Payments → Connect) before going live. Until then the checkout says the product isn't available.");
     expect(await as((tx) => funnelGatewayWarning(tx, subAccountId, null))).toBeNull();
     // Another gateway connected: pick it or connect this one.
@@ -160,7 +160,7 @@ describe("updatePaidVsl", () => {
     // Publishing moves the funnel's product to the gateway that is connected, so nothing is left to warn about.
     const published = await as((tx) => publishFunnel(tx, sub3, f3.id, { allowPlaceholders: true }));
     expect(published.warning).toBeNull();
-    expect(await as((tx) => funnelGateway(tx, sub3, p3))).toEqual({ provider: "stripe", connected: ["stripe"] });
+    expect(await as((tx) => funnelGateway(tx, sub3, p3))).toEqual({ provider: "stripe", connected: ["stripe"], unsuitable: [], currency: "INR" });
     expect((await as((tx) => getFunnel(tx, sub3, f3.id)))!.status).toBe("published");
     await as((tx) => updatePaidVsl(tx, { agencyId, subAccountId: sub3, userId: owner }, f3.id, { gateway: "stripe" }));
     expect(await as((tx) => funnelGatewayWarning(tx, sub3, p3))).toBeNull();

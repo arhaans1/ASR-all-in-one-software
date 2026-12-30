@@ -4,6 +4,7 @@ import {
   CURRENCIES,
   describeCoupon,
   formatMoney,
+  gatewayTakes,
   getTaxProfile,
   listClientPlans,
   listCoupons,
@@ -140,7 +141,7 @@ export default async function PaymentsPage({
       : unconnected
         ? { text: `${PAYMENT_PROVIDERS[unconnected.provider as ProviderKey]} isn't connected, so its products can't be bought.`, href: `${gatewaysHref}#gateway-${unconnected.provider}` }
         : hookless
-          ? { text: `Subscriptions and instalments need ${PAYMENT_PROVIDERS[hookless.provider as ProviderKey]}'s webhook secret.`, href: `${gatewaysHref}#gateway-${hookless.provider}` }
+          ? { text: `Subscriptions and instalments need ${PAYMENT_PROVIDERS[hookless.provider as ProviderKey]}'s webhook${hookless.provider === "paypal" ? "" : " secret"}.`, href: `${gatewaysHref}#gateway-${hookless.provider}` }
           : null;
   const productName = new Map(items.map((p) => [p.id, p.name]));
   const courseTitle = new Map(courseList.map((c) => [c.id, c.title]));
@@ -181,7 +182,9 @@ export default async function PaymentsPage({
       <BillingFields
         webhookMissing={!accounts.some((a) => a.provider === "razorpay" || a.provider === "stripe") || accounts.some((a) => (a.provider === "razorpay" || a.provider === "stripe") && !a.hasWebhookSecret)}
         webhookUrls={{ razorpay: `${origin}/api/payments/webhook/razorpay/${subAccountId}`, stripe: `${origin}/api/payments/webhook/stripe/${subAccountId}` }}
-        provider={accounts[0]?.provider ?? "razorpay"}
+        paypalWebhookMissing={connected.has("paypal") && !withWebhook.has("paypal")}
+        // The form starts in INR, which PayPal can't take.
+        provider={accounts.find((a) => gatewayTakes(a.provider, "INR"))?.provider ?? "razorpay"}
         // Razorpay and Stripe are always offered (connect later); the others once they're connected.
         gateways={PROVIDER_KEYS.filter((k) => k === "razorpay" || k === "stripe" || connected.has(k)).map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) }))}
       />
@@ -217,7 +220,7 @@ export default async function PaymentsPage({
     <>
       <PageHeader
         title="Payments"
-        description="Take payments into your own Razorpay or Stripe account. Every sale creates or updates the contact."
+        description="Take payments into your own payment gateway account. Every sale creates or updates the contact."
         actions={
           <>
             <ButtonLink href={`/s/${subAccountId}/payments/documents`} variant="ghost">
@@ -517,7 +520,7 @@ export default async function PaymentsPage({
                           trigger="Pause"
                           triggerVariant="ghost"
                           title={`Pause ${who}'s subscription`}
-                          description={`${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider} takes no payments until you resume it. ${x.provider === "stripe" ? "Invoices due while it's paused are voided." : "Razorpay can't pause subscriptions paid by UPI AutoPay; it says so if this is one."}`}
+                          description={`${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider} takes no payments until you resume it. ${x.provider === "paypal" ? "PayPal tells the buyer that it's paused." : x.provider === "stripe" ? "Invoices due while it's paused are voided." : "Razorpay can't pause subscriptions paid by UPI AutoPay; it says so if this is one."}`}
                           action={pauseSubscriptionAction.bind(null, subAccountId, x.id, true)}
                           submitLabel="Pause"
                         >

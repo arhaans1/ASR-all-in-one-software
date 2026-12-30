@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Whether an order was paid, asked when its pop-up closes (a UPI payment approved in another app as the buyer closed it).
- * Asks the gateway and records the payment like the return page does. Says only yes or no.
+ * Asks the gateway and records the payment like the return page does. PayPal: takes the payment the buyer approved. Says only yes or no, and
+ * whether PayPal refused the card.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
     console.error("payment status failed", (error as { name?: string })?.name ?? "error");
     return null;
   });
-  return Response.json({ paid: r?.status === "paid" }, { headers: { "cache-control": "no-store" } });
+  return Response.json({ paid: r?.status === "paid", ...(r?.declined ? { declined: true } : {}) }, { headers: { "cache-control": "no-store" } });
 }
 
 /** The same from our own records, without asking the gateway: a checkout opened again decides whether to fill in what was typed. */

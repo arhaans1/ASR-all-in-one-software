@@ -273,7 +273,9 @@ export function ProductDialogs({
   );
 }
 
-const RECURRING = ["razorpay", "stripe"];
+const RECURRING = ["razorpay", "stripe", "paypal"];
+/** Offered before they're connected (connect later); the others only once connected. */
+const ALWAYS = ["razorpay", "stripe"];
 
 /** A product's name, description, price, currency, gateway, buyer tags and what happens after paying. */
 function DetailsDialog({
@@ -291,8 +293,8 @@ function DetailsDialog({
 }) {
   const recurring = p.billing !== "one_time";
   // Razorpay and Stripe always (connect later), the others once connected, and the product's own gateway.
-  // Subscriptions and instalments stay on Razorpay or Stripe.
-  const gateways = details.gateways.filter((g) => (g.connected || RECURRING.includes(g.key) || g.key === p.provider) && (!recurring || RECURRING.includes(g.key) || g.key === p.provider));
+  // Subscriptions and instalments stay on Razorpay, Stripe or PayPal.
+  const gateways = details.gateways.filter((g) => (g.connected || ALWAYS.includes(g.key) || g.key === p.provider) && (!recurring || RECURRING.includes(g.key) || g.key === p.provider));
   return (
     <FormDialog
       trigger={null}
@@ -322,6 +324,7 @@ function DetailsDialog({
           </option>
         ))}
       </SelectField>
+      {gateways.some((g) => g.key === "paypal") ? <p className="-mt-2 text-xs text-muted">PayPal takes USD, EUR, GBP, SGD and AUD only, not INR or AED.</p> : null}
       {p.sales > 0 || recurring ? (
         <p data-edit-price-note className="text-xs text-muted">
           {recurring

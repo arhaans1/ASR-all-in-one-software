@@ -13,6 +13,7 @@ import { deliverMessage, openConversation, queueMessage, type QueuedMessage } fr
 import {
   applyChoices,
   CHOICE_KINDS,
+  DOCUMENT_CURRENCIES,
   CONVERTS_TO,
   DOCUMENT_FIELD_TYPES,
   DOCUMENT_KINDS,
@@ -30,7 +31,7 @@ import {
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { GST_STATES } from "./gst-states";
 import { isValidGstin } from "./gst";
-import { createCheckout, createRazorpayPlan, createRecurringCheckout, isRecurringProvider, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
+import { createCheckout, createPayPalPlan, createRazorpayPlan, createRecurringCheckout, isRecurringProvider, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
 import { gatewayCredentials, paymentWebhookUrl, payuStartUrl, popupUrls } from "./gateway-credentials";
 import { checkoutBrand, fallbackUrl, resumePopup, retryRef, startPayment, type PopupRequest } from "./payment-popups";
 import type { CheckoutPopup } from "./payment-provider-base";
@@ -329,6 +330,8 @@ export const documentInput = z.object({
   number: z.string().trim().max(30).optional(),
   client: clientInput.optional(),
   gstMode: z.enum(["gst", "non_gst"]).optional(),
+  /** What its amounts are in (default INR). Prices are never converted: the client pays exactly these numbers in it. */
+  currency: z.enum(DOCUMENT_CURRENCIES).optional(),
   placeOfSupply: z
     .string()
     .nullish()
@@ -550,6 +553,7 @@ export async function createDocument(
         dealId: deal?.id ?? null,
         client,
         gstMode: data.gstMode ?? "gst",
+        currency: data.currency ?? "INR",
         placeOfSupply: data.placeOfSupply ?? null,
         issueDate: data.issueDate ?? undefined,
         dueDate: data.dueDate ?? null,
@@ -605,6 +609,14 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   }
   if (data.client) set.client = data.client;
   if (data.gstMode) set.gstMode = data.gstMode;
+  if (data.currency) {
+    const [old] = await tx.select({ currency: billingDocuments.currency }).from(billingDocuments).where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+    if (old && old.currency !== data.currency) {
+      const [paid] = await tx.select({ id: billingDocumentPayments.id }).from(billingDocumentPayments).where(and(eq(billingDocumentPayments.subAccountId, subAccountId), eq(billingDocumentPayments.documentId, id))).limit(1);
+      if (paid) throw new UserFacingError("Part of it is already paid, so its currency can't be changed.");
+      set.currency = data.currency;
+    }
+  }
   if (data.placeOfSupply !== undefined) set.placeOfSupply = data.placeOfSupply;
   else if (data.client) {
     // A place of supply nobody picked (the client's old state, or ours) follows the client's new state.
@@ -1306,10 +1318,14 @@ export async function startDocumentCheckout(
   });
   const creds = await gatewayCredentials(service, r.sub_account_id, r);
   if (r.pending_url) {
-    if (!opts.popup || !r.pending_order_id) return { url: r.pending_url };
+    // PayPal's own page lapses after a few hours: asked for again when it's opened (orderFallback).
+    const pendingUrl = r.provider === "paypal" && r.pending_order_id ? fallbackUrl(base, r.pending_order_id) : r.pending_url;
+    if (!opts.popup || !r.pending_order_id) return { url: pendingUrl };
     const [o] = await service.execute<{ provider_ref: string }>(sql`select provider_ref from app.get_order(${r.pending_order_id}::uuid)`);
-    const popup = o ? await resumePopup(creds, await retryRef(service, creds, r.pending_order_id, o.provider_ref, f), await request(r.pending_order_id), f).catch(() => null) : null;
-    return { url: r.pending_url, orderId: r.pending_order_id, popup };
+    const again = await request(r.pending_order_id);
+    const reopen = async () => (o ? resumePopup(creds, await retryRef(service, creds, r.pending_order_id!, o.provider_ref, f, again), again, f) : null);
+    const popup = await reopen().catch(() => null);
+    return { url: pendingUrl, orderId: r.pending_order_id, popup };
   }
   const orderId = randomUUID();
   let result;
@@ -1326,20 +1342,23 @@ export async function startDocumentCheckout(
 
 /**
  * A recurring estimate or contract (docs/DOCUMENTS.md "Recurring estimates"): a subscription with the account's own
- * Razorpay (or Stripe), using the same plan, checkout and charge recording as product subscriptions. The first payment
+ * Razorpay, Stripe or PayPal, using the same plan, checkout and charge recording as product subscriptions. The first payment
  * also carries the one-time items. Each charge then makes a paid invoice (app.document_charge_invoice).
  */
 async function startDocumentSubscription(service: UserTx, r: CheckoutRow, token: string, base: string, f: typeof fetch): Promise<string> {
   const rec = r.recurring!;
   if (rec.error !== undefined) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
-  // document_checkout picks Razorpay or Stripe for these; PayU, Cashfree and Instamojo take one-time payments only.
+  // document_checkout picks Razorpay, Stripe or PayPal for these; PayU, Cashfree and Instamojo take one-time payments only.
   if (!isRecurringProvider(r.provider)) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
   const subscriptionId = randomUUID();
-  const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) };
+  const creds = await gatewayCredentials(service, r.sub_account_id, r);
   const interval = rec.interval as BillingInterval;
   let result;
   try {
-    const planId = r.provider === "razorpay" ? await createRazorpayPlan(creds, { amount: rec.amount, currency: r.currency, interval, intervalCount: rec.intervalCount, productName: r.label, description: null }, f) : null;
+    const planId =
+      r.provider === "paypal"
+        ? await createPayPalPlan(creds, { amount: rec.amount, currency: r.currency, interval, intervalCount: rec.intervalCount, totalCount: rec.totalCount, productName: r.label, firstExtra: rec.oneTime }, f)
+        : r.provider === "razorpay" ? await createRazorpayPlan(creds, { amount: rec.amount, currency: r.currency, interval, intervalCount: rec.intervalCount, productName: r.label, description: null }, f) : null;
     result = await createRecurringCheckout(
       creds,
       {

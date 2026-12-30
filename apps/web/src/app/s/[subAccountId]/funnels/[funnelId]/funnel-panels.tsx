@@ -451,7 +451,7 @@ export function FunnelDomainPicker({ subAccountId, funnelId, domainId, automatic
   );
 }
 
-export function GatewayPicker({ subAccountId, funnelId, provider, gateways, canEdit }: { subAccountId: string; funnelId: string; provider: string; gateways: { key: string; name: string; connected: boolean }[]; canEdit: boolean }) {
+export function GatewayPicker({ subAccountId, funnelId, provider, gateways, canEdit }: { subAccountId: string; funnelId: string; provider: string; gateways: { key: string; name: string; connected: boolean; /** Connected, but it can't take the product's currency. */ wrongCurrency?: string }[]; canEdit: boolean }) {
   const [value, setValue] = useState(provider);
   const [busy, start] = useTransition();
   const router = useRouter();
@@ -475,7 +475,7 @@ export function GatewayPicker({ subAccountId, funnelId, provider, gateways, canE
           {gateways.map((g) => (
             <option key={g.key} value={g.key} disabled={!g.connected && g.key !== provider}>
               {g.name}
-              {g.connected ? "" : " (not connected)"}
+              {g.connected ? "" : g.wrongCurrency ? ` (can't take ${g.wrongCurrency})` : " (not connected)"}
             </option>
           ))}
         </Select>

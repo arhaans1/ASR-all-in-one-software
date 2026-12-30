@@ -1,20 +1,22 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { ProviderError, type CheckoutRequest, type CheckoutResult, type Credentials, type ProviderKey, type RefundRequest } from "./payment-provider-base";
+import { isRecurringProvider, ProviderError, type CheckoutRequest, type CheckoutResult, type Credentials, type ProviderKey, type RefundRequest } from "./payment-provider-base";
+import { cancelPayPalSubscription, createPayPalSubscription, pausePayPalSubscription, paypalCheckPaid, paypalOrder, paypalRefund, paypalVerify, type ExpectedPayment, type PaidCheck } from "./paypal";
 import { gatewayCheckout, gatewayCheckPaid, gatewayRefund, gatewayVerify, isHostedGateway, parseGatewayWebhook } from "./payment-gateways";
 
 /**
  * Thin clients for the client's own payment gateway (plain fetch, no SDKs). Money goes straight to the client; we
  * only create a hosted checkout and confirm it was paid. Razorpay and Stripe live here; PayU, Cashfree and Instamojo
- * (one-time payments only) in payment-gateways.ts, reached through the same functions. Adding a gateway: see
+ * (one-time payments only) in payment-gateways.ts and PayPal in paypal.ts, reached through the same functions. Adding a gateway: see
  * docs/PAYMENTS.md "Adding a gateway".
  */
 
 export * from "./payment-provider-base";
 export * from "./payment-gateways";
+export * from "./paypal";
 
-/** Subscriptions and instalments are Razorpay and Stripe only. */
+/** Subscriptions and instalments are Razorpay, Stripe and PayPal only. */
 function recurringOnly(c: Credentials) {
-  if (c.provider !== "razorpay" && c.provider !== "stripe") throw new ProviderError("Subscriptions and instalments need Razorpay or Stripe.");
+  if (!isRecurringProvider(c.provider)) throw new ProviderError("Subscriptions and instalments need Razorpay, Stripe or PayPal.");
 }
 
 type Fetch = typeof fetch;
@@ -38,6 +40,7 @@ export const razorpayAuth = (c: Credentials) => `Basic ${Buffer.from(`${c.public
 
 export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fetch = fetch): Promise<CheckoutResult> {
   if (isHostedGateway(c.provider)) return gatewayCheckout(c, req, f);
+  if (c.provider === "paypal") return paypalOrder(c, req, f);
   if (c.provider === "razorpay") {
     const body = await providerJson(
       await f("https://api.razorpay.com/v1/payment_links", {
@@ -81,10 +84,14 @@ export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fe
   return { providerRef: String(body.id), url: String(body.url) };
 }
 
-/** Asks the provider whether a checkout was paid. Returns the payment id when it was. */
-export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = fetch): Promise<{ paid: boolean; paymentId: string | null }> {
+/**
+ * Asks the provider whether a checkout was paid. Returns the payment id when it was. PayPal: an order the buyer approved
+ * is captured now, but only when `expected` (our order) matches it.
+ */
+export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = fetch, expected?: ExpectedPayment): Promise<PaidCheck> {
   if (!/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, paymentId: null };
   if (isHostedGateway(c.provider)) return gatewayCheckPaid(c, providerRef, f);
+  if (c.provider === "paypal") return paypalCheckPaid(c, providerRef, f, expected);
   if (c.provider === "razorpay" && providerRef.startsWith("pay_")) {
     // A subscription charge: the order's ref is the payment itself.
     const body = await providerJson(await f(`https://api.razorpay.com/v1/payments/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
@@ -210,6 +217,7 @@ function invoicePaymentId(inv: Record<string, unknown>): string | null {
 export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch = fetch): Promise<{ id: string; ok: boolean }> {
   if (!/^[\w-]{4,200}$/.test(req.paymentId)) throw new ProviderError("This payment can't be found at the provider.");
   if (isHostedGateway(c.provider)) return gatewayRefund(c, req, f);
+  if (c.provider === "paypal") return paypalRefund(c, req, f);
   if (c.provider === "razorpay") {
     const body = await providerJson(
       await f(`https://api.razorpay.com/v1/payments/${req.paymentId}/refund`, {
@@ -262,11 +270,11 @@ export type RecurringCheckoutRequest = {
   customer: { name: string; email: string; phone: string };
   returnUrl: string;
   cancelUrl: string;
-  /** Razorpay only: the plan for this price (createRazorpayPlan). */
+  /** Razorpay and PayPal: the plan for this price (createRazorpayPlan, createPayPalPlan). */
   planId?: string | null;
   /** Razorpay only: where Checkout posts the signed result (then the buyer goes to the thank-you page). */
   callbackUrl?: string | null;
-  /** Razorpay only: the name and colour shown on Checkout. */
+  /** Razorpay and PayPal: the name shown on the checkout; the colour is Razorpay's only. */
   businessName?: string | null;
   themeColor?: string | null;
   /** One-time charges added to the first payment only (a recurring estimate's one-time items). */
@@ -312,6 +320,11 @@ export async function createRecurringCheckout(
   f: Fetch = fetch,
 ): Promise<{ providerRef: string; providerSubscriptionId: string | null; url: string; razorpay?: RazorpayCheckoutOptions | null }> {
   recurringOnly(c);
+  if (c.provider === "paypal") {
+    // The first payment's one-time items are part of the plan (createPayPalPlan's firstExtra).
+    if (!req.planId) throw new ProviderError("No PayPal plan for this price.");
+    return createPayPalSubscription(c, { ...req, planId: req.planId }, f);
+  }
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for this price.");
     const body = await providerJson(
@@ -426,6 +439,7 @@ export async function getRazorpaySubscription(c: Credentials, subscriptionId: st
 export async function cancelRecurring(c: Credentials, providerSubscriptionId: string, atPeriodEnd: boolean, f: Fetch = fetch) {
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
   recurringOnly(c);
+  if (c.provider === "paypal") return cancelPayPalSubscription(c, providerSubscriptionId, f);
   if (c.provider === "razorpay") {
     await providerJson(
       await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/cancel`, {
@@ -450,10 +464,11 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
 /**
  * Pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"): no charges while paused.
  * Razorpay: `/pause` with `pause_at=now`, `/resume` with `resume_at=now`. Stripe: `pause_collection[behavior]=void`
- * (invoices while paused are voided), and an empty `pause_collection` to resume.
+ * (invoices while paused are voided), and an empty `pause_collection` to resume. PayPal: `/suspend` and `/activate`.
  */
 export async function pauseRecurring(c: Credentials, providerSubscriptionId: string, pause: boolean, f: Fetch = fetch) {
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  if (c.provider === "paypal") return pausePayPalSubscription(c, providerSubscriptionId, pause, f);
   if (c.provider === "razorpay") {
     await providerJson(
       await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/${pause ? "pause" : "resume"}`, {
@@ -488,6 +503,8 @@ export async function changeRecurringPlan(
 ) {
   if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
   recurringOnly(c);
+  // The buyer would have to approve the new price at PayPal (app.plan_change_problem already says so).
+  if (c.provider === "paypal") throw new ProviderError("PayPal subscriptions can't change plan here: cancel this one and let the buyer subscribe to the new plan.");
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for the new price.");
     try {
@@ -542,6 +559,7 @@ export async function changeRecurringPlan(
 /** Checks the keys work (used when a client connects their account). */
 export async function verifyCredentials(c: Credentials, f: Fetch = fetch) {
   if (isHostedGateway(c.provider)) return gatewayVerify(c, f);
+  if (c.provider === "paypal") return paypalVerify(c, f);
   const res =
     c.provider === "razorpay"
       ? await f("https://api.razorpay.com/v1/payment_links?count=1", { headers: { Authorization: razorpayAuth(c) } })
@@ -654,7 +672,7 @@ const httpsUrl = (v: unknown) => (typeof v === "string" && /^https:\/\/[^\s]+$/.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ourRefundId = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
 
-/** Verifies a webhook's signature and extracts a "paid" event. Throws if the signature is wrong. */
+/** Verifies a webhook's signature and extracts a "paid" event. Throws if the signature is wrong. PayPal's are in paypal-events.ts. */
 export function parseWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): WebhookEvent {
   if (isHostedGateway(provider)) return parseGatewayWebhook(provider, secret, rawBody, headers, now);
   if (provider === "razorpay") {
@@ -723,6 +741,7 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
     const ref = body.payload?.payment_link?.entity?.id;
     return ref ? { kind: "paid", providerRef: ref, paymentId: body.payload?.payment?.entity?.id ?? null } : { kind: "ignored" };
   }
+  if (provider === "paypal") throw new ProviderError("PayPal checks its own webhooks (handlePayPalWebhook).");
   verifyStripeSignature(secret, rawBody, headers, now);
   const body = JSON.parse(rawBody) as {
     type?: string;

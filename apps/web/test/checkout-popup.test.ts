@@ -112,6 +112,26 @@ describe("paying in a gateway's window", () => {
     expect(scripts).toEqual([]);
   });
 
+  it("PayPal: the page's button on a computer; phones and apps' browsers go straight to PayPal's page", async () => {
+    const paypal: CheckoutPopup = { gateway: "paypal", clientId: "AYclient", orderRef: "PPORDER1", currency: "USD", amount: 4999, brand: { name: "Yoga Studio" } };
+    const agents = ["Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile Safari/537.36", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Mobile/15E148 Instagram 350.0", "Mozilla/5.0 (iPhone) [FBAN/FBIOS;FBAV/480]"];
+    for (const userAgent of agents) {
+      win.location.href = `${APP}/offer`;
+      vi.stubGlobal("navigator", { userAgent, maxTouchPoints: 5 });
+      expect(await pay(started(paypal))).toBe("leaving");
+      expect(new URL(win.location.href).pathname).toBe(`/api/pay/fallback/${ORDER}`);
+    }
+    expect(scripts).toEqual([]);
+    // A computer loads PayPal's script for this client id and currency; blocked, it goes to PayPal's page too.
+    win.location.href = `${APP}/offer`;
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537.36", maxTouchPoints: 0 });
+    expect(await pay(started(paypal))).toBe("leaving");
+    expect(new URL(win.location.href).pathname).toBe(`/api/pay/fallback/${ORDER}`);
+    const src = new URL(scripts[0]!);
+    expect(src.host).toBe("www.paypal.com");
+    expect(Object.fromEntries(src.searchParams)).toMatchObject({ "client-id": "AYclient", currency: "USD", intent: "capture" });
+  });
+
   it("without a window (an older answer): straight to the page, as before", async () => {
     expect(await pay({ url: "https://rzp.io/i/x" })).toBe("leaving");
     expect(win.location.href).toBe("https://rzp.io/i/x");

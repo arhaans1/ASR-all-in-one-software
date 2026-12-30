@@ -346,7 +346,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                         </option>
                       ))}
                     </SelectField>
-                    <Field label="Amount (₹)" name="amount" inputMode="decimal" defaultValue={((kind === "invoice" ? due || left : doc.total) / 100).toFixed(2)} hint={kind === "invoice" && left < doc.total ? `${formatMoney(left, doc.currency)} left` : undefined} />
+                    <Field label={`Amount (${doc.currency === "INR" ? "₹" : doc.currency})`} name="amount" inputMode="decimal" defaultValue={((kind === "invoice" ? due || left : doc.total) / 100).toFixed(2)} hint={kind === "invoice" && left < doc.total ? `${formatMoney(left, doc.currency)} left` : undefined} />
                     <Field label="Paid on" name="paidOn" type="date" defaultValue={today()} max={today()} />
                     <Field label="Reference" name="reference" hint="optional" maxLength={200} placeholder="UTR or cheque number" />
                   </FormDialog>

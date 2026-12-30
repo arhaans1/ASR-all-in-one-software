@@ -3,12 +3,14 @@ import { RazorpayLogo, StripeLogo } from "@/components/brand-logos";
 
 /**
  * Official marks we serve ourselves (apps/web/public/brand/gateways): PayU's logo (payu.in), Cashfree's mark (from
- * cashfree.com's logo, wordmark removed) and Instamojo's app icon (instamojo.com). Never recoloured or redrawn.
+ * cashfree.com's logo, wordmark removed), Instamojo's app icon (instamojo.com) and PayPal's
+ * mark (from PayPal's own @paypal/sdk-logos package, its card frame removed). Never recoloured or redrawn.
  */
 const LOGO_FILES: Partial<Record<ProviderKey, string>> = {
   payu: "/brand/gateways/payu.svg",
   cashfree: "/brand/gateways/cashfree.svg",
   instamojo: "/brand/gateways/instamojo.png",
+  paypal: "/brand/gateways/paypal.svg",
 };
 
 const TILE = "flex size-11 shrink-0 items-center justify-center rounded-xl bg-white ring-1 ring-line";
