@@ -355,7 +355,8 @@ export function Composer({
               e.preventDefault();
               send();
             }}
-            className="max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20"
+            // Under the recording bar it keeps the focus (Enter, Escape), but its own border and focus ring don't show around the bar's.
+            className={cn("max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20", talking && "opacity-0")}
           />
           <VoiceTypingBar voice={voice} />
         </div>
