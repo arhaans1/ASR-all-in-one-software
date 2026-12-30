@@ -7,6 +7,8 @@
 import { toHinglish } from "./hinglish";
 import { VOICE_LANGUAGES, type VoiceLanguage } from "./languages";
 import { VOICE_SAMPLE_RATE, type FromVoiceWorker, type ToVoiceWorker } from "./protocol";
+import { loadSilero, speechOdds, type Silero } from "./silero";
+import { writtenDown } from "./speech";
 import manifest from "./voice-files.json";
 
 type FileKey = Exclude<keyof typeof manifest.files, "license">;
@@ -105,6 +107,7 @@ async function gunzip(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBu
 
 let x: Exports | null = null;
 let loaded: { pack: string; model: number } | null = null;
+let silero: Silero | null = null;
 
 const memory = () => new Uint8Array(x!.memory.buffer);
 
@@ -141,6 +144,7 @@ async function ready(base: string, language: VoiceLanguage): Promise<number> {
   const [wasm, vadGz, packGz] = await getFiles(base, [WebAssembly.validate(new Uint8Array(RELAXED)) ? "wasmRelaxed" : "wasm", "vad", pack]);
   const [vad, asr] = await Promise.all([gunzip(vadGz!), gunzip(packGz!)]);
   if (!x) x = (await WebAssembly.instantiate(wasm!, { env: { now: () => performance.now() / 1000 } })).instance.exports as unknown as Exports;
+  silero ??= loadSilero(vad);
   // One model at a time: each takes about 120 MB of memory.
   if (loaded) x.tinyasr_free(loaded.model);
   loaded = null;
@@ -187,9 +191,7 @@ function recognise(model: number, code: string, beam: number, sound: Float32Arra
 
 function transcribe(model: number, language: VoiceLanguage, sound: Float32Array, onPart: (part: number) => void): string {
   const { code } = VOICE_LANGUAGES[language];
-  // Greedy (1), not the library's default beam of 4: on short takes the beam sometimes answers with nothing at all
-  // (docs/COMM-HUB.md "Voice typing"), and greedy is faster. The beam gets a go when greedy heard nothing.
-  const text = recognise(model, code, 1, sound, onPart) || recognise(model, code, 4, sound, onPart);
+  const text = writtenDown(speechOdds(silero!, sound), sound, (heard, beam) => recognise(model, code, beam, heard, onPart));
   // "..." at the end is the model's sign for "cut off": in a chat message it's just the end.
   const tidy = text.replace(/\s*(?:\.{3}|…)$/, ".").trim();
   return language === "hinglish" ? toHinglish(tidy) : tidy;

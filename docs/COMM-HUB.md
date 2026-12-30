@@ -713,7 +713,21 @@ also understands plain Hindi and simple English, so it's the default. To improve
 16 kHz mono with `OfflineAudioContext`) and `engine.ts`, which starts `voice-worker.ts` in a Web Worker so the page never freezes.
 The messages between them are in `protocol.ts`. The WebAssembly build is the single-threaded one: threads need the COOP / COEP headers,
 which would break embeds and payment windows. The worker is closed after 3 quiet minutes to give the memory back. It decodes greedily
-(TinyASR's default beam search left some short clips blank) and tries again with a beam of 4 only if nothing came out.
+(TinyASR's default beam search left some short clips blank) and tries again with a beam of 4, then with the whole take, only if nothing came out.
+
+**When nobody spoke** nothing is written, in any language, and the box says "Didn't catch any words". The Hindi model makes words up from
+noise ("Aur yeh ek bahut ba"), and TinyASR's own speech detector lets it: one 32 ms blip is enough. So the worker first runs the same
+detector file itself (Silero VAD, `silero.ts`: TinyASR doesn't say what it heard) and `speech.ts` decides:
+
+- Speech has to last 0.28 s, with 0.18 s of it and two fifths of the whole beyond doubt (odds over 0.9), and be louder than 0.0003 (RMS); under a
+  second of it, 0.002. Else the speech model isn't even asked.
+- Only the stretches with speech are decoded, with 0.6 s around each (with less, sentences lost words).
+- Under a second of speech, words that can't have been said in it are dropped: too many for the time, the model's stock phrase, a last
+  word broken off after one letter, or one word over and over.
+
+A very short word can be refused ("ji" or "kab" on its own, about a quarter of a second): the model mostly wrote something else for those anyway.
+The thresholds came from 720 takes of recorded noises (ESC-50) and 240 of synthetic ones against 112 short words and whole sentences; change them only with such a
+comparison, and expect a cough or a laugh to be the hard case.
 
 **The files.** Nothing is loaded before the first tap with the microphone allowed. Then the speech model (Hindi 32 MB, English 33 MB, the speech
 detector 2 MB, WebAssembly under 1 MB) downloads once, while the person is already speaking, with its progress shown, is checked against
@@ -732,7 +746,8 @@ folder, sizes and hashes in `voice-files.json`; people download the new files on
 **The phone app** uses the same code; it already asks for the microphone for calls (`RECORD_AUDIO`, `NSMicrophoneUsageDescription`).
 
 Licences: `apps/web/public/third-party-notices.txt`, linked from the language menu. Tests: `apps/web/test/voice-typing.test.ts`,
-`apps/e2e/tests/351-voice-typing.spec.ts` (with a stand-in for the worker, so no model is downloaded).
+`apps/web/test/voice-typing-speech.test.ts` (silence and noise, with the real detector) and `apps/e2e/tests/351-voice-typing.spec.ts` (with a
+stand-in for the worker; for silence and noise the real worker, with a recogniser that always answers. No model is downloaded).
 
 ## Group calls, huddles and team calls
 
