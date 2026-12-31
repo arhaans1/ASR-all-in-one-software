@@ -1,7 +1,7 @@
 # Meeting notetaker server
 
-The server that joins Google Meet calls and records them (`services/meeting-bot`, docs/NOTETAKER.md). Give it a machine of its own:
-it shares nothing with the WhatsApp or Drive workers. It opens no ports and needs no domain.
+The server that joins Google Meet calls and records them (`services/meeting-bot`, docs/NOTETAKER.md). It can share its
+machine with the Drive import worker (below), not with the WhatsApp worker. It opens no ports and needs no domain.
 
 | File | What |
 |---|---|
@@ -88,8 +88,11 @@ Logs:
 ssh root@SERVER 'cd /opt/asr/deploy/meeting-bot && docker compose logs --tail 100'
 ```
 
+- **Together with the Drive import worker** (`deploy/drive-worker`): both run from `/opt/asr`, each as a Compose project of its own, so
+  either `update.sh` rebuilds and restarts only its own container. Their limits (6 GB here, 768 MB there) leave under 1 GB of an 8 GB server for
+  the system: don't raise them, or `MEETING_BOT_CAPACITY`, without a bigger server. Run one update at a time.
 - **Changing the secret**: change it in Vercel and redeploy, then in `.env`, then `docker compose up -d`.
-- **More meetings at once**: watch `docker stats` during busy hours. With room left, raise `MEETING_BOT_CAPACITY`; else set up a
+- **More meetings at once**: watch `docker stats` during busy hours. With room left under its 6 GB, raise `MEETING_BOT_CAPACITY`; else set up a
   second server the same way, with the same secret and its own `MEETING_BOT_NAME`.
 - **Recordings** wait in the `recordings` volume only until they're handed in. After a restart leftovers are sent first.
 
