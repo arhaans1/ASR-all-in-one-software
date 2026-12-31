@@ -610,6 +610,7 @@ calendar. RLS: people in the chat read meetings; nobody writes the table directl
 The **Meetings** tab of a client (`tab=meetings`) is something else: recorded Google Meets with transcript and summary, for
 the agency's team only (docs/NOTETAKER.md). Schedule Meeting's **Record with the notetaker** (`comm_meetings.notetaker`, `app.comm_meeting_notetaker`)
 sends the notetaker once the invite has made the Meet link; it counts under the agency's own account.
+Its Google account then joins the event's guests without another email from Google (docs/NOTETAKER.md "As a guest of the event").
 
 ## Extension slots
 

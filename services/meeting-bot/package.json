@@ -1,6 +1,6 @@
 {
   "name": "@asr/meeting-bot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Joins Google Meet calls, records their sound and who spoke, and hands it to the app (docs/NOTETAKER.md). Runs on its own server.",

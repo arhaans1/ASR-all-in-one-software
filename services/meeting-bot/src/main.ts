@@ -1,7 +1,7 @@
 /** The meeting notetaker's server (docs/NOTETAKER.md). Settings: deploy/meeting-bot/README.md. */
-import { existsSync } from "node:fs";
 import { appApi } from "./api";
 import { openCall } from "./browser";
+import { googleAccount } from "./google";
 import { readSettings } from "./settings";
 import { startWorker } from "./worker";
 
@@ -10,8 +10,7 @@ if (!s) {
   console.error(`[bot] missing setting: ${missing}`);
   process.exit(1);
 }
-const googleState = s.googleState && existsSync(s.googleState) ? s.googleState : null;
-if (s.googleState && !googleState) console.error("[bot] MEETING_BOT_GOOGLE_STATE isn't there: joining as a guest");
+const google = googleAccount({ file: s.googleState, dataDir: s.dataDir, name: s.googleName, path: s.chromium, log: (m) => console.log(`[bot] ${m}`) });
 
 const worker = startWorker(s, appApi(s), (job, file, save) =>
   openCall({
@@ -22,12 +21,16 @@ const worker = startWorker(s, appApi(s), (job, file, save) =>
     format: s.format,
     kbps: s.kbps,
     notice: s.chatNotice ? `${job.botName} is recording and transcribing this meeting.` : null,
-    googleState,
+    google,
     chromium: s.chromium,
     save,
   }),
 );
 console.log(`[bot] ready: up to ${s.capacity} meetings at once, for ${s.api}`);
+
+// Says whose sign-in it has, and keeps it alive on days without meetings.
+void google.check();
+setInterval(() => void google.check(), 12 * 3600_000).unref();
 
 let stopping = false;
 const stop = () => {

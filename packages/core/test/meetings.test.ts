@@ -3,8 +3,8 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  type AiClient, type BotJob, botFinishInput, botSyncInput, createAgency, createSubAccount, deleteMeeting, encryptSecret, finishMeeting, getMeeting, getMeetingFile, getNotetakerAccess, getNotetakerSetup, labelSpeakers, listMeetings,
-  meetingBotSecret, meetingSummaryPrompt, meetingUploadUrl, offNotice, parseMeetLink, r2Client, r2Config, recordMeeting, retryMeeting, runMeetings, setNotetakerAccounts, setNotetakerAgency, setupNotice, summarizeMeeting, syncMeetingBot, transcribeMeeting,
+  type AiClient, type BotJob, botFailedInput, botFinishInput, botSyncInput, createAgency, createSubAccount, deleteMeeting, encryptSecret, failMeeting, finishMeeting, getMeeting, getMeetingFile, getMeetingShot, getNotetakerAccess, getNotetakerSetup, labelSpeakers, listMeetings,
+  meetingBotSecret, meetingError, notetakerGoogleEmail, meetingSummaryPrompt, meetingUploadUrl, offNotice, parseMeetLink, r2Client, r2Config, recordMeeting, retryMeeting, runMeetings, setNotetakerAccounts, setNotetakerAgency, setupNotice, summarizeMeeting, syncMeetingBot, transcribeMeeting,
 } from "../src";
 import { FAKE_R2_ENV, FakeR2 } from "./fake-r2";
 
@@ -194,6 +194,36 @@ describe("from the bot to the summary", () => {
     expect(await as(owner, (tx) => getMeeting(tx, id))).toMatchObject({ transcriptStatus: "ready", summaryStatus: "failed", summaryError: expect.stringContaining("GROQ_API_KEY"), transcript: { text: "We ship Friday. Great.", summary: null } });
     await as(owner, (tx) => retryMeeting(tx, id));
     expect(await runMeetings(run, { r2, env, fetch: groq })).toEqual({ transcribed: 0, summarized: 1, failed: 0 });
+  });
+
+  it("says Google blocked it, with the page's words and picture for those who may see the meeting", async () => {
+    const picture = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200, 1)]).toString("base64");
+    const failed = async (shot: string) => {
+      const id = await as(owner, (tx) => recordMeeting(tx, sub, { kind: "client", url: MEET }));
+      const [job] = (await sync()).jobs;
+      expect(await failMeeting(run, r2, botFailedInput.parse({ id, claim: job!.claim, error: "google_blocked", retry: false, detail: "You can't join\u0000 this video call", shot }))).toBe("failed");
+      return id;
+    };
+    const id = await failed(picture);
+    const path = `${sub}/meetings/${id}/join.jpg`;
+    expect(fake.find("join.jpg")!.path).toBe(`/asr-private/${path}`);
+    const [m] = await as(owner, (tx) => listMeetings(tx, { subAccountId: sub }));
+    expect(m).toMatchObject({ status: "failed", error: "google_blocked", joinDetail: "You can't join this video call", joinShot: true });
+    expect(meetingError(m!.error)).toMatch(/^Google blocked the notetaker/);
+    expect(meetingError("denied")).toMatch(/^Someone in the meeting declined/);
+    expect(await as(owner, (tx) => getMeetingShot(tx, id))).toBe(path);
+    expect(await as(client, (tx) => getMeetingShot(tx, id))).toBeNull();
+    // Anything but a JPEG isn't stored.
+    const html = await failed(Buffer.from(`<html>${"x".repeat(300)}`).toString("base64"));
+    expect(await as(owner, (tx) => getMeeting(tx, html))).toMatchObject({ joinShot: false, joinDetail: "You can't join this video call" });
+    // An older bot server sends neither.
+    expect(botFailedInput.parse({ id, claim: id, error: "crash", retry: true })).toEqual({ id, claim: id, error: "crash", retry: true });
+  });
+
+  it("knows which Google account to invite", () => {
+    expect(notetakerGoogleEmail({})).toBe("asr.teamoperations@gmail.com");
+    expect(notetakerGoogleEmail({ NOTETAKER_GOOGLE_EMAIL: " Notes@Example.com " })).toBe("notes@example.com");
+    expect(notetakerGoogleEmail({ NOTETAKER_GOOGLE_EMAIL: "off" })).toBeNull();
   });
 
   it("refuses links that aren't Google Meet, and shows what's set up", async () => {

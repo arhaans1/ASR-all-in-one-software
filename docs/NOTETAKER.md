@@ -55,7 +55,8 @@ removes the row, the words and the sound.
 
 1. `meeting_recordings` holds one row per meeting: `scheduled` → `joining` → `recording` → `ready`, or `failed` / `canceled`.
 2. The bot asks the app every 15 seconds what to do. From 90 seconds before the start it gets the meeting, with a claim.
-3. It opens Meet in Chromium with camera and microphone off, asks to join, and waits up to 15 minutes to be let in. Each
+3. It opens Meet in Google Chrome with camera and microphone off, signed in to its own Google account when it has one, joins or asks to join,
+   and waits up to 15 minutes to be let in. Each
    meeting plays into a sound device of its own, so meetings at the same time never mix.
 4. It turns on captions only to see who speaks, and writes down names and times, not the caption text.
    Video is hidden and never recorded; the small window keeps what Meet sends small.
@@ -67,6 +68,37 @@ removes the row, the words and the sound.
 If a server restarts during a meeting, it hands in the part it had. A bot that goes quiet while joining is replaced (3 tries while the
 meeting lasts); one that goes quiet while recording marks it failed after 10 minutes. The bot can still hand in that file afterwards.
 
+### When it doesn't get in
+
+The bot then sends the reason, what the page said (up to 3,000 characters, and whether it was signed in) and a small picture of it. Both show under
+**What the notetaker saw** on the meeting, to people who manage its recordings, and the text is in the bot's log. The picture is in R2's private
+bucket (`<account>/meetings/<id>/join.jpg`, `meeting_recordings.join_shot`; the text is `join_detail`), opened through
+`/api/meetings/<id>/join-shot` (the person's own read of the row, then a 10-minute link) and removed with the recording.
+
+| Reason | What happened |
+|---|---|
+| `google_blocked` | "You can't join this video call": **Google** said no before anyone was asked. Guests from a data center get this a lot |
+| `google_signed_out` | The same, or "sign in", because the notetaker's Google sign-in has ended: make a new one |
+| `denied` | "Denied your request to join": **someone in the meeting** pressed Deny |
+| `not_admitted` | It asked, and nobody answered |
+| `sign_in_required` | The meeting only takes signed-in people, and the bot is a guest |
+
+## As a guest of the event
+
+Google lets people on a calendar event's guest list straight in. So when the notetaker is going to record a booking (Auto-record) or a
+Client Hub meeting, its Google account (`NOTETAKER_GOOGLE_EMAIL`, default `asr.teamoperations@gmail.com`) is added to that event's guests, and
+nobody has to press Admit.
+
+- `syncNotetakerGuests` (`packages/core/src/meetings.ts`) does it right after a Client Hub meeting's invites went out, and the jobs tick does the
+  rest within a minute or so. `app.meeting_guest_claim` hands out what's due and asks `app.meeting_allowed` first; `meeting_recordings.guest_email` and `guest_event_id` say where it was added.
+- It's taken off again when the recording is canceled: **Don't record**, Auto-record or an account's or the agency's switch turned off. A
+  Client Hub meeting whose box is unticked never gets it.
+- Google writes to nobody (`sendUpdates=none`), and the other guests and their answers stay as they are. Guests who can see the guest list do see the address.
+- Google Calendar only, and only events whose own Meet link is the one recorded. Someone still has to press Admit for pasted links, meetings
+  without a connected calendar, and when the bot isn't signed in as that same account.
+- When Google says no (the calendar was disconnected, say), it's tried again after 2 minutes, then ever longer up to 6 hours. The booking isn't affected.
+- `NOTETAKER_GOOGLE_EMAIL=off` invites nobody, and takes it off events still to come.
+
 ## The bot's API
 
 `POST /api/meeting-bot/<step>` with `Authorization: Bearer <MEETING_BOT_SECRET>` (at least 32 characters, compared in
@@ -77,7 +109,7 @@ constant time). JSON in and out. Without the setting every step answers 503; a w
 | `sync` | `worker`, `version`, `capacity`, `free`, `active: [{ id, claim, state }]` | `jobs` to join, `stop`: ids to leave |
 | `upload` | `id`, `claim`, `mime` (`audio/webm`, `audio/mpeg`) | `url`, `headers`: PUT the file there |
 | `finish` | `id`, `claim`, `mime`, `durationMs`, `startedAt`, `participants`, `turns: [{ s, e, n }]` | the app checks the file in R2, then transcribes |
-| `failed` | `id`, `claim`, `error` (a code of `MEETING_ERRORS`), `retry` | `status` now |
+| `failed` | `id`, `claim`, `error` (a code of `MEETING_ERRORS`), `retry`, optional `detail` (what the page said) and `shot` (a JPEG, base64) | `status` now |
 
 The bot has no database login and no R2 keys: with the secret alone, someone could see the links of meetings about to
 start and hand in sound for meetings it holds, never read a recording.
@@ -108,6 +140,7 @@ fallback to the agency.
 | Vercel | `GROQ_API_KEY` | Speech to text, and summaries for agencies without an AI key |
 | Vercel, optional | `GROQ_TRANSCRIBE_MODEL` | Default `whisper-large-v3-turbo` |
 | Vercel, optional | `MEETING_SUMMARY_MODEL` | Groq's model for summaries, default `openai/gpt-oss-120b` |
+| Vercel, optional | `NOTETAKER_GOOGLE_EMAIL` | The Google account it joins with, invited to events it records. Default `asr.teamoperations@gmail.com`; `off`: nobody |
 | Vercel | R2's settings | docs/R2.md: recordings are only stored in R2 |
 
 Summaries use the agency's own AI key (Agency → AI settings) when it has one, else `GROQ_API_KEY`. One Groq key and the bot's
@@ -118,7 +151,7 @@ notetaker was offline or busy" if no bot comes), and a recording made without `G
 
 ## Setting it up
 
-1. Apply migrations `1537_meeting_notetaker` and `1540_notetaker_access` (they only add) and deploy.
+1. Apply migrations `1537_meeting_notetaker`, `1540_notetaker_access` and `1541_notetaker_guest` (they only add) and deploy.
 2. Add the settings above in Vercel (Production), and deploy again so they're read.
 3. Set up the server: `deploy/meeting-bot/README.md`.
 4. Turn it on for an agency and an account ("Who may use it").
@@ -126,9 +159,16 @@ notetaker was offline or busy" if no bot comes), and a recording made without `G
 
 ## Its own Google account
 
-Without one the bot joins as a guest. Google may turn guests away (some Workspaces only allow signed-in people, and Google can refuse
-browsers it takes for robots), so a Google account just for the notetaker is the better choice. People then see that account's
-name, not each agency's notetaker name. How: `deploy/meeting-bot/README.md`.
+Without one the bot joins as a guest, and Google blocks guests that come from a data center: "You can't join this video call", without
+anyone in the meeting being asked. So it needs a Google account just for itself (`asr.teamoperations@gmail.com`). People then see that
+account's name, not each agency's notetaker name: give the account a name like "ASR Notetaker". How: `deploy/meeting-bot/README.md`.
+
+The sign-in is a file made on someone's computer (`MEETING_BOT_GOOGLE_STATE`). Google renews its cookies all the time, so the bot keeps the
+renewed session on its own volume (`/data/google-state.json`) after each meeting and twice a day, and goes back to the file only when a newer one
+is put there. At the start its log says whose sign-in it has, or that it has ended.
+
+It runs Google Chrome itself, on a screen (Xvfb), with Chrome's own name, version and window size, types like a person and asks once every few seconds
+at most. It doesn't pretend to be another device or hide that it's the notetaker: its name, its tile and its chat message say so.
 
 ## Limits
 
@@ -149,4 +189,4 @@ transcripts lose their names. `docker compose logs` shows the step; fix that fil
 
 `packages/db/test/meeting-recordings.test.ts` and `rls.test.ts` (who sees what, bookings, the bot's claims),
 `packages/core/test/meetings.test.ts` (Groq and the summary, faked), `services/meeting-bot/test/` (the bot against a stand-in Meet
-page), `apps/e2e/tests/350-meeting-notetaker.spec.ts` (the whole path, with the test as the bot and Groq mocked). None joins a real meeting.
+page), `packages/core/test/notetaker-guests.test.ts` (the guest list, with Google faked), `apps/e2e/tests/350-meeting-notetaker.spec.ts` (the whole path, with the test as the bot and Groq mocked). None joins a real meeting.

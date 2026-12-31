@@ -20,6 +20,9 @@ export type MeetingEntry = {
   cancelReason: "appointment" | "manual" | "calendar_off" | "access_off" | null;
   stopping: boolean;
   error: string | null;
+  /** After a failed one: what the meeting's page said, and whether there's a picture of it. */
+  joinDetail: string | null;
+  joinShot: boolean;
   /** It follows a booking (an "Auto-record meetings" calendar). */
   auto: boolean;
   durationMs: number;
@@ -45,6 +48,8 @@ export const MEETING_ERRORS: Record<string, string> = {
   no_worker: "The notetaker was offline or busy with other meetings.",
   not_admitted: "Nobody let the notetaker in. Next time, press Admit when it asks to join.",
   denied: "Someone in the meeting declined the notetaker.",
+  google_blocked: "Google blocked the notetaker from joining, so nobody in the meeting saw it ask. It has to join signed in to its own Google account, best as a guest of the calendar event.",
+  google_signed_out: "The notetaker's Google sign-in has ended, and Google blocked it as a guest. Its server needs a new sign-in.",
   meeting_not_found: "Google Meet says this link doesn't work. Check it and try again.",
   sign_in_required: "This meeting only lets signed-in people ask to join. Allow guests in the meeting's settings, or give the notetaker its own Google account.",
   nobody_joined: "Nobody else joined the meeting.",

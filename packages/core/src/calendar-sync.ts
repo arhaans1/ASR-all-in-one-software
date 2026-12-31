@@ -646,6 +646,40 @@ const connectionProvider = (conn: Conn): CalendarConnectionProvider => (conn.via
 // ── Two-way moves ───────────────────────────────────────────────────────────────────────
 
 /** An external event's current time, or why it can't be read ("deleted", "all_day"). */
+/**
+ * Puts one address on (or takes it off) the guest list of an event made here, without Google writing to anyone
+ * (`sendUpdates=none`); the other guests and their answers stay as they are. Google only, and only an event whose own Meet
+ * link is `meetUrl`. For the meeting notetaker (docs/NOTETAKER.md "As a guest of the event"); throws when Google said no.
+ */
+export async function setQuietGuest(
+  tx: UserTx,
+  ev: { calendarId: string | null; ownerUserId: string | null; eventId: string; meetUrl: string },
+  change: { add: string | null; remove: string | null },
+  f: typeof fetch = fetch,
+): Promise<"done" | "gone" | "not_google"> {
+  const conn = ev.ownerUserId ? await userConnection(tx, ev.ownerUserId) : ev.calendarId ? await calendarConnection(tx, ev.calendarId) : null;
+  if (conn?.provider !== "google") return "not_google";
+  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(ev.eventId)}`;
+  const got = await calendarApi(tx, conn, "GET", url, undefined, f);
+  if (got.status === 404 || got.status === 410) return "gone";
+  if (!got.ok) throw new Error(`Google returned ${got.status}`);
+  const event = (got.data ?? {}) as Parameters<typeof meetLinkOf>[0] & { status?: string; etag?: string; attendees?: { email?: string }[]; attendeesOmitted?: boolean };
+  if (event.status === "cancelled") return "gone";
+  if (change.add && !meetLinkOf(event)?.startsWith(ev.meetUrl)) return "gone";
+  // The list is sent back whole: one that came shortened would drop people.
+  if (event.attendeesOmitted) throw new Error("Google left guests out of its answer");
+  const same = (a: { email?: string }, email: string | null) => !!email && a.email?.toLowerCase() === email.toLowerCase();
+  const before = event.attendees ?? [];
+  const after = before.filter((a) => !same(a, change.remove));
+  if (change.add && !after.some((a) => same(a, change.add))) after.push({ email: change.add });
+  if (after.length === before.length && after.every((a) => before.includes(a))) return "done";
+  // If-Match: someone who changed the guests in between wins, and this is tried again.
+  const put = await calendarApi(tx, conn, "PATCH", `${url}?sendUpdates=none`, { attendees: after }, f, event.etag ? { "If-Match": event.etag } : {});
+  if (put.status === 404 || put.status === 410) return "gone";
+  if (!put.ok) throw new Error(`Google returned ${put.status}`);
+  return "done";
+}
+
 export type ExternalEventTime = { start: Date; end: Date } | "deleted" | "all_day";
 
 async function readExternalEvent(tx: UserTx, conn: Conn, eventId: string, f: typeof fetch): Promise<ExternalEventTime> {

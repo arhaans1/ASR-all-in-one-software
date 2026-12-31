@@ -1,6 +1,6 @@
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { leaveCall, lookAt, sayInChat, stepIn, turnOnCaptions } from "../src/meet-page";
+import { leaveCall, lookAt, sayInChat, seePage, stepIn, turnOnCaptions } from "../src/meet-page";
 import { FAKE_MEET } from "./fake-meet";
 
 /** What the bot sees and presses, on a page made like Google Meet's. Needs a Chromium; left out where there is none. */
@@ -20,8 +20,9 @@ describe.skipIf(!browser)("the Meet page", () => {
   const say = (js: string) => page.evaluate(js);
 
   it("types its name, asks to join, waits and gets in", async () => {
-    expect((await lookAt(page)).phase).toBe("prejoin");
-    await stepIn(page, "ASR Notetaker");
+    expect(await lookAt(page)).toMatchObject({ phase: "prejoin", guest: true });
+    expect(await stepIn(page, "ASR Notetaker")).toBe(false); // The name first, then the button.
+    expect(await stepIn(page, "ASR Notetaker")).toBe(true);
     expect(await say("asked")).toBe("ASR Notetaker");
     expect((await lookAt(page)).phase).toBe("waiting");
     await say("admit()");
@@ -29,6 +30,7 @@ describe.skipIf(!browser)("the Meet page", () => {
   });
 
   it("reads captions with their speakers, microphone marks, chat and leaving", async () => {
+    await stepIn(page, "Bot");
     await stepIn(page, "Bot");
     await say("admit()");
     await turnOnCaptions(page);
@@ -46,9 +48,24 @@ describe.skipIf(!browser)("the Meet page", () => {
     expect((await lookAt(page)).phase).toBe("ended");
   });
 
+  it("joins signed in without typing a name", async () => {
+    await say('signIn("ASR Team")');
+    expect(await lookAt(page)).toMatchObject({ phase: "prejoin", guest: false });
+    expect(await stepIn(page, "ASR Notetaker")).toBe(true);
+    expect(await say("asked")).toBe("ASR Team");
+  });
+
+  it("shows what the page said, with a picture and without the address's extras", async () => {
+    await say(`document.body.innerHTML = "<h1>You can't join this video call</h1>\\n<p>Return to home screen</p>"`);
+    await say('history.replaceState(null, "", "?authuser=secret")');
+    const { text, shot } = await seePage(page);
+    expect(text).toBe("meet.google.com/abc-defg-hij\nYou can't join this video call\nReturn to home screen");
+    expect(Buffer.from(shot!, "base64").subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+  });
+
   it("knows a no when it sees one", async () => {
     for (const [text, phase] of [
-      ["Someone in the call denied your request to join", "denied"], ["You can’t join this video call", "denied"], ["No one responded to your request to join the call", "no_answer"],
+      ["Someone in the call denied your request to join", "denied"], ["You can’t join this video call", "blocked"], ["No one responded to your request to join the call", "no_answer"],
       ["Check your meeting code", "not_found"], ["You've been removed from the meeting", "removed"],
     ] as const) {
       await say(`document.body.innerHTML = ${JSON.stringify(`<h1>${text}</h1><button>Return to home screen</button>`)}`);

@@ -10,9 +10,16 @@ export type Call = {
   notice: () => Promise<void>;
   startRecording: () => Promise<void>;
   recorderEnded: () => boolean;
+  /** Names of its own tile besides the job's: its Google account's. Empty and `signedIn`: not known. */
+  own: () => { names: string[]; signedIn: boolean };
+  /** It has a Google sign-in, but the page took it for a guest. */
+  signInEnded: () => boolean;
+  /** What the page shows, after joining didn't work. */
+  see: () => Promise<Seen>;
   /** Keeps what's known so far on disk, for a crash. */
   save: (known: Known) => Promise<void>;
 };
+export type Seen = { text: string; shot: string | null };
 export type Known = { startedAt: string; participants: string[]; turns: SpeakerTurn[] };
 export type Outcome = { kind: "recorded"; known: Known; why: string } | { kind: "failed"; error: string; retry: boolean };
 
@@ -22,6 +29,7 @@ export const realClock: Clock = { now: Date.now, sleep: (ms) => new Promise((r) 
 
 const REFUSED: Partial<Record<MeetView["phase"], { error: string; retry: boolean }>> = {
   denied: { error: "denied", retry: false },
+  blocked: { error: "google_blocked", retry: false },
   removed: { error: "denied", retry: false },
   no_answer: { error: "not_admitted", retry: false },
   not_found: { error: "meeting_not_found", retry: false },
@@ -38,12 +46,12 @@ export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, 
   // At the door.
   const opened = clock.now();
   // The page moves between addresses while it opens: a look that fails then is no answer.
-  const lookIn = () => call.look().catch((): MeetView => ({ phase: "loading", people: null, captions: [], captionsOn: false, speaking: [] }));
+  const lookIn = () => call.look().catch((): MeetView => ({ phase: "loading", people: null, captions: [], captionsOn: false, guest: false, speaking: [] }));
   let view = await lookIn();
   while (view.phase !== "in_call") {
     if (o.stopping()) return { kind: "failed", error: "crash", retry: true };
     const no = REFUSED[view.phase];
-    if (no) return { kind: "failed", ...no };
+    if (no) return { kind: "failed", ...no, ...(call.signInEnded() && (no.error === "google_blocked" || no.error === "sign_in_required") ? { error: "google_signed_out" } : {}) };
     if (clock.now() > patience) return { kind: "failed", error: "not_admitted", retry: false };
     if (view.phase === "loading" && clock.now() - opened > 120_000) return { kind: "failed", error: "crash", retry: true };
     if (view.phase !== "waiting") await call.stepIn();
@@ -56,7 +64,10 @@ export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, 
   o.onRecording();
   const began = clock.now();
   const startedAt = new Date(began).toISOString();
-  const tracker = new TurnTracker(job.botName);
+  const own = call.own();
+  const names = new Set([job.botName, "You", ...own.names].map((n) => tidyName(n).toLowerCase()));
+  const self = (n: string) => names.has(n.toLowerCase());
+  const tracker = new TurnTracker(self);
   const people = new Set<string>();
   const known = (): Known => {
     const turns = tracker.turns();
@@ -87,9 +98,11 @@ export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, 
     if (view.phase === "ended" || view.phase === "removed" || REFUSED[view.phase]) return end(view.phase);
 
     tracker.look((now - began) / 1000, view.captions, view.speaking);
-    const others = view.people?.map(tidyName).filter((n) => n && n !== job.botName && !/^you$/i.test(n)) ?? null;
+    const others = view.people?.map(tidyName).filter((n) => n && !self(n)) ?? null;
     others?.forEach((n) => people.size < 200 && people.add(n));
-    const company = others === null ? null : others.length > 0;
+    // Signed in with a name we don't know: one of them is the bot.
+    const unknown = own.signedIn && !own.names.length && view.people?.length === others?.length;
+    const company = others === null ? null : others.length > (unknown ? 1 : 0);
     if (company || tracker.turns().length) met = true;
     // Tiles we can't read count as company while the meeting is planned to last, and a while after.
     if (company === null && now > Date.parse(job.startsAt)) met = true;

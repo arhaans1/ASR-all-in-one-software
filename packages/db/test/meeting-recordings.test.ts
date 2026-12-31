@@ -64,6 +64,75 @@ beforeEach(async () => {
 });
 afterAll(() => t?.cleanup());
 
+describe("why a try failed, and the notetaker as a guest (1541)", () => {
+  type Guest = { id: string; want: boolean; event_id: string | null; guest_email: string | null; guest_event_id: string | null; calendar_id: string | null; owner_user_id: string | null };
+  const BOT = "bot@example.com";
+  const claim = async (email: string | null = BOT) => [...(await withService(t.admin, (tx) => tx.execute<Guest>(sql`select * from app.meeting_guest_claim(${email}, null::uuid)`)))];
+  const done = (id: string, email: string | null, event: string | null) => service(sql`select app.meeting_guest_done(${id}::uuid, ${email}, ${event}) as v`);
+  const synced = async (event = "ev_1", inMinutes = 60) => {
+    const a = await book({ inMinutes });
+    await t.admin.execute(sql`update appointments set external_event_id = ${event}, external_owner_user_id = ${U.owner} where id = ${a}`);
+    return { a, r: (await recs(a))[0]!.id };
+  };
+
+  it("keeps what the page said and only its own picture, which goes with the recording", async () => {
+    const fail = (j: Job, shot: string) => service<string>(sql`select app.meeting_bot_failed(${j.id}::uuid, ${j.claim}::uuid, 'google_blocked', false, 'You can''t join this video call', ${shot}) as v`);
+    const id = await record(U.owner);
+    const [j] = (await sync()).jobs;
+    expect(await fail({ ...j!, claim: randomUUID() }, "x")).toBeNull();
+    expect(await fail(j!, `${sub}/meetings/${id}/join.jpg`)).toBe("failed");
+    expect(await rec(id)).toMatchObject({ error: "google_blocked", join_detail: "You can't join this video call", join_shot: `${sub}/meetings/${id}/join.jpg` });
+    await val(U.owner, sql`select app.meeting_delete(${id}::uuid) as v`);
+    expect([...(await t.admin.execute(sql`select path from storage_trash`))]).toEqual([{ path: `${sub}/meetings/${id}/join.jpg` }]);
+    const other = await record(U.owner);
+    expect(await fail((await sync()).jobs[0]!, "someone/else.jpg")).toBe("failed");
+    expect(await rec(other)).toMatchObject({ join_shot: null });
+  });
+
+  it("is asked for once per event, again after a while when it failed, and on a new event", async () => {
+    await book(); // No event yet.
+    expect(await claim()).toEqual([]);
+    const { a, r } = await synced("ev_1", 180);
+    expect(await claim(null)).toEqual([]);
+    expect(await claim()).toMatchObject([{ id: r, want: true, event_id: "ev_1", calendar_id: calendar, owner_user_id: U.owner }]);
+    expect(await claim()).toEqual([]);
+    await t.admin.execute(sql`update meeting_recordings set guest_due_at = now() where id = ${r}`);
+    expect(await claim()).toHaveLength(1);
+    await done(r, BOT, "ev_1");
+    expect(await claim()).toEqual([]);
+    await t.admin.execute(sql`update appointments set external_event_id = 'ev_2' where id = ${a}`);
+    expect(await claim()).toMatchObject([{ id: r, event_id: "ev_2", guest_event_id: "ev_1" }]);
+    // Pasted links have no event here, and people can't ask for this.
+    await record(U.owner, { url: "https://meet.google.com/zzz-zzzz-zzz" });
+    expect(await claim()).toEqual([]);
+    expect(await message(withUser(t.admin, { sub: U.owner }, (tx) => tx.execute(sql`select * from app.meeting_guest_claim(${BOT}, null::uuid)`)))).toMatch(/permission denied/);
+  });
+
+  it("is taken off when the recording is canceled, the calendar or the account is turned off, or nobody is to be invited", async () => {
+    const { r } = await synced();
+    await claim();
+    await done(r, BOT, "ev_1");
+    const off = { id: r, want: false, guest_event_id: "ev_1", guest_email: BOT };
+    await t.admin.execute(sql`update calendars set auto_record_meetings = false`);
+    expect(await claim()).toMatchObject([off]);
+    // Turned on again before Google answered: it stays, without waiting for the next try.
+    await t.admin.execute(sql`update calendars set auto_record_meetings = true`);
+    expect(await claim()).toEqual([]);
+    await val(U.owner, sql`select app.meeting_stop(${r}::uuid) as v`);
+    expect(await claim()).toMatchObject([off]);
+    expect(await message(val(U.owner, sql`select app.meeting_delete(${r}::uuid) as v`))).toMatch(/still being taken off/);
+    await done(r, null, null);
+    expect(await claim()).toEqual([]);
+    await val(U.owner, sql`select app.meeting_delete(${r}::uuid) as v`);
+    expect(await rec(r)).toBeUndefined();
+
+    const next = await synced("ev_3", 300);
+    await claim();
+    await done(next.r, BOT, "ev_3");
+    expect(await claim(null)).toMatchObject([{ id: next.r, want: false }]);
+  });
+});
+
 describe("recordings follow bookings on an auto-record calendar", () => {
   it("plans one once the Meet link is there, moves and cancels it with the booking, and brings it back", async () => {
     const a = await book({ url: null });

@@ -317,8 +317,17 @@ function MeetingCard({ entry: e, timeZone, canManage, showKind, find, onChange }
         </div>
       ) : null}
       {e.status === "failed" ? <p className="text-sm text-muted">{meetingError(e.error)}</p> : null}
+      {canManage && (e.joinDetail || e.joinShot) ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium text-brand">What the notetaker saw</summary>
+          {e.joinShot ? (
+            <a href={`/api/meetings/${e.id}/join-shot`} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-brand hover:underline">Open the picture</a>
+          ) : null}
+          {e.joinDetail ? <p className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-surface-muted p-2.5 text-xs break-words whitespace-pre-wrap text-muted">{e.joinDetail}</p> : null}
+        </details>
+      ) : null}
       {e.status === "canceled" && e.cancelReason ? <p className="text-sm text-muted">{CANCELED[e.cancelReason]}</p> : null}
-      {e.status === "joining" ? <p className="text-sm text-muted">Asking to join. Someone in the meeting has to press Admit.</p> : null}
+      {e.status === "joining" ? <p className="text-sm text-muted">Asking to join. Someone in the meeting may have to press Admit.</p> : null}
       {e.status === "scheduled" || live ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <a href={e.meetUrl} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Open the meeting</a>

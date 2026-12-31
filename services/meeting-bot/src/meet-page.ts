@@ -6,13 +6,15 @@ import type { Page } from "playwright-core";
  * labels and roles (Meet is opened in English) rather than its generated class names wherever it can.
  */
 
-export type MeetPhase = "loading" | "prejoin" | "waiting" | "in_call" | "denied" | "no_answer" | "not_found" | "sign_in" | "removed" | "ended";
+export type MeetPhase = "loading" | "prejoin" | "waiting" | "in_call" | "denied" | "blocked" | "no_answer" | "not_found" | "sign_in" | "removed" | "ended";
 export type MeetView = {
   phase: MeetPhase;
   /** Names on people's tiles; null when the page shows no tiles we recognise. */
   people: string[] | null;
   captions: { key: string; name: string; text: string }[];
   captionsOn: boolean;
+  /** The page asks for a name, as it does of people who aren't signed in. */
+  guest: boolean;
   /** Names whose microphone mark is moving. */
   speaking: string[];
 };
@@ -27,17 +29,20 @@ function readPage(): MeetView {
   const label = (r: RegExp) => [...document.querySelectorAll("button[aria-label], [role=button][aria-label]")].find((b) => r.test(b.getAttribute("aria-label") ?? ""));
   const button = (r: RegExp) => [...document.querySelectorAll("button, [role=button]")].some((b) => r.test((b.textContent ?? "").trim()));
 
+  const nameBox = !!document.querySelector('input[aria-label="Your name"]');
   const leave = !!label(/^leave call$/i);
   let phase: MeetPhase = "loading";
   if (location.hostname === "accounts.google.com") phase = "sign_in";
   else if (!leave && has(/you('|’)ve been removed from the (meeting|call)/i)) phase = "removed";
-  else if (!leave && has(/(denied your request to join|you can('|’)t join this (video )?call)/i)) phase = "denied";
+  else if (!leave && has(/denied your request to join/i)) phase = "denied";
+  // Google itself says no, before anyone in the meeting is asked.
+  else if (!leave && has(/you can('|’)t join this (video )?(call|meeting)/i)) phase = "blocked";
   else if (!leave && has(/no one responded to your request/i)) phase = "no_answer";
   else if (!leave && has(/(check your meeting code|invalid video call name|meeting code has expired|couldn('|’)t find the meeting)/i)) phase = "not_found";
   else if (!leave && has(/(you left the (meeting|call)|the (meeting|call) (has )?ended|return to home screen|call ended)/i)) phase = "ended";
   else if (has(/(asking to (be let in|join)|wait until a meeting host brings you|someone will let you in|you('|’)ll join the call when)/i)) phase = "waiting";
   else if (leave) phase = "in_call";
-  else if (button(/^(ask to join|join now|join anyway)/i) || document.querySelector('input[aria-label="Your name"]')) phase = "prejoin";
+  else if (button(/^(ask to join|join now|join anyway|join here too)/i) || nameBox) phase = "prejoin";
   else if (has(/(sign in to join|must be signed in)/i)) phase = "sign_in";
 
   // People's tiles: each has the person's id, their name in a "don't translate" element, and a microphone mark that changes
@@ -46,7 +51,9 @@ function readPage(): MeetView {
   for (const t of document.querySelectorAll("[data-participant-id]")) if (!t.parentElement?.closest("[data-participant-id]")) tiles.set(t.getAttribute("data-participant-id")!, t);
   const nameOf = (t: Element) => {
     const el = t.querySelector(".notranslate");
-    return (t.querySelector("[data-self-name]")?.getAttribute("data-self-name") ?? el?.textContent ?? "").trim();
+    const own = t.querySelector("[data-self-name]");
+    const given = (own?.getAttribute("data-self-name") ?? "").trim();
+    return (given && !/^you$/i.test(given) ? given : (el?.textContent ?? own?.textContent ?? "")).trim();
   };
   const people: string[] = [];
   const speaking: string[] = [];
@@ -83,7 +90,7 @@ function readPage(): MeetView {
       captions.push({ key: keys.get(img)!, name, text: `${said.length}:${said.slice(-60)}` });
     }
   }
-  return { phase, people: tiles.size ? people : null, captions, captionsOn: !!label(/turn off captions/i) || !!region, speaking };
+  return { phase, people: tiles.size ? people : null, captions, captionsOn: !!label(/turn off captions/i) || !!region, guest: nameBox, speaking };
 }
 
 export const lookAt = (page: Page): Promise<MeetView> => page.evaluate(readPage);
@@ -94,8 +101,8 @@ const tap = async (page: Page, name: RegExp) => {
   return b.click({ timeout: 3_000 }).then(() => true, () => false);
 };
 
-/** One step towards being in the call: closes what's in the way, types the name and asks to join. */
-export async function stepIn(page: Page, name: string): Promise<void> {
+/** One step towards being in the call: closes what's in the way, types the name and asks to join. True once it asked. */
+export async function stepIn(page: Page, name: string): Promise<boolean> {
   if (new URL(page.url()).hostname === "consent.google.com") await tap(page, /^(reject all|accept all)$/i);
   await tap(page, /^continue without microphone and camera$/i);
   await tap(page, /^(got it|dismiss|close)$/i);
@@ -104,9 +111,14 @@ export async function stepIn(page: Page, name: string): Promise<void> {
   await tap(page, /^turn off camera/i);
   const box = page.getByRole("textbox", { name: /your name/i }).first();
   if (await box.isVisible().catch(() => false)) {
-    if ((await box.inputValue().catch(() => "")) !== name) await box.fill(name, { timeout: 3_000 }).catch(() => undefined);
+    if ((await box.inputValue().catch(() => "")) !== name) {
+      // Key by key and asking a moment later, as a person would.
+      await box.fill("", { timeout: 3_000 }).catch(() => undefined);
+      await box.pressSequentially(name, { delay: 60, timeout: 15_000 }).catch(() => undefined);
+      return false;
+    }
   }
-  await tap(page, /^(ask to join|join now|join anyway)/i);
+  return tap(page, /^(ask to join|join now|join anyway|join here too)/i);
 }
 
 export async function turnOnCaptions(page: Page): Promise<void> {
@@ -122,5 +134,21 @@ export async function sayInChat(page: Page, message: string): Promise<void> {
   await page.waitForTimeout(500);
   await tap(page, /^chat with everyone/i);
 }
+
+/** What the page says and looks like, for when joining didn't work: never more than a short text and a small picture. */
+export async function seePage(page: Page): Promise<{ text: string; shot: string | null }> {
+  const said = await within(page.evaluate(() => `${document.title}\n${document.body?.innerText ?? ""}`), 5_000).catch(() => "(the page doesn't answer)");
+  const at = (() => {
+    try {
+      const u = new URL(page.url());
+      return u.host + u.pathname;
+    } catch {
+      return page.url().slice(0, 80);
+    }
+  })();
+  const shot = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10_000 }).then((b) => (b.length < 1_000_000 ? b.toString("base64") : null), () => null);
+  return { text: `${at}\n${said.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim()}`.slice(0, 3_000), shot };
+}
+const within = <T>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("too slow")), ms).unref())]);
 
 export const leaveCall = (page: Page) => tap(page, /^leave call$/i);

@@ -5566,6 +5566,13 @@
       "when": 1798692114104,
       "tag": "1540_notetaker_access",
       "breakpoints": true
+    },
+    {
+      "idx": 797,
+      "version": "7",
+      "when": 1798693663225,
+      "tag": "1541_notetaker_guest",
+      "breakpoints": true
     }
   ]
 }

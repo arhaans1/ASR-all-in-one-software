@@ -54,11 +54,12 @@ function fakeApp(o: { jobs?: Job[]; refuse?: (path: string) => number | null } =
   const settings = readSettings({ MEETING_BOT_SECRET: "s".repeat(32), ASR_API_URL: "http://localhost:1", MEETING_BOT_DATA: dir }).settings!;
   return { calls, files, settings, api: appApi({ ...settings, fetch: f, pause: async () => undefined }), of: (p: string) => calls.filter((c) => c.path === p) };
 }
-const view = (people: string[], phase: MeetView["phase"] = "in_call"): MeetView => ({ phase, people, captions: people.map((n) => ({ key: n, name: n, text: String(Math.random()) })), captionsOn: true, speaking: [] });
+const view = (people: string[], phase: MeetView["phase"] = "in_call"): MeetView => ({ phase, people, captions: people.map((n) => ({ key: n, name: n, text: String(Math.random()) })), captionsOn: true, guest: false, speaking: [] });
 const opens = (look: (n: number) => MeetView, seconds = 5): OpenCall => async (_j, file, save) => {
   let n = 0;
   return {
     look: async () => look(n++), stepIn: async () => undefined, captions: async () => undefined, notice: async () => undefined, save, recorderEnded: () => false,
+    own: () => ({ names: [], signedIn: false }), signInEnded: () => false, see: async () => ({ text: "Meet\nYou can't join this video call", shot: "/9j/" }),
     startRecording: async () => void tone(file, seconds), close: async () => undefined,
   };
 };
@@ -78,12 +79,28 @@ describe("the bot", () => {
   });
 
   it("tells the app why it couldn't, and refuses links that aren't Google Meet", async () => {
+    const said: string[] = [];
     const app = fakeApp({ jobs: [job(), { ...job(), id: id.replace(/1/g, "3"), url: "https://evil.example/abc-defg-hij" }] });
-    const w = startWorker(app.settings, app.api, opens(() => view([], "denied")), quick);
+    const w = startWorker(app.settings, app.api, opens(() => view([], "blocked")), { ...quick, log: (m) => said.push(m) });
     await vi.waitFor(() => expect(app.of("failed")).toHaveLength(2), 10_000);
     await w.stop();
-    expect(app.of("failed").map((c) => c.body.error).sort()).toEqual(["crash", "denied"]);
+    expect(app.of("failed").map((c) => c.body.error).sort()).toEqual(["crash", "google_blocked"]);
+    // What the page showed goes along and in the log; the link that was never opened has nothing to show.
+    expect(app.of("failed").find((c) => c.body.id === id)!.body).toMatchObject({ detail: "Meet\nYou can't join this video call", shot: "/9j/", retry: false });
+    expect(app.of("failed").find((c) => c.body.id !== id)!.body).not.toHaveProperty("detail");
+    expect(said).toContainEqual(`${id}: not recorded (google_blocked). The page: Meet | You can't join this video call`);
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("still says why when the app won't take the picture", async () => {
+    const bodies: unknown[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string) as { shot?: string };
+      bodies.push(body);
+      return body.shot ? new Response("too big", { status: 413 }) : Response.json({ status: "failed" });
+    }) as unknown as typeof fetch;
+    await appApi({ api: "http://localhost:1", secret: "x", fetch: f, pause: async () => undefined }).failed({ id, claim }, "google_blocked", false, { detail: "d", shot: "x" });
+    expect(bodies).toEqual([{ id, claim, error: "google_blocked", retry: false, detail: "d", shot: "x" }, { id, claim, error: "google_blocked", retry: false }]);
   });
 
   it.skipIf(!hasFfmpeg)("keeps a recording the app couldn't take, and hands it in after a restart, even one cut short", async () => {

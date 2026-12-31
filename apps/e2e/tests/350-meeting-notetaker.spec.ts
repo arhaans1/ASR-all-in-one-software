@@ -159,6 +159,21 @@ test("Client Hub → Meetings: a pasted link, client and internal, stop and dele
   await expect(card("Launch review").getByText("Double the ad budget", { exact: true })).toBeVisible();
   await shot(page, "hub-meetings");
 
+  // One Google kept it out of: why, with what the page said and a picture of it.
+  await record("https://meet.google.com/ggg-hhhh-iii", "Blocked call");
+  await expect(card("Blocked call")).toHaveCount(1);
+  const blocked = await take((await card("Blocked call").getAttribute("data-meeting"))!);
+  const shotOf = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(300, 1)]).toString("base64");
+  expect(await (await bot("failed", { id: blocked.id, claim: blocked.claim, error: "google_blocked", retry: false, detail: "Joined as a guest\nYou can't join this video call", shot: shotOf })).json()).toEqual({ status: "failed" });
+  await page.reload();
+  await expect(card("Blocked call").getByText(/^Google blocked the notetaker/)).toBeVisible();
+  await card("Blocked call").getByText("What the notetaker saw").click();
+  await expect(card("Blocked call").getByText("You can't join this video call")).toBeVisible();
+  await shot(page, "hub-blocked");
+  const seen = await page.request.get(`${R2_APP_URL}/api/meetings/${blocked.id}/join-shot`, { maxRedirects: 0 });
+  expect(seen.headers().location).toContain(`${R2_URL}/asr-private/${subAccountId}/meetings/${blocked.id}/join.jpg`);
+  expect((await fetch(seen.headers().location!)).headers.get("content-type")).toBe("image/jpeg");
+
   // An internal one, stopped by the team while it's being recorded.
   await record("https://meet.google.com/nnn-oooo-ppp", "Ops sync", "Internal meeting");
   await expect(card("Ops sync")).toHaveCount(1);

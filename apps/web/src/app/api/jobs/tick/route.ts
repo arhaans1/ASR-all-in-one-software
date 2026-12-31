@@ -1,6 +1,6 @@
 import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runGroupCourseSchedule, runModuleUnlockEmails, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, prunePopupVisits, purgeArchived, purgeOrphanFiles, purgeOrphanR2Files,
   emptyStorageTrash, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDomainSslAlerts, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runPaymentChecks, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, endPayPalCancelled, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runMetaInsightsSync, runGaSync, runClaritySync, runGoogleAdsInsightsSync, runTeamAlerts, runIntakeAlerts, runPushNotifications, runCommPush, runCommWebhooks, settleCallRecordings,
-  settleMeetings, runWebinarReminders, runAgencyOtpChecks, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
+  settleMeetings, syncNotetakerGuests, runWebinarReminders, runAgencyOtpChecks, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
 import { getDatabase, isDatabaseBusy, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -107,6 +107,8 @@ async function tick(request: Request) {
   // Bookings the host moved in their own Google / Outlook calendar move here too (before reminders,
   // so the visitor's fresh confirmation carries the new time).
   const moves = await runExternalMoves(run, { limit: 15, deadline: started + 45_000 }).catch((error) => (console.error("calendar move checks failed", error), null));
+  // The notetaker is put on (or taken off) the events of meetings it records.
+  const notetakerGuests = await syncNotetakerGuests(run, { deadline: started + 46_000 }).catch((error) => (console.error("notetaker guests failed", error instanceof Error ? error.message : "error"), null));
   // New form responses emailed to the team members each form names.
   const formAlerts = await runFormNotifications(run).catch((error) => (console.error("form notifications failed", error), null));
   // WhatsApp (QR) numbers down for 15 minutes alert their owner and the admins (in the app and by email).
@@ -204,7 +206,7 @@ async function tick(request: Request) {
   const r2FilesPurged = due("purgeR2Files") ? await purgeOrphanR2Files(run).catch((error) => (console.error("R2 file purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
   // Files removed from contacts (or gone with their contact), a batch every 5 minutes.
   const trashEmptied = due("storageTrash") ? await emptyStorageTrash(run, undefined, 1000).catch((error) => (console.error("storage trash failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, warmed, pagesRefreshed: staleTags.length, purged, filesPurged, r2FilesPurged, trashEmptied, scheduled, inboundMedia, conversationAi, domains, customDomains, domainAlerts, inbox, moves, formAlerts, teamAlerts, intakeAlerts, push, commPush, commWebhooks, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, popupViewsPruned, waRegistrations, agencyOtp, socialOutbox, socialInsights, socialFeeds, metaInsights, gaSync, googleAdsInsights, claritySync, communityPosts, imageCopies, callRecordings, meetings });
+  return Response.json({ ...total, warmed, pagesRefreshed: staleTags.length, purged, filesPurged, r2FilesPurged, trashEmptied, scheduled, inboundMedia, conversationAi, domains, customDomains, domainAlerts, inbox, moves, formAlerts, teamAlerts, intakeAlerts, push, commPush, commWebhooks, formConfirmations, documentEmails, invoiceEmails, paymentFailureEmails, invoiceReminders, signReminders, recurringInvoices, supportEmails, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, popupViewsPruned, waRegistrations, agencyOtp, socialOutbox, socialInsights, socialFeeds, metaInsights, gaSync, googleAdsInsights, claritySync, communityPosts, imageCopies, callRecordings, meetings, notetakerGuests });
 }
 
 const guarded = busyAs503(tick);

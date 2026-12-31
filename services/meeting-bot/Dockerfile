@@ -8,6 +8,10 @@ ENV NODE_ENV=production
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils xvfb \
   && rm -rf /var/lib/apt/lists/*
+# Google Chrome itself: Meet turns away browsers it doesn't know more often. There's none for ARM; Chromium is used then.
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+    apt-get update && curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
+    && apt-get install -y --no-install-recommends /tmp/chrome.deb && rm -rf /tmp/chrome.deb /var/lib/apt/lists/*; fi
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./

@@ -42,6 +42,14 @@ export const meetingRecordings = pgTable(
     stopRequested: boolean("stop_requested").notNull().default(false),
     /** Why it failed, as a code (MEETING_ERRORS in @asr/core meetings-client). */
     error: text("error"),
+    /** After a failed try: what the meeting's page said, and a picture of it in R2's private bucket ("<sub_account_id>/meetings/<id>/join.jpg"). */
+    joinDetail: text("join_detail"),
+    joinShot: text("join_shot"),
+    /** The notetaker's Google account as a guest of the calendar event, so Google lets it in: which address, on which event. */
+    guestEmail: text("guest_email"),
+    guestEventId: text("guest_event_id"),
+    guestTries: integer("guest_tries").notNull().default(0),
+    guestDueAt: timestamp("guest_due_at", { withTimezone: true }),
     /** The bot's hold on it: which server, its claim, when it last checked in, and its tries. */
     worker: text("worker"),
     claim: uuid("claim"),
@@ -82,6 +90,7 @@ export const meetingRecordings = pgTable(
     index("meeting_recordings_contact_idx").on(t.contactId, t.startsAt.desc()),
     index("meeting_recordings_sub_account_idx").on(t.subAccountId, t.startsAt.desc()),
     index("meeting_recordings_live_idx").on(t.startsAt).where(sql`status in ('scheduled', 'joining', 'recording')`),
+    index("meeting_recordings_guest_idx").on(t.endsAt).where(sql`guest_event_id is not null`),
     index("meeting_recordings_run_idx").on(t.nextRunAt).where(sql`transcript_status in ('pending', 'processing') or summary_status in ('pending', 'processing')`),
     check("meeting_recordings_kind_check", sql`${t.kind} in ('contact', 'client', 'internal') and (${t.kind} = 'contact') = (${t.contactId} is not null)`),
     check("meeting_recordings_status_check", sql`${t.status} in ('scheduled', 'joining', 'recording', 'ready', 'failed', 'canceled')`),

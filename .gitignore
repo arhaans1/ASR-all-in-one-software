@@ -29,3 +29,4 @@ apps/web/src/page-lite/generated/
 
 # The notetaker's Google sign-in on its server (deploy/meeting-bot)
 deploy/meeting-bot/secrets/
+google-state.json
