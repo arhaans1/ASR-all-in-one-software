@@ -297,7 +297,7 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
   Adding one is **React** beside a message (or a long press). Pressing the emojis under a message never adds yours: it shows who
   reacted, as in WhatsApp (`reaction-panel.tsx`), with an "All" tab and one per emoji, each with its count. Your own row says
   "Tap to remove" and takes it back. It's a sheet from the bottom on a phone and a popover at the emojis from `sm` up, a modal
-  dialog in both (focus stays inside, Escape closes it and goes back to the emoji, arrow keys change tabs). In an archived chat it only shows.
+  dialog in both (focus stays inside, Escape closes it and goes back to the emoji, arrow keys change tabs). Back in the Android app closes it too (`BACK_EVENT`, docs/MOBILE-APP.md). In an archived chat it only shows.
   `comm_messages.reacted_at` brings a message again in the live feed. They push nothing and aren't in webhooks.
 
 ### The message box

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { nativeCallInfo, onNativeCall } from "@/lib/native-calls";
-import { foregroundNotice, holdSignOut, nativeBridge, nativePushOff, openInPage, saveNativeToken, tappedPath, type NativePush, type NativePushTap } from "@/lib/native-bridge";
+import { backInPage, foregroundNotice, holdSignOut, nativeBridge, nativePushOff, openInPage, saveNativeToken, tappedPath, type NativePush, type NativePushTap } from "@/lib/native-bridge";
 import { appPath } from "@/lib/native-app-ua";
 
 /**
@@ -85,6 +85,7 @@ export function NativeAppBridge() {
     on(app, "resume", () => void register(false).catch(() => undefined));
     if (native.platform === "android") {
       on(app, "backButton", ({ canGoBack }: { canGoBack: boolean }) => {
+        if (backInPage()) return;
         if (canGoBack) window.history.back();
         else void app?.minimizeApp?.();
       });
