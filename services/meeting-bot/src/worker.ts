@@ -2,16 +2,22 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { ApiError, type Active, type AppApi, type Finished, type Job, type Mime } from "./api";
 import { lengthOf, mend } from "./audio";
-import { attend, type Call, type Known, type Outcome, type Rules } from "./meeting";
+import { attend, type Call, type Known, type Outcome, type Rules, type Seen } from "./meeting";
 import type { Settings } from "./settings";
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 const MEET = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
 const ID = /^[0-9a-f-]{36}$/;
 /** Shorter than this isn't a meeting. */
 const MIN_MS = 3_000;
 const KEEP_DAYS = 7;
 
+/** The meeting's page didn't open; `seen` is what came instead. */
+export class OpenError extends Error {
+  constructor(message: string, readonly seen: Seen) {
+    super(message);
+  }
+}
 export type OpenCall = (job: Job, file: string, save: Call["save"]) => Promise<Call & { close: () => Promise<void> }>;
 type Running = { job: Job; state: Active["state"]; stop: boolean; done: Promise<void> };
 type Kept = { job: Pick<Job, "id" | "claim">; known: Known };
@@ -63,6 +69,7 @@ export function startWorker(s: Settings, api: AppApi, open: OpenCall, o: { log?:
     let outcome: Outcome;
     let call: Awaited<ReturnType<OpenCall>> | null = null;
     let last: Known | null = null;
+    let seen: Seen | null = null;
     try {
       if (!MEET.test(job.url) || !ID.test(job.id)) throw new Error("not a Google Meet link");
       await mkdir(folder(job.id), { recursive: true });
@@ -79,8 +86,11 @@ export function startWorker(s: Settings, api: AppApi, open: OpenCall, o: { log?:
       });
     } catch (error) {
       log(`${job.id}: ${message(error)}`);
+      if (error instanceof OpenError) seen = error.seen;
       outcome = last ? { kind: "recorded", known: last, why: "error" } : { kind: "failed", error: "crash", retry: true };
     }
+    // Looked at before the browser closes: the only way to tell afterwards why it didn't get in.
+    if (outcome.kind === "failed" && call && !r.stop && !closing) seen = await call.see().catch(() => null);
     await call?.close().catch(() => undefined);
     if (outcome.kind === "recorded") {
       log(`${job.id}: left (${outcome.why})`);
@@ -88,8 +98,8 @@ export function startWorker(s: Settings, api: AppApi, open: OpenCall, o: { log?:
       await handIn({ job, known: outcome.known }, file, mime);
       return;
     }
-    log(`${job.id}: not recorded (${outcome.error})`);
-    await api.failed(job, outcome.error, outcome.retry).catch((error) => log(`${job.id}: ${message(error)}`));
+    log(`${job.id}: not recorded (${outcome.error})${seen ? `. The page: ${seen.text.replace(/\s*\n\s*/g, " | ").slice(0, 600)}` : ""}`);
+    await api.failed(job, outcome.error, outcome.retry, seen ? { detail: seen.text, shot: seen.shot } : undefined).catch((error) => log(`${job.id}: ${message(error)}`));
     await rm(folder(job.id), { recursive: true, force: true }).catch(() => undefined);
   }
 

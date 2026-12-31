@@ -9419,6 +9419,21 @@ describe("client call recordings and transcripts (1514)", () => {
 });
 
 describe("the meeting notetaker (1537)", () => {
+  it("who may use it (1540): the agency's team reads the switches, nobody writes them directly", async () => {
+    await t.admin.execute(sql`insert into meeting_agency_access (agency_id, enabled) values (${ids.agencyA}, true)`);
+    await t.admin.execute(sql`insert into meeting_account_access (sub_account_id, agency_id, enabled) values (${ids.subA1}, ${ids.agencyA}, true)`);
+    for (const table of ["meeting_agency_access", "meeting_account_access"]) {
+      const count = (user: string) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table}`))).length);
+      expect(await count(ids.ownerA)).toBe(1);
+      for (const user of [ids.clientAdmin, ids.ownerB]) expect(await count(user)).toBe(0);
+      for (const q of [`update public.${table} set enabled = false`, `delete from public.${table}`]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(q))))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql.raw(`select 1 from public.${table}`))))).toBe("42501");
+    }
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`insert into meeting_agency_access (agency_id, enabled) values (${ids.agencyB}, true)`)))).toBe("42501");
+    // An account can't be listed under another agency.
+    expect(await pgError(t.admin.execute(sql`insert into meeting_account_access (sub_account_id, agency_id, enabled) values (${ids.subA2}, ${ids.agencyB}, true)`))).toBe("23503");
+    await t.admin.execute(sql`delete from meeting_account_access; delete from meeting_agency_access`);
+  });
   it("contact meetings: people with Contacts here; client and internal ones: the agency's team; nothing is written directly", async () => {
     const [c] = await t.admin.execute<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, first_name) values (${ids.agencyA}, ${ids.subA1}, 'Notetaker') returning id`);
     const add = async (kind: string, contact: string | null) => {

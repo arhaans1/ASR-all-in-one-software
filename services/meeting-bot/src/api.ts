@@ -43,7 +43,16 @@ export function appApi(o: { api: string; secret: string; fetch?: typeof fetch; p
   }
   return {
     sync: (body: { worker: string; version: string; capacity: number; free: number; active: Active[] }) => post<{ jobs: Job[]; stop: string[] }>("sync", body),
-    failed: (job: Pick<Job, "id" | "claim">, error: string, retry: boolean) => keepTrying(() => post<{ status: string }>("failed", { id: job.id, claim: job.claim, error, retry })),
+    /** `seen`: what the page showed. Should the app not take it, the failure is told without. */
+    failed: async (job: Pick<Job, "id" | "claim">, error: string, retry: boolean, seen?: { detail: string; shot: string | null }) => {
+      const plain = { id: job.id, claim: job.claim, error, retry };
+      const tell = (body: object) => keepTrying(() => post<{ status: string }>("failed", body));
+      if (!seen) return tell(plain);
+      return tell({ ...plain, detail: seen.detail, ...(seen.shot ? { shot: seen.shot } : {}) }).catch((e: unknown) => {
+        if (e instanceof ApiError && (e.status === 400 || e.status === 413)) return tell(plain);
+        throw e;
+      });
+    },
     /** Puts the file straight in R2 at a one-time address, then tells the app it's there. */
     handIn: (job: Pick<Job, "id" | "claim">, file: string, done: Finished) =>
       keepTrying(async () => {

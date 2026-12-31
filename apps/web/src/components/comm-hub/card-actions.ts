@@ -11,6 +11,7 @@ import {
   markCommMeetingInviteFailed,
   sendCommMeetingInvite,
   setCommTicketStatus,
+  syncNotetakerGuests,
   UserFacingError,
   type CommMeetingInput,
   type CommTicketInput,
@@ -21,6 +22,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { sendCommWebhooksSoon } from "@/lib/comm-webhooks";
+import { serviceRun } from "@/lib/meetings";
 import { asUser } from "@/lib/session";
 
 /**
@@ -86,6 +88,8 @@ export async function createCommMeetingAction(input: CommMeetingInput): Promise<
         console.error("meeting invites failed", error);
         await withService(getDatabase(), (tx) => markCommMeetingInviteFailed(tx, card.id, error)).catch(() => undefined);
       }
+      // The event is there and its recording planned: the notetaker goes on it now (the jobs tick does the rest).
+      await syncNotetakerGuests(serviceRun, { commMeetingId: card.id, limit: 1 }).catch((error) => console.error("notetaker guest failed", error instanceof Error ? error.message : "error"));
     });
     return card;
   }, "createCommMeeting");

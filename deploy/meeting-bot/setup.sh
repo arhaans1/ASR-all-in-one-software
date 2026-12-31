@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot setup of the meeting notetaker on a fresh Ubuntu 24.04 server of its own (Hetzner Cloud, 4 vCPU / 8 GB).
+# One-shot setup of the meeting notetaker on an Ubuntu 24.04 server (Hetzner Cloud, 4 vCPU / 8 GB), alone or next to the Drive import worker.
 #
 # Run it from your own computer, as root on the server (nothing to copy first):
 #   ssh root@SERVER 'bash -s' < deploy/meeting-bot/setup.sh

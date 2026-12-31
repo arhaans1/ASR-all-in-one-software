@@ -16,7 +16,7 @@ export class TurnTracker {
   private done: SpeakerTurn[] = [];
   private lastCaption = -Infinity;
 
-  constructor(private readonly self: string) {}
+  constructor(private readonly self: (name: string) => boolean) {}
 
   /** `at`: seconds into the recording. */
   look(at: number, captions: { key: string; name: string; text: string }[], speaking: string[]) {
@@ -24,14 +24,14 @@ export class TurnTracker {
     for (const c of captions) {
       const name = tidyName(c.name);
       const key = `${c.key}:${name}`;
-      if (!name || name === this.self || this.seen.get(key) === c.text) continue;
+      if (!name || this.self(name) || this.seen.get(key) === c.text) continue;
       const known = this.seen.has(key);
       this.seen.set(key, c.text);
       if (c.text.trim() || known) now.add(name);
     }
     if (now.size) this.lastCaption = at;
     for (const n of now) this.heard(n, at, CAPTION_LAG);
-    if (at - this.lastCaption > 20) for (const n of speaking.map(tidyName)) if (n && n !== this.self) this.heard(n, at, 0.5);
+    if (at - this.lastCaption > 20) for (const n of speaking.map(tidyName)) if (n && !this.self(n)) this.heard(n, at, 0.5);
   }
 
   private heard(name: string, at: number, lag: number) {

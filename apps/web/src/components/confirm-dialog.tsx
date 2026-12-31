@@ -19,12 +19,15 @@ export function ConfirmDialog({
   triggerVariant = "ghost",
   triggerSize = "sm",
   triggerClassName,
+  triggerLabel,
   danger = true,
   onSuccess,
   children,
 }: {
   trigger: ReactNode;
   title: string;
+  /** What a screen reader says for the trigger, when its text needs more. */
+  triggerLabel?: string;
   description?: string;
   action: (state: ActionState, form: FormData) => Promise<ActionState>;
   confirmLabel: string;
@@ -44,6 +47,7 @@ export function ConfirmDialog({
       triggerVariant={triggerVariant}
       triggerSize={triggerSize}
       triggerClassName={triggerClassName}
+      triggerLabel={triggerLabel}
       plusIcon={false}
       title={title}
       description={description}

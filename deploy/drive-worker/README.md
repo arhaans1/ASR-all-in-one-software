@@ -37,7 +37,8 @@ ssh root@SERVER 'bash -s' < deploy/drive-worker/setup.sh
    "The Drive import worker is running."
 
 On the WhatsApp worker's server, which already has `/opt/asr` and a deploy key, step 1 is skipped. A server of its own is
-better: a big import can use all of the network and memory.
+better there: a big import can use all of the network and memory. It can share the 8 GB server of the meeting notetaker
+(deploy/meeting-bot/README.md "Day to day").
 
 ## Day to day
 

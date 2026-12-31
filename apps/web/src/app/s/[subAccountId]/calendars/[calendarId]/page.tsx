@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { calendarZoomHosts, googleViaComposio, canManage, canSendEmail, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
+import { calendarZoomHosts, googleViaComposio, canManage, canSendEmail, getCalendar, getNotetakerSetup, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -42,7 +42,8 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     // Round robin lead assignment: the pipeline whose deal the booked member gets (people without Opportunities see none).
     const pipelines = await listPipelines(tx, subAccountId).catch(() => []);
     const email = await canSendEmail(tx, subAccountId, channels);
-    return { cal, upcoming, channels, email, templates, members, candidates, products, pipelines, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
+    const notetakerOn = (await getNotetakerSetup(tx, subAccountId))?.enabled ?? false;
+    return { cal, notetakerOn, upcoming, channels, email, templates, members, candidates, products, pipelines, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
   });
   if (!data) notFound();
   const { cal, upcoming, connection, channels, email, templates, members, candidates, products, pipelines } = data;
@@ -121,6 +122,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         embedUrl={`${await requestOrigin()}/book/${cal.id}?embed=1`}
         meetNote={meetNote}
         zoomNote={zoomNote}
+        notetakerOn={data.notetakerOn}
         products={products}
         initial={settingsInitial}
       />

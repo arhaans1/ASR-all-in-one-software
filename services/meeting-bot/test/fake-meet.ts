@@ -5,15 +5,17 @@
 export const FAKE_MEET = `<!doctype html><html lang="en"><body>
 <div id="door">
   <button aria-label="Continue without microphone and camera" onclick="this.remove()"><span>Continue without microphone and camera</span></button>
-  <input type="text" aria-label="Your name"><button onclick="ask()"><span>Ask to join</span></button>
+  <input type="text" aria-label="Your name"><button id="ask" onclick="ask()"><span>Ask to join</span></button>
 </div>
 <script>
-var asked = "", chat = [];
+var asked = "", signedIn = "", chat = [];
 var tile = (id, name) => '<div data-participant-id="' + id + '"><div jsname="QgSmzd" class="quiet"></div><video></video><span class="notranslate">' + name + '</span></div>';
 function ask() {
-  asked = document.querySelector("input").value;
+  asked = signedIn || document.querySelector("input").value;
   document.body.innerHTML = '<p>Asking to be let in...</p><button aria-label="Leave call"></button>';
 }
+/** The door as someone signed in and invited sees it. */
+function signIn(name) { signedIn = name; document.querySelector("input").remove(); document.querySelector("#ask").textContent = "Join now"; }
 function admit() {
   document.body.innerHTML = tile("a", asked) + tile("b", "Asha Rao") +
     '<button aria-label="Turn on captions" onclick="captionsOn(this)"></button><button aria-label="Chat with everyone" onclick="openChat()"></button><button aria-label="Leave call" onclick="end()"></button>';

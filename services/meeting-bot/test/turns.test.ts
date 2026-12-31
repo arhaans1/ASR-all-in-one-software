@@ -6,7 +6,7 @@ import { tidyName, TurnTracker } from "../src/turns";
 
 describe("who spoke when", () => {
   it("makes turns from captions that grow, a little before they show", () => {
-    const t = new TurnTracker("ASR Notetaker");
+    const t = new TurnTracker((n) => n === "ASR Notetaker");
     for (let at = 10; at <= 14; at += 0.5) t.look(at, [{ key: "1", name: "Asha", text: `w${at}` }], []);
     t.look(14.5, [{ key: "1", name: "Asha", text: "w14" }], []); // Nothing new.
     t.look(15, [{ key: "1", name: "Asha", text: "w14" }, { key: "2", name: "Ravi (Host)", text: "hi" }], []);
@@ -15,7 +15,7 @@ describe("who spoke when", () => {
   });
 
   it("goes by the microphone marks only while there are no captions", () => {
-    const t = new TurnTracker("Bot");
+    const t = new TurnTracker((n) => n === "Bot");
     t.look(1, [{ key: "1", name: "Asha", text: "a" }], ["Ravi"]);
     expect(t.turns().map((x) => x.n)).toEqual(["Asha"]);
     t.look(40, [], ["Ravi", "Bot"]);

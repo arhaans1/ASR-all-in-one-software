@@ -1,7 +1,7 @@
 "use server";
 
 import { getDatabase, withService } from "@asr/db";
-import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setPlatformAgency } from "@asr/core";
+import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setNotetakerAgency, setPlatformAgency } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -53,6 +53,16 @@ export async function setAgencyPlanAction(agencyId: string, _: ActionState, form
     await requireSuperAdmin();
     await asUser((tx) => setAgencyPlan(tx, agencyId, formText(form, "plan")));
     revalidatePath("/admin");
+  });
+}
+
+/** Super admin: whether an agency can use the meeting notetaker (docs/NOTETAKER.md "Who may use it"). */
+export async function setNotetakerAgencyAction(agencyId: string, on: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => setNotetakerAgency(tx, agencyId, on));
+    revalidatePath("/admin");
+    return { message: on ? "Notetaker turned on. The agency now picks its accounts in Agency settings." : "Notetaker turned off for this agency and its accounts." };
   });
 }
 

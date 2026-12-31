@@ -7,10 +7,10 @@ import { attend, type Call, type Known, type Rules } from "../src/meeting";
 const T0 = Date.parse("2026-01-01T10:00:00Z");
 const job = { botName: "ASR Notetaker", startsAt: new Date(T0).toISOString(), endsAt: new Date(T0 + 30 * 60_000).toISOString() };
 const rules: Rules = { waitMinutes: 15, maxMinutes: 150, aloneSeconds: 120, lookEveryMs: 1000 };
-const v = (phase: MeetView["phase"], people: string[] | null = [], more: Partial<MeetView> = {}): MeetView => ({ phase, people, captions: [], captionsOn: true, speaking: [], ...more });
+const v = (phase: MeetView["phase"], people: string[] | null = [], more: Partial<MeetView> = {}): MeetView => ({ phase, people, captions: [], captionsOn: true, guest: false, speaking: [], ...more });
 
 /** `at`: what the page shows, by seconds since the start. */
-function play(at: (s: number) => MeetView, o: { stopAt?: number; recorderEndsAt?: number } = {}) {
+function play(at: (s: number) => MeetView, o: { stopAt?: number; recorderEndsAt?: number; own?: { names: string[]; signedIn: boolean }; signInEnded?: boolean } = {}) {
   let now = T0;
   const did: string[] = [];
   const saved: Known[] = [];
@@ -22,6 +22,9 @@ function play(at: (s: number) => MeetView, o: { stopAt?: number; recorderEndsAt?
     notice: async () => void did.push("notice"),
     startRecording: async () => void did.push("record"),
     recorderEnded: () => sec() >= (o.recorderEndsAt ?? Infinity),
+    own: () => o.own ?? { names: [], signedIn: false },
+    signInEnded: () => o.signInEnded ?? false,
+    see: async () => ({ text: "", shot: null }),
     save: async (k) => void saved.push(k),
   };
   const outcome = attend(job, call, rules, { stopping: () => sec() >= (o.stopAt ?? Infinity), onRecording: () => did.push("on"), clock: { now: () => now, sleep: async (ms) => void (now += ms) } });
@@ -44,11 +47,22 @@ describe("attending a meeting", () => {
   });
 
   it("says why it didn't get in", async () => {
-    for (const [phase, error] of [["denied", "denied"], ["no_answer", "not_admitted"], ["not_found", "meeting_not_found"], ["sign_in", "sign_in_required"]] as const) {
+    for (const [phase, error] of [["denied", "denied"], ["blocked", "google_blocked"], ["no_answer", "not_admitted"], ["not_found", "meeting_not_found"], ["sign_in", "sign_in_required"]] as const) {
       expect((await play(() => v(phase))).r).toEqual({ kind: "failed", error, retry: false });
     }
+    expect((await play(() => v("blocked"), { signInEnded: true })).r).toEqual({ kind: "failed", error: "google_signed_out", retry: false });
+    expect((await play(() => v("denied"), { signInEnded: true })).r).toMatchObject({ error: "denied" });
     expect((await play(() => v("waiting"))).r).toEqual({ kind: "failed", error: "not_admitted", retry: false });
     expect((await play(() => v("loading"))).r).toEqual({ kind: "failed", error: "crash", retry: true });
+  });
+
+  it("isn't company for itself when it's signed in, whether it knows its account's name or not", async () => {
+    const known = await play((s) => v("in_call", s < 300 ? ["ASR Team (You)", "Asha"] : ["ASR Team"]), { own: { names: ["ASR Team"], signedIn: true } });
+    expect(known.r).toMatchObject({ kind: "recorded", why: "alone", known: { participants: ["Asha"] } });
+    expect(known.sec).toBeLessThan(425);
+    const unknown = { own: { names: [], signedIn: true } };
+    expect((await play((s) => v("in_call", s < 300 ? ["ASR Team", "Asha"] : ["ASR Team"]), unknown)).r).toMatchObject({ kind: "recorded", why: "alone" });
+    expect((await play(() => v("in_call", ["ASR Team"]), unknown)).r).toMatchObject({ error: "nobody_joined" });
   });
 
   it("keeps nothing when nobody else came", async () => {

@@ -636,7 +636,8 @@ two team members.
 
 A switch in the calendar's settings (`auto_record_meetings`): the notetaker joins and records every booking with a Google Meet
 link, and the recording follows the booking when it moves or is canceled. It shows on the contact under Call Recordings.
-See docs/NOTETAKER.md.
+Off by default, and it counts only while the account has the notetaker (docs/NOTETAKER.md "Who may use it"); the switch is locked otherwise.
+The notetaker's Google account is added to these bookings' Google Calendar events as a guest, without emails (docs/NOTETAKER.md "As a guest of the event").
 
 ## Booking messages
 

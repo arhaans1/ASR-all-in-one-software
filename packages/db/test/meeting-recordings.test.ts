@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { withService, withUser, type UserTx } from "../src/client";
@@ -6,7 +7,7 @@ import { subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * The meeting notetaker (1537, docs/NOTETAKER.md): recordings that follow bookings, what people may do, the bot's steps and
+ * The meeting notetaker (1537, 1540, docs/NOTETAKER.md): recordings that follow bookings, what people may do, the bot's steps and
  * the transcriber's.
  */
 
@@ -22,7 +23,7 @@ const val = async <T>(userId: string, query: ReturnType<typeof sql>) => (await w
 const service = async <T>(query: ReturnType<typeof sql>) => (await withService(t.admin, (tx) => tx.execute<{ v: T }>(query)))[0]!.v;
 const one = async <T = Record<string, unknown>>(query: ReturnType<typeof sql>) => [...(await t.admin.execute(query))][0] as T;
 const message = async (p: Promise<unknown>) => p.then(() => null, (e: { message?: string; cause?: { message?: string } }) => e.cause?.message ?? e.message ?? "error");
-type Rec = { id: string; status: string; cancel_reason: string | null; error: string | null; meet_url: string; title: string; kind: string; contact_id: string | null; starts_at: string; claim: string | null; stop_requested: boolean; transcript_status: string; summary_status: string; path: string | null; attempts: number; duration_ms: number; run_attempts: number; summary_error: string | null };
+type Rec = { id: string; status: string; cancel_reason: string | null; error: string | null; meet_url: string; title: string; kind: string; contact_id: string | null; starts_at: string; claim: string | null; stop_requested: boolean; transcript_status: string; summary_status: string; transcript_error?: string | null; path: string | null; attempts: number; duration_ms: number; run_attempts: number; summary_error: string | null };
 const recs = async (appointment: string) => [...(await t.admin.execute(sql`select * from meeting_recordings where appointment_id = ${appointment} order by created_at, id`))] as unknown as Rec[];
 const rec = (id: string) => one<Rec>(sql`select * from meeting_recordings where id = ${id}`);
 
@@ -49,6 +50,8 @@ beforeAll(async () => {
     { subAccountId: sub, agencyId: agency, userId: U.client, role: "admin", modules: ["contacts", "calendars"] },
     { subAccountId: sub, agencyId: agency, userId: U.viewer, role: "user", modules: ["calendars"] },
   ]);
+  await t.admin.execute(sql`insert into meeting_agency_access (agency_id, enabled) values (${agency}, true)`);
+  await t.admin.execute(sql`insert into meeting_account_access (sub_account_id, agency_id, enabled) values (${sub}, ${agency}, true)`);
   calendar = (await one<{ id: string }>(sql`insert into calendars (agency_id, sub_account_id, name, auto_record_meetings) values (${agency}, ${sub}, 'CAM Call', true) returning id`)).id;
   contact = (await one<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, first_name, last_name, email) values (${agency}, ${sub}, 'Asha', 'Rao', 'asha@example.com') returning id`)).id;
 });
@@ -60,6 +63,75 @@ beforeEach(async () => {
   await t.admin.execute(sql`update calendars set auto_record_meetings = true, location = null`);
 });
 afterAll(() => t?.cleanup());
+
+describe("why a try failed, and the notetaker as a guest (1541)", () => {
+  type Guest = { id: string; want: boolean; event_id: string | null; guest_email: string | null; guest_event_id: string | null; calendar_id: string | null; owner_user_id: string | null };
+  const BOT = "bot@example.com";
+  const claim = async (email: string | null = BOT) => [...(await withService(t.admin, (tx) => tx.execute<Guest>(sql`select * from app.meeting_guest_claim(${email}, null::uuid)`)))];
+  const done = (id: string, email: string | null, event: string | null) => service(sql`select app.meeting_guest_done(${id}::uuid, ${email}, ${event}) as v`);
+  const synced = async (event = "ev_1", inMinutes = 60) => {
+    const a = await book({ inMinutes });
+    await t.admin.execute(sql`update appointments set external_event_id = ${event}, external_owner_user_id = ${U.owner} where id = ${a}`);
+    return { a, r: (await recs(a))[0]!.id };
+  };
+
+  it("keeps what the page said and only its own picture, which goes with the recording", async () => {
+    const fail = (j: Job, shot: string) => service<string>(sql`select app.meeting_bot_failed(${j.id}::uuid, ${j.claim}::uuid, 'google_blocked', false, 'You can''t join this video call', ${shot}) as v`);
+    const id = await record(U.owner);
+    const [j] = (await sync()).jobs;
+    expect(await fail({ ...j!, claim: randomUUID() }, "x")).toBeNull();
+    expect(await fail(j!, `${sub}/meetings/${id}/join.jpg`)).toBe("failed");
+    expect(await rec(id)).toMatchObject({ error: "google_blocked", join_detail: "You can't join this video call", join_shot: `${sub}/meetings/${id}/join.jpg` });
+    await val(U.owner, sql`select app.meeting_delete(${id}::uuid) as v`);
+    expect([...(await t.admin.execute(sql`select path from storage_trash`))]).toEqual([{ path: `${sub}/meetings/${id}/join.jpg` }]);
+    const other = await record(U.owner);
+    expect(await fail((await sync()).jobs[0]!, "someone/else.jpg")).toBe("failed");
+    expect(await rec(other)).toMatchObject({ join_shot: null });
+  });
+
+  it("is asked for once per event, again after a while when it failed, and on a new event", async () => {
+    await book(); // No event yet.
+    expect(await claim()).toEqual([]);
+    const { a, r } = await synced("ev_1", 180);
+    expect(await claim(null)).toEqual([]);
+    expect(await claim()).toMatchObject([{ id: r, want: true, event_id: "ev_1", calendar_id: calendar, owner_user_id: U.owner }]);
+    expect(await claim()).toEqual([]);
+    await t.admin.execute(sql`update meeting_recordings set guest_due_at = now() where id = ${r}`);
+    expect(await claim()).toHaveLength(1);
+    await done(r, BOT, "ev_1");
+    expect(await claim()).toEqual([]);
+    await t.admin.execute(sql`update appointments set external_event_id = 'ev_2' where id = ${a}`);
+    expect(await claim()).toMatchObject([{ id: r, event_id: "ev_2", guest_event_id: "ev_1" }]);
+    // Pasted links have no event here, and people can't ask for this.
+    await record(U.owner, { url: "https://meet.google.com/zzz-zzzz-zzz" });
+    expect(await claim()).toEqual([]);
+    expect(await message(withUser(t.admin, { sub: U.owner }, (tx) => tx.execute(sql`select * from app.meeting_guest_claim(${BOT}, null::uuid)`)))).toMatch(/permission denied/);
+  });
+
+  it("is taken off when the recording is canceled, the calendar or the account is turned off, or nobody is to be invited", async () => {
+    const { r } = await synced();
+    await claim();
+    await done(r, BOT, "ev_1");
+    const off = { id: r, want: false, guest_event_id: "ev_1", guest_email: BOT };
+    await t.admin.execute(sql`update calendars set auto_record_meetings = false`);
+    expect(await claim()).toMatchObject([off]);
+    // Turned on again before Google answered: it stays, without waiting for the next try.
+    await t.admin.execute(sql`update calendars set auto_record_meetings = true`);
+    expect(await claim()).toEqual([]);
+    await val(U.owner, sql`select app.meeting_stop(${r}::uuid) as v`);
+    expect(await claim()).toMatchObject([off]);
+    expect(await message(val(U.owner, sql`select app.meeting_delete(${r}::uuid) as v`))).toMatch(/still being taken off/);
+    await done(r, null, null);
+    expect(await claim()).toEqual([]);
+    await val(U.owner, sql`select app.meeting_delete(${r}::uuid) as v`);
+    expect(await rec(r)).toBeUndefined();
+
+    const next = await synced("ev_3", 300);
+    await claim();
+    await done(next.r, BOT, "ev_3");
+    expect(await claim(null)).toMatchObject([{ id: next.r, want: false }]);
+  });
+});
 
 describe("recordings follow bookings on an auto-record calendar", () => {
   it("plans one once the Meet link is there, moves and cancels it with the booking, and brings it back", async () => {
@@ -178,9 +250,9 @@ describe("what people can do", () => {
 
   it("the notetaker's name: the agency's own, or one an owner picks", async () => {
     const setup = (u: string) => val<{ name: string; canRename: boolean; worker: string } | null>(u, sql`select app.meeting_setup(${sub}::uuid) as v`);
-    expect(await setup(U.owner)).toEqual({ name: "Bright Agency Notetaker", canRename: true, worker: "none" });
+    expect(await setup(U.owner)).toEqual({ enabled: true, hub: false, name: "Bright Agency Notetaker", canRename: true, worker: "none" });
     await sync();
-    expect(await setup(U.client)).toEqual({ name: "Bright Agency Notetaker", canRename: false, worker: "online" });
+    expect(await setup(U.client)).toEqual({ enabled: true, hub: false, name: "Bright Agency Notetaker", canRename: false, worker: "online" });
     await t.admin.execute(sql`update meeting_bot_workers set last_seen_at = now() - interval '5 minutes'`);
     expect((await setup(U.owner))!.worker).toBe("offline");
     expect(await setup(U.other)).toBeNull();
@@ -320,5 +392,140 @@ describe("alerts", () => {
     await withUser(t.admin, { sub: U.client }, (tx) => tx.execute(sql`select app.meeting_stop(${canceled}::uuid)`));
     expect((await rec(canceled)).status).toBe("canceled");
     expect([...(await t.admin.execute(sql`select user_id, kind, title from team_notifications`))]).toEqual([]);
+  });
+});
+
+describe("who may use it (1540)", () => {
+  let root: string;
+  let own: string;
+  const setAgency = (user: string, on: boolean, a = agency) => val(user, sql`select app.meeting_set_agency_access(${a}::uuid, ${on}) as v`);
+  const setAccounts = (user: string, changes: { id: string; enabled: boolean }[]) => val(user, sql`select app.meeting_set_account_access(${agency}::uuid, ${JSON.stringify(changes)}::jsonb) as v`);
+  const enabled = (s: string) => one<{ v: boolean }>(sql`select app.meeting_enabled(${s}::uuid) as v`).then((r) => r.v);
+  beforeAll(async () => {
+    root = await t.createUser("meet-root@example.com");
+    await t.admin.execute(sql`insert into platform_admins (user_id, role) values (${root}, 'admin')`);
+    own = (await t.admin.insert(subAccounts).values({ agencyId: agency, name: "Bright's own", kind: "internal" }).returning())[0]!.id;
+  });
+  beforeEach(async () => {
+    await t.admin.execute(sql`delete from comm_meetings`);
+    await setAgency(root, true);
+    await setAccounts(U.owner, [{ id: sub, enabled: true }, { id: own, enabled: false }]);
+  });
+
+  it("is off for every new agency and account until both are turned on", async () => {
+    const fresh = await val<string>(U.owner, sql`select app.create_agency('Fresh Agency', 'fresh-meet') as v`);
+    const [s] = await t.admin.insert(subAccounts).values({ agencyId: fresh, name: "New" }).returning();
+    expect(await enabled(s!.id)).toBe(false);
+    const change = JSON.stringify([{ id: s!.id, enabled: true }]);
+    expect(await message(val(U.owner, sql`select app.meeting_set_account_access(${fresh}::uuid, ${change}::jsonb) as v`))).toMatch(/isn't turned on for your agency/);
+    await setAgency(root, true, fresh);
+    expect(await enabled(s!.id)).toBe(false);
+    await val(U.owner, sql`select app.meeting_set_account_access(${fresh}::uuid, ${change}::jsonb) as v`);
+    expect(await enabled(s!.id)).toBe(true);
+    // The agency's switch wins, and keeps what it picked.
+    await setAgency(root, false, fresh);
+    expect(await enabled(s!.id)).toBe(false);
+    await setAgency(root, true, fresh);
+    expect(await enabled(s!.id)).toBe(true);
+  });
+
+  it("only super admins switch an agency; only its owners and team managers its accounts", async () => {
+    for (const u of [U.owner, U.client, U.other]) expect(await message(setAgency(u, true))).toMatch(/only super admins/);
+    for (const u of [U.client, U.other, root]) expect(await message(setAccounts(u, [{ id: sub, enabled: false }]))).toMatch(/owner or team managers/);
+    const theirs = (await one<{ id: string }>(sql`insert into sub_accounts (agency_id, name) select id, 'Theirs' from agencies where slug = 'other-meet' returning id`)).id;
+    expect(await message(setAccounts(U.owner, [{ id: theirs, enabled: true }]))).toMatch(/not allowed/);
+    const list = async (u: string) => (await withUser(t.admin, { sub: u }, (tx) => tx.execute<{ id: string }>(sql`select id from app.meeting_agencies_on() as x(id)`))).map((r) => r.id);
+    expect(await list(root)).toContain(agency);
+    expect(await list(U.owner)).toEqual([]);
+  });
+
+  it("an account that's off can't record: not by link, not by booking, and the bot never gets it", async () => {
+    await setAccounts(U.owner, [{ id: sub, enabled: false }]);
+    expect(await message(record(U.owner))).toMatch(/turned off for this account/);
+    expect(await message(record(U.client, { kind: "contact", contact }))).toMatch(/turned off for this account/);
+    expect(await recs(await book())).toEqual([]);
+    // Even a row that got in some other way.
+    await t.admin.execute(sql`insert into meeting_recordings (agency_id, sub_account_id, kind, title, meet_url, starts_at, ends_at) values (${agency}, ${sub}, 'client', 'Sneaky', ${MEET}, now(), now() + interval '1 hour')`);
+    expect((await sync()).jobs).toEqual([]);
+  });
+
+  it("turning it off cancels what's planned, stops what's recording and keeps it untranscribed; turning it on plans bookings again", async () => {
+    const a = await book({ inMinutes: 300 });
+    const id = await record(U.owner);
+    const [j] = (await sync()).jobs;
+    await sync([{ id, claim: j!.claim, state: "recording" }]);
+    await setAgency(root, false);
+    expect(await recs(a)).toMatchObject([{ status: "canceled", cancel_reason: "access_off" }]);
+    expect((await sync([{ id, claim: j!.claim, state: "recording" }])).stop).toEqual([id]);
+    expect(await finish(j!)).toBe(true);
+    expect(await service(sql`select app.meeting_run_claim(gen_random_uuid(), true) as v`)).toBeNull();
+    expect(await rec(id)).toMatchObject({ status: "ready", transcript_status: "failed", transcript_error: "The notetaker is turned off for this account." });
+    expect(await message(val(U.owner, sql`select app.meeting_retry(${id}::uuid) as v`))).toMatch(/turned off for this account/);
+    await setAgency(root, true);
+    expect(await recs(a)).toMatchObject([{ status: "scheduled", cancel_reason: null }]);
+    await val(U.owner, sql`select app.meeting_retry(${id}::uuid) as v`);
+    expect(await service(sql`select app.meeting_run_claim(gen_random_uuid(), true) as v`)).toMatchObject({ id });
+  });
+
+  describe("Client Hub meetings", () => {
+    const schedule = async (guests: string[], on: boolean | null = null) => {
+      const conv = await val<string>(U.owner, sql`select app.comm_ensure_client_conversation(${sub}::uuid) as v`);
+      const { id: topic } = await one<{ id: string }>(sql`select id from comm_topics where conversation_id = ${conv} order by created_at limit 1`);
+      const id = await val<string>(U.owner, sql`select app.comm_create_meeting(${topic}::uuid, 'Monthly review', now() + interval '1 day', 30, ${`{${U.owner}}`}::uuid[], ${`{${guests.join(",")}}`}::uuid[], true, '', 'Asia/Kolkata') as v`);
+      const v = await val<boolean>(U.owner, sql`select app.comm_meeting_notetaker(${id}::uuid, ${on}::boolean, false) as v`);
+      return { id, on: v };
+    };
+    const linked = (id: string) => service(sql`select app.comm_meeting_invite_result(${id}::uuid, 'sent', 'e', ${MEET}, null, null) as v`);
+    const of = async (id: string) => [...(await t.admin.execute(sql`select * from meeting_recordings where comm_meeting_id = ${id}`))] as unknown as (Rec & { counts_for_agency: boolean; sub_account_id: string })[];
+
+    it("with the client invited are recorded by themselves, under the agency's own account, while the client's is off", async () => {
+      await setAccounts(U.owner, [{ id: sub, enabled: false }, { id: own, enabled: true }]);
+      const m = await schedule([U.client]);
+      expect(m.on).toBe(true);
+      expect(await of(m.id)).toEqual([]);
+      await linked(m.id);
+      const [r, ...rest] = await of(m.id);
+      expect(rest).toEqual([]);
+      expect(r).toMatchObject({ status: "scheduled", kind: "client", meet_url: MEET, title: "Monthly review", counts_for_agency: true, sub_account_id: sub });
+      await t.admin.execute(sql`update meeting_recordings set starts_at = now() where id = ${r!.id}`);
+      expect((await sync()).jobs.map((x) => x.id)).toEqual([r!.id]);
+      // Pasting a link for that client is still refused.
+      expect(await message(record(U.owner, { url: "https://meet.google.com/zzz-zzzz-zzz" }))).toMatch(/turned off/);
+      await setAccounts(U.owner, [{ id: own, enabled: false }]);
+      expect(await of(m.id)).toMatchObject([{ status: "canceled", cancel_reason: "access_off" }]);
+      await setAccounts(U.owner, [{ id: own, enabled: true }]);
+      expect(await of(m.id)).toMatchObject([{ status: "scheduled" }]);
+    });
+
+    it("aren't when the box is unticked, nobody from the client is invited, or the agency's own account is off", async () => {
+      expect((await schedule([U.client])).on).toBe(false);
+      await setAccounts(U.owner, [{ id: own, enabled: true }]);
+      expect((await schedule([])).on).toBe(false);
+      const m = await schedule([U.client], false);
+      await linked(m.id);
+      expect(await of(m.id)).toEqual([]);
+      // Clients can't send it; the team can later, also after it was canceled.
+      expect(await val(U.client, sql`select app.comm_meeting_notetaker(${m.id}::uuid, true, true) as v`)).toBe(false);
+      const again = () => val(U.owner, sql`select app.comm_meeting_notetaker(${m.id}::uuid, true, true) as v`);
+      expect(await again()).toBe(true);
+      const [r] = await of(m.id);
+      await val(U.owner, sql`select app.meeting_stop(${r!.id}::uuid) as v`);
+      expect(await of(m.id)).toMatchObject([{ status: "canceled", cancel_reason: "manual" }]);
+      await again();
+      expect(await of(m.id)).toMatchObject([{ id: r!.id, status: "scheduled" }]);
+    });
+  });
+
+  it("the migration turns it on for ASR Media Pro and its two accounts only, and for its CAM calendar", async () => {
+    const [A, OWN, DEMO, REST, CAM, OTHER] = ["fd0d9f97-02c7-4c59-9c75-62238ebedd3a", "49d4dca5-8a99-426f-9f57-5b77f3e5662b", "ac941944-0b1b-4f23-a0f2-73196937a76a", randomUUID(), "e94c0296-9ed6-40ab-a58e-410a6aa1fe31", randomUUID()];
+    await t.admin.execute(sql`insert into agencies (id, name, slug) values (${A}, 'ASR Media Pro', 'asr-seed')`);
+    await t.admin.execute(sql`insert into sub_accounts (id, agency_id, name, kind) values (${OWN}, ${A}, 'ASR Media Pro', 'internal'), (${DEMO}, ${A}, 'Demo', 'client'), (${REST}, ${A}, 'Marian', 'client')`);
+    await t.admin.execute(sql`insert into calendars (id, agency_id, sub_account_id, name) values (${CAM}, ${A}, ${OWN}, 'CAM'), (${OTHER}, ${A}, ${OWN}, 'Other')`);
+    const file = readFileSync(new URL("../migrations/1540_notetaker_access.sql", import.meta.url), "utf8");
+    const seed = file.slice(file.indexOf("-- ── Who starts with it")).split("--> statement-breakpoint");
+    expect(seed).toHaveLength(4);
+    for (const q of seed) await t.admin.execute(sql.raw(q));
+    expect(await Promise.all([OWN, DEMO, REST].map((x) => enabled(x!)))).toEqual([true, true, false]);
+    expect([...(await t.admin.execute(sql`select id from calendars where agency_id = ${A} and auto_record_meetings`))]).toEqual([{ id: CAM }]);
   });
 });

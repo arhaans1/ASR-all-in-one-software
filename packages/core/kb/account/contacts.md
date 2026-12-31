@@ -281,6 +281,8 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - **"Add a search or filter first."**: a smart list needs at least one filter.
 - **"That file is larger than 5 MB. Split it into smaller files."** or too many rows: split the CSV (up to 20,000 rows each).
 - **Find with AI or AI summary asks for an admin**: the account has no AI key yet. An admin adds one under **Settings → AI** (or your agency adds one for all its client accounts).
+- **"The notetaker is off for this account"**: your agency can turn it on. Recordings already made stay.
 - **"The notetaker isn't set up yet"** or **offline**: your agency has to set it up. Meetings you plan now are recorded if it's running by then.
 - **"Nobody let the notetaker in."**: press **Admit** in Google Meet when it asks to join.
+- **"Google blocked the notetaker from joining"**: Google said no, not someone in the meeting. Open **What the notetaker saw** and send it to your agency.
 - **I can't see a contact a colleague sees**: your records setting may be "Only records assigned to them". Ask an admin to assign the contact to you or change your access.

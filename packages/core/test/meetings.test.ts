@@ -3,8 +3,8 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  type AiClient, type BotJob, botFinishInput, botSyncInput, createAgency, createSubAccount, deleteMeeting, encryptSecret, finishMeeting, getMeeting, getMeetingFile, getNotetakerSetup, labelSpeakers, listMeetings,
-  meetingBotSecret, meetingSummaryPrompt, meetingUploadUrl, parseMeetLink, r2Client, r2Config, recordMeeting, retryMeeting, runMeetings, setupNotice, summarizeMeeting, syncMeetingBot, transcribeMeeting,
+  type AiClient, type BotJob, botFailedInput, botFinishInput, botSyncInput, createAgency, createSubAccount, deleteMeeting, encryptSecret, failMeeting, finishMeeting, getMeeting, getMeetingFile, getMeetingShot, getNotetakerAccess, getNotetakerSetup, labelSpeakers, listMeetings,
+  meetingBotSecret, meetingError, notetakerGoogleEmail, meetingSummaryPrompt, meetingUploadUrl, offNotice, parseMeetLink, r2Client, r2Config, recordMeeting, retryMeeting, runMeetings, setNotetakerAccounts, setNotetakerAgency, setupNotice, summarizeMeeting, syncMeetingBot, transcribeMeeting,
 } from "../src";
 import { FAKE_R2_ENV, FakeR2 } from "./fake-r2";
 
@@ -21,13 +21,17 @@ describe("links and setup", () => {
   });
 
   it("says what's missing, the most important first", () => {
-    const all = { name: "N", canRename: false, worker: "online" as const, secret: true, storage: true, speech: true };
+    const all = { enabled: true, hub: true, name: "N", canRename: false, worker: "online" as const, secret: true, storage: true, speech: true };
     expect(setupNotice(all)).toBeNull();
     expect(setupNotice({ ...all, secret: false, speech: false })!.title).toMatch(/isn't set up/);
     expect(setupNotice({ ...all, storage: false })!.title).toMatch(/isn't set up/);
     expect(setupNotice({ ...all, worker: "none" })!.title).toMatch(/hasn't connected/);
     expect(setupNotice({ ...all, worker: "offline" })!.title).toMatch(/offline/);
     expect(setupNotice({ ...all, speech: false })!.body).toMatch(/can be played/);
+    expect(offNotice(all, true)).toBeNull();
+    expect(offNotice({ ...all, enabled: false }, true)!.body).toMatch(/still recorded/);
+    expect(offNotice({ ...all, enabled: false, hub: false }, true)!.title).toMatch(/off for this account/);
+    expect(offNotice({ ...all, enabled: false }, false)!.body).toMatch(/Your agency can turn it on/);
     expect(meetingBotSecret({ MEETING_BOT_SECRET: "short" })).toBeNull();
     expect(meetingBotSecret({ MEETING_BOT_SECRET: SECRET })).toBe(SECRET);
   });
@@ -127,6 +131,14 @@ describe("from the bot to the summary", () => {
     client = await t.createUser("mt-client@example.com");
     agencyId = await as(owner, (tx) => createAgency(tx, { name: "Meet Agency", slug: "meet-agency" }));
     sub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Acme" }));
+    const root = await t.createUser("mt-root@example.com");
+    await t.admin.execute(sql`insert into platform_admins (user_id, role) values (${root}, 'admin')`);
+    // Off until the super admin turns the agency on, and the agency the account.
+    await expect(as(owner, (tx) => recordMeeting(tx, sub, { kind: "client", url: MEET }))).rejects.toThrow("turned off for this account");
+    await expect(as(owner, (tx) => setNotetakerAgency(tx, agencyId, true))).rejects.toThrow("Only super admins");
+    await as(root, (tx) => setNotetakerAgency(tx, agencyId, true));
+    expect(await as(owner, (tx) => getNotetakerAccess(tx, agencyId))).toEqual({ agencyEnabled: true, accounts: [{ id: sub, name: "Acme", kind: "client", enabled: false }] });
+    await as(owner, (tx) => setNotetakerAccounts(tx, agencyId, [{ id: sub, enabled: true }]));
     await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: sub, userId: client, role: "admin" });
   });
   beforeEach(() => t.admin.execute(sql`delete from meeting_recordings`));
@@ -184,9 +196,39 @@ describe("from the bot to the summary", () => {
     expect(await runMeetings(run, { r2, env, fetch: groq })).toEqual({ transcribed: 0, summarized: 1, failed: 0 });
   });
 
+  it("says Google blocked it, with the page's words and picture for those who may see the meeting", async () => {
+    const picture = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200, 1)]).toString("base64");
+    const failed = async (shot: string) => {
+      const id = await as(owner, (tx) => recordMeeting(tx, sub, { kind: "client", url: MEET }));
+      const [job] = (await sync()).jobs;
+      expect(await failMeeting(run, r2, botFailedInput.parse({ id, claim: job!.claim, error: "google_blocked", retry: false, detail: "You can't join\u0000 this video call", shot }))).toBe("failed");
+      return id;
+    };
+    const id = await failed(picture);
+    const path = `${sub}/meetings/${id}/join.jpg`;
+    expect(fake.find("join.jpg")!.path).toBe(`/asr-private/${path}`);
+    const [m] = await as(owner, (tx) => listMeetings(tx, { subAccountId: sub }));
+    expect(m).toMatchObject({ status: "failed", error: "google_blocked", joinDetail: "You can't join this video call", joinShot: true });
+    expect(meetingError(m!.error)).toMatch(/^Google blocked the notetaker/);
+    expect(meetingError("denied")).toMatch(/^Someone in the meeting declined/);
+    expect(await as(owner, (tx) => getMeetingShot(tx, id))).toBe(path);
+    expect(await as(client, (tx) => getMeetingShot(tx, id))).toBeNull();
+    // Anything but a JPEG isn't stored.
+    const html = await failed(Buffer.from(`<html>${"x".repeat(300)}`).toString("base64"));
+    expect(await as(owner, (tx) => getMeeting(tx, html))).toMatchObject({ joinShot: false, joinDetail: "You can't join this video call" });
+    // An older bot server sends neither.
+    expect(botFailedInput.parse({ id, claim: id, error: "crash", retry: true })).toEqual({ id, claim: id, error: "crash", retry: true });
+  });
+
+  it("knows which Google account to invite", () => {
+    expect(notetakerGoogleEmail({})).toBe("asr.teamoperations@gmail.com");
+    expect(notetakerGoogleEmail({ NOTETAKER_GOOGLE_EMAIL: " Notes@Example.com " })).toBe("notes@example.com");
+    expect(notetakerGoogleEmail({ NOTETAKER_GOOGLE_EMAIL: "off" })).toBeNull();
+  });
+
   it("refuses links that aren't Google Meet, and shows what's set up", async () => {
     await expect(as(owner, (tx) => recordMeeting(tx, sub, { kind: "client", url: "https://zoom.us/j/1" }))).rejects.toThrow("Google Meet link");
-    expect(await as(owner, (tx) => getNotetakerSetup(tx, sub, env))).toEqual({ name: "Meet Agency Notetaker", canRename: true, worker: "online", secret: true, storage: true, speech: true });
+    expect(await as(owner, (tx) => getNotetakerSetup(tx, sub, env))).toEqual({ enabled: true, hub: false, name: "Meet Agency Notetaker", canRename: true, worker: "online", secret: true, storage: true, speech: true });
     expect(await as(client, (tx) => getNotetakerSetup(tx, sub, {}))).toMatchObject({ canRename: false, secret: false, storage: false, speech: false });
   });
 });

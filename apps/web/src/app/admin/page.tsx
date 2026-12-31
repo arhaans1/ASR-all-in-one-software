@@ -1,5 +1,5 @@
 import { getDatabase, withService } from "@asr/db";
-import { countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
+import { countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
@@ -11,7 +11,7 @@ import { Badge, Card, Field, formatDate, inputClass, PageHeader, SelectField, ta
 import { asSuperAdmin, requireUser } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { activateInvitationsAction, archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
+import { activateInvitationsAction, archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, setNotetakerAgencyAction, updateAgencyAction } from "./actions";
 import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { accountHome } from "@/lib/account-home";
 
@@ -21,7 +21,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const q = ((await searchParams).q ?? "").trim();
   // The super-admin check and the page's data in one transaction.
   const me = await requireUser();
-  const [all, grants, owner, emailUse] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
+  const [all, grants, owner, emailUse, notetaker] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx)] as const);
   // Only after the super-admin check above.
   const waiting = await countOpenInvitations((fn) => withService(getDatabase(), fn)).catch(() => ({ open: 0, expired: 0 }));
   const agencies = all.filter((a) => !a.deletedAt);
@@ -201,6 +201,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <th className={table.th}>Client accounts</th>
               <th className={table.th} title="People on the agency's own team. Plan & usage also counts client account users and pending invitations.">Agency team</th>
               <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
+              <th className={table.th}>Notetaker</th>
               <th className={table.th}>Created</th>
               <th className={table.th}>
                 <span className="sr-only">Actions</span>
@@ -270,6 +271,24 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                       </span>
                     );
                   })()}
+                </td>
+                <td className={table.td} data-label="Notetaker">
+                  <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <Badge tone={notetaker.has(a.id) ? "success" : "neutral"}>{notetaker.has(a.id) ? "On" : "Off"}</Badge>
+                    <ConfirmDialog
+                      trigger={notetaker.has(a.id) ? "Turn off" : "Turn on"}
+                      triggerLabel={`Turn the notetaker ${notetaker.has(a.id) ? "off" : "on"} for ${a.name}`}
+                      danger={notetaker.has(a.id)}
+                      title={`Turn the notetaker ${notetaker.has(a.id) ? "off" : "on"} for ${a.name}?`}
+                      description={
+                        notetaker.has(a.id)
+                          ? "Recordings going on now stop, and planned ones are canceled, in all its accounts. Recordings already made stay."
+                          : "Recording and transcribing Google Meet calls costs ASR money. The agency then picks which of its accounts can use it; all of them start off."
+                      }
+                      action={setNotetakerAgencyAction.bind(null, a.id, !notetaker.has(a.id))}
+                      confirmLabel={notetaker.has(a.id) ? "Turn off" : "Turn on"}
+                    />
+                  </div>
                 </td>
                 <td className={`${table.td} text-muted`} data-label="Created">{formatDate(a.createdAt)}</td>
                 <td className={`${table.td} text-right`} data-actions="">

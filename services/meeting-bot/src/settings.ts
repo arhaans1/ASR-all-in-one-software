@@ -16,6 +16,8 @@ export type Settings = {
   chatNotice: boolean;
   /** A signed-in Google session (Playwright storage state), or null to join as a guest. */
   googleState: string | null;
+  /** That account's name as Meet shows it, when the bot can't read it by itself. */
+  googleName: string | null;
   chromium: string | undefined;
 };
 
@@ -42,6 +44,7 @@ export function readSettings(env: Record<string, string | undefined> = process.e
       waitMinutes: num(env.MEETING_BOT_WAIT_MINUTES, 15, 2, 60),
       chatNotice: env.MEETING_BOT_CHAT_NOTICE?.trim() !== "off",
       googleState: env.MEETING_BOT_GOOGLE_STATE?.trim() || null,
+      googleName: env.MEETING_BOT_GOOGLE_NAME?.trim().slice(0, 120) || null,
       chromium: env.CHROMIUM_PATH?.trim() || undefined,
     },
   };

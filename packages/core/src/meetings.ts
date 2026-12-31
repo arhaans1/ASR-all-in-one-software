@@ -1,13 +1,14 @@
-import type { UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { meetingAccountAccess, meetingAgencyAccess, subAccounts, type UserTx } from "@asr/db";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createAiClient, decryptSecret, modelOrDefault, type AiClient } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import type { CallTranscriptSegment } from "./comm-calls-client";
+import { setQuietGuest } from "./calendar-sync";
 import { TranscribeError } from "./comm-recordings";
 import { call } from "./comm-rpc";
 import { UserFacingError } from "./errors";
-import { type MeetingActionItem, type MeetingDetail, type MeetingEntry, type MeetingKind, type NotetakerSetup, parseMeetLink, type SpeakerTurn } from "./meetings-client";
+import { type MeetingActionItem, type MeetingDetail, type MeetingEntry, type MeetingKind, type NotetakerAccess, type NotetakerSetup, parseMeetLink, type SpeakerTurn } from "./meetings-client";
 import { r2Client, r2Config, type R2Client, type R2UploadHeaders } from "./r2";
 
 export * from "./meetings-client";
@@ -26,6 +27,7 @@ type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 type Row = {
   id: string; kind: MeetingKind; title: string; contact_id: string | null; meet_url: string; starts_at: string | Date; ends_at: string | Date; status: MeetingEntry["status"];
   cancel_reason: MeetingEntry["cancelReason"]; stop_requested: boolean; error: string | null; appointment_id: string | null; duration_ms: number; participants: string[];
+  join_detail: string | null; has_shot: boolean;
   transcript_status: MeetingEntry["transcriptStatus"]; transcript_error: string | null; summary_status: MeetingEntry["summaryStatus"]; summary_error: string | null; snippet: string | null;
 };
 const iso = (v: string | Date) => new Date(v).toISOString();
@@ -41,6 +43,8 @@ const toEntry = (r: Row): MeetingEntry => ({
   cancelReason: r.cancel_reason,
   stopping: r.stop_requested,
   error: r.error,
+  joinDetail: r.status === "failed" ? r.join_detail : null,
+  joinShot: r.status === "failed" && r.has_shot,
   auto: r.appointment_id !== null,
   durationMs: Number(r.duration_ms),
   participants: r.participants,
@@ -50,7 +54,7 @@ const toEntry = (r: Row): MeetingEntry => ({
   summaryError: r.summary_error,
   snippet: r.snippet,
 });
-const COLUMNS = sql`r.id, r.kind, r.title, r.contact_id, r.meet_url, r.starts_at, r.ends_at, r.status, r.cancel_reason, r.stop_requested, r.error, r.appointment_id, r.duration_ms,
+const COLUMNS = sql`r.id, r.kind, r.title, r.contact_id, r.meet_url, r.starts_at, r.ends_at, r.status, r.cancel_reason, r.stop_requested, r.error, r.join_detail, r.join_shot is not null as has_shot, r.appointment_id, r.duration_ms,
   r.participants, r.transcript_status, r.transcript_error, r.summary_status, r.summary_error, left(coalesce(t.summary, t.text), 220) as snippet`;
 
 /** A client account's meetings: one contact's, or the Client Hub's (client and internal ones). Live and coming ones first. */
@@ -87,17 +91,23 @@ export async function getMeetingFile(tx: UserTx, id: string): Promise<{ path: st
   return r?.path ? { path: r.path, mime: r.mime } : null;
 }
 
+/** The picture of the page that kept the notetaker out, for a short link made after this read (RLS). */
+export async function getMeetingShot(tx: UserTx, id: string): Promise<string | null> {
+  const [r] = await tx.execute<{ join_shot: string | null }>(sql`select join_shot from public.meeting_recordings where id = ${id}::uuid and status = 'failed'`);
+  return r?.join_shot ?? null;
+}
+
 /** The hub's own upcoming meetings with a Meet link that aren't set to be recorded yet, for a one-press Record. */
-export async function hubMeetingsToRecord(tx: UserTx, subAccountId: string): Promise<{ title: string; url: string; startsAt: string; minutes: number }[]> {
-  const rows = await tx.execute<{ title: string; meet_url: string; starts_at: string | Date; minutes: number }>(sql`
-    select m.title, m.meet_url, m.starts_at, ceil(extract(epoch from m.ends_at - m.starts_at) / 60)::int as minutes from public.comm_meetings m
+export async function hubMeetingsToRecord(tx: UserTx, subAccountId: string): Promise<{ id: string; title: string; url: string; startsAt: string }[]> {
+  const rows = await tx.execute<{ id: string; title: string; meet_url: string; starts_at: string | Date }>(sql`
+    select m.id, m.title, m.meet_url, m.starts_at from public.comm_meetings m
     where m.sub_account_id = ${subAccountId}::uuid and m.ends_at > now() and m.meet_url is not null
       and not exists (select 1 from public.meeting_recordings r where r.sub_account_id = m.sub_account_id and r.starts_at < m.ends_at and r.ends_at > m.starts_at
         and starts_with(m.meet_url, r.meet_url) and r.status in ('scheduled', 'joining', 'recording'))
     order by m.starts_at limit 5`);
   return [...rows].flatMap((r) => {
     const url = parseMeetLink(r.meet_url);
-    return url ? [{ title: r.title, url, startsAt: iso(r.starts_at), minutes: Math.min(480, Math.max(5, r.minutes)) }] : [];
+    return url ? [{ id: r.id, title: r.title, url, startsAt: iso(r.starts_at) }] : [];
   });
 }
 
@@ -120,6 +130,10 @@ export async function recordMeeting(tx: UserTx, subAccountId: string, input: z.i
   if (!url) throw new UserFacingError("Paste a Google Meet link, like https://meet.google.com/abc-defg-hij.");
   return call<string>(tx, sql`select app.meeting_record(${subAccountId}::uuid, ${d.kind}, ${d.contactId}::uuid, ${url}, ${d.title}, ${d.startsAt}::timestamptz, ${d.minutes}::int) as v`);
 }
+/** Sends the notetaker to a meeting scheduled in the Client Hub. It counts under the agency's own account. */
+export async function recordHubMeeting(tx: UserTx, commMeetingId: string): Promise<void> {
+  if (!(await call<boolean>(tx, sql`select app.comm_meeting_notetaker(${commMeetingId}::uuid, true, true) as v`))) throw new UserFacingError("The notetaker is turned off for your agency's meetings.");
+}
 /** Cancels one still to come; ends one being recorded (what was recorded is kept). */
 export const stopMeeting = async (tx: UserTx, id: string): Promise<void> => void (await call(tx, sql`select app.meeting_stop(${id}::uuid) as v`));
 export const deleteMeeting = async (tx: UserTx, id: string): Promise<void> => void (await call(tx, sql`select app.meeting_delete(${id}::uuid) as v`));
@@ -129,9 +143,34 @@ export const setNotetakerName = async (tx: UserTx, agencyId: string, name: strin
 
 /** What's set up, for the pages. Null: not someone who sees meetings here. */
 export async function getNotetakerSetup(tx: UserTx, subAccountId: string, env: Env = process.env): Promise<NotetakerSetup | null> {
-  const r = await call<Pick<NotetakerSetup, "name" | "canRename" | "worker"> | null>(tx, sql`select app.meeting_setup(${subAccountId}::uuid) as v`);
+  const r = await call<Pick<NotetakerSetup, "enabled" | "hub" | "name" | "canRename" | "worker"> | null>(tx, sql`select app.meeting_setup(${subAccountId}::uuid) as v`);
   return r && { ...r, secret: !!meetingBotSecret(env), storage: !!r2Config(env), speech: !!groqKey(env) };
 }
+
+// ── Who may use it ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Super admin: the agencies it's on for (empty for anyone else). */
+export async function notetakerAgencies(tx: UserTx): Promise<Set<string>> {
+  return new Set([...(await tx.execute<{ id: string }>(sql`select id from app.meeting_agencies_on() as t(id)`))].map((r) => r.id));
+}
+/** Super admin: turns it on or off for an agency. Off stops recordings going on and cancels those still to come. */
+export const setNotetakerAgency = async (tx: UserTx, agencyId: string, on: boolean): Promise<void> => void (await call(tx, sql`select app.meeting_set_agency_access(${agencyId}::uuid, ${on}) as v`));
+
+/** Agency settings: whether the agency has it, and each account's own switch (off until someone turns it on). */
+export async function getNotetakerAccess(tx: UserTx, agencyId: string): Promise<NotetakerAccess> {
+  const [g] = await tx.select({ enabled: meetingAgencyAccess.enabled }).from(meetingAgencyAccess).where(eq(meetingAgencyAccess.agencyId, agencyId));
+  const accounts = await tx
+    .select({ id: subAccounts.id, name: subAccounts.name, kind: subAccounts.kind, enabled: sql<boolean>`coalesce(${meetingAccountAccess.enabled}, false)` })
+    .from(subAccounts)
+    .leftJoin(meetingAccountAccess, eq(meetingAccountAccess.subAccountId, subAccounts.id))
+    .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt)))
+    .orderBy(asc(sql`${subAccounts.kind} <> 'internal'`), asc(subAccounts.name));
+  return { agencyEnabled: g?.enabled ?? false, accounts };
+}
+export const notetakerAccountsInput = z.array(z.object({ id: z.uuid(), enabled: z.boolean() })).max(2000);
+/** The agency's owners and team managers: only the accounts whose switch moved. */
+export const setNotetakerAccounts = async (tx: UserTx, agencyId: string, changes: z.input<typeof notetakerAccountsInput>): Promise<void> =>
+  void (await call(tx, sql`select app.meeting_set_account_access(${agencyId}::uuid, ${JSON.stringify(notetakerAccountsInput.parse(changes))}::jsonb) as v`));
 
 // ── The bot's side (withService, after its secret was checked) ───────────────────────────────────────────────────
 
@@ -160,7 +199,12 @@ export const botFinishInput = z.object({
   participants: z.array(z.string().trim().min(1).max(120)).max(300),
   turns: z.array(z.object({ s: z.number().min(0), e: z.number().min(0), n: z.string().trim().min(1).max(120) })).max(50_000),
 });
-export const botFailedInput = z.object({ ...held, error: z.string().regex(/^[a-z_]{1,40}$/), retry: z.boolean() });
+export const botFailedInput = z.object({ ...held, error: z.string().regex(/^[a-z_]{1,40}$/),
+  retry: z.boolean(),
+  /** What the meeting's page said, and a small JPEG of it (base64). */
+  detail: z.string().max(4000).optional(),
+  shot: z.string().max(1_500_000).optional(),
+});
 
 export type BotJob = { id: string; claim: string; url: string; botName: string; startsAt: string; endsAt: string };
 
@@ -190,8 +234,65 @@ export async function finishMeeting(run: Run, r2: R2Client, i: z.output<typeof b
   return ok ? "ok" : "gone";
 }
 
-export const failMeeting = (tx: UserTx, i: z.output<typeof botFailedInput>) =>
-  call<string | null>(tx, sql`select app.meeting_bot_failed(${i.id}::uuid, ${i.claim}::uuid, ${i.error}, ${i.retry}) as v`);
+const jpeg = (base64: string | undefined): Uint8Array | null => {
+  const b = base64 ? Buffer.from(base64, "base64") : null;
+  return b && b.length > 100 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? new Uint8Array(b) : null;
+};
+
+/** It couldn't record: why, with what its page showed. The picture goes in the private bucket; without it the rest is still kept. */
+export async function failMeeting(run: Run, r2: R2Client, i: z.output<typeof botFailedInput>): Promise<string | null> {
+  const picture = jpeg(i.shot);
+  let shot: string | null = null;
+  const sub = picture && (await run((tx) => call<string | null>(tx, sql`select app.meeting_bot_place(${i.id}::uuid, ${i.claim}::uuid) as v`)));
+  if (picture && sub) {
+    const path = `${sub}/meetings/${i.id}/join.jpg`;
+    shot = await r2.put("library", path, picture, "image/jpeg", "private, max-age=3600").then(() => path, (error) => (console.error("the notetaker's picture couldn't be stored", error instanceof Error ? error.message : "error"), null));
+  }
+  const detail = i.detail?.replaceAll("\0", "").trim() || null;
+  const status = await run((tx) => call<string | null>(tx, sql`select app.meeting_bot_failed(${i.id}::uuid, ${i.claim}::uuid, ${i.error}, ${i.retry}, ${detail}, ${shot}) as v`));
+  if (shot && !status) await r2.remove("library", [shot]).catch(() => undefined);
+  return status;
+}
+
+// ── The notetaker's Google account as a guest (withService: docs/NOTETAKER.md "As a guest of the event") ─────────
+
+/** The Google account the notetaker joins with, invited to events it records. Null: invite nobody. */
+export function notetakerGoogleEmail(env: Env = process.env): string | null {
+  const v = env.NOTETAKER_GOOGLE_EMAIL?.trim() || "asr.teamoperations@gmail.com";
+  return /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(v) ? v.toLowerCase() : null;
+}
+
+type GuestJob = { id: string; want: boolean; event_id: string | null; meet_url: string; guest_email: string | null; guest_event_id: string | null; calendar_id: string | null; owner_user_id: string | null };
+
+/**
+ * Invites the notetaker to the calendar events of meetings it's going to record, so Google lets it in without anyone
+ * pressing Admit, and takes it off again where the recording was canceled. Nobody gets an email. Never throws.
+ */
+export async function syncNotetakerGuests(run: Run, o: { commMeetingId?: string; limit?: number; deadline?: number; env?: Env; fetch?: typeof fetch } = {}): Promise<{ added: number; removed: number; failed: number }> {
+  const email = notetakerGoogleEmail(o.env);
+  const result = { added: 0, removed: 0, failed: 0 };
+  for (let i = 0; i < (o.limit ?? 20) && Date.now() < (o.deadline ?? Infinity); i++) {
+    const [j] = await run((tx) => tx.execute<GuestJob>(sql`select * from app.meeting_guest_claim(${email}, ${o.commMeetingId ?? null}::uuid)`));
+    if (!j) break;
+    const eventId = j.want ? j.event_id : j.guest_event_id;
+    try {
+      const same = j.guest_event_id === j.event_id;
+      const change = { add: j.want ? email : null, remove: same && !(j.want && j.guest_email === email) ? j.guest_email : null };
+      // An event made anew (another host) or deleted took its guests along.
+      const did =
+        eventId && (j.want || same)
+          ? await run((tx) => setQuietGuest(tx, { calendarId: j.calendar_id, ownerUserId: j.owner_user_id, eventId, meetUrl: j.meet_url }, change, o.fetch))
+          : "gone";
+      if (j.want && did !== "done") continue;
+      await run((tx) => tx.execute(sql`select app.meeting_guest_done(${j.id}::uuid, ${j.want ? email : null}, ${j.want ? eventId : null})`));
+      result[j.want ? "added" : "removed"]++;
+    } catch (error) {
+      result.failed++;
+      console.error("the notetaker couldn't be put on or taken off an event", j.id, error instanceof Error ? error.message.slice(0, 200) : "error");
+    }
+  }
+  return result;
+}
 
 /** Fails meetings no bot came for and takes back those of a bot that went quiet. Returns how many wait to be transcribed. */
 export const settleMeetings = (run: Run) => run((tx) => call<number>(tx, sql`select app.meetings_settle() as v`));

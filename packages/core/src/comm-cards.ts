@@ -152,6 +152,8 @@ export const commMeetingInput = z.object({
   agencyGuests: z.array(z.uuid()).max(50).default([]),
   clientGuests: z.array(z.uuid()).max(50).default([]),
   wantMeet: z.boolean().default(true),
+  /** The notetaker joins and records it. Left out: yes when the client is invited. Only where the agency has it (docs/NOTETAKER.md). */
+  notetaker: z.boolean().optional(),
   notes: z.string().max(2000, "Notes can be up to 2000 characters.").default(""),
 });
 export type CommMeetingInput = z.input<typeof commMeetingInput>;
@@ -168,11 +170,14 @@ export async function createCommMeeting(tx: UserTx, raw: CommMeetingInput): Prom
   }
   if (Number.isNaN(startsAt.getTime())) throw new UserFacingError("Pick a valid date and time.");
   const list = (ids: string[]) => `{${ids.join(",")}}`;
-  return call<string>(
+  const id = await call<string>(
     tx,
     sql`select app.comm_create_meeting(${v.topicId}::uuid, ${v.title}, ${startsAt.toISOString()}::timestamptz, ${v.minutes}, ${list(v.agencyGuests)}::uuid[],
       ${list(v.clientGuests)}::uuid[], ${v.wantMeet}, ${v.notes}, ${v.timeZone}) as v`,
   );
+  // Its recording is planned once the invite has made the Google Meet link.
+  if (v.wantMeet && v.notetaker !== false) await call(tx, sql`select app.comm_meeting_notetaker(${id}::uuid, ${v.notetaker ?? null}::boolean, false) as v`);
+  return id;
 }
 
 type InviteRow = { id: string; organizer_id: string | null; title: string; notes: string; starts_at: string | Date; ends_at: string | Date; time_zone: string; want_meet: boolean; chat_name: string; guests: { email: string; name: string }[] };

@@ -1,6 +1,6 @@
 # The meeting notetaker (docs/NOTETAKER.md). setup.sh runs this; by hand:
 #   cd /opt/asr/deploy/meeting-bot && docker compose up -d --build
-# Sized for a 4 vCPU / 8 GB server. It only makes outgoing connections, so no ports are open and no domain is needed.
+# Sized for a 4 vCPU / 8 GB server (about 7.6 GB usable) that also runs the Drive import worker (deploy/drive-worker). It only makes outgoing connections, so no ports are open and no domain is needed.
 services:
   meeting-bot:
     build:
@@ -13,7 +13,8 @@ services:
     stop_grace_period: 120s
     # Chromium keeps its pictures here; Docker's own 64 MB makes it crash.
     shm_size: 2g
-    mem_limit: 7g
+    # Leaves room for the Drive import worker (768 MB) and the system on the same server.
+    mem_limit: 6g
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
