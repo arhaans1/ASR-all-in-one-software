@@ -1,7 +1,7 @@
 "use server";
 
 import {
-  deleteMeeting, getMeeting, getNotetakerSetup, listMeetings, recordMeeting, recordMeetingInput, retryMeeting, setNotetakerName, stopMeeting,
+  deleteMeeting, getMeeting, getNotetakerSetup, listMeetings, recordHubMeeting, recordMeeting, recordMeetingInput, retryMeeting, setNotetakerName, stopMeeting,
   type MeetingEntry, type MeetingTranscript, type NotetakerSetup,
 } from "@asr/core";
 import { after } from "next/server";
@@ -31,6 +31,15 @@ export async function meetingTranscriptAction(id: string): Promise<DataResult<Me
 
 export async function recordMeetingAction(subAccountId: string, input: z.input<typeof recordMeetingInput>): Promise<DataResult<string>> {
   return runDataAction(() => asUser((tx) => recordMeeting(tx, uuid.parse(subAccountId), input)), "recordMeeting");
+}
+
+export async function recordHubMeetingAction(commMeetingId: string): Promise<DataResult<void>> {
+  return runDataAction(() => asUser((tx) => recordHubMeeting(tx, uuid.parse(commMeetingId))), "recordHubMeeting");
+}
+
+/** Whether meetings scheduled in the Client Hub can be recorded, for Schedule Meeting's checkbox. */
+export async function hubNotetakerAction(subAccountId: string): Promise<DataResult<boolean>> {
+  return runDataAction(async () => (await asUser((tx) => getNotetakerSetup(tx, uuid.parse(subAccountId))))?.hub ?? false, "hubNotetaker");
 }
 
 export async function stopMeetingAction(id: string): Promise<DataResult<void>> {

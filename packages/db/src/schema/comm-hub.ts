@@ -358,6 +358,8 @@ export const commMeetings = pgTable(
     agencyGuestIds: uuid("agency_guest_ids").array().notNull().default(sql`'{}'::uuid[]`),
     clientGuestIds: uuid("client_guest_ids").array().notNull().default(sql`'{}'::uuid[]`),
     wantMeet: boolean("want_meet").notNull().default(true),
+    /** The meeting notetaker records it (docs/NOTETAKER.md "Client Hub meetings"). */
+    notetaker: boolean("notetaker").notNull().default(false),
     meetUrl: text("meet_url"),
     calendarEventId: text("calendar_event_id"),
     calendarLink: text("calendar_link"),

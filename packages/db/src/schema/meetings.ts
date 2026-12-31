@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { appointments } from "./calendars";
+import { commMeetings } from "./comm-hub";
 import { contacts } from "./crm";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -27,11 +28,15 @@ export const meetingRecordings = pgTable(
     contactId: uuid("contact_id"),
     /** The booking it follows (an "Auto-record meetings" calendar); null when someone pasted the link. */
     appointmentId: uuid("appointment_id").references(() => appointments.id, { onDelete: "set null" }),
+    /** The Client Hub meeting it follows, when the notetaker was left on for it. */
+    commMeetingId: uuid("comm_meeting_id").references(() => commMeetings.id, { onDelete: "set null" }),
+    /** It counts under the agency's own account, not the client's: that one's switch decides (app.meeting_allowed). */
+    countsForAgency: boolean("counts_for_agency").notNull().default(false),
     meetUrl: text("meet_url").notNull(),
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     status: text("status").notNull().default("scheduled"),
-    /** Why it was canceled: the booking was, someone did, or auto-record was turned off. */
+    /** Why it was canceled: the booking was, someone did, auto-record was turned off, or the notetaker was (access_off). */
     cancelReason: text("cancel_reason"),
     /** Someone asked the bot to leave. */
     stopRequested: boolean("stop_requested").notNull().default(false),
@@ -73,13 +78,14 @@ export const meetingRecordings = pgTable(
     // One live recording per booking.
     uniqueIndex("meeting_recordings_appointment_live_key").on(t.appointmentId).where(sql`appointment_id is not null and status in ('scheduled', 'joining', 'recording')`),
     index("meeting_recordings_appointment_idx").on(t.appointmentId),
+    uniqueIndex("meeting_recordings_comm_meeting_live_key").on(t.commMeetingId).where(sql`comm_meeting_id is not null and status in ('scheduled', 'joining', 'recording')`),
     index("meeting_recordings_contact_idx").on(t.contactId, t.startsAt.desc()),
     index("meeting_recordings_sub_account_idx").on(t.subAccountId, t.startsAt.desc()),
     index("meeting_recordings_live_idx").on(t.startsAt).where(sql`status in ('scheduled', 'joining', 'recording')`),
     index("meeting_recordings_run_idx").on(t.nextRunAt).where(sql`transcript_status in ('pending', 'processing') or summary_status in ('pending', 'processing')`),
     check("meeting_recordings_kind_check", sql`${t.kind} in ('contact', 'client', 'internal') and (${t.kind} = 'contact') = (${t.contactId} is not null)`),
     check("meeting_recordings_status_check", sql`${t.status} in ('scheduled', 'joining', 'recording', 'ready', 'failed', 'canceled')`),
-    check("meeting_recordings_cancel_check", sql`${t.cancelReason} is null or ${t.cancelReason} in ('appointment', 'manual', 'calendar_off')`),
+    check("meeting_recordings_cancel_check", sql`${t.cancelReason} is null or ${t.cancelReason} in ('appointment', 'manual', 'calendar_off', 'access_off')`),
     check("meeting_recordings_url_check", sql`${t.meetUrl} ~ '^https://meet\\.google\\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}$'`),
     check("meeting_recordings_title_check", sql`length(${t.title}) between 1 and 200`),
     check("meeting_recordings_times_check", sql`${t.endsAt} > ${t.startsAt}`),
@@ -144,3 +150,31 @@ export const meetingBotWorkers = pgTable("meeting_bot_workers", {
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Agencies the super admin turned the notetaker on for. No row: off, so every new agency starts without it. */
+export const meetingAgencyAccess = pgTable("meeting_agency_access", {
+  agencyId: uuid("agency_id")
+    .primaryKey()
+    .references(() => agencies.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Client accounts their agency turned the notetaker on for; it counts only while the agency has it. No row: off. */
+export const meetingAccountAccess = pgTable(
+  "meeting_account_access",
+  {
+    subAccountId: uuid("sub_account_id").primaryKey(),
+    agencyId: uuid("agency_id").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meeting_account_access_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("meeting_account_access_agency_idx").on(t.agencyId),
+  ],
+);

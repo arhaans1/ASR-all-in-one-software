@@ -195,6 +195,12 @@ them, never the client.
 Open a client, then **Meetings**: the Google Meet calls your team recorded with or about that client. Only your agency's team sees them,
 never the client.
 
+Meetings you plan with **Schedule Meeting** in a client's chat are recorded by themselves: **Record with the notetaker** is ticked
+when someone from the client is invited. Untick it to leave one out. This needs your own workspace switched on in **Agency
+settings → Meeting notetaker**, and a Google Meet link.
+
+For any other call (this needs that client switched on too):
+
 1. Click **Record a meeting** and paste the Google Meet link.
 2. Pick **Client meeting** or **Internal meeting**, and whether to join now or later.
 3. Click **Send the notetaker**, then press **Admit** in Google Meet when it asks to join. Everyone in the call sees it; tell

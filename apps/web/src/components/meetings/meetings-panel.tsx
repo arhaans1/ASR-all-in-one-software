@@ -2,7 +2,7 @@
 
 import { formatCallDuration, formatCue } from "@asr/core/comm-calls-client";
 import {
-  MEETING_KIND_LABELS, meetingBadge, meetingError, meetingLive, meetingMoving, setupNotice,
+  MEETING_KIND_LABELS, meetingBadge, meetingError, meetingLive, meetingMoving, offNotice, setupNotice,
   type MeetingEntry, type MeetingTranscript, type NotetakerSetup,
 } from "@asr/core/meetings-client";
 import { CalendarClock, ChevronDown, Info, Loader2, MoreHorizontal, Pencil, RotateCw, Search, Square, Trash2, Video, X } from "lucide-react";
@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent
 import { Badge, Button, Card, cn, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { fromLocalInput, SHORT_TIME, toLocalInput, zoneTime } from "@/lib/zone-time";
-import { deleteMeetingAction, meetingsAction, meetingTranscriptAction, recordMeetingAction, retryMeetingAction, setNotetakerNameAction, stopMeetingAction } from "./actions";
+import { deleteMeetingAction, meetingsAction, meetingTranscriptAction, recordHubMeetingAction, recordMeetingAction, retryMeetingAction, setNotetakerNameAction, stopMeetingAction } from "./actions";
 
 /**
  * Recorded Google Meet calls (docs/NOTETAKER.md): a contact's Call Recordings tab and the Client Hub's Meetings tab. Each
@@ -19,7 +19,7 @@ import { deleteMeetingAction, meetingsAction, meetingTranscriptAction, recordMee
 
 const LOOK_AGAIN_MS = 10_000;
 const TONES = { plain: "neutral", live: "danger", busy: "brand", good: "success", bad: "warning" } as const;
-type Upcoming = { title: string; url: string; startsAt: string; minutes: number };
+type Upcoming = { id: string; title: string; url: string; startsAt: string };
 type HubKind = "client" | "internal";
 
 export function MeetingsPanel({ agencyId, subAccountId, contactId = null, timeZone, initial, setup: firstSetup, upcoming = [], canManage }: {
@@ -67,8 +67,11 @@ export function MeetingsPanel({ agencyId, subAccountId, contactId = null, timeZo
     return () => clearInterval(t);
   }, [moving, reload]);
 
-  const notice = setup && setupNotice(setup);
-  const suggestions = upcoming.filter((u) => !asked.includes(u.url + u.startsAt));
+  const works = !!setup && (setup.enabled || (!contactId && setup.hub));
+  // Turned off comes first: what else is missing only matters where it can be used.
+  const off = setup && offNotice(setup, !contactId);
+  const notice = off ?? (setup && setupNotice(setup));
+  const suggestions = setup?.hub ? upcoming.filter((u) => !asked.includes(u.id)) : [];
   const filtered = !!search.trim() || !!kind;
   return (
     <div className="space-y-3" data-meetings-panel>
@@ -84,10 +87,10 @@ export function MeetingsPanel({ agencyId, subAccountId, contactId = null, timeZo
             <option value="internal">Internal</option>
           </Select>
         )}
-        {canManage && setup ? <RecordDialog subAccountId={subAccountId} contactId={contactId} timeZone={timeZone} setup={setup} onDone={reload} /> : null}
+        {canManage && setup?.enabled ? <RecordDialog subAccountId={subAccountId} contactId={contactId} timeZone={timeZone} setup={setup} onDone={reload} /> : null}
       </div>
       {notice ? (
-        <Card className="flex items-start gap-3 p-3 sm:p-4" data-notetaker-setup={setup!.worker}>
+        <Card className="flex items-start gap-3 p-3 sm:p-4" data-notetaker-setup={off ? "off" : setup!.worker}>
           <Info className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           <div className="min-w-0 text-sm">
             <p className="font-medium text-ink">{notice.title}</p>
@@ -101,8 +104,8 @@ export function MeetingsPanel({ agencyId, subAccountId, contactId = null, timeZo
           <p className="text-sm font-medium text-ink">Coming up with this client</p>
           <ul className="mt-2 space-y-2">
             {suggestions.map((u) => (
-              <Suggestion key={u.url + u.startsAt} u={u} subAccountId={subAccountId} timeZone={timeZone} onDone={() => {
-                setAsked((a) => [...a, u.url + u.startsAt]);
+              <Suggestion key={u.id} u={u} timeZone={timeZone} onDone={() => {
+                setAsked((a) => [...a, u.id]);
                 void reload();
               }} />
             ))}
@@ -113,17 +116,17 @@ export function MeetingsPanel({ agencyId, subAccountId, contactId = null, timeZo
         entries.map((e) => <MeetingCard key={e.id} entry={e} timeZone={timeZone} canManage={canManage} showKind={!contactId} find={search} onChange={reload} />)
       ) : (
         <EmptyState icon={Video} title={filtered ? "No meetings match" : "No recorded meetings yet"}>
-          {filtered ? "Try other words, or show all meetings." : contactId
+          {filtered ? "Try other words, or show all meetings." : !works ? "Recordings show here once the notetaker is on." : !setup?.enabled ? "Schedule a meeting with this client in the chat, and the notetaker joins, records and writes up the call." : contactId
             ? "Turn on Auto-record meetings in a calendar's settings, or paste a Google Meet link with Record a meeting."
             : "Paste a Google Meet link with Record a meeting. The notetaker joins, records and writes up the call."}
         </EmptyState>
       )}
-      {setup && !contactId ? <NotetakerName key={setup.name} agencyId={agencyId} setup={setup} onDone={reload} /> : null}
+      {setup && works && !contactId ? <NotetakerName key={setup.name} agencyId={agencyId} setup={setup} onDone={reload} /> : null}
     </div>
   );
 }
 
-function Suggestion({ u, subAccountId, timeZone, onDone }: { u: Upcoming; subAccountId: string; timeZone: string; onDone: () => void }) {
+function Suggestion({ u, timeZone, onDone }: { u: Upcoming; timeZone: string; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
@@ -131,7 +134,7 @@ function Suggestion({ u, subAccountId, timeZone, onDone }: { u: Upcoming; subAcc
       <CalendarClock className="size-4 shrink-0 text-muted" aria-hidden />
       <p className="min-w-0 flex-1 break-words text-ink">{u.title} <span className="text-muted">· {zoneTime(u.startsAt, timeZone, SHORT_TIME)}</span></p>
       <Button size="sm" variant="secondary" disabled={pending} onClick={() => start(async () => {
-        const r = await recordMeetingAction(subAccountId, { kind: "client", url: u.url, title: u.title, startsAt: u.startsAt, minutes: u.minutes });
+        const r = await recordHubMeetingAction(u.id);
         if (r.ok) onDone();
         else setError(r.error);
       })}>Record</Button>
@@ -265,7 +268,7 @@ function NotetakerName({ agencyId, setup, onDone }: { agencyId: string; setup: N
   );
 }
 
-const CANCELED = { appointment: "The booking was canceled or moved away from this link.", manual: "Canceled by your team.", calendar_off: "Auto-record was turned off for this calendar." } as const;
+const CANCELED = { appointment: "The booking was canceled or moved away from this link.", manual: "Canceled by your team.", calendar_off: "Auto-record was turned off for this calendar.", access_off: "The notetaker was turned off for this account." } as const;
 
 function MeetingCard({ entry: e, timeZone, canManage, showKind, find, onChange }: { entry: MeetingEntry; timeZone: string; canManage: boolean; showKind: boolean; find: string; onChange: () => void }) {
   const audio = useRef<HTMLAudioElement | null>(null);

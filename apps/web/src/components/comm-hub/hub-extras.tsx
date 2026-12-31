@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Checkbox, cn, Input, Select, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
+import { hubNotetakerAction } from "@/components/meetings/actions";
 import { commTicketProjectsAction, createCommMeetingAction, createCommTicketAction, setCommTicketStatusAction } from "./card-actions";
 import { Formatted, CommExtensionsContext, useCommExtensions, useCommPane, type CommExtensions } from "./message-parts";
 
@@ -228,6 +229,15 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
   const [agencyGuests, setAgencyGuests] = useState(() => new Set(agency.some((p) => p.id === pane.me) ? [pane.me] : []));
   const [clientGuests, setClientGuests] = useState(() => new Set(client.map((p) => p.id)));
   const [wantMeet, setWantMeet] = useState(true);
+  // The notetaker (docs/NOTETAKER.md): offered where the agency has it, on by itself when the client is invited.
+  const [canRecord, setCanRecord] = useState(false);
+  const [record, setRecord] = useState<boolean | null>(null);
+  const account = conv.kind === "client" ? conv.subAccountId : null;
+  useEffect(() => {
+    let here = true;
+    if (account) void hubNotetakerAction(account).then((r) => here && r.ok && setCanRecord(r.data), () => undefined);
+    return () => void (here = false);
+  }, [account]);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -242,7 +252,7 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
           e.preventDefault();
           if (busy) return;
           setBusy(true);
-          const r = await createCommMeetingAction({ topicId: pane.topicId, title, date, time, minutes, timeZone: zone, agencyGuests: [...agencyGuests], clientGuests: [...clientGuests], wantMeet, notes });
+          const r = await createCommMeetingAction({ topicId: pane.topicId, title, date, time, minutes, timeZone: zone, agencyGuests: [...agencyGuests], clientGuests: [...clientGuests], wantMeet, notetaker: record ?? undefined, notes });
           setBusy(false);
           if (!r.ok) return setError(r.error);
           pane.putCards({ meetings: [r.data] });
@@ -277,6 +287,12 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
           {conv.internal ? null : <GuestList label="Client team" people={client} picked={clientGuests} onChange={setClientGuests} me={pane.me} />}
         </div>
         <Checkbox label="Auto-generate Google Meet link" checked={wantMeet} onChange={(e) => setWantMeet(e.target.checked)} />
+        {canRecord && wantMeet ? (
+          <div>
+            <Checkbox label="Record with the notetaker" checked={record ?? clientGuests.size > 0} onChange={(e) => setRecord(e.target.checked)} />
+            <p className="mt-1 pl-6 text-xs text-muted">It asks to join the call, and everyone sees it there. The recording and its notes go under Meetings, for your team only. Tell people they&apos;re being recorded.</p>
+          </div>
+        ) : null}
         <label className="block text-sm font-medium text-ink">
           Notes <span className="font-normal text-muted">(optional)</span>
           <Textarea className="mt-1" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} rows={3} placeholder="Agenda, links…" />

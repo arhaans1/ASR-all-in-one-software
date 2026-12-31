@@ -180,4 +180,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     updateMedia: "rename_library_file / move_library_files",
     updateSubAccountMember: "set_team_member_access",
   }),
+  // Who may run up recording and transcription costs is a person's decision, made in the app (docs/NOTETAKER.md "Who may use it").
+  setNotetakerAgency: "a spending switch: super admins turn it on or off in the app",
+  setNotetakerAccounts: "a spending switch: agency owners and team managers turn it on or off in the app",
 };

@@ -5559,6 +5559,13 @@
       "when": 1798621015903,
       "tag": "1539_chat_formatting",
       "breakpoints": true
+    },
+    {
+      "idx": 796,
+      "version": "7",
+      "when": 1798692114104,
+      "tag": "1540_notetaker_access",
+      "breakpoints": true
     }
   ]
 }

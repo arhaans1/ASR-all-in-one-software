@@ -608,7 +608,8 @@ clock with its short name ("IST"). The meeting card shows the title, the time, t
 calendar. RLS: people in the chat read meetings; nobody writes the table directly.
 
 The **Meetings** tab of a client (`tab=meetings`) is something else: recorded Google Meets with transcript and summary, for
-the agency's team only (docs/NOTETAKER.md).
+the agency's team only (docs/NOTETAKER.md). Schedule Meeting's **Record with the notetaker** (`comm_meetings.notetaker`, `app.comm_meeting_notetaker`)
+sends the notetaker once the invite has made the Meet link; it counts under the agency's own account.
 
 ## Extension slots
 

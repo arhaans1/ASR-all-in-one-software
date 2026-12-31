@@ -183,6 +183,20 @@ At first only your own workspace is on; client subaccounts, new ones too, are of
 run on every form with lead validation on, whatever you pick here. The check itself must also be on in its card above, and
 the form's own switch under **Lead quality** too.
 
+## Meeting notetaker by account
+
+The notetaker joins Google Meet calls, records them, and writes up a transcript and summary. It's off for every account until
+you switch it on, new accounts too.
+
+1. Go to **Agency settings → Meeting notetaker**.
+2. Switch on the accounts that can use it. Your own workspace's switch also covers meetings you schedule with clients in the
+   Client Hub.
+3. Click **Save**.
+
+If it says the notetaker isn't turned on for your agency, ask support to turn it on first. Switching an account off stops
+recordings going on now and cancels planned ones; recordings already made stay. Agency owners and admins who manage the team
+can change this.
+
 ## How it connects
 
 - [Email sending](/help/agency-email-sending): send clients' emails from your own domain.

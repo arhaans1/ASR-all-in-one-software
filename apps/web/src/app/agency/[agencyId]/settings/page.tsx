@@ -1,4 +1,4 @@
-import { agencyAppDomain, canSeeAgencySection, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getLeadCheckAccounts, getMailboxChecker, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { agencyAppDomain, canSeeAgencySection, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getLeadCheckAccounts, getMailboxChecker, getNotetakerAccess, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
@@ -25,6 +25,7 @@ import {
 import { AlertEmailsCard } from "./alert-emails";
 import { LeadCheckAccountsCard } from "./lead-check-accounts";
 import { MenuLinkFields } from "./menu-link-fields";
+import { NotetakerCard } from "./notetaker-card";
 import { PhoneTest } from "./phone-test";
 import { WhatsAppOtpCard } from "./whatsapp-otp";
 
@@ -33,12 +34,14 @@ export const metadata = { title: "Agency settings" };
 export default async function AgencySettingsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
   const ctx = await requireAgencySection(agencyId, ["settings", "whatsapp_otp"]);
-  // Agency admins open this page for the WhatsApp OTP card only; the rest is the owners'.
+  const notetaker = await asUser((tx) => getNotetakerAccess(tx, agencyId));
+  // Agency admins open this page for the WhatsApp OTP and notetaker cards only; the rest is the owners'.
   if (!canSeeAgencySection(ctx, "settings")) {
     return (
-      <div className="max-w-5xl">
-        <PageHeader title="Agency settings" description="The WhatsApp number your sign-in codes come from. Agency owners change the other settings." />
+      <div className="max-w-5xl space-y-6">
+        <PageHeader title="Agency settings" description="The WhatsApp number your sign-in codes come from, and who can use the meeting notetaker. Agency owners change the other settings." />
         <WhatsAppOtpCard agencyId={agencyId} />
+        <NotetakerCard agencyId={agencyId} data={notetaker} />
       </div>
     );
   }
@@ -58,6 +61,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "logo", label: "Logo" },
     { id: "app-domain", label: "App domain" },
     { id: "whatsapp-otp", label: "WhatsApp OTP" },
+    { id: "notetaker", label: "Meeting notetaker" },
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
@@ -202,6 +206,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
         </Card>
 
         <WhatsAppOtpCard agencyId={agencyId} />
+
+        <NotetakerCard agencyId={agencyId} data={notetaker} />
 
         <Card id="menu-links">
           <CardHeader

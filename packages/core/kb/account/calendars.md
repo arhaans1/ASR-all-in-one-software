@@ -209,7 +209,7 @@ If you see "Calendar sync isn't switched on yet", the sign-in apps haven't been 
 
 ## Record meetings automatically
 
-Turn on **Auto-record meetings** in the calendar's settings, and the notetaker joins every booking that has a Google Meet link. It
+Your agency first turns the notetaker on for your account. Then turn on **Auto-record meetings** in the calendar's settings, and the notetaker joins every booking that has a Google Meet link. It
 records the sound, writes down who said what, and makes a summary with action items and key decisions.
 
 - Bookings already made are recorded too. If a booking moves or is cancelled, its recording follows.

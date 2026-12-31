@@ -17,6 +17,7 @@ import {
   setAgencyAppDomain,
   setAgencyAppDomainStatus,
   setAgencyLogo,
+  setNotetakerAccounts,
   testPhoneChecker,
   updateAgencySettings,
   updateMenuLink,
@@ -192,6 +193,16 @@ export async function saveLeadCheckAccountsAction(agencyId: string, _: ActionSta
     const scope = (name: string) => (formText(form, name) || undefined) as "selected" | "all" | undefined;
     const accounts = JSON.parse(formText(form, "changes") || "[]");
     await asUser((tx) => saveLeadCheckAccounts(tx, agencyId, { emailScope: scope("emailScope"), phoneScope: scope("phoneScope"), accounts }));
+    revalidatePath(`/agency/${agencyId}/settings`);
+    return { message: "Saved." };
+  });
+}
+
+/** Which accounts can use the meeting notetaker (docs/NOTETAKER.md). Agency owners and team managers. */
+export async function saveNotetakerAccountsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await assertAgencySection(agencyId, ["settings", "whatsapp_otp"]);
+    await asUser((tx) => setNotetakerAccounts(tx, agencyId, JSON.parse(formText(form, "changes") || "[]")));
     revalidatePath(`/agency/${agencyId}/settings`);
     return { message: "Saved." };
   });

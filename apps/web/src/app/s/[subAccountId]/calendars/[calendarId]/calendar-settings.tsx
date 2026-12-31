@@ -69,6 +69,7 @@ export function CalendarSettings({
   embedUrl,
   meetNote,
   zoomNote,
+  notetakerOn,
   products,
 }: {
   subAccountId: string;
@@ -81,6 +82,8 @@ export function CalendarSettings({
   /** Shown under the meeting link choice, e.g. who still needs to connect Google. */
   meetNote: string | null;
   zoomNote: string | null;
+  /** The agency turned the meeting notetaker on for this account. */
+  notetakerOn: boolean;
   /** Active one-time products the person can see in Payments ("name · price"). */
   products: { id: string; label: string }[];
 }) {
@@ -435,10 +438,11 @@ export function CalendarSettings({
                       : "Hosts connect Google or Zoom under My profile → Calendar."}
                 </p>
                 <label className="mt-3 flex cursor-pointer items-start gap-2.5">
-                  <input type="checkbox" role="switch" aria-describedby="auto-record-hint" checked={s.autoRecordMeetings} onChange={(e) => set("autoRecordMeetings", e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+                  <input type="checkbox" role="switch" aria-describedby="auto-record-hint" checked={s.autoRecordMeetings && notetakerOn} disabled={!notetakerOn} onChange={(e) => set("autoRecordMeetings", e.target.checked)} className="mt-0.5 size-4 accent-brand" />
                   <span className="text-sm font-medium text-ink">Auto-record meetings</span>
                 </label>
                 <p id="auto-record-hint" className="mt-1 pl-6.5 text-xs text-muted">
+                  {notetakerOn ? null : "The notetaker is off for this account; your agency can turn it on. "}
                   The notetaker joins every booking that has a Google Meet link, then puts the recording, transcript and summary under the contact&apos;s Call Recordings. It follows bookings that move or are canceled.
                   {s.autoRecordMeetings && s.meetingLink === "zoom" ? " Zoom meetings aren't recorded." : ""}
                 </p>

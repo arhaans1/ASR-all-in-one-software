@@ -7,6 +7,33 @@ transcribes it with Groq and writes the summary, action items and key decisions.
 Everyone in the meeting sees the notetaker in the list of people, someone has to let it in, and it says in the meeting's chat
 that it's recording. In many places the law asks for more: the window that starts a recording says so too.
 
+## Who may use it
+
+Recording and transcribing cost ASR money, so the notetaker is **off everywhere** until someone turns it on, twice:
+
+1. **The agency**: Super admin → All agencies → **Notetaker** (`meeting_agency_access`, `app.meeting_set_agency_access`; super admins only).
+2. **Each account**: Agency settings → **Meeting notetaker** (`meeting_account_access`, `app.meeting_set_account_access`; the agency's owners and
+   team managers). It counts only while the agency's switch is on.
+
+No row means off, so agencies and accounts made later start off. One rule, `app.meeting_enabled(sub_account_id)`, is asked in the database when someone sends the
+notetaker (`app.meeting_record`), when a booking would plan it, again when the bot asks for work (`app.meeting_bot_sync` never hands out a
+meeting of an account that's off), and before anything goes to Groq (`app.meeting_run_claim`, `app.meeting_retry`). The pages hide **Record a
+meeting** and lock **Auto-record meetings** too, but that's only for show.
+
+Turning a switch off stops recordings going on, cancels planned ones (`access_off`) and leaves new transcripts unmade; the part recorded so far is
+kept and can be played, and **Retry** transcribes it once it's on again. Turning it on plans upcoming bookings on auto-record calendars and Client Hub meetings again;
+pasted links that were canceled aren't.
+
+Migration `1540_notetaker_access` turned it on for ASR Media Pro, for its own account and the Meta App Review Demo account, and
+turned on Auto-record for its "CAM™ Coaching Business Scaling Call" calendar.
+
+### Client Hub meetings
+
+**Schedule Meeting** in a client's chat has **Record with the notetaker**, ticked by itself when someone from the client is invited
+(`comm_meetings.notetaker`). The recording is planned once the invite has made the Google Meet link. These are the agency's own meetings, so they
+count under the agency's **own account** (`sub_accounts.kind = 'internal'`; `meeting_recordings.counts_for_agency`, `app.meeting_allowed`): they're recorded while that account's
+switch is on, whatever the client's says. **Record a meeting** with a pasted link needs the client's own switch. An account's own My team chats are never recorded.
+
 ## Where it shows
 
 - **Calendar → settings → Auto-record meetings** (`calendars.auto_record_meetings`, off by default; `auto_record_meetings`
@@ -84,17 +111,18 @@ fallback to the agency.
 | Vercel | R2's settings | docs/R2.md: recordings are only stored in R2 |
 
 Summaries use the agency's own AI key (Agency → AI settings) when it has one, else `GROQ_API_KEY`. One Groq key and the bot's
-places are shared by every agency on the platform; there's no limit per agency yet.
+places are shared by every agency it's turned on for; there's no limit per agency beyond the switches.
 
 Until something is set up nothing breaks: the page says what's missing, meetings can still be planned (they fail with "The
 notetaker was offline or busy" if no bot comes), and a recording made without `GROQ_API_KEY` can be played and is transcribed once the key is there.
 
 ## Setting it up
 
-1. Apply migration `1537_meeting_notetaker` (it only adds) and deploy.
+1. Apply migrations `1537_meeting_notetaker` and `1540_notetaker_access` (they only add) and deploy.
 2. Add the settings above in Vercel (Production), and deploy again so they're read.
 3. Set up the server: `deploy/meeting-bot/README.md`.
-4. Try it: Client Hub → a client → Meetings → **Record a meeting** with a Meet link you have open, and press Admit.
+4. Turn it on for an agency and an account ("Who may use it").
+5. Try it: Client Hub → a client → Meetings → **Record a meeting** with a Meet link you have open, and press Admit.
 
 ## Its own Google account
 

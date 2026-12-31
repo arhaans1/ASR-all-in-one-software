@@ -1,5 +1,5 @@
-import type { UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { meetingAccountAccess, meetingAgencyAccess, subAccounts, type UserTx } from "@asr/db";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createAiClient, decryptSecret, modelOrDefault, type AiClient } from "./ai";
 import type { AiProvider } from "./ai-providers";
@@ -7,7 +7,7 @@ import type { CallTranscriptSegment } from "./comm-calls-client";
 import { TranscribeError } from "./comm-recordings";
 import { call } from "./comm-rpc";
 import { UserFacingError } from "./errors";
-import { type MeetingActionItem, type MeetingDetail, type MeetingEntry, type MeetingKind, type NotetakerSetup, parseMeetLink, type SpeakerTurn } from "./meetings-client";
+import { type MeetingActionItem, type MeetingDetail, type MeetingEntry, type MeetingKind, type NotetakerAccess, type NotetakerSetup, parseMeetLink, type SpeakerTurn } from "./meetings-client";
 import { r2Client, r2Config, type R2Client, type R2UploadHeaders } from "./r2";
 
 export * from "./meetings-client";
@@ -88,16 +88,16 @@ export async function getMeetingFile(tx: UserTx, id: string): Promise<{ path: st
 }
 
 /** The hub's own upcoming meetings with a Meet link that aren't set to be recorded yet, for a one-press Record. */
-export async function hubMeetingsToRecord(tx: UserTx, subAccountId: string): Promise<{ title: string; url: string; startsAt: string; minutes: number }[]> {
-  const rows = await tx.execute<{ title: string; meet_url: string; starts_at: string | Date; minutes: number }>(sql`
-    select m.title, m.meet_url, m.starts_at, ceil(extract(epoch from m.ends_at - m.starts_at) / 60)::int as minutes from public.comm_meetings m
+export async function hubMeetingsToRecord(tx: UserTx, subAccountId: string): Promise<{ id: string; title: string; url: string; startsAt: string }[]> {
+  const rows = await tx.execute<{ id: string; title: string; meet_url: string; starts_at: string | Date }>(sql`
+    select m.id, m.title, m.meet_url, m.starts_at from public.comm_meetings m
     where m.sub_account_id = ${subAccountId}::uuid and m.ends_at > now() and m.meet_url is not null
       and not exists (select 1 from public.meeting_recordings r where r.sub_account_id = m.sub_account_id and r.starts_at < m.ends_at and r.ends_at > m.starts_at
         and starts_with(m.meet_url, r.meet_url) and r.status in ('scheduled', 'joining', 'recording'))
     order by m.starts_at limit 5`);
   return [...rows].flatMap((r) => {
     const url = parseMeetLink(r.meet_url);
-    return url ? [{ title: r.title, url, startsAt: iso(r.starts_at), minutes: Math.min(480, Math.max(5, r.minutes)) }] : [];
+    return url ? [{ id: r.id, title: r.title, url, startsAt: iso(r.starts_at) }] : [];
   });
 }
 
@@ -120,6 +120,10 @@ export async function recordMeeting(tx: UserTx, subAccountId: string, input: z.i
   if (!url) throw new UserFacingError("Paste a Google Meet link, like https://meet.google.com/abc-defg-hij.");
   return call<string>(tx, sql`select app.meeting_record(${subAccountId}::uuid, ${d.kind}, ${d.contactId}::uuid, ${url}, ${d.title}, ${d.startsAt}::timestamptz, ${d.minutes}::int) as v`);
 }
+/** Sends the notetaker to a meeting scheduled in the Client Hub. It counts under the agency's own account. */
+export async function recordHubMeeting(tx: UserTx, commMeetingId: string): Promise<void> {
+  if (!(await call<boolean>(tx, sql`select app.comm_meeting_notetaker(${commMeetingId}::uuid, true, true) as v`))) throw new UserFacingError("The notetaker is turned off for your agency's meetings.");
+}
 /** Cancels one still to come; ends one being recorded (what was recorded is kept). */
 export const stopMeeting = async (tx: UserTx, id: string): Promise<void> => void (await call(tx, sql`select app.meeting_stop(${id}::uuid) as v`));
 export const deleteMeeting = async (tx: UserTx, id: string): Promise<void> => void (await call(tx, sql`select app.meeting_delete(${id}::uuid) as v`));
@@ -129,9 +133,34 @@ export const setNotetakerName = async (tx: UserTx, agencyId: string, name: strin
 
 /** What's set up, for the pages. Null: not someone who sees meetings here. */
 export async function getNotetakerSetup(tx: UserTx, subAccountId: string, env: Env = process.env): Promise<NotetakerSetup | null> {
-  const r = await call<Pick<NotetakerSetup, "name" | "canRename" | "worker"> | null>(tx, sql`select app.meeting_setup(${subAccountId}::uuid) as v`);
+  const r = await call<Pick<NotetakerSetup, "enabled" | "hub" | "name" | "canRename" | "worker"> | null>(tx, sql`select app.meeting_setup(${subAccountId}::uuid) as v`);
   return r && { ...r, secret: !!meetingBotSecret(env), storage: !!r2Config(env), speech: !!groqKey(env) };
 }
+
+// ── Who may use it ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Super admin: the agencies it's on for (empty for anyone else). */
+export async function notetakerAgencies(tx: UserTx): Promise<Set<string>> {
+  return new Set([...(await tx.execute<{ id: string }>(sql`select id from app.meeting_agencies_on() as t(id)`))].map((r) => r.id));
+}
+/** Super admin: turns it on or off for an agency. Off stops recordings going on and cancels those still to come. */
+export const setNotetakerAgency = async (tx: UserTx, agencyId: string, on: boolean): Promise<void> => void (await call(tx, sql`select app.meeting_set_agency_access(${agencyId}::uuid, ${on}) as v`));
+
+/** Agency settings: whether the agency has it, and each account's own switch (off until someone turns it on). */
+export async function getNotetakerAccess(tx: UserTx, agencyId: string): Promise<NotetakerAccess> {
+  const [g] = await tx.select({ enabled: meetingAgencyAccess.enabled }).from(meetingAgencyAccess).where(eq(meetingAgencyAccess.agencyId, agencyId));
+  const accounts = await tx
+    .select({ id: subAccounts.id, name: subAccounts.name, kind: subAccounts.kind, enabled: sql<boolean>`coalesce(${meetingAccountAccess.enabled}, false)` })
+    .from(subAccounts)
+    .leftJoin(meetingAccountAccess, eq(meetingAccountAccess.subAccountId, subAccounts.id))
+    .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt)))
+    .orderBy(asc(sql`${subAccounts.kind} <> 'internal'`), asc(subAccounts.name));
+  return { agencyEnabled: g?.enabled ?? false, accounts };
+}
+export const notetakerAccountsInput = z.array(z.object({ id: z.uuid(), enabled: z.boolean() })).max(2000);
+/** The agency's owners and team managers: only the accounts whose switch moved. */
+export const setNotetakerAccounts = async (tx: UserTx, agencyId: string, changes: z.input<typeof notetakerAccountsInput>): Promise<void> =>
+  void (await call(tx, sql`select app.meeting_set_account_access(${agencyId}::uuid, ${JSON.stringify(notetakerAccountsInput.parse(changes))}::jsonb) as v`));
 
 // ── The bot's side (withService, after its secret was checked) ───────────────────────────────────────────────────
 

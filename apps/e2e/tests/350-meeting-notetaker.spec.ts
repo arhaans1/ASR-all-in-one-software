@@ -26,6 +26,12 @@ const sync = async (free: number, active: { id: string; claim: string; state: st
 /** The bot takes this meeting (and any other due one, which it leaves alone). */
 const take = (id: string) => eventually(async () => (await sync(20)).jobs.find((j) => j.id === id), "the bot to get the meeting");
 
+/** Both switches on (docs/NOTETAKER.md "Who may use it"): new workspaces start without the notetaker. */
+const turnOn = async (agencyId: string, ...accounts: string[]) => {
+  await db`insert into meeting_agency_access (agency_id, enabled) values (${agencyId}, true) on conflict (agency_id) do update set enabled = true`;
+  for (const id of accounts) await db`insert into meeting_account_access (sub_account_id, agency_id, enabled) values (${id}, ${agencyId}, true) on conflict (sub_account_id) do update set enabled = true`;
+};
+
 /** Two seconds of silence as a WAV: any sound will do, the player only has to load it. */
 function silence() {
   const data = Buffer.alloc(16_000);
@@ -47,6 +53,7 @@ async function handIn(job: Job) {
 test("a booking on an auto-record calendar is recorded, transcribed and shown on its contact", async ({ page }) => {
   test.setTimeout(180_000);
   const { agencyId, subAccountId } = await newWorkspace(page, "Notes");
+  await turnOn(agencyId, subAccountId);
   const [contact] = await db<{ id: string }[]>`insert into contacts (agency_id, sub_account_id, first_name, last_name) values (${agencyId}, ${subAccountId}, 'Ravi', 'Menon') returning id`;
   const [cal] = await db<{ id: string }[]>`insert into calendars (agency_id, sub_account_id, name, meeting_link) values (${agencyId}, ${subAccountId}, 'CAM Call Calendar', 'google_meet') returning id`;
   const starts = new Date(Date.now() + 3600_000);
@@ -121,6 +128,7 @@ test("a booking on an auto-record calendar is recorded, transcribed and shown on
 test("Client Hub → Meetings: a pasted link, client and internal, stop and delete; the client can't see them", async ({ page, browser }) => {
   test.setTimeout(180_000);
   const { agencyId, subAccountId } = await newWorkspace(page, "HubNotes");
+  await turnOn(agencyId, subAccountId);
   await page.goto(`${R2_APP_URL}/agency/${agencyId}/chat?c=${subAccountId}`);
   await page.getByRole("navigation", { name: "Client" }).getByRole("link", { name: "Meetings" }).click();
   const panel = page.locator("[data-meetings-panel]");
@@ -184,6 +192,7 @@ test("Client Hub → Meetings: a pasted link, client and internal, stop and dele
 
 test("without its settings the app says so, takes meetings anyway and nothing breaks", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "NoNotes");
+  await turnOn(agencyId, subAccountId);
   await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=meetings`);
   const panel = page.locator("[data-meetings-panel]");
   await expect(panel.getByText("The notetaker isn't set up yet")).toBeVisible();
@@ -203,4 +212,66 @@ test("without its settings the app says so, takes meetings anyway and nothing br
   expect((await run("wrong")).status).toBe(401);
   const ok = await run(CRON_SECRET);
   expect([ok.status, Object.keys((await ok.json()) as object).sort()]).toEqual([200, ["failed", "summarized", "transcribed"]]);
+});
+
+test("off until the super admin turns the agency on and the agency the account; Client Hub meetings are recorded by themselves", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { agencyId, subAccountId, email } = await newWorkspace(page, "Switches");
+  const [cal] = await db<{ id: string }[]>`insert into calendars (agency_id, sub_account_id, name, meeting_link, auto_record_meetings) values (${agencyId}, ${subAccountId}, 'Calls', 'google_meet', true) returning id`;
+  const own = randomUUID();
+  await db`insert into sub_accounts (id, agency_id, name, kind) values (${own}, ${agencyId}, 'Our workspace', 'internal')`;
+  const settings = `${R2_APP_URL}/agency/${agencyId}/settings`;
+  const hub = `${R2_APP_URL}/agency/${agencyId}/chat?c=${subAccountId}`;
+  const panel = page.locator("[data-meetings-panel]");
+
+  // A new agency: nothing to press anywhere.
+  await page.goto(`${hub}&tab=meetings`);
+  await expect(panel.locator('[data-notetaker-setup="off"]')).toContainText("off for this account");
+  await expect(panel.getByRole("button", { name: "Record a meeting" })).toHaveCount(0);
+  await page.goto(`${R2_APP_URL}/s/${subAccountId}/calendars/${cal!.id}`);
+  await expect(page.getByRole("switch", { name: "Auto-record meetings" })).toBeDisabled();
+  await page.goto(settings);
+  const card = page.locator("#notetaker");
+  await expect(card.locator('[data-notetaker-agency="off"]')).toBeVisible();
+  await expect(card.getByRole("switch").first()).toBeDisabled();
+
+  // The super admin's switch.
+  const [me] = await db<{ id: string }[]>`select id from profiles where lower(email) = ${email.toLowerCase()}`;
+  const admin = `${R2_APP_URL}/admin?q=${encodeURIComponent((await db<{ slug: string }[]>`select slug from agencies where id = ${agencyId}`)[0]!.slug)}`;
+  await db`insert into platform_admins (user_id, role) values (${me!.id}, 'admin')`;
+  await page.goto(admin);
+  await page.getByRole("button", { name: /^Turn the notetaker on for/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByRole("button", { name: /^Turn the notetaker off for/ })).toBeVisible();
+  await shot(page, "admin-switch");
+  await db`delete from platform_admins where user_id = ${me!.id}`;
+
+  // The agency's own, for its workspace only: the client's page stays without Record a meeting.
+  await page.goto(settings);
+  await expect(card.getByRole("switch", { name: "Notetaker for Our workspace" })).not.toBeChecked();
+  await card.getByRole("switch", { name: "Notetaker for Our workspace" }).check();
+  await card.getByRole("button", { name: "Save" }).click();
+  await eventually(async () => (await db`select 1 from meeting_account_access where sub_account_id = ${own} and enabled`)[0], "the account's switch to be saved");
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, "agency-switches");
+
+  // Scheduled with the client from the chat: the box is ticked by itself, and the recording follows once the link is there.
+  await addToTeam(page, subAccountId, `${unique("tara")}@e2e.test`, { name: "Tara Client" });
+  await page.goto(hub);
+  await page.getByRole("button", { name: "Schedule Meeting" }).click();
+  const form = page.getByTestId("comm-meeting-form");
+  await expect(form.getByLabel("Record with the notetaker")).toBeChecked();
+  await form.getByLabel("Meeting title").fill("Monthly review");
+  await shot(page, "schedule-dialog");
+  await form.getByRole("button", { name: /Send Invites/ }).click();
+  await expect(form).toBeHidden();
+  const [meeting] = await db<{ id: string; notetaker: boolean }[]>`select id, notetaker from comm_meetings where sub_account_id = ${subAccountId}`;
+  expect(meeting!.notetaker).toBe(true);
+  await eventually(async () => (await db`select 1 from comm_meetings where id = ${meeting!.id} and invite_status <> 'pending'`)[0], "the invites to settle");
+  await db`update comm_meetings set meet_url = 'https://meet.google.com/ttt-uuuu-vvv' where id = ${meeting!.id}`;
+  await page.goto(`${hub}&tab=meetings`);
+  await expect(panel.locator("[data-meeting]").filter({ hasText: "Monthly review" })).toHaveAttribute("data-status", "scheduled");
+  await expect(panel.getByRole("button", { name: "Record a meeting" })).toHaveCount(0);
+  await expect(panel.locator('[data-notetaker-setup="off"]')).toContainText("still recorded");
+  await shot(page, "hub-client-off");
 });
