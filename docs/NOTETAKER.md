@@ -47,6 +47,9 @@ switch is on, whatever the client's says. **Record a meeting** with a pasted lin
 - **Record a meeting** on both: a pasted Meet link, now or at a time within 90 days. The same link isn't recorded twice at
   the same time.
 
+Each recording is a closed row (title, date, length, status) that opens to the rest: `RecordingRow` in
+`apps/web/src/components/meetings/recording-row.tsx`, which the Client Hub's call recordings use too.
+
 Each recording has a player, the transcript with names and times (click a time to jump there), a search, the
 summary, action items with their owner, and key decisions. **Stop recording** keeps what was recorded so far. **Delete**
 removes the row, the words and the sound.

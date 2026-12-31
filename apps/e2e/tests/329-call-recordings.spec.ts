@@ -124,7 +124,12 @@ test("client calls are recorded, transcribed and shown to the agency only", asyn
   await expect(entries).toHaveCount(2);
   const first = page.locator(`[data-call-recording-entry="${rec.id}"]`);
   await expect(first).toHaveAttribute("data-transcript", "failed", { timeout: 60_000 });
+  // A closed row with its length and status; opened, the reason and the player.
+  await expect(first).toContainText("Failed");
+  await expect(first).not.toContainText("AI settings");
+  await first.locator("[data-recording-toggle]").click();
   await expect(first).toContainText("AI settings");
+  await expect(entries.locator("[data-recording-toggle][aria-expanded=true]")).toHaveCount(1);
   await expect(page.locator('[data-call-entry="ended"]')).toContainText("Cleo called you");
   await shot(page, "04-calls-tab-no-key");
 
@@ -134,13 +139,19 @@ test("client calls are recorded, transcribed and shown to the agency only", asyn
   await expect(first).toHaveAttribute("data-transcript", "ready", { timeout: 60_000 });
   const asked = (await sentTo("xai")).filter((r) => r.path === "/v1/stt");
   expect(asked.length).toBeGreaterThan(0);
-  await first.getByRole("button", { name: "Show transcript" }).click();
   await expect(first.locator("[data-call-transcript]")).toContainText("We had twelve new patients this week.");
   await expect(first.locator("[data-call-transcript] li")).toHaveCount(2);
   await first.getByLabel("Find in this transcript").fill("twelve");
   await expect(first.locator("[data-call-transcript] li")).toHaveCount(1);
   await expect(first.locator("mark")).toHaveText("twelve");
   await shot(page, "05-transcript");
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await first.scrollIntoViewIfNeeded();
+  await shot(page, "06-transcript-phone-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize(size);
 
   // The joined file really plays, for as long as the call was recorded.
   const seconds = await first.locator("audio").evaluate(async (el: HTMLAudioElement) => {

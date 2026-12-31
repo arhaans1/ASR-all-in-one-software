@@ -5,16 +5,17 @@ import {
   MEETING_KIND_LABELS, meetingBadge, meetingError, meetingLive, meetingMoving, offNotice, setupNotice,
   type MeetingEntry, type MeetingTranscript, type NotetakerSetup,
 } from "@asr/core/meetings-client";
-import { CalendarClock, ChevronDown, Info, Loader2, MoreHorizontal, Pencil, RotateCw, Search, Square, Trash2, Video, X } from "lucide-react";
+import { CalendarClock, Info, Loader2, MoreHorizontal, Pencil, RotateCw, Search, Square, Trash2, Video, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Badge, Button, Card, cn, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { fromLocalInput, SHORT_TIME, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { deleteMeetingAction, meetingsAction, meetingTranscriptAction, recordHubMeetingAction, recordMeetingAction, retryMeetingAction, setNotetakerNameAction, stopMeetingAction } from "./actions";
+import { RecordingRow } from "./recording-row";
 
 /**
  * Recorded Google Meet calls (docs/NOTETAKER.md): a contact's Call Recordings tab and the Client Hub's Meetings tab. Each
- * one has its player, what was said and by whom, a summary, action items and decisions. Rows come from RLS.
+ * one is a row that opens to its player, what was said and by whom, a summary, action items and decisions. Rows come from RLS.
  */
 
 const LOOK_AGAIN_MS = 10_000;
@@ -270,9 +271,20 @@ function NotetakerName({ agencyId, setup, onDone }: { agencyId: string; setup: N
 
 const CANCELED = { appointment: "The booking was canceled or moved away from this link.", manual: "Canceled by your team.", calendar_off: "Auto-record was turned off for this calendar.", access_off: "The notetaker was turned off for this account." } as const;
 
+/** Why there's nothing to play or read yet, or ever, as the opened row says it. */
+function waitingNote(e: MeetingEntry): string | null {
+  switch (e.status) {
+    case "scheduled": return "The notetaker asks to join when the meeting starts.";
+    case "joining": return "Asking to join. Someone in the meeting may have to press Admit.";
+    case "recording": return e.stopping ? "Leaving the meeting. The recording shows here in a moment." : "The notetaker is in the meeting. The recording shows here once it ends.";
+    case "failed": return meetingError(e.error);
+    case "canceled": return e.cancelReason ? CANCELED[e.cancelReason] : null;
+    case "ready": return e.transcriptStatus === "pending" || e.transcriptStatus === "processing" ? "The transcript is being written. You can listen to the recording already." : null;
+  }
+}
+
 function MeetingCard({ entry: e, timeZone, canManage, showKind, find, onChange }: { entry: MeetingEntry; timeZone: string; canManage: boolean; showKind: boolean; find: string; onChange: () => void }) {
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -286,75 +298,75 @@ function MeetingCard({ entry: e, timeZone, canManage, showKind, find, onChange }
     });
   const live = meetingLive(e);
   const failed = e.status === "ready" ? (e.transcriptStatus === "failed" ? (e.transcriptError ?? "The transcript didn't work.") : e.summaryStatus === "failed" ? `Summary: ${e.summaryError ?? "it didn't work."}` : null) : null;
+  const why = waitingNote(e);
+  const meta = [
+    showKind ? MEETING_KIND_LABELS[e.kind] : null,
+    zoneTime(e.startsAt, timeZone),
+    e.status === "ready" && e.durationMs ? formatCallDuration(e.durationMs) : null,
+  ].filter(Boolean).join(" · ");
   return (
-    <Card className="space-y-3 p-3 sm:p-4" data-meeting={e.id} data-status={e.status} data-transcript={e.transcriptStatus} data-summary={e.summaryStatus}>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold break-words text-ink">{e.title}</h3>
-          <p className="mt-0.5 text-xs break-words text-muted">
-            {zoneTime(e.startsAt, timeZone)}
-            {e.status === "ready" && e.durationMs ? ` · ${formatCallDuration(e.durationMs)}` : ""}
-            {e.participants.length ? ` · ${e.participants.join(", ")}` : ""}
-            {e.auto ? " · from a booking" : ""}
-          </p>
-        </div>
-        {showKind ? <Badge>{MEETING_KIND_LABELS[e.kind]}</Badge> : null}
-        <Badge tone={TONES[badge.tone]}>
-          {badge.tone === "live" ? <span className="size-1.5 animate-pulse rounded-full bg-danger" aria-hidden /> : null}
-          {badge.label}
-        </Badge>
-        {canManage && !live ? (
-          <DropdownMenu trigger={<button type="button" aria-label={`More for ${e.title}`} className="-my-1 rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-ink"><MoreHorizontal className="size-4" /></button>}>
+    <Card data-meeting={e.id} data-status={e.status} data-transcript={e.transcriptStatus} data-summary={e.summaryStatus}>
+      <RecordingRow
+        title={e.title}
+        meta={meta}
+        className="p-3 sm:px-4"
+        badge={
+          <Badge tone={TONES[badge.tone]}>
+            {badge.tone === "live" ? <span className="size-1.5 animate-pulse rounded-full bg-danger" aria-hidden /> : null}
+            {badge.label}
+          </Badge>
+        }
+        menu={canManage && !live ? (
+          <DropdownMenu trigger={<button type="button" aria-label={`More for ${e.title}`} className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink"><MoreHorizontal className="size-4" /></button>}>
             <DropdownItem onSelect={() => setSure(true)}><Trash2 /> Delete</DropdownItem>
           </DropdownMenu>
         ) : null}
-      </div>
-      {sure ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-muted p-2.5 text-sm">
-          <p className="min-w-0 flex-1 text-ink">Delete this meeting{e.status === "ready" ? ", its recording and transcript" : ""}? This can&apos;t be undone.</p>
-          <Button size="sm" variant="secondary" onClick={() => setSure(false)}>Keep it</Button>
-          <Button size="sm" variant="danger" disabled={pending} onClick={() => act(deleteMeetingAction)}>Delete</Button>
-        </div>
-      ) : null}
-      {e.status === "failed" ? <p className="text-sm text-muted">{meetingError(e.error)}</p> : null}
-      {canManage && (e.joinDetail || e.joinShot) ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer font-medium text-brand">What the notetaker saw</summary>
-          {e.joinShot ? (
-            <a href={`/api/meetings/${e.id}/join-shot`} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-brand hover:underline">Open the picture</a>
+        notice={sure || error ? (
+          <div className="space-y-2 px-3 pb-3 sm:px-4">
+            {sure ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-muted p-2.5 text-sm">
+                <p className="min-w-0 flex-1 text-ink">Delete this meeting{e.status === "ready" ? ", its recording and transcript" : ""}? This can&apos;t be undone.</p>
+                <Button size="sm" variant="secondary" onClick={() => setSure(false)}>Keep it</Button>
+                <Button size="sm" variant="danger" disabled={pending} onClick={() => act(deleteMeetingAction)}>Delete</Button>
+              </div>
+            ) : null}
+            {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+          </div>
+        ) : null}
+      >
+        <div className="space-y-3 border-t border-line p-3 sm:p-4">
+          {e.participants.length ? <p className="text-sm break-words text-ink" data-meeting-people><span className="text-muted">Participants:</span> {e.participants.join(", ")}</p> : null}
+          {why ? <p className="text-sm text-muted">{why}</p> : null}
+          {e.auto ? <p className="text-xs text-muted">From a booking on an Auto-record calendar.</p> : null}
+          {canManage && (e.joinDetail || e.joinShot) ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium text-brand">What the notetaker saw</summary>
+              {e.joinShot ? (
+                <a href={`/api/meetings/${e.id}/join-shot`} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-brand hover:underline">Open the picture</a>
+              ) : null}
+              {e.joinDetail ? <p className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-surface-muted p-2.5 text-xs break-words whitespace-pre-wrap text-muted">{e.joinDetail}</p> : null}
+            </details>
           ) : null}
-          {e.joinDetail ? <p className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-surface-muted p-2.5 text-xs break-words whitespace-pre-wrap text-muted">{e.joinDetail}</p> : null}
-        </details>
-      ) : null}
-      {e.status === "canceled" && e.cancelReason ? <p className="text-sm text-muted">{CANCELED[e.cancelReason]}</p> : null}
-      {e.status === "joining" ? <p className="text-sm text-muted">Asking to join. Someone in the meeting may have to press Admit.</p> : null}
-      {e.status === "scheduled" || live ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <a href={e.meetUrl} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Open the meeting</a>
-          {canManage && !e.stopping ? (
-            <Button size="sm" variant="secondary" disabled={pending} onClick={() => act(stopMeetingAction)}>
-              {live ? <Square className="size-3.5" /> : <X className="size-3.5" />} {live ? "Stop recording" : "Don't record"}
-            </Button>
+          {e.status === "scheduled" || live ? (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <a href={e.meetUrl} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">Open the meeting</a>
+              {canManage && !e.stopping ? (
+                <Button size="sm" variant="secondary" disabled={pending} onClick={() => act(stopMeetingAction)}>
+                  {live ? <Square className="size-3.5" /> : <X className="size-3.5" />} {live ? "Stop recording" : "Don't record"}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
-        </div>
-      ) : null}
-      {e.status === "ready" ? (
-        <audio ref={audio} src={`/api/meetings/${e.id}/audio`} controls preload="none" aria-label={`Recording of ${e.title}`} className="h-10 w-full" />
-      ) : null}
-      {failed ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p className="min-w-0 flex-1 text-danger">{failed}</p>
-          {canManage ? <Button size="sm" variant="secondary" disabled={pending} onClick={() => act(retryMeetingAction)}><RotateCw className={cn("size-3.5", pending && "animate-spin")} /> Retry</Button> : null}
-        </div>
-      ) : null}
-      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-      {e.status === "ready" && e.transcriptStatus === "ready" ? (
-        <div>
-          {!open && e.snippet ? <p className="line-clamp-2 text-sm text-muted">{e.snippet}</p> : null}
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
-            <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden /> {open ? "Hide notes and transcript" : "Notes and transcript"}
-          </button>
-          {open ? (
+          {e.status === "ready" ? (
+            <audio ref={audio} src={`/api/meetings/${e.id}/audio`} controls preload="none" aria-label={`Recording of ${e.title}`} className="h-10 w-full" />
+          ) : null}
+          {failed ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p className="min-w-0 flex-1 text-danger">{failed}</p>
+              {canManage ? <Button size="sm" variant="secondary" disabled={pending} onClick={() => act(retryMeetingAction)}><RotateCw className={cn("size-3.5", pending && "animate-spin")} /> Retry</Button> : null}
+            </div>
+          ) : null}
+          {e.status === "ready" && e.transcriptStatus === "ready" ? (
             <Notes key={e.summaryStatus} entry={e} find={find} onCue={(at) => {
               if (!audio.current) return;
               audio.current.currentTime = at;
@@ -362,7 +374,7 @@ function MeetingCard({ entry: e, timeZone, canManage, showKind, find, onChange }
             }} />
           ) : null}
         </div>
-      ) : null}
+      </RecordingRow>
     </Card>
   );
 }
@@ -387,6 +399,12 @@ function Notes({ entry, find: firstFind, onCue }: { entry: MeetingEntry; find: s
   const [data, setData] = useState<MeetingTranscript | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [find, setFind] = useState(firstFind);
+  // The list's own search carries over, also to a row opened before it.
+  const [listFind, setListFind] = useState(firstFind);
+  if (listFind !== firstFind) {
+    setListFind(firstFind);
+    setFind(firstFind);
+  }
   useEffect(() => {
     let on = true;
     void meetingTranscriptAction(entry.id).then((r) => {

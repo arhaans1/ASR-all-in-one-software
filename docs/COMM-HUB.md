@@ -887,7 +887,7 @@ Only the agency's team on that client can open a recording or its transcript.
   `/v1/stt`, with speakers) first, else OpenAI (`whisper-1`, up to 25 MB, no speakers). `XAI_API_KEY` / `OPENAI_API_KEY`
   on the server are used only for the agency in `AI_ENV_FALLBACK_AGENCY_ID`. Never the client's own key. The provider bills
   the agency directly; it isn't counted in the app's AI spend.
-- **Where it shows**: in the agency's Calls tab (`?c=<client>&tab=calls`), under the call's own line (`[data-call-recording-entry]`):
+- **Where it shows**: in the agency's Calls tab (`?c=<client>&tab=calls`), under the call's own line (`[data-call-recording-entry]`), as a closed row (length and status) that opens to
   a player (`/api/comm-calls/recordings/<id>/audio`: after the person's own read, a link for an hour made with their
   session), the transcript's status (Processing, Ready, Failed with Retry), and the transcript, searchable, with times
   (press one to hear it) and speakers. Speakers are "Speaker 1", "Speaker 2" as heard, not matched to names. A call
