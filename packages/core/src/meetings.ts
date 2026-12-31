@@ -322,13 +322,34 @@ async function groqSpeech(key: string, model: string, source: { url: string } | 
   }
 }
 
+/** Subtitle credits and the like, which Whisper learned from videos and writes over silence. */
+const CREDITS = /^\W*(thanks? (you )?(so much )?for watching|(please )?(like and )?subscribe( to (my|our|the) channel)?|(sub)?titles? (by|provided by)\b.*|(transcription|captions?|translated) by\b.*|.*\bamara\.org\b.*|music|applause|silence)?\W*$/iu;
+/** Meet notices a voice within this many seconds of it (its marks and captions lag a little). */
+const NEAR = 3;
+
 /**
- * One recording to text with times. Groq reads the file from its short link itself, so the sound doesn't pass through the
+ * Whether Whisper made a line up: over silence it writes a word or two, often again and again. Its own doubts count, but it can be
+ * sure of nonsense, so what Meet showed counts too: `turns` is who spoke when. A line said while nobody spoke goes when it's
+ * short or doubtful; a longer one stays, in case Meet missed somebody. Without any turns there's only Whisper's word for it.
+ */
+export function madeUp(s: GroqSegment, turns: SpeakerTurn[]): boolean {
+  const silence = s.no_speech_prob ?? 0;
+  const sure = s.avg_logprob ?? 0;
+  if (silence > 0.6 && sure < -0.7) return true;
+  if (turns.some((t) => t.s <= s.end + NEAR && t.e >= s.start - NEAR)) return false;
+  if (CREDITS.test(s.text)) return true;
+  if (!turns.length) return false;
+  const short = s.text.trim().length <= 25 && (s.text.match(/[\p{L}\p{M}\p{N}'’]+/gu)?.length ?? 0) <= 3;
+  return short || silence > 0.5 || sure < -0.7;
+}
+
+/**
+ * One recording to text with times, without the lines made up over silence. Groq reads the file from its short link itself, so the sound doesn't pass through the
  * app; only when it refuses the link is the file sent instead.
  */
 export async function transcribeMeeting(
   audio: { url: string; bytes: number; mime: string; read: () => Promise<Uint8Array | null> },
-  opts: { env?: Env; fetch?: typeof fetch; timeoutMs?: number } = {},
+  opts: { turns?: SpeakerTurn[]; env?: Env; fetch?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<{ text: string; segments: { start: number; end: number; text: string }[]; language: string | null; model: string }> {
   const env = opts.env ?? process.env;
   const key = groqKey(env);
@@ -352,12 +373,11 @@ export async function transcribeMeeting(
   }
   const body = (await res.json().catch(() => null)) as { text?: unknown; language?: unknown; segments?: GroqSegment[] } | null;
   if (typeof body?.text !== "string") throw new TranscribeError("Groq sent an answer we couldn't read.", true);
-  const all = Array.isArray(body.segments) ? body.segments : [];
-  // Whisper makes words up over silence: lines it's unsure of and says are probably no speech are left out.
-  const kept = all.filter((s) => String(s.text ?? "").trim() && !((s.no_speech_prob ?? 0) > 0.8 && (s.avg_logprob ?? 0) < -0.7));
+  const all = (Array.isArray(body.segments) ? body.segments : []).map((s) => ({ ...s, start: Number(s.start) || 0, end: Number(s.end) || 0, text: String(s.text ?? "") }));
+  const kept = all.filter((s) => s.text.trim() && !madeUp(s, opts.turns ?? []));
   return {
     text: (all.length ? kept.map((s) => s.text.trim()).join(" ") : body.text).trim(),
-    segments: kept.map((s) => ({ start: Number(s.start) || 0, end: Number(s.end) || 0, text: s.text.trim() })),
+    segments: kept.map((s) => ({ start: s.start, end: s.end, text: s.text.trim() })),
     language: typeof body.language === "string" && body.language ? body.language : null,
     model,
   };
@@ -522,7 +542,7 @@ export async function runMeetings(
       if (r.stage === "transcript") {
         const t = await transcribeMeeting(
           { url: await r2!.presignGet("library", r.path, 3600), bytes: Number(r.bytes), mime: r.mime, read: () => r2!.get("library", r.path, GROQ_MAX_BYTES) },
-          { env, fetch: deps.fetch, timeoutMs },
+          { turns: r.turns, env, fetch: deps.fetch, timeoutMs },
         );
         const segments = labelSpeakers(t.segments, r.turns);
         await run((tx) => call(tx, sql`select app.meeting_run_transcribed(${r.id}::uuid, ${claim}::uuid, ${t.text}, ${JSON.stringify(segments)}::jsonb, ${t.language}, 'groq', ${t.model}) as v`));

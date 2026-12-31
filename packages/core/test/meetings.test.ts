@@ -3,7 +3,7 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  type AiClient, type BotJob, botFailedInput, botFinishInput, botSyncInput, createAgency, createSubAccount, deleteMeeting, encryptSecret, failMeeting, finishMeeting, getMeeting, getMeetingFile, getMeetingShot, getNotetakerAccess, getNotetakerSetup, labelSpeakers, listMeetings,
+  type AiClient, type BotJob, botFailedInput, botFinishInput, botSyncInput, createAgency, createSubAccount, deleteMeeting, encryptSecret, failMeeting, finishMeeting, getMeeting, getMeetingFile, getMeetingShot, getNotetakerAccess, getNotetakerSetup, labelSpeakers, listMeetings, madeUp,
   meetingBotSecret, meetingError, notetakerGoogleEmail, meetingSummaryPrompt, meetingUploadUrl, offNotice, parseMeetLink, r2Client, r2Config, recordMeeting, retryMeeting, runMeetings, setNotetakerAccounts, setNotetakerAgency, setupNotice, summarizeMeeting, syncMeetingBot, transcribeMeeting,
 } from "../src";
 import { FAKE_R2_ENV, FakeR2 } from "./fake-r2";
@@ -70,6 +70,32 @@ describe("Groq", () => {
     expect(Object.fromEntries(sent[0]!.body as FormData)).toEqual({ model: "whisper-large-v3-turbo", response_format: "verbose_json", "timestamp_granularities[]": "segment", url: audio.url });
   });
 
+  it("leaves out what Whisper made up while nobody spoke, as in the live test of 31 December 2026", async () => {
+    const said = "So in college, I was a government major, which means I had to write a lot of papers.";
+    const segments = [{ start: 0, end: 7, text: " Reviewer..." }, { start: 9.7, end: 11, text: " Reviewer..." }, { start: 25.48, end: 58.8, text: ` ${said}` }].map((s) => ({ ...s, no_speech_prob: 0.01, avg_logprob: -0.3 }));
+    const turns = [{ s: 18.3, e: 71.2, n: "Arhaan" }];
+    const go = (list: object[]) => transcribeMeeting(audio, { turns, env, fetch: answering(Response.json({ text: "Reviewer... Reviewer...", segments: list })).f });
+    const t = await go(segments);
+    expect(t).toMatchObject({ text: said, segments: [{ start: 25.48, text: said }] });
+    expect(labelSpeakers(t.segments, turns).map((s) => s.speaker)).toEqual(["Arhaan"]);
+    // Nothing but silence: no words at all.
+    expect(await go(segments.slice(0, 2))).toMatchObject({ text: "", segments: [] });
+  });
+
+  it("keeps what somebody said", () => {
+    const turns = [{ s: 10, e: 20, n: "Asha" }];
+    const line = (start: number, text: string, more = {}) => ({ start, end: start + 2, text, ...more });
+    // Short or doubtful, but while someone spoke, or just before Meet noticed.
+    for (const s of [line(12, "Yes."), line(6, "Okay."), line(22.5, "Bye."), line(15, "Thanks for watching!"), line(15, "mumbled", { avg_logprob: -1.1 })]) expect(madeUp(s, turns), s.text).toBe(false);
+    // Nobody was seen speaking: a clear sentence stays, the rest goes.
+    expect(madeUp(line(40, "Can everybody hear me on this line?"), turns)).toBe(false);
+    for (const s of [line(40, "Okay."), line(40, " ... "), line(40, "धन्यवाद।"), line(40, "Can everybody hear me on this line?", { no_speech_prob: 0.55 }), line(40, "Can everybody hear me on this line?", { avg_logprob: -0.9 })]) expect(madeUp(s, turns), s.text).toBe(true);
+    // Meet's names didn't work at all: only what's surely no speech goes.
+    expect(madeUp(line(40, "Okay."), [])).toBe(false);
+    for (const text of ["Thank you for watching!", "Thanks for watching.", "Subtitles by the Amara.org community", "Please subscribe to our channel", "♪", "[Music]"]) expect(madeUp(line(40, text), []), text).toBe(true);
+    for (const text of ["Thank you.", "Music is our main product.", "Subscribe to the plan by Friday."]) expect(madeUp(line(40, text), []), text).toBe(false);
+  });
+
   it("sends the file itself only when the link is refused", async () => {
     const { sent, f } = answering(new Response("bad url", { status: 400 }), Response.json({ text: "Hi" }));
     expect((await transcribeMeeting(audio, { env, fetch: f })).text).toBe("Hi");
@@ -122,7 +148,7 @@ describe("from the bot to the summary", () => {
   const sync = (active: { id: string; claim: string; state: "joining" | "recording" }[] = []) => run((tx) => syncMeetingBot(tx, botSyncInput.parse({ worker: "w", capacity: 4, free: 4, active })));
   const groq = (async (url: string) =>
     url.endsWith("/transcriptions")
-      ? Response.json({ text: "We ship Friday. Great.", language: "English", segments: [{ start: 0, end: 3, text: "We ship Friday." }, { start: 4, end: 5, text: "Great." }] })
+      ? Response.json({ text: "We ship Friday. Great.", language: "English", segments: [{ start: 0, end: 3, text: "We ship Friday." }, { start: 4, end: 5, text: "Great." }, { start: 20, end: 27, text: "Reviewer..." }] })
       : Response.json({ choices: [{ message: { content: JSON.stringify({ summary: "They agreed to ship.", action_items: [{ text: "Ship it", owner: "Asha" }], decisions: ["Ship Friday"] }) } }] })) as unknown as typeof fetch;
 
   beforeAll(async () => {
