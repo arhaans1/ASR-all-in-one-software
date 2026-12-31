@@ -294,6 +294,10 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
   and Delete (your own). There's no right-click menu of ours. The reply count and the ticket, meeting and callback cards sit
   under the bubble; while a message is being edited its box takes the row.
 - **Reactions** (`comm_reactions`, `app.comm_react`): in every chat you can post in, up to 20 different emojis a message.
+  Adding one is **React** beside a message (or a long press). Pressing the emojis under a message never adds yours: it shows who
+  reacted, as in WhatsApp (`reaction-panel.tsx`), with an "All" tab and one per emoji, each with its count. Your own row says
+  "Tap to remove" and takes it back. It's a sheet from the bottom on a phone and a popover at the emojis from `sm` up, a modal
+  dialog in both (focus stays inside, Escape closes it and goes back to the emoji, arrow keys change tabs). In an archived chat it only shows.
   `comm_messages.reacted_at` brings a message again in the live feed. They push nothing and aren't in webhooks.
 
 ### The message box

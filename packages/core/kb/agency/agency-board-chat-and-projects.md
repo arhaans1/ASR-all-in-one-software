@@ -102,6 +102,7 @@ isn't on it until you invite their email on that workspace's own **Team** page.
 
 - Point at a message to **React**, **Reply** (quotes it in the chat) or **Reply in thread**; the three dots have the rest.
   On a phone, press and hold the message, or swipe it right to reply. Tap a quote to go to the original.
+- **See who reacted:** click the emoji under a message. **All** and a tab per emoji list everyone who reacted. To take yours back, click your own row (**Tap to remove**).
 - **Format text:** under the box (on a phone, tap **Aa** first), click **B**, **I**, **U** or **S** for bold, italic, underline and strikethrough. Select words first to
   format them. Or press Ctrl+B, Ctrl+I and Ctrl+U (Cmd on a Mac), or type it as in WhatsApp: `*bold*`, `_italic_`, `~strike~`. For underline, type
   `__underline__`. Notifications and the chat list show plain text.
