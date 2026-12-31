@@ -289,7 +289,7 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
 - **The whole width**: the messages and the message box use all of the chat, as in WhatsApp on a computer, with 5% of it (24 to
   64px) free on each side there (`SIDES`). Your own bubbles end at the right side, everyone else's start at the left.
 - **Pictures** keep their size free before they load, so nothing moves (`shownSize`; at most 320px).
-- **Actions** sit beside the bubble (over its top in a thread and in narrow windows) on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
+- **Actions** sit beside the bubble (over its top in a thread and in narrow windows; just inside it under a message with emojis, so those can still be pressed) on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
   **Reply in thread**, and ⋯ with Copy text, Message info (your own), Create ticket, Move to another topic (operators), Edit
   and Delete (your own). There's no right-click menu of ours. The reply count and the ticket, meeting and callback cards sit
   under the bubble; while a message is being edited its box takes the row.
