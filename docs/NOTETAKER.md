@@ -177,6 +177,8 @@ at most. It doesn't pretend to be another device or hide that it's the notetaker
   with the same secret share the work.
 - Names come from Meet's captions, or without them from whose tile shows sound (a shared tab's sound counts as its presenter's). With captions unavailable, or two people talking at once, a line can have the wrong name or
   "Unknown".
+- Whisper writes words over silence. Lines are left out when it doubts them itself, and short or doubtful ones also when nobody in Meet was speaking within 3
+  seconds (`madeUp` in `packages/core/src/meetings.ts`). A clear, longer line stays as "Unknown", in case Meet missed the speaker.
 - Google Meet only: Zoom and Teams links aren't recorded.
 
 ## When Google changes Meet
