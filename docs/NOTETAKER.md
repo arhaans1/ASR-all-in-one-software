@@ -175,7 +175,7 @@ at most. It doesn't pretend to be another device or hide that it's the notetaker
 - 25 MB per file is what Groq takes: 150 minutes at 20 kbit/s. Longer meetings are cut there; a bigger recording says so instead of being transcribed.
 - 4 meetings at once per server (`MEETING_BOT_CAPACITY`). A fifth waits for a free place while its meeting lasts. More servers
   with the same secret share the work.
-- Names come from Meet's captions. With captions unavailable, or two people talking at once, a line can have the wrong name or
+- Names come from Meet's captions, or without them from whose tile shows sound (a shared tab's sound counts as its presenter's). With captions unavailable, or two people talking at once, a line can have the wrong name or
   "Unknown".
 - Google Meet only: Zoom and Teams links aren't recorded.
 
@@ -183,7 +183,7 @@ at most. It doesn't pretend to be another device or hide that it's the notetaker
 
 Joining and names depend on Meet's page, which Google changes without notice. Everything that knows it is in
 `services/meeting-bot/src/meet-page.ts`, by its English labels. Signs: every meeting fails with "had a problem joining", or
-transcripts lose their names. `docker compose logs` shows the step; fix that file, then run `deploy/meeting-bot/update.sh`.
+transcripts lose their names or show words like "keep_off", which are Meet's icons (each is a word in an icon font). `docker compose logs` shows the step; fix that file, then run `deploy/meeting-bot/update.sh`.
 
 ## Tests
 

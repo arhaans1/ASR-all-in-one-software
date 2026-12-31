@@ -54,7 +54,7 @@ function fakeApp(o: { jobs?: Job[]; refuse?: (path: string) => number | null } =
   const settings = readSettings({ MEETING_BOT_SECRET: "s".repeat(32), ASR_API_URL: "http://localhost:1", MEETING_BOT_DATA: dir }).settings!;
   return { calls, files, settings, api: appApi({ ...settings, fetch: f, pause: async () => undefined }), of: (p: string) => calls.filter((c) => c.path === p) };
 }
-const view = (people: string[], phase: MeetView["phase"] = "in_call"): MeetView => ({ phase, people, captions: people.map((n) => ({ key: n, name: n, text: String(Math.random()) })), captionsOn: true, guest: false, speaking: [] });
+const view = (people: string[], phase: MeetView["phase"] = "in_call"): MeetView => ({ phase, people, nameless: 0, own: [], captions: people.map((n) => ({ key: n, name: n, text: String(Math.random()) })), captionsOn: true, guest: false, speaking: [] });
 const opens = (look: (n: number) => MeetView, seconds = 5): OpenCall => async (_j, file, save) => {
   let n = 0;
   return {
