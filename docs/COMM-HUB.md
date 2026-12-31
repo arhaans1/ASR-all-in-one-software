@@ -289,7 +289,7 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
 - **The whole width**: the messages and the message box use all of the chat, as in WhatsApp on a computer, with 5% of it (24 to
   64px) free on each side there (`SIDES`). Your own bubbles end at the right side, everyone else's start at the left.
 - **Pictures** keep their size free before they load, so nothing moves (`shownSize`; at most 320px).
-- **Actions** sit beside the bubble (over its top in a thread and in narrow windows) on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
+- **Actions** sit beside the bubble (over its top in a thread and in narrow windows; just inside it under a message with emojis, so those can still be pressed) on hover or keyboard focus (`data-comm-actions`): **React**, **Reply** (quotes it, below),
   **Reply in thread**, and ⋯ with Copy text, Message info (your own), Create ticket, Move to another topic (operators), Edit
   and Delete (your own). There's no right-click menu of ours. The reply count and the ticket, meeting and callback cards sit
   under the bubble; while a message is being edited its box takes the row.
@@ -297,7 +297,7 @@ Before and after the redesign, in both themes and on phones: `docs/images/chat-l
   Adding one is **React** beside a message (or a long press). Pressing the emojis under a message never adds yours: it shows who
   reacted, as in WhatsApp (`reaction-panel.tsx`), with an "All" tab and one per emoji, each with its count. Your own row says
   "Tap to remove" and takes it back. It's a sheet from the bottom on a phone and a popover at the emojis from `sm` up, a modal
-  dialog in both (focus stays inside, Escape closes it and goes back to the emoji, arrow keys change tabs). In an archived chat it only shows.
+  dialog in both (focus stays inside, Escape closes it and goes back to the emoji, arrow keys change tabs). Back in the Android app closes it too (`BACK_EVENT`, docs/MOBILE-APP.md). In an archived chat it only shows.
   `comm_messages.reacted_at` brings a message again in the live feed. They push nothing and aren't in webhooks.
 
 ### The message box

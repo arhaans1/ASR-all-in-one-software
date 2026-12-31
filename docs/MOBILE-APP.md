@@ -213,6 +213,8 @@ account is best done on a computer. White-label agencies' people can use this ap
 
 - `NativeAppBridge` (`apps/web/src/components/native-app-bridge.tsx`, in `AppShell`) asks once for permission, registers, and saves the
   token with `POST /api/push/native` each time the app opens or comes back. That handles changed tokens and puts the badge back to 0.
+- **Android's Back button** goes to the page before, or puts the app away when there's none. Something open over the page can take it first:
+  it listens for `BACK_EVENT` (`native-bridge.ts`), calls `preventDefault()` and closes itself. The "who reacted" panel in chats does.
 - `device_push_tokens` (migration 1510): the person, `platform`, `push_provider`, `token`, `voip_token`, `call_version` ("Calls"), `device_id`,
   `app_version`, `badge_count`, `last_seen_at`, `disabled_at`. People see and remove only their own (RLS); saving goes only through
   `app.device_push_register`. A phone belongs to whoever signed in on it last, up to 10 phones each.

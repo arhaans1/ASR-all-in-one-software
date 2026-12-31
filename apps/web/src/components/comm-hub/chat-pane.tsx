@@ -517,8 +517,9 @@ function CallLine({ e, at, me, callBack }: { e: CommCallEvent; at: string; me: s
 
 /** A message's buttons: beside its bubble, or a small bar over its top (a narrow window, the thread panel). */
 const ACTION = "rounded-full p-1.5 text-bubble-meta hover:bg-ink/10 hover:text-ink";
-const OVER = "-top-6 rounded-full border border-line bg-bubble-other px-0.5 shadow-sm";
-const OVER_NARROW = "max-lg:-top-6 max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-bubble-other max-lg:px-0.5 max-lg:shadow-sm";
+// Under a message with emojis on it they start lower, inside their own bubble: higher up they'd lie over those emojis.
+const OVER = "-top-6 [article:has([data-reaction])+article_&]:top-0 rounded-full border border-line bg-bubble-other px-0.5 shadow-sm";
+const OVER_NARROW = "max-lg:-top-6 max-lg:[article:has([data-reaction])+article_&]:top-0 max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-bubble-other max-lg:px-0.5 max-lg:shadow-sm";
 
 /** Sent by the same person within 5 minutes of the one before, the same day: no picture and name again. */
 const follows = (prev: CommMessage | undefined, m: CommMessage) =>

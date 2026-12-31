@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Avatar, cn } from "@/components/ui";
+import { BACK_EVENT } from "@/lib/native-bridge";
 
 const ALL = "all";
 /** The popover's most height, and its gap to the emojis and the window's edges. */
@@ -57,6 +58,19 @@ export function ReactionPanel({ m, me, byId, at, end, onRemove, onClose, onClose
     tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab]);
 
+  // The phone app's Back button closes it and stays on the page.
+  const close = useRef(onClose);
+  useEffect(() => void (close.current = onClose));
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      close.current();
+    };
+    window.addEventListener(BACK_EVENT, onBack);
+    return () => window.removeEventListener(BACK_EVENT, onBack);
+  }, []);
+
   function onKeyDown(e: ReactKeyboardEvent) {
     const i = all.findIndex((t) => t.key === tab);
     const to = { ArrowRight: (i + 1) % all.length, ArrowLeft: (i + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[e.key];
@@ -91,7 +105,7 @@ export function ReactionPanel({ m, me, byId, at, end, onRemove, onClose, onClose
           <span aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-line-strong sm:hidden" />
           <DialogPrimitive.Title className="sr-only">Who reacted</DialogPrimitive.Title>
           <div className="flex shrink-0 items-center gap-1 border-b border-line pr-2">
-            <div ref={tabs} role="tablist" aria-label="Reactions" onKeyDown={onKeyDown} className="no-scrollbar flex min-w-0 flex-1 overflow-x-auto px-2">
+            <div ref={tabs} role="tablist" aria-label="Reactions" onKeyDown={onKeyDown} className="no-scrollbar flex min-w-0 flex-1 scroll-px-4 overflow-x-auto px-4">
               {all.map((t) => (
                 <button
                   key={t.key}
@@ -103,7 +117,7 @@ export function ReactionPanel({ m, me, byId, at, end, onRemove, onClose, onClose
                   tabIndex={t.key === tab ? 0 : -1}
                   onClick={() => setPicked(t.key)}
                   className={cn(
-                    "inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm tabular-nums outline-offset-[-3px]",
+                    "inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm tabular-nums -outline-offset-4!",
                     t.key === tab ? "border-chat-accent font-semibold text-ink" : "border-transparent text-muted hover:text-ink",
                   )}
                 >
@@ -133,7 +147,7 @@ export function ReactionPanel({ m, me, byId, at, end, onRemove, onClose, onClose
                 return (
                   <li key={`${user}-${emoji}`} data-reacted={mine ? "you" : "other"}>
                     {remove ? (
-                      <button type="button" onClick={() => remove(emoji)} className={cn(look, "outline-offset-[-2px] hover:bg-surface-muted")}>{row}</button>
+                      <button type="button" onClick={() => remove(emoji)} className={cn(look, "-outline-offset-2! hover:bg-surface-muted")}>{row}</button>
                     ) : (
                       <div className={look}>{row}</div>
                     )}

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { chatSeed } from "./chat-seed";
 import { db, signInAdded } from "./helpers";
 
@@ -83,6 +83,34 @@ test("the emojis under a message show who reacted; your own row takes yours back
   await expect(reply.locator("[data-reaction]")).toHaveCount(0);
   await expect(reply).toBeFocused();
 
+  // ── The next message's buttons don't lie over the emojis: in the thread, and in a narrow window with a mouse ──
+  /** Hovers the message under `above`, then goes up from it: the emoji on `above` is what's there, and pressing it works. */
+  const pressPast = async (above: Locator, emoji: string) => {
+    const [next, on] = [above.locator("xpath=following-sibling::article[1]"), above.locator(`[data-reaction="${emoji}"]`)];
+    await next.locator("[data-comm-bubble]").hover();
+    const buttons = next.locator("[data-comm-actions]");
+    await expect(buttons).toHaveCSS("opacity", "1");
+    const [a, b, own] = [(await on.boundingBox())!, (await buttons.boundingBox())!, (await next.locator("[data-comm-bubble]").boundingBox())!];
+    expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+    expect(b.y).toBeCloseTo(own.y, 0);
+    await page.mouse.click(a.x + a.width / 2, a.y + a.height - 3);
+    await expect(panel(page)).toBeVisible();
+    await placed(page);
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+  };
+  const [first] = await db<{ id: string }[]>`select r.id from comm_messages r join comm_messages p on p.id = r.parent_id where r.conversation_id = ${s.conversation} order by r.created_at limit 1`;
+  const top = thread.locator(`[data-message-id="${first!.id}"]`);
+  await top.hover();
+  await top.getByRole("button", { name: "Add a reaction" }).click();
+  await page.locator("[data-reaction-picker]").getByText("🙏", { exact: true }).click();
+  await pressPast(top, "🙏");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`/agency/${s.agencyId}/chat?c=${s.subAccountId}`);
+  await expect(party).toBeVisible();
+  await pressPast(row(page, "Morning Priya"), "👍");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // ── Phones, both themes: a sheet across the bottom ──
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const priya = await ctx.newPage();
@@ -104,6 +132,10 @@ test("the emojis under a message show who reacted; your own row takes yours back
       expect([sheet.x, sheet.width, Math.round(sheet.y + sheet.height)], name).toEqual([0, width, 700]);
       expect(await priya.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
       for (const el of await panel(priya).locator("button").all()) expect((await el.boundingBox())!.height, name).toBeGreaterThanOrEqual(32);
+      // The tabs keep off the screen's edge, and the focus ring stays inside its tab.
+      const all = panel(priya).getByRole("tab", { name: "All 3" });
+      expect((await all.boundingBox())!.x, name).toBeGreaterThanOrEqual(16);
+      expect(await all.evaluate((el) => getComputedStyle(el).outlineOffset), name).toBe("-4px");
       colors.add(await panel(priya).evaluate((el) => getComputedStyle(el).backgroundColor));
       await priya.touchscreen.tap(width / 2, 60); // over the dimmed page
       await expect(panel(priya), name).toHaveCount(0);
