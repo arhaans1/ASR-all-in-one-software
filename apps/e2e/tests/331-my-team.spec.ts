@@ -110,9 +110,10 @@ test("My team: channels, direct messages, threads and reactions, private to the 
   await row(mia.page, "Numbers are up").hover();
   await row(mia.page, "Numbers are up").getByRole("button", { name: "Add a reaction" }).click();
   await mia.page.locator("[data-reaction-picker]").getByText("🎉", { exact: true }).click();
-  await expect(row(mia.page, "Numbers are up").locator('[data-reaction="🎉"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(row(mia.page, "Numbers are up").locator('[data-reaction="🎉"]')).toHaveAttribute("data-mine", "true");
   await expect(row(boss.page, "Numbers are up").locator('[data-reaction="🎉"]')).toBeVisible({ timeout: 20_000 });
-  await row(boss.page, "Numbers are up").locator('[data-reaction="🎉"]').click();
+  await row(boss.page, "Numbers are up").getByRole("button", { name: "Add a reaction" }).click();
+  await boss.page.locator("[data-reaction-picker]").getByText("🎉", { exact: true }).click();
   await expect(row(boss.page, "Numbers are up").locator('[data-reaction="🎉"]')).toContainText("2");
   await row(mia.page, "Numbers are up").hover();
   await row(mia.page, "Numbers are up").getByRole("button", { name: "Reply in thread" }).click();

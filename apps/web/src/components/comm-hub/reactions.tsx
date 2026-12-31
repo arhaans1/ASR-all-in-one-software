@@ -2,9 +2,10 @@
 
 import { COMM_REACTIONS, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { Plus, SmilePlus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui";
 import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
+import { ReactionPanel } from "./reaction-panel";
 
 const MORE = ["😀", "😍", "🤔", "😮", "😢", "😅", "🙌", "👏", "💪", "🤝", "👌", "👎", "💯", "🚀", "⭐", "💡", "⏳", "📌", "❌", "❓", "☕", "🎯", "💰", "🥳"];
 
@@ -29,30 +30,56 @@ export function ReactionPicker({ m, me, onReact, end }: { m: CommMessage; me: st
   );
 }
 
-/** The emojis on a message, each with how many added it; tap one to add yours or take it back. */
-export function Reactions({ m, me, byId, onReact }: { m: CommMessage; me: string; byId: Map<string, CommPerson>; /** Absent: shown, not tappable. */ onReact?: ReactFn }) {
-  if (!m.reactions.length || m.deleted) return null;
+/** The emojis on a message, each with how many added it. Pressing one shows who reacted; adding one is the message's "React". */
+export function Reactions({ m, me, byId, onReact }: { m: CommMessage; me: string; byId: Map<string, CommPerson>; /** Absent: your own can't be taken back. */ onReact?: ReactFn }) {
+  const [open, setOpen] = useState<{ emoji: string; at: DOMRect } | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const none = !m.reactions.length || m.deleted;
+  // The last one went while the panel was open.
+  useEffect(() => {
+    if (none) setOpen(null);
+  }, [none]);
+  /** Back to the emoji that was pressed, or, when it's gone, to another one or the message itself. */
+  const focusBack = (emoji: string) => {
+    const chips = [...(root.current?.querySelectorAll<HTMLElement>("[data-reaction]") ?? [])];
+    const to = chips.find((c) => c.dataset.reaction === emoji) ?? chips[0] ?? root.current?.closest<HTMLElement>("article");
+    if (to?.matches("article")) to.tabIndex = -1;
+    to?.focus({ preventScroll: true });
+  };
   return (
-    <div className="relative z-[1] -mt-1 flex max-w-full flex-wrap gap-1 px-2 pb-0.5" data-reactions>
-      {m.reactions.map((r) => {
+    <div ref={root} className={none ? "hidden" : "relative z-[1] -mt-1 flex max-w-full flex-wrap gap-1 px-2 pb-0.5"} data-reactions>
+      {none ? null : m.reactions.map((r) => {
         const on = r.users.includes(me);
         const names = r.users.map((u) => (u === me ? "You" : (byId.get(u)?.name ?? "Someone"))).join(", ");
         return (
           <button
             key={r.emoji}
             type="button"
-            onClick={() => onReact?.(m, r.emoji, !on)}
-            disabled={!onReact}
-            aria-pressed={on}
-            aria-label={`${r.emoji} ${r.users.length}: ${names}`}
+            onClick={(e) => setOpen({ emoji: r.emoji, at: e.currentTarget.getBoundingClientRect() })}
+            aria-haspopup="dialog"
+            aria-expanded={open?.emoji === r.emoji}
+            aria-label={`${r.emoji} ${r.users.length}: ${names}. See who reacted`}
             title={names}
             data-reaction={r.emoji}
-            className={cn("inline-flex h-6 items-center gap-1 rounded-full border px-1.5 text-xs tabular-nums", "bg-bubble-other text-ink shadow-xs", on ? "border-chat-accent font-medium" : "border-line enabled:hover:border-line-strong")}
+            data-mine={on || undefined}
+            className={cn("inline-flex h-6 items-center gap-1 rounded-full border px-1.5 text-xs tabular-nums", "bg-bubble-other text-ink shadow-xs", on ? "border-chat-accent font-medium" : "border-line hover:border-line-strong")}
           >
             <span className="text-sm leading-none">{r.emoji}</span> {r.users.length}
           </button>
         );
       })}
+      {open && !none ? (
+        <ReactionPanel
+          m={m}
+          me={me}
+          byId={byId}
+          at={open.at}
+          end={m.authorId === me}
+          onRemove={onReact ? (emoji) => (setOpen(null), onReact(m, emoji, false)) : undefined}
+          onClose={() => setOpen(null)}
+          onClosed={() => focusBack(open.emoji)}
+        />
+      ) : null}
     </div>
   );
 }
