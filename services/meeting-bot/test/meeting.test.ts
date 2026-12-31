@@ -7,7 +7,7 @@ import { attend, type Call, type Known, type Rules } from "../src/meeting";
 const T0 = Date.parse("2026-01-01T10:00:00Z");
 const job = { botName: "ASR Notetaker", startsAt: new Date(T0).toISOString(), endsAt: new Date(T0 + 30 * 60_000).toISOString() };
 const rules: Rules = { waitMinutes: 15, maxMinutes: 150, aloneSeconds: 120, lookEveryMs: 1000 };
-const v = (phase: MeetView["phase"], people: string[] | null = [], more: Partial<MeetView> = {}): MeetView => ({ phase, people, captions: [], captionsOn: true, guest: false, speaking: [], ...more });
+const v = (phase: MeetView["phase"], people: string[] | null = [], more: Partial<MeetView> = {}): MeetView => ({ phase, people, nameless: 0, own: [], captions: [], captionsOn: true, guest: false, speaking: [], ...more });
 
 /** `at`: what the page shows, by seconds since the start. */
 function play(at: (s: number) => MeetView, o: { stopAt?: number; recorderEndsAt?: number; own?: { names: string[]; signedIn: boolean }; signInEnded?: boolean } = {}) {
@@ -33,6 +33,18 @@ function play(at: (s: number) => MeetView, o: { stopAt?: number; recorderEndsAt?
 const ME = "ASR Notetaker";
 
 describe("attending a meeting", () => {
+  it("leaves its own names out, also one the page tells it later", async () => {
+    const { r } = await play((s) => (s < 60 ? v("in_call", ["ASR Team Operations", "Agency Bot", "Asha"], { own: s < 10 ? [] : ["Agency Bot"], speaking: ["Agency Bot", "Asha"] }) : v("ended")), { own: { names: ["ASR Team Operations"], signedIn: true } });
+    expect(r).toMatchObject({ kind: "recorded", known: { participants: ["Asha"] } });
+    expect(r.kind === "recorded" && [...new Set(r.known.turns.map((t) => t.n))]).toEqual(["Asha"]);
+  });
+
+  it("doesn't leave people whose names it can't read, until the meeting's time is over", async () => {
+    const { r, sec } = await play(() => v("in_call", [ME], { nameless: 1 }));
+    expect(r).toMatchObject({ kind: "recorded", why: "alone", known: { participants: [] } });
+    expect(sec).toBeGreaterThan(45 * 60);
+  });
+
   it("asks to join, waits, records, and leaves two minutes after everyone else", async () => {
     const { r, did, saved, sec } = await play((s) =>
       s < 2 ? v("loading") : s < 4 ? v("prejoin") : s < 60 ? v("waiting") : s < 600 ? v("in_call", [ME, "Asha", "Ravi (Host)"], { captionsOn: s > 70, captions: [{ key: "1", name: "Asha", text: String(s) }] }) : v("in_call", [ME]));

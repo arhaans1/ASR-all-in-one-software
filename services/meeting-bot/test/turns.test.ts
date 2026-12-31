@@ -25,6 +25,8 @@ describe("who spoke when", () => {
   it("tidies names", () => {
     expect(tidyName(" Asha  Rao (You) ")).toBe("Asha Rao");
     expect(tidyName("Ravi (Sales)")).toBe("Ravi (Sales)");
+    expect(tidyName("Ravi (Sales) (Presenting, annotating)")).toBe("Ravi (Sales)");
+    expect(tidyName("Ravi (Sales)'s presentation")).toBe("Ravi (Sales)");
   });
 });
 

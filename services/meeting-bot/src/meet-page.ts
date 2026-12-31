@@ -11,6 +11,10 @@ export type MeetView = {
   phase: MeetPhase;
   /** Names on people's tiles; null when the page shows no tiles we recognise. */
   people: string[] | null;
+  /** How many tiles show somebody whose name we can't read. */
+  nameless: number;
+  /** What the page itself calls the person looking at it: the bot. */
+  own: string[];
   captions: { key: string; name: string; text: string }[];
   captionsOn: boolean;
   /** The page asks for a name, as it does of people who aren't signed in. */
@@ -45,21 +49,53 @@ function readPage(): MeetView {
   else if (button(/^(ask to join|join now|join anyway|join here too)/i) || nameBox) phase = "prejoin";
   else if (has(/(sign in to join|must be signed in)/i)) phase = "sign_in";
 
-  // People's tiles: each has the person's id, their name in a "don't translate" element, and a microphone mark that changes
-  // its look while they speak.
+  // Meet's icons are words in an icon font ("keep_off" draws the unpin button), marked "don't translate" just like names are.
+  const isIcon = (e: Element) =>
+    /^(i|svg|style|script)$/i.test(e.tagName) || /(material|google)-?(material-)?(icons|symbols)/i.test(e.getAttribute("class") ?? "") || /(material|google) (material )?(icons|symbols)/i.test(getComputedStyle(e).fontFamily);
+  const ligature = /^[a-z0-9]+(_[a-z0-9]+)+$/;
+  /** The words of an element without its icons, and without its buttons and what's hidden from screen readers unless asked for. */
+  const wordsOf = (root: Element, all = false) => {
+    const words: string[] = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    next: for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const said = n.textContent!.trim();
+      if (!said || ligature.test(said)) continue;
+      for (let e = n.parentElement; e; e = e.parentElement) {
+        if (isIcon(e) || (!all && e.matches('button, [role="button"], [role="tooltip"], [role="menu"], [aria-hidden="true"]'))) continue next;
+        if (e === root) break;
+      }
+      words.push(said);
+    }
+    return words;
+  };
+
+  // People's tiles (a shared screen has one too): each has the person's id, their name, and a microphone mark that changes its
+  // look while they speak.
   const tiles = new Map<string, Element>();
   for (const t of document.querySelectorAll("[data-participant-id]")) if (!t.parentElement?.closest("[data-participant-id]")) tiles.set(t.getAttribute("data-participant-id")!, t);
   const nameOf = (t: Element) => {
-    const el = t.querySelector(".notranslate");
-    const own = t.querySelector("[data-self-name]");
-    const given = (own?.getAttribute("data-self-name") ?? "").trim();
-    return (given && !/^you$/i.test(given) ? given : (el?.textContent ?? own?.textContent ?? "")).trim();
+    // "data-self-name" is on everybody's name and holds the bot's own: the text is whose tile it is.
+    for (const e of [...t.querySelectorAll("[data-self-name]"), ...t.querySelectorAll(".notranslate")]) {
+      const name = wordsOf(e).join(" ");
+      if (name) return name;
+    }
+    if (t.getAttribute("role") === "listitem" && t.getAttribute("aria-label")) return t.getAttribute("aria-label")!.trim();
+    for (const b of t.querySelectorAll("[aria-label]")) {
+      const said = /^(?:(?:un)?pin (.+) (?:to|from) your main screen|more options for (.+))$/i.exec(b.getAttribute("aria-label")!.trim());
+      if (said) return (said[1] ?? said[2])!.trim();
+    }
+    return "";
   };
+  const own = [...new Set([...document.querySelectorAll("[data-self-name]")].map((e) => e.getAttribute("data-self-name")!.trim()))].filter((n) => n && !/^you$/i.test(n));
+  let nameless = 0;
   const people: string[] = [];
   const speaking: string[] = [];
   for (const t of tiles.values()) {
     const name = nameOf(t);
-    if (!name) continue;
+    if (!name) {
+      nameless++;
+      continue;
+    }
     if (!people.includes(name)) people.push(name);
     const mark = t.querySelector('[jsname="QgSmzd"], [data-audio-level]');
     if (!mark) continue;
@@ -80,9 +116,7 @@ function readPage(): MeetView {
       blocks.set(img, b);
     }
     for (const [img, b] of [...blocks].slice(-4)) {
-      const words: string[] = [];
-      const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.textContent?.trim()) words.push(n.textContent.trim());
+      const words = wordsOf(b, true);
       const name = words.shift();
       if (!name) continue;
       if (!keys.has(img)) keys.set(img, String((w.__asrKey = (w.__asrKey ?? 0) + 1)));
@@ -90,7 +124,7 @@ function readPage(): MeetView {
       captions.push({ key: keys.get(img)!, name, text: `${said.length}:${said.slice(-60)}` });
     }
   }
-  return { phase, people: tiles.size ? people : null, captions, captionsOn: !!label(/turn off captions/i) || !!region, guest: nameBox, speaking };
+  return { phase, people: tiles.size ? people : null, nameless, own, captions, captionsOn: !!label(/turn off captions/i) || !!region, guest: nameBox, speaking };
 }
 
 export const lookAt = (page: Page): Promise<MeetView> => page.evaluate(readPage);

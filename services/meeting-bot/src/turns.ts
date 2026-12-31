@@ -53,5 +53,5 @@ export class TurnTracker {
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
-/** A name as Meet shows it, without "(You)" and the like. */
-export const tidyName = (n: string) => n.replace(/\s*\((you|host|presenting|presentation)[^)]*\)\s*$/i, "").replace(/\s+/g, " ").trim().slice(0, 120);
+/** A name as Meet shows it, without "(You)" and the like. A shared screen is its presenter. */
+export const tidyName = (n: string) => n.replace(/(\s*\((you|host|meeting host|presenting|presentation)\b[^)]*\))+\s*$/i, "").replace(/['’]s (presentation|screen)\s*$/i, "").replace(/\s+/g, " ").trim().slice(0, 120);

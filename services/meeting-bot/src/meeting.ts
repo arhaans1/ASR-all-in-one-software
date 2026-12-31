@@ -37,6 +37,9 @@ const REFUSED: Partial<Record<MeetView["phase"], { error: string; retry: boolean
   ended: { error: "nobody_joined", retry: false },
 };
 
+/** Names the notetaker's Google account goes by, besides the one it's read or set to have. */
+const USUAL_NAMES = ["ASR Notetaker", "ASR Team Operations"];
+
 /** One meeting from its door to its end: joins, records while others are there, and says how it went. */
 export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, call: Call, rules: Rules, o: { stopping: () => boolean; onRecording: () => void; clock?: Clock }): Promise<Outcome> {
   const clock = o.clock ?? realClock;
@@ -46,7 +49,7 @@ export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, 
   // At the door.
   const opened = clock.now();
   // The page moves between addresses while it opens: a look that fails then is no answer.
-  const lookIn = () => call.look().catch((): MeetView => ({ phase: "loading", people: null, captions: [], captionsOn: false, guest: false, speaking: [] }));
+  const lookIn = () => call.look().catch((): MeetView => ({ phase: "loading", people: null, nameless: 0, own: [], captions: [], captionsOn: false, guest: false, speaking: [] }));
   let view = await lookIn();
   while (view.phase !== "in_call") {
     if (o.stopping()) return { kind: "failed", error: "crash", retry: true };
@@ -65,13 +68,14 @@ export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, 
   const began = clock.now();
   const startedAt = new Date(began).toISOString();
   const own = call.own();
-  const names = new Set([job.botName, "You", ...own.names].map((n) => tidyName(n).toLowerCase()));
+  const names = new Set([job.botName, "You", ...USUAL_NAMES, ...own.names].map((n) => tidyName(n).toLowerCase()));
   const self = (n: string) => names.has(n.toLowerCase());
   const tracker = new TurnTracker(self);
   const people = new Set<string>();
   const known = (): Known => {
-    const turns = tracker.turns();
-    return { startedAt, participants: [...new Set([...people, ...turns.map((t) => t.n)])].slice(0, 200), turns };
+    // Its own name may only have been learned on the way.
+    const turns = tracker.turns().filter((t) => !self(t.n));
+    return { startedAt, participants: [...new Set([...people, ...turns.map((t) => t.n)])].filter((n) => !self(n)).slice(0, 200), turns };
   };
   let met = false;
   let aloneSince: number | null = null;
@@ -97,12 +101,15 @@ export async function attend(job: Pick<Job, "botName" | "startsAt" | "endsAt">, 
     }
     if (view.phase === "ended" || view.phase === "removed" || REFUSED[view.phase]) return end(view.phase);
 
+    for (const n of view.own) names.add(tidyName(n).toLowerCase());
     tracker.look((now - began) / 1000, view.captions, view.speaking);
     const others = view.people?.map(tidyName).filter((n) => n && !self(n)) ?? null;
     others?.forEach((n) => people.size < 200 && people.add(n));
     // Signed in with a name we don't know: one of them is the bot.
     const unknown = own.signedIn && !own.names.length && view.people?.length === others?.length;
-    const company = others === null ? null : others.length > (unknown ? 1 : 0);
+    const seen = others !== null && others.length > (unknown ? 1 : 0);
+    // Somebody whose name we can't read may well be company.
+    const company = others === null || (!seen && view.nameless > 0) ? null : seen;
     if (company || tracker.turns().length) met = true;
     // Tiles we can't read count as company while the meeting is planned to last, and a while after.
     if (company === null && now > Date.parse(job.startsAt)) met = true;

@@ -48,6 +48,39 @@ describe.skipIf(!browser)("the Meet page", () => {
     expect((await lookAt(page)).phase).toBe("ended");
   });
 
+  // As in a real meeting on 31 December 2026, where "visual_effects", "keep_outline" and "keep_off" were taken for people.
+  const icon = (word: string, attrs = 'class="google-material-icons notranslate" aria-hidden="true"') => `<button aria-label="x"><i ${attrs}>${word}</i></button>`;
+  const HOST = "Arhaan Srivastv (ASR Media Pro)";
+  const tile = (id: string, inside: string) => `<div data-participant-id="${id}">${inside}<div jsname="QgSmzd" class="quiet"></div></div>`;
+  const inCall = (tiles: string) => say(`document.body.innerHTML = ${JSON.stringify(`${tiles}<button aria-label="Leave call"></button>`)}`);
+  const speak = (id: string) => say(`document.querySelector('[data-participant-id="${id}"] [jsname]').className = "talk"`);
+
+  it("takes names, not the words Meet's icons are made of", async () => {
+    const self = 'data-self-name="ASR Team Operations"';
+    await inCall(
+      tile("me", `${icon("visual_effects")}<div class="notranslate" ${self}>ASR Team Operations</div>`) +
+        tile("host", `${icon("keep_outline")}<span class="google-symbols notranslate">mic</span><div class="notranslate" ${self}>${HOST}</div>`) +
+        tile("screen", `${icon("keep_off")}<span class="notranslate">${HOST} (Presenting)</span>`),
+    );
+    expect(await lookAt(page)).toMatchObject({ people: ["ASR Team Operations", HOST, `${HOST} (Presenting)`], own: ["ASR Team Operations"], nameless: 0, speaking: [] });
+    await speak("screen");
+    expect((await lookAt(page)).speaking).toEqual([`${HOST} (Presenting)`]);
+  });
+
+  it("knows an icon by its font or its word, and finds a name in the tile's labels", async () => {
+    await inCall(
+      tile("a", `<span class="notranslate" style="font-family: 'Google Symbols'">keep</span><span class="notranslate">Asha Rao</span>`) +
+        tile("b", `<span class="notranslate">keep_off</span><button aria-label="Unpin Ravi's presentation from your main screen"></button>`) +
+        tile("c", `<div class="notranslate">${icon("more_vert")}<span aria-hidden="true">close</span></div>`),
+    );
+    expect(await lookAt(page)).toMatchObject({ people: ["Asha Rao", "Ravi's presentation"], nameless: 1 });
+  });
+
+  it("reads captions without the icons beside the name", async () => {
+    await inCall(`${tile("a", "")}<div role="region" aria-label="Captions"><div><img alt=""><i class="google-material-icons notranslate">mic</i><span>Asha Rao</span><div>Hello</div></div></div>`);
+    expect((await lookAt(page)).captions).toMatchObject([{ name: "Asha Rao", text: "5:Hello" }]);
+  });
+
   it("joins signed in without typing a name", async () => {
     await say('signIn("ASR Team")');
     expect(await lookAt(page)).toMatchObject({ phase: "prejoin", guest: false });
