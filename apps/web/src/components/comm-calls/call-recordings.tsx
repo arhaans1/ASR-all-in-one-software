@@ -1,10 +1,11 @@
 "use client";
 
 import { formatCallDuration, formatCue, type CallRecordingEntry, type CallTranscript } from "@asr/core/comm-calls-client";
-import { ChevronDown, Mic, RotateCw } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Badge, Button, Card, cn } from "@/components/ui";
+import { RecordingRow } from "@/components/meetings/recording-row";
 import { callTranscriptAction, retryCallTranscriptAction, setCallRecordingAutoAction } from "./actions";
 
 /**
@@ -77,7 +78,6 @@ const STATUS = {
 export function CallRecordingPart({ entry: e, part }: { entry: CallRecordingEntry; part: number | null }) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const status = STATUS[e.transcriptStatus];
@@ -89,35 +89,30 @@ export function CallRecordingPart({ entry: e, part }: { entry: CallRecordingEntr
       if (!r.ok) setError(r.error);
       router.refresh();
     });
+  const meta = [
+    e.status !== "recording" ? formatCallDuration(e.durationMs) : null,
+    // With teammates added, the line above only names two.
+    e.participants.length > 2 ? e.participants.map((p) => p.name).join(", ") : null,
+  ].filter(Boolean).join(" · ");
+  const why = e.transcriptStatus === "waiting" ? "This call is still being recorded, or its recording is still arriving."
+    : e.transcriptStatus === "pending" || e.transcriptStatus === "processing" ? `The transcript is being written.${e.status === "ready" ? " You can listen to the recording already." : ""}`
+    : null;
   return (
-    <div className="mt-2 space-y-2 rounded-lg bg-surface-muted p-2.5 sm:ml-12" data-call-recording-entry={e.id} data-transcript={e.transcriptStatus}>
-      <div className="flex items-center gap-2 text-xs text-muted">
-        <Mic className="size-3.5 shrink-0" aria-hidden />
-        <p className="min-w-0 flex-1 break-words">
-          <span className="font-medium text-ink">{label}</span>
-          {e.status !== "recording" ? ` · ${formatCallDuration(e.durationMs)}` : ""}
-          {/* With teammates added, the line above only names two. */}
-          {e.participants.length > 2 ? ` · ${e.participants.map((p) => p.name).join(", ")}` : ""}
-        </p>
-        <Badge tone={status.tone}>{status.label}</Badge>
-      </div>
-      {e.status === "ready" ? <Player audio={audio} src={`/api/comm-calls/recordings/${e.id}/audio`} label={label} /> : null}
-      {e.transcriptStatus === "failed" ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p className="min-w-0 flex-1 text-danger">{e.transcriptError ?? "The transcript didn't work."}</p>
-          <Button type="button" size="sm" variant="secondary" onClick={retry} disabled={pending}>
-            <RotateCw className={cn("size-3.5", pending && "animate-spin")} /> Retry
-          </Button>
-        </div>
-      ) : null}
-      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-      {e.transcriptStatus === "ready" ? (
-        <div>
-          {!open && e.snippet ? <p className="line-clamp-2 text-sm text-muted">{e.snippet}</p> : null}
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
-            <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} /> {open ? "Hide transcript" : "Show transcript"}
-          </button>
-          {open ? (
+    <div className="mt-2 rounded-xl bg-surface-muted sm:ml-12" data-call-recording-entry={e.id} data-transcript={e.transcriptStatus}>
+      <RecordingRow title={label} meta={meta} badge={<Badge tone={status.tone}>{status.label}</Badge>} className="p-2.5 hover:bg-line/40">
+        <div className="space-y-2 px-2.5 pb-2.5">
+          {why ? <p className="text-sm text-muted">{why}</p> : null}
+          {e.status === "ready" ? <Player audio={audio} src={`/api/comm-calls/recordings/${e.id}/audio`} label={label} /> : null}
+          {e.transcriptStatus === "failed" ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p className="min-w-0 flex-1 text-danger">{e.transcriptError ?? "The transcript didn't work."}</p>
+              <Button type="button" size="sm" variant="secondary" onClick={retry} disabled={pending}>
+                <RotateCw className={cn("size-3.5", pending && "animate-spin")} /> Retry
+              </Button>
+            </div>
+          ) : null}
+          {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+          {e.transcriptStatus === "ready" ? (
             <Transcript
               id={e.id}
               onCue={(at) => {
@@ -128,7 +123,7 @@ export function CallRecordingPart({ entry: e, part }: { entry: CallRecordingEntr
             />
           ) : null}
         </div>
-      ) : null}
+      </RecordingRow>
     </div>
   );
 }

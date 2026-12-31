@@ -174,7 +174,8 @@ The page remembers which sections you opened.
 
 Click **Call Recordings** next to **Activity** (on a phone, **Recordings**) for the Google Meet calls recorded with this contact.
 
-- Play the call. Click **Notes and transcript** for the summary, action items, key decisions and who said what. Click a time to jump there.
+- Each call is one row with its title, date, length and status. Click the row to open it, and again to close it. Several can be open at once.
+- Inside are the participants, the player, the summary, action items, key decisions and who said what. Click a time to jump there. If a call wasn't recorded, the reason is there too.
 - The search box looks through titles, people and transcripts. **Find in this transcript** looks in one call.
 - **Record a meeting**: paste a Google Meet link and send the notetaker now, or pick a time. Someone in the call has to press **Admit**.
 - **Stop recording** ends it early and keeps what was recorded. **Delete** (in **⋯**) removes the recording and its transcript for good.

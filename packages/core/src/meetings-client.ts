@@ -85,6 +85,7 @@ export function meetingBadge(m: MeetingEntry): { label: string; tone: "plain" | 
       if (m.transcriptStatus === "pending" || m.transcriptStatus === "processing") return { label: "Transcribing", tone: "busy" };
       if (m.summaryStatus === "pending" || m.summaryStatus === "processing") return { label: "Summarizing", tone: "busy" };
       if (m.transcriptStatus === "failed") return { label: "No transcript", tone: "bad" };
+      if (m.summaryStatus === "failed") return { label: "No summary", tone: "bad" };
       return { label: "Ready", tone: "good" };
   }
 }

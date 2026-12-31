@@ -207,7 +207,8 @@ For any other call (this needs that client switched on too):
 3. Click **Send the notetaker**, then press **Admit** in Google Meet when it asks to join. Everyone in the call sees it; tell
    them they're being recorded.
 
-A few minutes after the call you get the recording, a transcript with names, a summary, action items and key decisions. The
+A few minutes after the call you get the recording, a transcript with names, a summary, action items and key decisions. Click
+a meeting's row to open or close it. The
 search looks through every transcript. Agency owners can change the notetaker's name with **Rename** at the bottom.
 
 ## How it connects

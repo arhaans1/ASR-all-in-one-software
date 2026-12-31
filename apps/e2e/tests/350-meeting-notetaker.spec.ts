@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { CRON_SECRET, MEETING_BOT_SECRET, R2_APP_URL, R2_URL } from "../servers/env";
 import { addToTeam, db, eventually, newWorkspace, signInAdded, unique } from "./helpers";
 
@@ -12,6 +12,9 @@ const SHOTS = join(process.cwd(), "test-results", "meeting-notetaker");
 mkdirSync(SHOTS, { recursive: true });
 const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name}.png`) });
 test.use({ viewport: { width: 1440, height: 900 } });
+/** A recording's own line, which opens and closes it. */
+const row = (card: Locator) => card.locator("[data-recording-toggle]");
+const wide = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 // The bot's calls take whichever meeting is due: one test at a time.
 test.describe.configure({ mode: "serial" });
 
@@ -91,7 +94,18 @@ test("a booking on an auto-record calendar is recorded, transcribed and shown on
   // The panel looks again by itself while something is moving.
   const card = panel.locator("[data-meeting]");
   await expect(card).toHaveAttribute("data-summary", "ready", { timeout: 40_000 });
-  await card.getByRole("button", { name: "Notes and transcript" }).click();
+  // Closed: a line with its title, date, length and status, and nothing else of it.
+  await expect(row(card)).toHaveAttribute("aria-expanded", "false");
+  await expect(row(card)).toContainText(/\d{4}.*0:15.*Ready/);
+  await expect(card.locator("audio")).toHaveCount(0);
+  await expect(card.getByText("Asha Rao")).toHaveCount(0);
+  await shot(page, "contact-closed");
+  // Opened with the keyboard, closed with a press on its line; what was typed inside stays.
+  await row(card).focus();
+  await page.keyboard.press("Enter");
+  await expect(row(card)).toHaveAttribute("aria-expanded", "true");
+  await expect(card.locator("audio")).toBeVisible();
+  await expect(card.locator("[data-meeting-people]")).toHaveText("Participants: Asha Rao, Ravi Menon");
   const notes = card.locator("[data-meeting-notes]");
   await expect(notes.getByText("which brought forty leads")).toBeVisible();
   await expect(notes.getByText("Send the new creatives by Friday · Asha Rao")).toBeVisible();
@@ -101,6 +115,13 @@ test("a booking on an auto-record calendar is recorded, transcribed and shown on
   await expect(lines.nth(1)).toContainText("Ravi Menon");
   await shot(page, "contact-ready");
   await notes.getByLabel("Find in this transcript").fill("budget");
+  await expect(lines).toHaveCount(1);
+  await row(card).click();
+  await expect(row(card)).toHaveAttribute("aria-expanded", "false");
+  await expect(notes).toBeHidden();
+  await expect(card.locator("audio")).toBeHidden();
+  await page.keyboard.press("Space");
+  await expect(notes.getByLabel("Find in this transcript")).toHaveValue("budget");
   await expect(lines).toHaveCount(1);
 
   // The sound comes from the private bucket through a signed link, for people who can open the contact only.
@@ -116,7 +137,14 @@ test("a booking on an auto-record calendar is recorded, transcribed and shown on
   await page.goto(`${R2_APP_URL}/s/${subAccountId}/contacts/${contact!.id}?tab=recordings`);
   await expect(card).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(row(card)).toHaveAttribute("aria-expanded", "false");
   await shot(page, "contact-phone");
+  await row(card).click();
+  await expect(notes.getByText("which brought forty leads")).toBeVisible();
+  expect(await wide(page)).toBe(true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "contact-phone-dark");
+  await page.emulateMedia({ colorScheme: "light" });
 
   // A booking that's canceled takes its recording along.
   const [later] = await db<{ id: string }[]>`insert into appointments (agency_id, sub_account_id, calendar_id, contact_id, starts_at, ends_at, meeting_url)
@@ -155,7 +183,7 @@ test("Client Hub → Meetings: a pasted link, client and internal, stop and dele
   const id = (await card("Launch review").getAttribute("data-meeting"))!;
   await handIn(await take(id));
   await expect(card("Launch review")).toHaveAttribute("data-summary", "ready", { timeout: 40_000 });
-  await card("Launch review").getByRole("button", { name: "Notes and transcript" }).click();
+  await row(card("Launch review")).click();
   await expect(card("Launch review").getByText("Double the ad budget", { exact: true })).toBeVisible();
   await shot(page, "hub-meetings");
 
@@ -166,10 +194,23 @@ test("Client Hub → Meetings: a pasted link, client and internal, stop and dele
   const shotOf = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(300, 1)]).toString("base64");
   expect(await (await bot("failed", { id: blocked.id, claim: blocked.claim, error: "google_blocked", retry: false, detail: "Joined as a guest\nYou can't join this video call", shot: shotOf })).json()).toEqual({ status: "failed" });
   await page.reload();
+  // Closed, it says that it failed; opened, why. Another one stays as it was.
+  await expect(row(card("Blocked call"))).toContainText("Not recorded");
+  await expect(card("Blocked call").getByText(/^Google blocked the notetaker/)).toHaveCount(0);
+  await row(card("Launch review")).click();
+  await row(card("Blocked call")).click();
   await expect(card("Blocked call").getByText(/^Google blocked the notetaker/)).toBeVisible();
+  await expect(card("Launch review").getByText("Double the ad budget", { exact: true })).toBeVisible();
   await card("Blocked call").getByText("What the notetaker saw").click();
   await expect(card("Blocked call").getByText("You can't join this video call")).toBeVisible();
   await shot(page, "hub-blocked");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await card("Blocked call").scrollIntoViewIfNeeded();
+  await shot(page, "hub-phone-dark");
+  expect(await wide(page)).toBe(true);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
   const seen = await page.request.get(`${R2_APP_URL}/api/meetings/${blocked.id}/join-shot`, { maxRedirects: 0 });
   expect(seen.headers().location).toContain(`${R2_URL}/asr-private/${subAccountId}/meetings/${blocked.id}/join.jpg`);
   expect((await fetch(seen.headers().location!)).headers.get("content-type")).toBe("image/jpeg");
@@ -180,8 +221,10 @@ test("Client Hub → Meetings: a pasted link, client and internal, stop and dele
   const job = await take((await card("Ops sync").getAttribute("data-meeting"))!);
   await sync(0, [{ id: job.id, claim: job.claim, state: "recording" }]);
   await page.reload();
+  await row(card("Ops sync")).click();
+  await expect(card("Ops sync").getByText("The notetaker is in the meeting.", { exact: false })).toBeVisible();
   await card("Ops sync").getByRole("button", { name: "Stop recording" }).click();
-  await expect(card("Ops sync").getByText("Stopping")).toBeVisible();
+  await expect(card("Ops sync").getByText("Stopping", { exact: true })).toBeVisible();
   expect((await sync(0, [{ id: job.id, claim: job.claim, state: "recording" }])).stop).toEqual([job.id]);
   expect(await (await bot("failed", { id: job.id, claim: job.claim, error: "nobody_joined", retry: false })).json()).toEqual({ status: "canceled" });
   await panel.getByLabel("Type of meeting").selectOption("internal");
@@ -192,8 +235,10 @@ test("Client Hub → Meetings: a pasted link, client and internal, stop and dele
   await expect(card("Ops sync")).toHaveCount(0);
   await expect(card("Launch review")).toHaveCount(1);
   await panel.getByLabel("Search meetings").fill("");
+  // The menu is its own button: using it opens nothing, and it asks before it deletes.
   await card("Ops sync").getByRole("button", { name: "More for Ops sync" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(row(card("Ops sync"))).toHaveAttribute("aria-expanded", "false");
   await card("Ops sync").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(card("Ops sync")).toHaveCount(0);
 
@@ -218,6 +263,7 @@ test("without its settings the app says so, takes meetings anyway and nothing br
   await dialog.getByLabel("When").selectOption("later");
   await dialog.getByRole("button", { name: "Schedule" }).click();
   await expect(panel.locator("[data-meeting]")).toHaveAttribute("data-status", "scheduled");
+  await row(panel.locator("[data-meeting]")).click();
   await panel.getByRole("button", { name: "Don't record" }).click();
   await expect(panel.locator("[data-meeting]")).toHaveAttribute("data-status", "canceled");
 
