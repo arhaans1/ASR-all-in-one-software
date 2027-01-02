@@ -9834,3 +9834,42 @@ describe("the AI brain (1542)", () => {
     await t.admin.execute(sql`delete from ai_agent_actions; delete from ai_voice_keys; delete from ai_brains; delete from ai_agent_account_access; delete from ai_agent_agency_access`);
   });
 });
+
+describe("notification settings (1547)", () => {
+  const change = (level: string, sub: string, agency: string) =>
+    sql`insert into public.notification_defaults (agency_id, sub_account_id, level, type, email) values (${agency}, ${sub}, ${level}, 'note_mention', false)`;
+  const seen = (user: string) => as(user, (tx) => tx.execute<{ level: string }>(sql`select level from public.notification_defaults where sub_account_id = ${ids.subA1} order by level`)).then((r) => r.map((x) => x.level));
+
+  it("defaults: agency owners write the agency's, the account's admins their own; the account's people read both", async () => {
+    await as(ids.ownerA, (tx) => tx.execute(change("agency", ids.subA1, ids.agencyA)));
+    await as(ids.clientAdmin, (tx) => tx.execute(change("account", ids.subA1, ids.agencyA)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(change("agency", ids.subA1, ids.agencyA))))).toBe("42501");
+    for (const who of [ids.clientUser, ids.ownerB]) {
+      for (const level of ["agency", "account"]) expect(await pgError(as(who, (tx) => tx.execute(change(level, ids.subA1, ids.agencyA))))).toBe("42501");
+      for (const q of [sql`update public.notification_defaults set email = true where sub_account_id = ${ids.subA1} returning 1`, sql`delete from public.notification_defaults where sub_account_id = ${ids.subA1} returning 1`]) {
+        expect(await as(who, (tx) => tx.execute(q))).toHaveLength(0);
+      }
+    }
+    // An account's admin can't touch the agency's row either.
+    expect(await as(ids.clientAdmin, (tx) => tx.execute(sql`delete from public.notification_defaults where sub_account_id = ${ids.subA1} and level = 'agency' returning 1`))).toHaveLength(0);
+    expect(await seen(ids.clientUser)).toEqual(["account", "agency"]);
+    expect(await seen(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select 1 from public.notification_defaults`)))).toBe("42501");
+    // Another agency's account can't be paired with this agency, and only the two levels and known types exist.
+    expect(await pgError(t.admin.execute(change("agency", ids.subB1, ids.agencyA)))).toBe("23503");
+    expect(await pgError(t.admin.execute(change("person", ids.subA2, ids.agencyA)))).toBe("23514");
+    expect(await pgError(t.admin.execute(sql`insert into public.notification_defaults (agency_id, sub_account_id, level, type) values (${ids.agencyA}, ${ids.subA2}, 'agency', 'made_up')`))).toBe("23503");
+  });
+
+  it("a person's own settings are theirs alone, and the list of types is read only", async () => {
+    const mine = (user: string) => sql`insert into public.notification_preferences (user_id, type, push) values (${user}, 'note_mention', false)`;
+    await as(ids.clientUser, (tx) => tx.execute(mine(ids.clientUser)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(mine(ids.clientUser))))).toBe("42501");
+    for (const who of [ids.clientAdmin, ids.ownerA]) {
+      expect(await as(who, (tx) => tx.execute(sql`select 1 from public.notification_preferences where user_id = ${ids.clientUser}`))).toHaveLength(0);
+      expect(await as(who, (tx) => tx.execute(sql`update public.notification_preferences set push = true where user_id = ${ids.clientUser} returning 1`))).toHaveLength(0);
+    }
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`update public.notification_types set push = false`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.notification_channels(${ids.clientUser}::uuid, ${ids.subA1}::uuid, 'note_mention')`)))).toBe("42501");
+  });
+});

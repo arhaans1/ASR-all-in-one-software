@@ -7,10 +7,11 @@
  * for bulk or unsolicited messages. The official Cloud API channel stays available.
  */
 import { messages, messagingChannels, profiles, teamNotifications, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { NOTIFICATION_TYPES } from "./notification-types";
 import { isCountryCode, normalizeStoredPhone, type CountryCode } from "./phone";
 import { descNullsLast } from "./sql-order";
 
@@ -315,20 +316,27 @@ export async function whatsAppQrChannelId(tx: UserTx, subAccountId: string): Pro
 
 export type TeamNotification = { id: string; kind: string; title: string; body: string; link: string | null; createdAt: Date };
 
+const UPDATE_KINDS = NOTIFICATION_TYPES.filter((t) => t.update).map((t) => t.key);
+
 /**
- * The signed-in person's unread alerts in this account (newest first): up to 10 alerts, then up to 5 conversations with
- * new messages from contacts, so a busy inbox never pushes out an alert that needs fixing.
+ * The signed-in person's unread alerts in this account (newest first): up to 10 alerts, then up to 10 updates (bookings,
+ * forms), then up to 5 conversations with new messages from contacts, so neither ever pushes out an alert that needs fixing.
  */
 export async function listTeamNotifications(tx: UserTx, subAccountId: string, userId: string): Promise<TeamNotification[]> {
-  const part = (messages: boolean) =>
+  const part = (which: SQL | undefined, limit: number) =>
     tx
       .select({ id: teamNotifications.id, kind: teamNotifications.kind, title: teamNotifications.title, body: teamNotifications.body, link: teamNotifications.link, createdAt: teamNotifications.createdAt })
       .from(teamNotifications)
-      .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt), messages ? isNotNull(teamNotifications.conversationId) : isNull(teamNotifications.conversationId)))
+      .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt), eq(teamNotifications.inApp, true), which))
       .orderBy(descNullsLast(teamNotifications.createdAt))
-      .limit(messages ? 5 : 10);
-  const rows = await unionAll(part(false), part(true));
-  const rank = (n: TeamNotification) => (n.kind === "conversation_message" ? 1 : 0);
+      .limit(limit);
+  const noChat = isNull(teamNotifications.conversationId);
+  const rows = await unionAll(
+    part(and(noChat, notInArray(teamNotifications.kind, UPDATE_KINDS)), 10),
+    part(and(noChat, inArray(teamNotifications.kind, UPDATE_KINDS)), 10),
+    part(isNotNull(teamNotifications.conversationId), 5),
+  );
+  const rank = (n: TeamNotification) => (n.kind === "conversation_message" ? 2 : UPDATE_KINDS.includes(n.kind) ? 1 : 0);
   return rows.sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
 }
 

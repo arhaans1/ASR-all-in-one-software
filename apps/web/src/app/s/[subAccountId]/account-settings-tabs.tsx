@@ -2,7 +2,7 @@ import { aiAgentProducts, canManage, type SubAccountAccess } from "@asr/core";
 import { LinkTabs } from "@/components/ui/tabs";
 import { asUser } from "@/lib/session";
 
-export type AccountSettingsTab = "account" | "brand" | "email" | "ai" | "assistant" | "values" | "team" | "gst" | "billing";
+export type AccountSettingsTab = "account" | "brand" | "email" | "ai" | "assistant" | "values" | "team" | "notifications" | "gst" | "billing";
 
 /**
  * The tabs of a client account's Settings (one Settings item in the sidebar): Account, Brand and GST are views of the
@@ -21,6 +21,7 @@ export async function AccountSettingsTabs({ subAccountId, active, ctx }: { subAc
     { key: "assistant", href: `${base}/settings/assistant`, label: "Assistant", show: Boolean(ai?.assistant || ai?.voice) },
     { key: "values", href: `${base}/custom-values`, label: "Custom values", show: manage },
     { key: "team", href: `${base}/team`, label: "Team", show: manage || ctx.permissions.includes("users.view") },
+    { key: "notifications", href: `${base}/settings/notifications`, label: "Notifications", show: manage },
     { key: "gst", href: `${base}/profile?tab=gst`, label: "GST", show: true },
     // The account's plan with its agency (docs/HIERARCHY.md "Paying for an existing account"): client accounts only.
     { key: "billing", href: `${base}/settings/billing`, label: "Billing", show: ctx.subAccount?.kind === "client" && ctx.permissions.includes("settings.billing") },

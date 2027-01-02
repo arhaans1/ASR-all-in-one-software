@@ -366,8 +366,8 @@ const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1
  * "Filled in <form>": opens in place to every question and answer exactly as the person sent it (files as download
  * links, a drawn signature as the image), with "Open submission" for the full response.
  */
-function FormItem({ it, subAccountId, time }: { it: ActivityItem; subAccountId: string; time: string }) {
-  const [open, setOpen] = useState(false);
+export function FormItem({ it, subAccountId, time, defaultOpen = false }: { it: ActivityItem; subAccountId: string; time: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
   const answers = it.answers ?? [];
   const href = it.href ? `/s/${subAccountId}${it.href}` : null;

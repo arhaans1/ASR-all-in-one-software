@@ -73,6 +73,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
+    { id: "notifications", label: "Client notifications" },
     ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }, { id: "lead-check-accounts", label: "Paid checks by subaccount" }] : []),
     ...(aiLeadCheck ? [{ id: "ai-lead-check", label: "AI answer check" }] : []),
   ];
@@ -300,6 +301,14 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
         </Card>
 
         <AlertEmailsCard agencyId={agencyId} settings={alertEmails} canEdit={ctx.permissions.includes("billing.manage")} />
+
+        <Card id="notifications">
+          <CardHeader
+            title="Client notifications"
+            description="What each client account's team is notified about to begin with. The account can change it for its own team, and every person can choose for themselves."
+            actions={<ButtonLink href={`/agency/${agencyId}/settings/notifications`} variant="secondary" size="sm">Set defaults</ButtonLink>}
+          />
+        </Card>
 
         {canManageTeam ? (
           <Card id="email-checking">
