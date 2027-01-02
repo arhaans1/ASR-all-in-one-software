@@ -1,9 +1,20 @@
-import { aiCredentials, calendars, contactNotes, contacts, formSubmissions, usageEvents, withAnon, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
+import { agencyAiLeadChecks, aiCredentials, calendars, contactNotes, contacts, formSubmissions, usageEvents, withAnon, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
 import { desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   aiCheckPrompt,
+  aiLeadCheckAgencies,
+  aiLeadCheckStatus,
+  correctFormVerdict,
+  deleteAiCorrection,
+  getAiLeadCheckAccounts,
+  leadCheckModel,
+  listAiCorrections,
+  notifyMergeFields,
+  saveAiLeadCheckAccounts,
+  setAiLeadCheckAgency,
+  updateAiCorrection,
   answersToCheck,
   approvedNextStep,
   approveFormSubmission,
@@ -61,15 +72,16 @@ const FIELDS: FormField[] = [
 ];
 const GOOD = { name: "Neha", biz: "I run a dental clinic in Pune with two doctors", site: "smileclinic.in" };
 
-/** The AI, played by a rule: "asdf" answers are turned down. */
+/** The AI, played by a rule: "asdf" answers are turned down, unless the team taught it that they're fine. */
 const asked: { credential: AiCredential; system: string; prompt: string }[] = [];
 const ai = (credential: AiCredential): AiClient => ({
   provider: credential.provider,
   model: credential.model,
   async generate({ system, prompt, schema }) {
     asked.push({ credential, system, prompt });
-    const list = JSON.parse(prompt.slice(prompt.indexOf("["))) as { number: number; answer: string }[];
-    const bad = list.filter((a) => /asdf/.test(a.answer));
+    const list = JSON.parse(prompt.split("\n\nAnswers (JSON):\n").at(-1)!) as { number: number; answer: string }[];
+    const taught = /asdf is our clinic/.test(prompt);
+    const bad = taught ? [] : list.filter((a) => /asdf/.test(a.answer));
     return { data: schema.parse({ qualified: !bad.length, problems: bad.map((a) => ({ question: a.number, reason: "Please describe your business properly." })) }), inputTokens: 100, outputTokens: 20 };
   },
 });
@@ -94,12 +106,15 @@ beforeAll(async () => {
   const agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   const subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
   scope = { agencyId, subAccountId, userId: owner };
+  // The super admin turned it on for the agency, and the agency for this client.
+  await t.admin.insert(agencyAiLeadChecks).values({ agencyId, enabled: true });
+  await as((tx) => saveAiLeadCheckAccounts(tx, agencyId, { accounts: [{ id: subAccountId, ai: true }] }));
   const [cal] = await t.admin.insert(calendars).values({ agencyId, subAccountId, name: "Strategy call" } as typeof calendars.$inferInsert).returning({ id: calendars.id });
   calendarId = cal!.id;
   formId = await as((tx) =>
     createForm(tx, scope, "Application", {
       fields: FIELDS,
-      settings: { tags: ["applied"], redirectUrl: `https://crm.example.com/book/${calendarId}`, aiCheck: { enabled: true, instructions: "Clinics in India that already have patients." } },
+      settings: { tags: ["applied"], redirectUrl: `https://crm.example.com/book/${calendarId}`, aiCheck: { enabled: true, instructions: "Clinics in India that already have patients.", model: "" } },
     }),
   );
   for (const type of ["form_submitted", "form_ai_approved", "form_ai_rejected"] as const) {
@@ -243,7 +258,7 @@ describe("AI answer check on a form", () => {
     const r = await visitor((tx) => submitHeadlessForm(tx, formId, { first_name: "Neha", email: "html@smile.in", what_does_your_business_do: "asdf", your_website: "" }, {}, { resolveMx: mx }));
     expect(r.reviewErrors({ biz: "Please describe your business properly." })).toEqual({ what_does_your_business_do: "Please describe your business properly." });
     const pub = (await visitor((tx) => getPublicForm(tx, formId)))!;
-    expect(pub.settings.aiCheck).toEqual({ enabled: true, instructions: "" });
+    expect(pub.settings.aiCheck).toEqual({ enabled: true, instructions: "", model: "" });
   });
 
   it("the team can list only rejected responses; a form without the check works as before and gates nothing", async () => {
@@ -256,6 +271,102 @@ describe("AI answer check on a form", () => {
     expect(await row(p.contactId!)).toMatchObject({ aiCheck: null });
     const [other] = await t.admin.insert(calendars).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: "Open call" } as typeof calendars.$inferInsert).returning({ id: calendars.id });
     expect(await service((tx) => bookingGate(tx, other!.id, null))).toEqual({ gated: false, open: true });
+  });
+
+  it("learns from 'Wrong call': the example goes into the next checks, and can be changed and deleted", async () => {
+    const bad = await send({ ...GOOD, biz: "asdf asdf", email: "wrong1@smile.in" });
+    expect(bad.verdict!.status).toBe("rejected");
+    // Only an example: the lead stays as they are.
+    expect(await as((tx) => correctFormVerdict(tx, bad.verdict!.submissionId, { shouldBe: "approved", reason: "asdf is our clinic group's short name" }))).toBeNull();
+    expect(await row(bad.contactId!)).toMatchObject({ aiCheck: "rejected" });
+    const [e] = await as((tx) => listAiCorrections(tx, scope.subAccountId, formId));
+    expect(e).toMatchObject({ submissionId: bad.verdict!.submissionId, aiVerdict: "rejected", shouldBe: "approved", reason: "asdf is our clinic group's short name" });
+    // Never their name or email.
+    expect(e!.answers).toEqual([{ label: "What does your business do?", value: "asdf asdf" }, { label: "Your website", value: "smileclinic.in" }]);
+    const next = await send({ ...GOOD, biz: "asdf again", email: "wrong2@smile.in" });
+    expect(next.verdict!.status).toBe("approved");
+    expect(asked.at(-1)!.prompt).toContain('"right_call":"good applicant","why":"asdf is our clinic group\'s short name"');
+    // Changed, then deleted: back to how it was.
+    await as((tx) => updateAiCorrection(tx, scope.subAccountId, formId, e!.id, { shouldBe: "rejected", reason: "We don't take these" }));
+    expect((await send({ ...GOOD, biz: "asdf", email: "wrong3@smile.in" })).verdict!.status).toBe("rejected");
+    expect(asked.at(-1)!.prompt).toContain('"right_call":"not a good applicant","why":"We don\'t take these"');
+    await as((tx) => deleteAiCorrection(tx, scope.subAccountId, formId, e!.id));
+    await send({ ...GOOD, email: "wrong4@smile.in" });
+    expect(asked.at(-1)!.prompt).not.toContain("We don't take these");
+    await expect(as((tx) => deleteAiCorrection(tx, scope.subAccountId, formId, e!.id))).rejects.toThrow("no longer exists");
+  });
+
+  it("'Wrong call' can also turn a passed lead down, once, and 'Approve anyway' leaves an example", async () => {
+    const r = await send({ ...GOOD, email: "student@smile.in" });
+    const id = r.verdict!.submissionId;
+    const wrong = () => as((tx) => correctFormVerdict(tx, id, { shouldBe: "rejected", reason: "A student, not an owner", apply: true }));
+    expect(await wrong()).toBe("rejected");
+    expect(await wrong()).toBeNull();
+    expect(await row(r.contactId!)).toMatchObject({ aiCheck: "rejected", aiNote: "team", aiReasons: [{ label: null, reason: "A student, not an owner" }] });
+    expect(await tags(r.contactId!)).toContain("ai-rejected");
+    expect(await tags(r.contactId!)).not.toContain("ai-approved");
+    expect(await runs(r.contactId!)).toEqual(["form_ai_approved", "form_ai_rejected", "form_submitted"]);
+    expect((await gate(contactLinkToken(r.contactId!, scope.subAccountId))).open).toBe(false);
+    const of = async () => (await as((tx) => listAiCorrections(tx, scope.subAccountId, formId))).filter((x) => x.submissionId === id);
+    expect(await of()).toMatchObject([{ aiVerdict: "approved", shouldBe: "rejected" }]);
+
+    // Automations can use the form, the answers and the reasons.
+    const [run] = await t.admin.select({ id: workflowEnrollments.id }).from(workflowEnrollments).where(sql`${workflowEnrollments.contactId} = ${r.contactId}::uuid and ${workflowEnrollments.workflowId} = ${flows.form_ai_rejected}::uuid`);
+    const [ctx] = await service((tx) => tx.execute<{ c: Parameters<typeof notifyMergeFields>[0] }>(sql`select app.workflow_notify_context(${run!.id}::uuid) as c`));
+    expect(notifyMergeFields(ctx!.c).form).toMatchObject({ name: "Application", ai_result: "AI rejected", ai_reasons: "A student, not an owner", answers: expect.stringContaining(GOOD.biz) });
+
+    // The team changes its mind: approved, and the same example now says so.
+    expect(await as((tx) => approveFormSubmission(tx, id))).toBe(true);
+    expect(await of()).toMatchObject([{ shouldBe: "approved", reason: "" }]);
+    expect((await gate(contactLinkToken(r.contactId!, scope.subAccountId))).open).toBe(true);
+    const stranger = await t.createUser("stranger2@example.com");
+    await expect(withUser(t.admin, { sub: stranger }, (tx) => correctFormVerdict(tx, id, { shouldBe: "rejected" }))).rejects.toThrow();
+  });
+
+  it("keeps the newest 20 examples in a check", () => {
+    const examples = Array.from({ length: 30 }, (_, i) => ({ answers: [{ label: "Q", value: `v${i}` }], ai_said: "approved", correct: "rejected" as const, why: `w${i}.` }));
+    const p = aiCheckPrompt({ business: "B", formName: "F", instructions: "", answers: [], examples });
+    expect(p.prompt).toContain('"w19."');
+    expect(p.prompt).not.toContain('"w20."');
+  });
+
+  it("only runs where the super admin and the agency allow it: otherwise leads go straight through and nothing is gated", async () => {
+    expect(await as((tx) => aiLeadCheckStatus(tx, scope.subAccountId))).toEqual({ state: "on", provider: "anthropic", canManage: true });
+    const open = async (email: string) => {
+      const r = await send({ ...GOOD, biz: "asdf", email });
+      expect(r.verdict).toBeNull();
+      expect(await row(r.contactId!)).toMatchObject({ aiCheck: null });
+      expect(await runs(r.contactId!)).toEqual(["form_submitted"]);
+      expect((await visitor((tx) => getPublicForm(tx, formId)))!.settings.aiCheck.enabled).toBe(false);
+      expect(await gate(null)).toEqual({ gated: false, open: true });
+    };
+    await as((tx) => saveAiLeadCheckAccounts(tx, scope.agencyId, { accounts: [{ id: scope.subAccountId, ai: false }] }));
+    await open("off1@smile.in");
+    await as((tx) => saveAiLeadCheckAccounts(tx, scope.agencyId, { scope: "all" }));
+    expect((await as((tx) => aiLeadCheckStatus(tx, scope.subAccountId)))!.state).toBe("on");
+
+    // Off while a response waits: let through.
+    const saved = await visitor((tx) => submitForm(tx, formId, { ...GOOD, email: "off2@smile.in" }, {}, { resolveMx: mx }));
+    // An agency owner can't switch the agency itself; a super admin can.
+    await expect(as((tx) => setAiLeadCheckAgency(tx, scope.agencyId, false))).rejects.toThrow(/only super admins/i);
+    expect((await as((tx) => aiLeadCheckAgencies(tx))).size).toBe(0);
+    const boss = await t.createUser("boss@example.com");
+    await t.admin.execute(sql`insert into public.platform_admins (user_id, role) values (${boss}::uuid, 'admin')`);
+    const asBoss = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: boss }, fn);
+    expect([...(await asBoss((tx) => aiLeadCheckAgencies(tx)))]).toEqual([scope.agencyId]);
+    await asBoss((tx) => setAiLeadCheckAgency(tx, scope.agencyId, false));
+    expect((await runFormAiCheck(service, { ...saved.aiReview!, contactId: saved.contactId, submissionId: null }, deps))!.status).toBe("skipped");
+    expect(await row(saved.contactId!)).toMatchObject({ aiCheck: "skipped", aiNote: "off" });
+    await open("off3@smile.in");
+    expect(await as((tx) => getAiLeadCheckAccounts(tx, scope.agencyId))).toMatchObject({ agencyEnabled: false, scope: "all" });
+    await expect(as((tx) => saveAiLeadCheckAccounts(tx, scope.agencyId, { scope: "selected" }))).rejects.toThrow("isn't turned on for your agency");
+    await asBoss((tx) => setAiLeadCheckAgency(tx, scope.agencyId, true));
+  });
+
+  it("uses the quick model of the key's provider, or the form's own choice when the key has it", () => {
+    expect(leadCheckModel("xai", "")).toBe("grok-4.20-non-reasoning");
+    expect(leadCheckModel("anthropic", "claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+    expect(leadCheckModel("openai", "claude-sonnet-5-5")).toBe("gpt-5-mini");
   });
 
   it("the runner's functions aren't for visitors or people", async () => {

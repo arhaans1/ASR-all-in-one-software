@@ -8,7 +8,6 @@ import {
   FORM_PURPOSES,
   JUMP_KINDS,
   JUMP_TO_END,
-  MAX_AI_INSTRUCTIONS,
   newField,
   OPTION_KINDS,
   QUESTION_KINDS,
@@ -21,7 +20,7 @@ import {
   type FormSettings,
   type ScoringOutcome,
 } from "@asr/core/form-schema";
-import type { LeadCheckStatus } from "@asr/core";
+import type { AiCorrection, AiLeadCheckStatus, LeadCheckStatus } from "@asr/core";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -32,6 +31,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { AiTraining } from "./ai-training";
 import { PaidChecksNote } from "./paid-checks-note";
 import { FormTabs } from "./form-tabs";
 import { createScoreFieldAction, deleteFormAction, duplicateFormAction, saveFormAction, setFormStatusAction } from "../actions";
@@ -66,11 +66,14 @@ export function FormBuilder({
   team,
   paidChecks,
   agencyId,
-  aiReady,
+  aiStatus,
+  aiExamples,
 }: {
   subAccountId: string;
-  /** An AI key is connected (the account's own or the agency's), for the AI answer check. */
-  aiReady: boolean;
+  /** Whether the AI answer check may be used here, and whose AI key is connected. */
+  aiStatus: AiLeadCheckStatus | null;
+  /** The team's corrections the AI learns from, newest first. */
+  aiExamples: AiCorrection[];
   form: { id: string; name: string; status: string; fields: FormField[]; settings: FormSettings };
   customDefs: Def[];
   shareUrl: string;
@@ -358,34 +361,7 @@ export function FormBuilder({
                 </span>
               </label>
               {settings.validateLeads && paidChecks ? <PaidChecksNote status={paidChecks} agencyId={agencyId} /> : null}
-              <label className="mt-3 flex items-start gap-2 text-sm text-ink">
-                <input type="checkbox" className="mt-0.5" checked={settings.aiCheck.enabled} onChange={(e) => setS({ ...settings, aiCheck: { ...settings.aiCheck, enabled: e.target.checked } })} />
-                <span>
-                  AI answer check
-                  <span className="block text-muted">
-                    After they submit, AI reads the answers for a few seconds. Real, qualified leads go on to the next step. Others see what to fix and can try again up to 3 times. If they don&apos;t pass, they can&apos;t book a call. You can still approve anyone yourself in Submissions.
-                  </span>
-                </span>
-              </label>
-              {settings.aiCheck.enabled ? (
-                <div className="mt-3 ml-6 space-y-2">
-                  <Label htmlFor="aiInstructions">What counts as a qualified lead</Label>
-                  <Textarea
-                    id="aiInstructions"
-                    rows={4}
-                    maxLength={MAX_AI_INSTRUCTIONS}
-                    value={settings.aiCheck.instructions}
-                    onChange={(e) => setS({ ...settings, aiCheck: { ...settings.aiCheck, instructions: e.target.value } })}
-                    placeholder="Example: They run a coaching or service business, already have paying clients, and can tell us clearly what is holding them back."
-                  />
-                  <p className="text-xs text-muted">Write it the way you would explain it to a new team member. People filling in the form never see this. It uses your AI key and counts toward your AI usage.</p>
-                  {aiReady ? null : (
-                    <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning" data-ai-key-missing>
-                      No AI key is connected yet, so every lead will be let through without a check. Add a key in <a href={`/s/${subAccountId}/settings/ai`} className="font-medium underline">Settings → AI</a>.
-                    </p>
-                  )}
-                </div>
-              ) : null}
+              <AiTraining subAccountId={subAccountId} formId={form.id} agencyId={agencyId} value={settings.aiCheck} onChange={(aiCheck) => setS({ ...settings, aiCheck })} status={aiStatus} examples={aiExamples} />
               <label className="mt-3 flex items-start gap-2 text-sm text-ink">
                 <input type="checkbox" className="mt-0.5" checked={settings.saveFirstStep} onChange={(e) => setS({ ...settings, saveFirstStep: e.target.checked })} />
                 <span>

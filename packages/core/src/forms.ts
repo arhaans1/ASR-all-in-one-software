@@ -11,6 +11,7 @@ import { answerToCustomValue, parseCustomValues, type CustomFieldDef, type Store
 import { isPermissionDenied, UserFacingError } from "./errors";
 import {
   ANSWER_FIELD_TYPES,
+  DEFAULT_AI_CHECK,
   DEFAULT_CONFIRMATION,
   DEFAULT_FIELDS,
   DEFAULT_FORM_SETTINGS,
@@ -257,7 +258,7 @@ function toPublicForm(r: PublicFormRow): PublicForm {
     ...record,
     // Who gets notified and the confirmation email are internal: never sent to visitors. (Nor are the AI check's
     // instructions: the submit routes need to know it's on, and only app.form_ai_begin reads them.)
-    settings: { ...record.settings, notify: { userIds: [] }, confirmation: DEFAULT_CONFIRMATION, aiCheck: { enabled: record.settings.aiCheck.enabled, instructions: "" } },
+    settings: { ...record.settings, notify: { userIds: [] }, confirmation: DEFAULT_CONFIRMATION, aiCheck: { ...DEFAULT_AI_CHECK, enabled: record.settings.aiCheck.enabled } },
     subAccountId: r.sub_account_id,
     businessName: r.business_name,
     branding: r.branding ?? {},

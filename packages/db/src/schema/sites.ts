@@ -493,7 +493,7 @@ export const formSubmissions = pgTable(
     aiReasons: jsonb("ai_reasons").$type<{ label: string | null; reason: string }[]>().notNull().default([]),
     /** How many times the person fixed their answers (at most 3). */
     aiAttempts: integer("ai_attempts").notNull().default(0),
-    /** Why the check was skipped (no_key, limit, timeout, error, interrupted). */
+    /** Why the check was skipped (no_key, limit, timeout, error, interrupted, off), or "team": the team turned them down. */
     aiNote: text("ai_note"),
     aiCheckedAt: timestamp("ai_checked_at", { withTimezone: true }),
     /** "Approve anyway": who let a rejected lead through, and when. */
@@ -592,12 +592,64 @@ export const subAccountLeadChecks = pgTable(
     ...tenantColumns,
     email: boolean("email"),
     phone: boolean("phone"),
+    /** The AI answer check (agencyAiLeadChecks); written only by app.save_ai_lead_check_accounts. */
+    ai: boolean("ai"),
     ...timestamps,
   },
   (t) => [
     foreignKey({ name: "sub_account_lead_checks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("sub_account_lead_checks_sub_account_key").on(t.subAccountId),
     index("sub_account_lead_checks_agency_idx").on(t.agencyId),
+  ],
+);
+
+/**
+ * Who may use the forms' AI answer check (docs/FORMS.md "Who may use it"): the super admin turns it on per agency (no row
+ * is off), the agency then picks its subaccounts: `scope` "selected" (subAccountLeadChecks.ai) or "all".
+ */
+export const agencyAiLeadChecks = pgTable(
+  "agency_ai_lead_checks",
+  {
+    agencyId: uuid("agency_id")
+      .primaryKey()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    scope: text("scope").$type<"selected" | "all">().notNull().default("selected"),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [check("agency_ai_lead_checks_scope_check", sql`${t.scope} in ('selected', 'all')`)],
+);
+
+/**
+ * AI qualification training (docs/FORMS.md "AI qualification training"): verdicts the team corrected, kept as labelled
+ * examples per form. The latest ones go along with every check. Added only by app.form_ai_correct and "Approve anyway".
+ */
+export const formAiCorrections = pgTable(
+  "form_ai_corrections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    formId: uuid("form_id").notNull(),
+    /** The response it came from; the example stays when that's deleted. One example per response. */
+    submissionId: uuid("submission_id").references(() => formSubmissions.id, { onDelete: "set null" }),
+    /** The answers as they were, without names and contact details. */
+    answers: jsonb("answers").$type<{ label: string; value: string }[]>().notNull().default([]),
+    /** What the AI had decided. */
+    aiVerdict: text("ai_verdict").$type<"approved" | "rejected" | "skipped">().notNull(),
+    shouldBe: text("should_be").$type<"approved" | "rejected">().notNull(),
+    reason: text("reason").notNull().default(""),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "form_ai_corrections_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "form_ai_corrections_form_fk", columns: [t.formId, t.subAccountId], foreignColumns: [forms.id, forms.subAccountId] }).onDelete("cascade"),
+    unique("form_ai_corrections_submission_key").on(t.submissionId),
+    index("form_ai_corrections_form_idx").on(t.formId, t.updatedAt.desc()),
+    check("form_ai_corrections_verdict_check", sql`${t.aiVerdict} in ('approved', 'rejected', 'skipped')`),
+    check("form_ai_corrections_should_check", sql`${t.shouldBe} in ('approved', 'rejected')`),
+    check("form_ai_corrections_reason_check", sql`length(${t.reason}) <= 500`),
   ],
 );
 

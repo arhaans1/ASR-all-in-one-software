@@ -412,22 +412,59 @@ checks until they're switched on.
 
 ## AI answer check
 
-A per-form toggle in the builder: **Lead quality → AI answer check** (`settings.aiCheck = { enabled, instructions }`,
-off by default), with a box **What counts as a qualified lead**. After the visitor submits, the account's AI reads the
+A per-form toggle in the builder: **Lead quality → AI answer check** (`settings.aiCheck = { enabled, instructions,
+model }`, off by default), with an **AI qualification training** section. After the visitor submits, the account's AI reads the
 answers: gibberish, "test", very vague answers and people the owner doesn't want are turned down politely, question by
-question, and can fix their answers on the spot. MCP: `ai_check: { enabled, instructions }` in the form settings.
-Visitors never get the instructions (`toPublicForm` blanks them).
+question, and can fix their answers on the spot. MCP: `ai_check: { enabled, instructions, model }` in the form settings.
+Visitors never get the instructions (`app.get_public_form` and `toPublicForm` leave them out).
+
+### Who may use it
+Like the paid checks, three switches must all be on (`app.form_ai_state`: `on`, `account_off`, `agency_off`):
+1. The super admin's, per agency: Super admin → agencies → **AI answer check** (`agency_ai_lead_checks.enabled`, off by
+   default; `app.set_agency_ai_lead_check`; MCP `get_ai_lead_check_agencies`, `set_agency_ai_lead_check`).
+2. The agency's, per subaccount: **Agency settings → AI answer check by subaccount** (`scope` `selected` or `all`, and
+   `sub_account_lead_checks.ai`; the agency's own workspace starts on, clients off; `team.manage`;
+   `app.save_ai_lead_check_accounts`; MCP `get_ai_lead_check_accounts`, `set_ai_lead_check_accounts`).
+3. The form's own.
+
+Where it's off, forms behave as if their switch were off: leads go straight through and booking pages behind them are
+open. It only ever runs on the subaccount's own AI key or its agency's, never a platform key, so ASR is never charged.
+Without a key the builder shows "Connect your AI key" and every lead goes through. Migration 1542 turned it on for ASR
+Media Pro's agency and the Meta App Review Demo account; no form uses it until someone turns it on there.
+
+### AI qualification training
+Nothing about who is good or bad is hard-coded: the AI reads all the answers together and judges by what they mean, from
+1. **Good and bad applicants**: the owner's own description for this form (`instructions`, up to 4,000 characters);
+2. the team's corrections (`form_ai_corrections`): each check gets the form's latest 20 (`AI_EXAMPLES_USED`), newest
+   first, with the answers, the right call and why.
+
+**Wrong call** on any finished verdict (the response's page and the contact's timeline) saves what it should have been
+plus a short reason (`app.form_ai_correct`), one example per response; a later one replaces it. By default only the AI
+learns; **Also approve / reject this lead now** changes the lead too. A lead the team rejects gets `ai-rejected`, starts
+"Form lead rejected by AI" (once per response), can't book any more, and isn't told. **Approve anyway** saves an example
+as well. Examples keep the answers without names, emails, phones, files, signatures and consent
+(`app.form_ai_example`). They are listed in the training section, where they can be edited and deleted (RLS: Pages,
+funnels & forms). MCP: `list_form_ai_examples`, `correct_form_ai_verdict` (training only), `update_form_ai_example`,
+`delete_form_ai_example`.
+
+### The model
+**AI model** offers the models of the connected key's provider (`packages/core/src/form-ai-models.ts`). "Fast and low
+cost", the default, is Grok 4.20 without reasoning on an xAI key, Claude Haiku 5.5 on Anthropic, GPT-5 mini on OpenAI
+(also through OpenRouter). A choice for another provider is ignored after the key changes. If the key can't use the
+model, its own model is tried in the time left. Checks ask for as little thinking as the model allows, to fit 8 seconds.
 
 ### What happens after submit
 1. The response is saved as always (validation and the paid checks first), with `form_submissions.ai_check = 'pending'`.
    Nothing that says "this is a lead" happens yet: no tags, no "Form submitted" automations, no Lead event, no team email.
 2. The server asks the AI (`runFormAiCheck` in `packages/core/src/form-ai-check.ts`) while the form shows
    "Your application is being reviewed…". Only answers in words are sent: never the email, phone, signature or files.
-3. **Passed** (`approved`): the form's tags plus `ai-approved`, "Form submitted" and "Passed the AI answer check on a form"
+3. **Passed** (`approved`): the form's tags plus `ai-approved`, "Form submitted" and "Form lead approved by AI"
    automations, the Lead event, and the form's normal next step.
-4. **Not passed** (`rejected`): the contact gets `ai-rejected`, the "Didn't pass the AI answer check on a form" automation starts and
+4. **Not passed** (`rejected`): the contact gets `ai-rejected`, the "Form lead rejected by AI" automation starts and
    Meta's `LeadRejected` is queued (each once per response). The visitor sees only the questions to fix, with a reason
    under each, and **Send again**. The same response and contact are updated and checked again.
+   Steps in these automations (any automation, really) can use `{{form.name}}`, `{{form.answers}}`, `{{form.ai_result}}`
+   and `{{form.ai_reasons}}`, for example to move rejected leads to a "Disqualified" stage with the reason in a note.
 5. After **3 fixes** they see "We can't take this application forward right now." Starting over with the same email or
    phone within 24 hours counts towards the same 3.
 6. **Skipped**: no AI key, the plan's AI requests used up, an AI error, or no answer in 8 seconds. The lead goes through
@@ -435,8 +472,7 @@ Visitors never get the instructions (`toPublicForm` blanks them).
    through after a few minutes (`form_ai_release_stuck`).
 
 ### The AI and the website check
-- The account's own key, or the agency's when it has none (`app.ai_key_resolve`), on that provider's small, cheap model
-  (the key's own model where there isn't one). Counted as one AI request.
+- The account's own key, or the agency's when it has none (`app.ai_key_resolve`); see "The model". Counted as one AI request.
 - Website answers are also opened by the server (HEAD, then GET, a short time limit). Only a site that certainly isn't
   there is turned down; a slow one, or one that blocks robots, isn't held against anyone. Internal and private addresses
   are never called, redirects included: the address is looked up first and the request goes to that exact address.
@@ -458,7 +494,8 @@ A calendar behind a form with the check on opens only with a pass: docs/CALENDAR
   fixesLeft, metaEvent, eventId }`. The token (signed, one day, this form and response only) sent back as `review` makes
   the next submit a fix. A passed one has `pass`, the signed contact link.
 - Database (migration 1542): `form_ai_begin`, `form_ai_result`, `form_ai_resubmit`, `form_ai_fixable`,
-  `form_ai_release_stuck`, `form_ai_gate_forms` and `form_ai_passed` (`app_service` only); `form_ai_approve` (people).
+  `form_ai_release_stuck`, `form_ai_gate_forms` and `form_ai_passed` (`app_service` only); `form_ai_approve`, `form_ai_correct`, `form_ai_status`,
+  `set_agency_ai_lead_check`, `ai_lead_check_agencies_on` and `save_ai_lead_check_accounts` (people).
 
 ## Find and delete submissions
 

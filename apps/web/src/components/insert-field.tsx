@@ -43,6 +43,15 @@ export function automationMergeFields({ contactFields = [], customValues = [] }:
       ],
     },
     {
+      label: "Form",
+      fields: [
+        { tag: "{{form.name}}", label: "Form name" },
+        { tag: "{{form.answers}}", label: "Their answers" },
+        { tag: "{{form.ai_result}}", label: "AI answer check result" },
+        { tag: "{{form.ai_reasons}}", label: "Why the AI turned them down" },
+      ],
+    },
+    {
       label: "Business",
       fields: [
         { tag: "{{location.name}}", label: "Business name" },

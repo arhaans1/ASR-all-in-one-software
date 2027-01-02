@@ -38,8 +38,8 @@ import { z } from "zod";
 export const TRIGGER_TYPES = {
   form_submitted: "Form submitted",
   form_started: "Started a form (first step saved)",
-  form_ai_approved: "Passed the AI answer check on a form",
-  form_ai_rejected: "Didn't pass the AI answer check on a form",
+  form_ai_approved: "Form lead approved by AI",
+  form_ai_rejected: "Form lead rejected by AI",
   appointment_booked: "Appointment booked",
   appointment_no_show: "Appointment marked no-show",
   appointment_completed: "Appointment completed (call done)",

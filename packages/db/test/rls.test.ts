@@ -6,6 +6,8 @@ import {
   agencyMailboxCheckers,
   agencyOtpSenders,
   messagingChannels,
+  agencyAiLeadChecks,
+  formAiCorrections,
   platformAdmins,
   agencyPhoneCheckers,
   forms,
@@ -3895,6 +3897,53 @@ describe("lead validation", () => {
     // Switched off: the server gets nothing.
     await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', null, null, false)`));
     expect(await withService(t.admin, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`))).toEqual([]);
+  });
+
+  it("AI answer check: the agency's switch is the super admin's, the subaccounts' the team manager's, and examples stay in their account", async () => {
+    const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "AI" }).returning());
+    const setAgency = (on: boolean) => (tx: Parameters<Parameters<typeof withAnon>[1]>[0]) => tx.execute(sql`select app.set_agency_ai_lead_check(${ids.agencyA}, ${on})`);
+    const save = (agency: string, scope: string | null, changes: unknown[]) => (tx: Parameters<Parameters<typeof withAnon>[1]>[0]) =>
+      tx.execute(sql`select app.save_ai_lead_check_accounts(${agency}, ${scope}, ${JSON.stringify(changes)}::jsonb)`);
+    for (const who of [ids.ownerA, ids.clientAdmin]) expect(await pgError(as(who, setAgency(true)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, setAgency(true)))).toBe("42501");
+    const staff = await t.createUser("ai-check-admin@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: staff, role: "support" });
+    expect(await pgError(as(staff, setAgency(true)))).toBe("42501");
+    await t.admin.update(platformAdmins).set({ role: "admin" }).where(eq(platformAdmins.userId, staff));
+    expect(await pgError(as(ids.ownerA, save(ids.agencyA, "all", [])))).toBe("22023");
+    await as(staff, setAgency(true));
+    await t.admin.delete(platformAdmins).where(eq(platformAdmins.userId, staff));
+
+    const state = async (who: string, sub: string) => (await as(who, (tx) => tx.execute(sql`select state from app.form_ai_status(${sub})`)))[0]?.state;
+    expect(await state(ids.ownerA, ids.subA1)).toBe("account_off");
+    const on = [{ id: ids.subA1, ai: true }];
+    for (const who of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await pgError(as(who, save(ids.agencyA, null, on)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, save(ids.agencyA, null, [...on, { id: ids.subB1, ai: true }])))).toBe("22023");
+    await as(ids.ownerA, save(ids.agencyA, null, on));
+    expect([await state(ids.ownerA, ids.subA1), await state(ids.ownerA, ids.subA2), await state(ids.ownerB, ids.subA1)]).toEqual(["on", "account_off", undefined]);
+    await as(ids.ownerA, save(ids.agencyA, "all", []));
+    expect(await state(ids.ownerA, ids.subA2)).toBe("on");
+    const g = agencyAiLeadChecks;
+    expect(await as(ids.ownerA, (tx) => tx.select({ enabled: g.enabled, scope: g.scope }).from(g))).toEqual([{ enabled: true, scope: "all" }]);
+    for (const who of [ids.ownerB, ids.clientAdmin]) expect(await as(who, (tx) => tx.select().from(g))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(g)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(g).set({ enabled: false })))).toBe("42501");
+
+    // Examples: read, reworded and deleted by people with the account's forms; added only by the functions.
+    const c = formAiCorrections;
+    const example = { agencyId: ids.agencyA, subAccountId: ids.subA1, formId: form!.id, aiVerdict: "approved" as const, shouldBe: "rejected" as const, reason: "x" };
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(c).values(example)))).toBe("42501");
+    await t.admin.insert(c).values(example);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(c)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(c))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.update(c).set({ reason: "y" }).returning({ id: c.id }))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(c).returning({ id: c.id }))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(c).set({ reason: "y", shouldBe: "approved" }).returning({ reason: c.reason }))).toEqual([{ reason: "y" }]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(c).set({ answers: [] })))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.delete(c).returning({ reason: c.reason }))).toEqual([{ reason: "y" }]);
+    for (const fn of [sql`app.form_ai_state(${ids.subA1})`, sql`app.form_ai_remember(${form!.id}, 'approved', '')`, sql`app.form_ai_example(${form!.id}, '[]')`])
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+    await t.admin.delete(g);
   });
 
   it("which subaccounts use the paid checks: clients off and the agency's workspace on until a team manager chooses, only through the function", async () => {

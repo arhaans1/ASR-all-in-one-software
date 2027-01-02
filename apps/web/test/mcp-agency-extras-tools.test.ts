@@ -72,6 +72,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     getMailboxChecker: async () => ({ provider: "zerobounce", keyHint: "1234", enabled: true, updatedAt: new Date() }),
     savePhoneChecker: rec("phone"),
     getPhoneChecker: async () => ({ provider: "twilio", sidHint: "cdef", tokenHint: "3210", enabled: true, blockNonFixedVoip: true, blockFixedVoip: false, blockLandline: true, updatedAt: new Date() }),
+    saveAiLeadCheckAccounts: rec("aiLeadCheckAccounts"),
+    getAiLeadCheckAccounts: async () => ({ agencyEnabled: true, scope: "selected", accounts: [{ id: OWN, name: "Our workspace", kind: "internal", ai: true }, { id: SUB, name: "Smile Dental", kind: "client", ai: false }] }),
     saveLeadCheckAccounts: rec("leadCheckAccounts"),
     getLeadCheckAccounts: async () => ({
       email: { enabled: true, scope: "selected" },
@@ -251,6 +253,14 @@ describe("MCP agency extra tools", () => {
     calls.length = 0;
     for (const name of ["get_lead_check_accounts", "set_lead_check_accounts"]) await expect(setup("staff", [])(name)({ agency_id: AG })).rejects.toThrow("Only agency owners and admins");
     expect(calls).toEqual([]);
+  });
+
+  it("shows and chooses which subaccounts use the AI answer check, for agency owners and admins only", async () => {
+    const t = setup("owner", ["team.manage"]);
+    expect(await t("get_ai_lead_check_accounts")({ agency_id: AG })).toMatchObject({ agency_enabled: true, scope: "selected", accounts: [{ sub_account_id: OWN, runs: true }, { sub_account_id: SUB, selected: false, runs: false }] });
+    await t("set_ai_lead_check_accounts")({ agency_id: AG, accounts: [{ sub_account_id: SUB, on: true }] });
+    expect(calls).toContainEqual(["aiLeadCheckAccounts", AG, { scope: undefined, accounts: [{ id: SUB, ai: true }] }]);
+    for (const name of ["get_ai_lead_check_accounts", "set_ai_lead_check_accounts"]) await expect(setup("staff", [])(name)({ agency_id: AG })).rejects.toThrow("Only agency owners and admins");
   });
 
   it("switches the phone checker keeping the rules left out, without ever taking or showing the Twilio account", async () => {

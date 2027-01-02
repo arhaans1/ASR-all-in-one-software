@@ -1,3 +1,32 @@
+CREATE TABLE "agency_ai_lead_checks" (
+	"agency_id" uuid PRIMARY KEY NOT NULL,
+	"enabled" boolean DEFAULT false NOT NULL,
+	"scope" text DEFAULT 'selected' NOT NULL,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "agency_ai_lead_checks_scope_check" CHECK ("agency_ai_lead_checks"."scope" in ('selected', 'all'))
+);
+--> statement-breakpoint
+CREATE TABLE "form_ai_corrections" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agency_id" uuid NOT NULL,
+	"sub_account_id" uuid NOT NULL,
+	"form_id" uuid NOT NULL,
+	"submission_id" uuid,
+	"answers" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"ai_verdict" text NOT NULL,
+	"should_be" text NOT NULL,
+	"reason" text DEFAULT '' NOT NULL,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "form_ai_corrections_submission_key" UNIQUE("submission_id"),
+	CONSTRAINT "form_ai_corrections_verdict_check" CHECK ("form_ai_corrections"."ai_verdict" in ('approved', 'rejected', 'skipped')),
+	CONSTRAINT "form_ai_corrections_should_check" CHECK ("form_ai_corrections"."should_be" in ('approved', 'rejected')),
+	CONSTRAINT "form_ai_corrections_reason_check" CHECK (length("form_ai_corrections"."reason") <= 500)
+);
+--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD COLUMN "ai_check" text;--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD COLUMN "ai_reasons" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD COLUMN "ai_attempts" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
@@ -5,9 +34,160 @@ ALTER TABLE "form_submissions" ADD COLUMN "ai_note" text;--> statement-breakpoin
 ALTER TABLE "form_submissions" ADD COLUMN "ai_checked_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD COLUMN "ai_approved_by" uuid;--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD COLUMN "ai_approved_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "sub_account_lead_checks" ADD COLUMN "ai" boolean;--> statement-breakpoint
+ALTER TABLE "agency_ai_lead_checks" ADD CONSTRAINT "agency_ai_lead_checks_agency_id_agencies_id_fk" FOREIGN KEY ("agency_id") REFERENCES "public"."agencies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agency_ai_lead_checks" ADD CONSTRAINT "agency_ai_lead_checks_updated_by_profiles_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "form_ai_corrections" ADD CONSTRAINT "form_ai_corrections_submission_id_form_submissions_id_fk" FOREIGN KEY ("submission_id") REFERENCES "public"."form_submissions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "form_ai_corrections" ADD CONSTRAINT "form_ai_corrections_created_by_profiles_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "form_ai_corrections" ADD CONSTRAINT "form_ai_corrections_sub_account_fk" FOREIGN KEY ("sub_account_id","agency_id") REFERENCES "public"."sub_accounts"("id","agency_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "form_ai_corrections" ADD CONSTRAINT "form_ai_corrections_form_fk" FOREIGN KEY ("form_id","sub_account_id") REFERENCES "public"."forms"("id","sub_account_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "form_ai_corrections_form_idx" ON "form_ai_corrections" USING btree ("form_id","updated_at" DESC NULLS LAST);--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD CONSTRAINT "form_submissions_ai_approved_by_profiles_id_fk" FOREIGN KEY ("ai_approved_by") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "form_submissions_ai_pending_idx" ON "form_submissions" USING btree ("created_at") WHERE "form_submissions"."ai_check" = 'pending';--> statement-breakpoint
 ALTER TABLE "form_submissions" ADD CONSTRAINT "form_submissions_ai_check_check" CHECK ("form_submissions"."ai_check" in ('pending', 'approved', 'rejected', 'skipped'));
+--> statement-breakpoint
+--> statement-breakpoint
+-- ── Who may use it (docs/FORMS.md "Who may use it") ──
+-- The one place that decides whether a subaccount's forms use the AI answer check: 'on', 'account_off' (the agency has
+-- it, not for this subaccount) or 'agency_off' (the super admin hasn't turned it on for the agency). It always runs on
+-- the subaccount's or the agency's own AI key. No choice yet: on for the agency's own workspace, off for clients.
+CREATE FUNCTION app.form_ai_state(p_sub uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT CASE
+    WHEN NOT coalesce(g.enabled, false) THEN 'agency_off'
+    WHEN g.scope = 'all' OR coalesce(l.ai, s.kind = 'internal') THEN 'on'
+    ELSE 'account_off' END
+  FROM public.sub_accounts s
+  LEFT JOIN public.agency_ai_lead_checks g ON g.agency_id = s.agency_id
+  LEFT JOIN public.sub_account_lead_checks l ON l.sub_account_id = s.id
+  WHERE s.id = p_sub;
+$$;
+--> statement-breakpoint
+-- For Form settings -> Lead quality: anyone who can edit the account's forms. provider: whose AI key would be used (null:
+-- none is connected). can_manage: may this person switch it in Agency settings?
+CREATE FUNCTION app.form_ai_status(p_sub uuid) RETURNS TABLE (state text, provider text, can_manage boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT app.form_ai_state(p_sub), (SELECT k.provider FROM app.ai_key_resolve(p_sub, NULL) k),
+    coalesce(app.can_agency((SELECT s.agency_id FROM public.sub_accounts s WHERE s.id = p_sub), 'team.manage'), false)
+  WHERE app.has_module(p_sub, 'funnels');
+$$;
+--> statement-breakpoint
+-- Super admin: on or off for an agency. Off means off in every one of its subaccounts.
+CREATE FUNCTION app.set_agency_ai_lead_check(p_agency uuid, p_on boolean) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.platform_admins a WHERE a.user_id = auth.uid() AND a.role <> 'support') THEN RAISE EXCEPTION 'only super admins can change this' USING ERRCODE = '42501'; END IF;
+  IF p_on IS NULL OR NOT EXISTS (SELECT 1 FROM public.agencies a WHERE a.id = p_agency AND a.deleted_at IS NULL) THEN RAISE EXCEPTION 'that agency doesn''t exist' USING ERRCODE = '22023'; END IF;
+  INSERT INTO public.agency_ai_lead_checks (agency_id, enabled, updated_by) VALUES (p_agency, p_on, auth.uid())
+  ON CONFLICT (agency_id) DO UPDATE SET enabled = excluded.enabled, updated_by = excluded.updated_by;
+END; $$;
+--> statement-breakpoint
+-- Which agencies have it, for the super admin's list; nothing for anyone else.
+CREATE FUNCTION app.ai_lead_check_agencies_on() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT g.agency_id FROM public.agency_ai_lead_checks g WHERE g.enabled AND app.is_platform_admin();
+$$;
+--> statement-breakpoint
+-- The agency picks its subaccounts, as app.save_lead_check_accounts does for the paid checks: a null scope stays as it is;
+-- p_changes is [{"id", "ai"}]. All or nothing.
+CREATE FUNCTION app.save_ai_lead_check_accounts(p_agency uuid, p_scope text, p_changes jsonb) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE c record;
+BEGIN
+  IF NOT coalesce(app.can_agency(p_agency, 'team.manage'), false) THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
+  IF p_scope NOT IN ('selected', 'all') THEN RAISE EXCEPTION 'pick selected subaccounts or all subaccounts' USING ERRCODE = '22023'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.agency_ai_lead_checks g WHERE g.agency_id = p_agency AND g.enabled) THEN
+    RAISE EXCEPTION 'the AI answer check isn''t turned on for your agency yet' USING ERRCODE = '22023';
+  END IF;
+  IF p_scope IS NOT NULL THEN UPDATE public.agency_ai_lead_checks SET scope = p_scope, updated_by = auth.uid() WHERE agency_id = p_agency; END IF;
+  FOR c IN SELECT x.id, x.ai FROM jsonb_to_recordset(coalesce(p_changes, '[]'::jsonb)) AS x(id uuid, ai boolean) LOOP
+    IF NOT EXISTS (SELECT 1 FROM public.sub_accounts s WHERE s.id = c.id AND s.agency_id = p_agency AND s.deleted_at IS NULL) THEN
+      RAISE EXCEPTION 'that subaccount isn''t in this agency' USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO public.sub_account_lead_checks AS l (agency_id, sub_account_id, ai) VALUES (p_agency, c.id, c.ai)
+    ON CONFLICT (sub_account_id) DO UPDATE SET ai = coalesce(excluded.ai, l.ai);
+  END LOOP;
+END; $$;
+--> statement-breakpoint
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.agency_ai_lead_checks FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+--> statement-breakpoint
+CREATE TRIGGER audit AFTER INSERT OR UPDATE OR DELETE ON public.agency_ai_lead_checks FOR EACH ROW EXECUTE FUNCTION app.audit_row();
+--> statement-breakpoint
+ALTER TABLE public.agency_ai_lead_checks ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+REVOKE ALL ON public.agency_ai_lead_checks FROM anon, authenticated;
+--> statement-breakpoint
+GRANT SELECT ON public.agency_ai_lead_checks TO authenticated;
+--> statement-breakpoint
+CREATE POLICY agency_ai_lead_checks_select ON public.agency_ai_lead_checks FOR SELECT TO authenticated USING (app.can_agency(agency_id, 'team.manage'));
+--> statement-breakpoint
+
+-- ── AI qualification training (docs/FORMS.md "AI qualification training") ──
+-- People with Pages, funnels & forms read, reword and delete a form's examples; new ones only come from a real verdict.
+CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.form_ai_corrections FOR EACH ROW EXECUTE FUNCTION app.set_updated_at();
+--> statement-breakpoint
+CREATE TRIGGER audit AFTER INSERT OR UPDATE OR DELETE ON public.form_ai_corrections FOR EACH ROW EXECUTE FUNCTION app.audit_row();
+--> statement-breakpoint
+ALTER TABLE public.form_ai_corrections ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+REVOKE ALL ON public.form_ai_corrections FROM anon, authenticated;
+--> statement-breakpoint
+GRANT SELECT, DELETE ON public.form_ai_corrections TO authenticated;
+--> statement-breakpoint
+GRANT UPDATE (should_be, reason) ON public.form_ai_corrections TO authenticated;
+--> statement-breakpoint
+CREATE POLICY form_ai_corrections_all ON public.form_ai_corrections FOR ALL TO authenticated
+  USING (app.has_module(sub_account_id, 'funnels')) WITH CHECK (app.has_module(sub_account_id, 'funnels'));
+--> statement-breakpoint
+-- A response's answers as an example: no names, contact details, files or signatures, and long answers cut.
+CREATE FUNCTION app.form_ai_example(p_form uuid, p_answers jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('label', left(a.v ->> 'label', 300), 'value', left(a.v ->> 'value', 500)) ORDER BY a.n), '[]'::jsonb)
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_answers) = 'array' THEN p_answers ELSE '[]'::jsonb END) WITH ORDINALITY a(v, n)
+  WHERE nullif(btrim(a.v ->> 'value'), '') IS NOT NULL AND NOT (a.v ? 'file' OR a.v ? 'files') AND a.v ->> 'value' NOT LIKE 'signature:v1:%'
+    AND a.v ->> 'value' !~ '^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$' AND a.v ->> 'value' !~ '^\s*\+?[0-9][0-9 ().-]{7,}\s*$'
+    AND NOT EXISTS (SELECT 1 FROM public.forms f, jsonb_array_elements(f.fields) q
+      WHERE f.id = p_form AND btrim(q ->> 'label') = btrim(a.v ->> 'label')
+        AND q ->> 'kind' IN ('first_name', 'last_name', 'full_name', 'email', 'phone', 'consent', 'hidden', 'file', 'signature'));
+$$;
+--> statement-breakpoint
+-- Saves the team's verdict on a response as this form's example (one per response; a later one replaces it). Internal.
+CREATE FUNCTION app.form_ai_remember(p_submission uuid, p_should text, p_reason text) RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+  INSERT INTO public.form_ai_corrections AS c (agency_id, sub_account_id, form_id, submission_id, answers, ai_verdict, should_be, reason, created_by)
+  SELECT s.agency_id, s.sub_account_id, s.form_id, s.id, app.form_ai_example(s.form_id, s.answers),
+    CASE WHEN s.ai_approved_at IS NOT NULL THEN 'rejected' WHEN s.ai_note = 'team' THEN 'approved' ELSE s.ai_check END,
+    p_should, left(btrim(coalesce(p_reason, '')), 500), (SELECT p.id FROM public.profiles p WHERE p.id = auth.uid())
+  FROM public.form_submissions s WHERE s.id = p_submission AND s.ai_check IN ('approved', 'rejected', 'skipped')
+  ON CONFLICT (submission_id) DO UPDATE SET answers = excluded.answers, ai_verdict = excluded.ai_verdict, should_be = excluded.should_be,
+    reason = coalesce(nullif(excluded.reason, ''), CASE WHEN c.should_be = excluded.should_be THEN c.reason ELSE '' END), created_by = excluded.created_by;
+$$;
+--> statement-breakpoint
+
+-- What a visitor needs to show a form, as in 0273. The AI answer check shows as on only where it may be used, and the
+-- owner's training never leaves with it.
+CREATE OR REPLACE FUNCTION app.get_public_form(p_form_id uuid)
+ RETURNS TABLE(id uuid, sub_account_id uuid, name text, fields jsonb, settings jsonb, status text, business_name text, branding jsonb, custom_defs jsonb)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  SELECT f.id, f.sub_account_id, f.name, f.fields,
+    CASE WHEN f.settings ? 'aiCheck'
+      THEN f.settings || jsonb_build_object('aiCheck', jsonb_build_object('enabled', coalesce(f.settings -> 'aiCheck' ->> 'enabled', '') = 'true' AND app.form_ai_state(f.sub_account_id) = 'on'))
+      ELSE f.settings END,
+    f.status, s.name, a.branding,
+    coalesce((
+      SELECT jsonb_agg(jsonb_build_object('key', d.key, 'label', d.label, 'type', d.type, 'options', d.options, 'placeholder', d.placeholder))
+      FROM public.custom_field_definitions d
+      WHERE d.sub_account_id = f.sub_account_id AND d.object = 'contact' AND NOT d.read_only
+        AND d.key IN (SELECT x->>'customFieldKey' FROM jsonb_array_elements(f.fields) x WHERE nullif(x->>'customFieldKey', '') IS NOT NULL)
+    ), '[]'::jsonb)
+  FROM public.forms f
+  JOIN public.sub_accounts s ON s.id = f.sub_account_id AND s.deleted_at IS NULL
+  JOIN public.agencies a ON a.id = f.agency_id AND a.deleted_at IS NULL
+  WHERE f.id = p_form_id;
+$function$;
 --> statement-breakpoint
 -- Forms: "AI answer check" (docs/FORMS.md "AI answer check"). A response to a form with it on is saved as 'pending' and
 -- holds back what "submitted" means (the form's tags, "Form submitted" automations, the Meta Lead, the emails) until
@@ -44,7 +224,7 @@ BEGIN
   END IF;
 
   -- "AI answer check" on: the response waits for its verdict, and the form's own tags with it (app.form_ai_pass).
-  v_ai := NOT coalesce(p_disqualified, false) AND coalesce(f.settings -> 'aiCheck' ->> 'enabled', '') = 'true';
+  v_ai := NOT coalesce(p_disqualified, false) AND coalesce(f.settings -> 'aiCheck' ->> 'enabled', '') = 'true' AND app.form_ai_state(f.sub_account_id) = 'on';
 
   v_scoring := CASE WHEN f.settings -> 'scoring' ->> 'enabled' = 'true' THEN f.settings -> 'scoring' END;
   SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) INTO v_custom
@@ -432,6 +612,10 @@ BEGIN
   WHERE u.agency_id = s.agency_id AND u.meter = 'ai_requests' AND u.occurred_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
   RETURN jsonb_build_object('submission_id', s.id, 'locked', false, 'attempts', s.ai_attempts, 'form_name', f.name, 'business', v_business,
     'instructions', coalesce(f.settings -> 'aiCheck' ->> 'instructions', ''),
+    'choice', coalesce(f.settings -> 'aiCheck' ->> 'model', ''), 'off', app.form_ai_state(s.sub_account_id) <> 'on',
+    -- What the team taught it on this form: their latest 20 corrections.
+    'examples', coalesce((SELECT jsonb_agg(jsonb_build_object('answers', e.answers, 'ai_said', e.ai_verdict, 'correct', e.should_be, 'why', e.reason) ORDER BY e.updated_at DESC)
+      FROM (SELECT x.* FROM public.form_ai_corrections x WHERE x.form_id = s.form_id ORDER BY x.updated_at DESC LIMIT 20) e), '[]'::jsonb),
     'provider', k.provider, 'model', k.model, 'encrypted_key', k.encrypted_key, 'plan', v_plan, 'ai_used', v_used);
 END; $$;
 --> statement-breakpoint
@@ -569,12 +753,42 @@ BEGIN
   SELECT * INTO s FROM public.form_submissions WHERE id = p_submission FOR UPDATE;
   IF NOT FOUND OR NOT app.has_module(s.sub_account_id, 'funnels') THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
   IF s.ai_check IS DISTINCT FROM 'rejected' THEN RETURN false; END IF;
+  PERFORM app.form_ai_remember(s.id, 'approved', NULL);
   -- They get their own email with the next step, so the form's confirmation email isn't sent on top.
-  UPDATE public.form_submissions SET ai_check = 'approved', ai_approved_by = (SELECT p.id FROM public.profiles p WHERE p.id = auth.uid()), ai_approved_at = now(), ai_checked_at = now(),
+  UPDATE public.form_submissions SET ai_check = 'approved', ai_approved_by = (SELECT p.id FROM public.profiles p WHERE p.id = auth.uid()), ai_approved_at = now(), ai_checked_at = now(), ai_note = NULL,
     disqualified = false, confirmed_at = coalesce(confirmed_at, now())
   WHERE id = s.id;
   PERFORM app.form_ai_pass(s.id);
   RETURN true;
+END; $$;
+--> statement-breakpoint
+-- "Wrong call" (the team, from the response or the contact): what the verdict should have been and why, kept as an example
+-- for this form. p_apply also changes this lead now: 'approved' as "Approve anyway" does; 'rejected' tags them, starts
+-- the rejected automations and closes the booking page for them (they aren't told). Returns what happened to the lead.
+CREATE FUNCTION app.form_ai_correct(p_submission uuid, p_should text, p_reason text, p_apply boolean) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE s record; v_form text; v_reason text := left(btrim(coalesce(p_reason, '')), 500);
+BEGIN
+  SELECT * INTO s FROM public.form_submissions WHERE id = p_submission FOR UPDATE;
+  IF NOT FOUND OR NOT app.has_module(s.sub_account_id, 'funnels') THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
+  IF p_should IS NULL OR p_should NOT IN ('approved', 'rejected') THEN RAISE EXCEPTION 'pick approve or reject' USING ERRCODE = '22023'; END IF;
+  IF s.ai_check IS NULL OR s.ai_check = 'pending' THEN RAISE EXCEPTION 'the AI hasn''t checked this response' USING ERRCODE = '22023'; END IF;
+  PERFORM app.form_ai_remember(s.id, p_should, v_reason);
+  IF NOT coalesce(p_apply, false) THEN RETURN NULL; END IF;
+  IF p_should = 'approved' THEN RETURN CASE WHEN app.form_ai_approve(s.id) THEN 'approved' END; END IF;
+  IF s.ai_check = 'rejected' THEN RETURN NULL; END IF;
+  SELECT f.name INTO v_form FROM public.forms f WHERE f.id = s.form_id;
+  UPDATE public.form_submissions SET ai_check = 'rejected', ai_note = 'team', ai_attempts = 3, ai_checked_at = now(), ai_approved_at = NULL, ai_approved_by = NULL,
+    ai_reasons = CASE WHEN v_reason <> '' THEN jsonb_build_array(jsonb_build_object('label', NULL, 'reason', v_reason)) ELSE '[]'::jsonb END
+  WHERE id = s.id;
+  IF s.contact_id IS NOT NULL THEN
+    UPDATE public.contacts c SET tags = ARRAY(SELECT DISTINCT x FROM unnest(c.tags || '{ai-rejected}'::text[]) x WHERE x <> 'ai-approved')
+    WHERE c.id = s.contact_id AND c.sub_account_id = s.sub_account_id;
+    INSERT INTO public.contact_notes (agency_id, sub_account_id, contact_id, body)
+    VALUES (s.agency_id, s.sub_account_id, s.contact_id, left('AI check on "' || v_form || '": rejected by the team.' || CASE WHEN v_reason <> '' THEN E'\n\n' || v_reason ELSE '' END, 1000));
+    PERFORM app.enroll_contact(s.sub_account_id, s.contact_id, 'form_ai_rejected', s.form_id::text, NULL);
+  END IF;
+  RETURN 'rejected';
 END; $$;
 --> statement-breakpoint
 -- Booking pages behind an AI-checked form (docs/CALENDARS.md "Only for people who passed the AI check"): the account's
@@ -590,7 +804,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       AND strpos(p.published_content::text, f.id::text) > 0 AND strpos(p.published_content::text, c.id::text) > 0),
     ARRAY(SELECT m.id::text FROM public.booking_menus m WHERE m.sub_account_id = c.sub_account_id AND c.id = ANY (m.calendar_ids))
   FROM public.calendars c JOIN public.forms f ON f.sub_account_id = c.sub_account_id
-  WHERE c.id = p_calendar AND f.status = 'active' AND coalesce(f.settings -> 'aiCheck' ->> 'enabled', '') = 'true';
+  WHERE c.id = p_calendar AND f.status = 'active' AND coalesce(f.settings -> 'aiCheck' ->> 'enabled', '') = 'true' AND app.form_ai_state(c.sub_account_id) = 'on';
 $$;
 --> statement-breakpoint
 -- Whether the person's latest finished response to one of these forms passed (or was let through, or came before the
@@ -603,13 +817,87 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     ORDER BY greatest(s.created_at, s.ai_approved_at) DESC LIMIT 1), false);
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION app.form_ai_pass(uuid), app.form_ai_approve(uuid), app.form_ai_begin(uuid, uuid, uuid), app.form_ai_result(uuid, text, jsonb, text, text, text, int), app.form_ai_fixable(uuid),
+REVOKE ALL ON FUNCTION app.form_ai_state(uuid), app.form_ai_status(uuid), app.set_agency_ai_lead_check(uuid, boolean), app.ai_lead_check_agencies_on(), app.save_ai_lead_check_accounts(uuid, text, jsonb),
+  app.form_ai_example(uuid, jsonb), app.form_ai_remember(uuid, text, text), app.form_ai_correct(uuid, text, text, boolean), app.form_ai_pass(uuid), app.form_ai_approve(uuid), app.form_ai_begin(uuid, uuid, uuid), app.form_ai_result(uuid, text, jsonb, text, text, text, int), app.form_ai_fixable(uuid),
   app.form_ai_resubmit(uuid, jsonb, jsonb, jsonb, jsonb, boolean, jsonb), app.form_ai_release_stuck(int), app.form_ai_gate_forms(uuid), app.form_ai_passed(uuid, uuid, uuid[]) FROM PUBLIC, anon, authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.form_ai_begin(uuid, uuid, uuid), app.form_ai_result(uuid, text, jsonb, text, text, text, int), app.form_ai_fixable(uuid),
   app.form_ai_resubmit(uuid, jsonb, jsonb, jsonb, jsonb, boolean, jsonb), app.form_ai_release_stuck(int), app.form_ai_gate_forms(uuid), app.form_ai_passed(uuid, uuid, uuid[]) TO app_service;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.form_ai_approve(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION app.form_ai_approve(uuid), app.form_ai_correct(uuid, text, text, boolean), app.form_ai_status(uuid), app.set_agency_ai_lead_check(uuid, boolean),
+  app.ai_lead_check_agencies_on(), app.save_ai_lead_check_accounts(uuid, text, jsonb) TO authenticated;
 --> statement-breakpoint
 -- A corrected response is read and saved by the server in one go; the booking gate reads the page a form leads to.
 GRANT EXECUTE ON FUNCTION app.get_public_form(uuid), app.get_published_page(uuid, text) TO app_service;
+--> statement-breakpoint
+-- As in 0974, plus the AI's verdict and reasons ({{form.ai_reasons}} in automations). The team can approve or turn down a
+-- lead long after they sent the form, so those runs look further back.
+CREATE OR REPLACE FUNCTION app.workflow_notify_context(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  e record;
+  v_type text;
+  v_appt jsonb;
+  v_form jsonb;
+BEGIN
+  SELECT en.contact_id, en.sub_account_id, en.enrolled_at, w.trigger INTO e
+  FROM public.workflow_enrollments en JOIN public.workflows w ON w.id = en.workflow_id
+  WHERE en.id = p_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  v_type := coalesce(e.trigger ->> 'type', '');
+
+  IF v_type IN ('appointment_booked', 'appointment_rescheduled', 'appointment_cancelled', 'appointment_no_show', 'appointment_completed') THEN
+    SELECT jsonb_build_object('starts_at', a.starts_at, 'timezone', c.timezone, 'calendar', c.name, 'location', c.location,
+        'meeting_url', a.meeting_url, 'status', a.status, 'cancel_reason', a.cancel_reason, 'answers', a.answers,
+        'host_name', (SELECT coalesce(nullif(p.full_name, ''), p.email) FROM public.profiles p WHERE p.id = coalesce(a.assigned_user_id, c.owner_user_id)),
+        'host_time_zone', (SELECT nullif(btrim(up.prefs ->> 'timeZone'), '') FROM public.user_preferences up WHERE up.user_id = coalesce(a.assigned_user_id, c.owner_user_id)))
+      INTO v_appt
+    FROM public.appointments a
+    JOIN public.calendars c ON c.id = a.calendar_id AND c.sub_account_id = a.sub_account_id
+    CROSS JOIN LATERAL (SELECT CASE v_type
+        WHEN 'appointment_booked' THEN a.created_at
+        WHEN 'appointment_rescheduled' THEN coalesce(a.rescheduled_at, a.updated_at)
+        ELSE a.updated_at END AS at) t
+    WHERE a.sub_account_id = e.sub_account_id AND a.contact_id = e.contact_id
+      AND app.trigger_ref_ok(e.trigger, 'calendarId', a.calendar_id::text)
+      AND a.status = CASE v_type
+        WHEN 'appointment_cancelled' THEN 'cancelled'
+        WHEN 'appointment_no_show' THEN 'no_show'
+        WHEN 'appointment_completed' THEN 'completed'
+        ELSE a.status END
+      AND t.at BETWEEN e.enrolled_at - interval '1 day' AND e.enrolled_at + interval '1 minute'
+    ORDER BY abs(extract(epoch FROM e.enrolled_at - t.at)) ASC
+    LIMIT 1;
+  END IF;
+  IF v_appt IS NULL THEN
+    SELECT jsonb_build_object('starts_at', a.starts_at, 'timezone', c.timezone, 'calendar', c.name, 'location', c.location,
+        'meeting_url', a.meeting_url, 'status', a.status, 'cancel_reason', a.cancel_reason, 'answers', a.answers,
+        'host_name', (SELECT coalesce(nullif(p.full_name, ''), p.email) FROM public.profiles p WHERE p.id = coalesce(a.assigned_user_id, c.owner_user_id)),
+        'host_time_zone', (SELECT nullif(btrim(up.prefs ->> 'timeZone'), '') FROM public.user_preferences up WHERE up.user_id = coalesce(a.assigned_user_id, c.owner_user_id)))
+      INTO v_appt
+    FROM public.appointments a
+    JOIN public.calendars c ON c.id = a.calendar_id AND c.sub_account_id = a.sub_account_id
+    WHERE a.sub_account_id = e.sub_account_id AND a.contact_id = e.contact_id AND a.status IN ('booked', 'pending_payment')
+      AND a.ends_at > now()
+    ORDER BY a.starts_at ASC
+    LIMIT 1;
+  END IF;
+
+  SELECT jsonb_build_object('form', f.name, 'answers', s.answers, 'ai_check', s.ai_check, 'ai_reasons', s.ai_reasons) INTO v_form
+  FROM public.form_submissions s JOIN public.forms f ON f.id = s.form_id
+  WHERE s.sub_account_id = e.sub_account_id AND s.contact_id = e.contact_id
+    AND (v_type NOT IN ('form_submitted', 'form_ai_approved', 'form_ai_rejected') OR app.trigger_ref_ok(e.trigger, 'formId', s.form_id::text))
+    AND s.created_at BETWEEN e.enrolled_at - CASE WHEN v_type LIKE 'form_ai_%' THEN interval '1 year' ELSE interval '1 day' END AND e.enrolled_at + interval '1 minute'
+  ORDER BY s.created_at DESC
+  LIMIT 1;
+
+  RETURN jsonb_build_object('appointment', v_appt, 'form', v_form);
+END; $$;
+--> statement-breakpoint
+-- ── Who starts with it ──
+-- ASR Media Pro's agency, and the Meta App Review Demo account for live testing. Nothing runs until a form turns it on.
+INSERT INTO public.agency_ai_lead_checks (agency_id, enabled) SELECT a.id, true FROM public.agencies a WHERE a.id = 'fd0d9f97-02c7-4c59-9c75-62238ebedd3a' ON CONFLICT DO NOTHING;
+--> statement-breakpoint
+INSERT INTO public.sub_account_lead_checks AS l (agency_id, sub_account_id, ai)
+SELECT s.agency_id, s.id, true FROM public.sub_accounts s WHERE s.id = 'ac941944-0b1b-4f23-a0f2-73196937a76a' AND s.agency_id = 'fd0d9f97-02c7-4c59-9c75-62238ebedd3a'
+ON CONFLICT (sub_account_id) DO UPDATE SET ai = true;

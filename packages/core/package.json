@@ -95,6 +95,7 @@
     "./thumbnails": "./src/thumbnails.ts",
     "./image-variants-shared": "./src/image-variants-shared.ts",
     "./form-schema": "./src/form-schema.ts",
+    "./form-ai-models": "./src/form-ai-models.ts",
     "./form-theme": "./src/form-theme.ts",
     "./form-theme-look": "./src/form-theme-look.ts",
     "./html-fonts": "./src/html-fonts.ts",

@@ -4,10 +4,16 @@ import { db, eventually, mailText, newWorkspace, sentTo, unique } from "./helper
 // docs/FORMS.md "AI answer check": after submit the AI (a stand-in here) reads the answers; only real, qualified leads
 // reach the booking page. The others fix their answers on the spot, or the team approves them.
 const MOBILE = { width: 390, height: 844 };
+/** The super admin turned it on for the agency, and the agency for the account. */
+const allow = async (agencyId: string, subAccountId: string) => {
+  await db`insert into agency_ai_lead_checks (agency_id, enabled) values (${agencyId}, true)`;
+  await db`insert into sub_account_lead_checks (agency_id, sub_account_id, ai) values (${agencyId}, ${subAccountId}, true)`;
+};
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 test("AI answer check: review, fix, pass to the booking page, the gate, and Approve anyway", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "AiCheck");
+  await allow(agencyId, subAccountId);
   await page.goto(`/s/${subAccountId}/settings/ai`);
   await page.getByLabel("Claude (Anthropic) API key").fill(`sk-ant-e2e-${"k".repeat(24)}WXYZ`);
   await page.getByRole("button", { name: "Save Claude (Anthropic) key" }).click();
@@ -25,10 +31,10 @@ test("AI answer check: review, fix, pass to the booking page, the gate, and Appr
   // The owner turns it on and says who is qualified.
   await page.goto(`/s/${subAccountId}/forms/${formId}`);
   await page.getByLabel("AI answer check").check();
-  await page.getByLabel("What counts as a qualified lead").fill("Coaches who already have paying clients.");
+  await page.getByLabel("Good and bad applicants").fill("Coaches who already have paying clients.");
   await expect(page.locator("[data-ai-key-missing]")).toHaveCount(0);
   await page.getByRole("button", { name: "Save changes" }).first().click();
-  await expect.poll(async () => (await db`select settings->'aiCheck' as ai from forms where id = ${formId}`)[0]!.ai).toEqual({ enabled: true, instructions: "Coaches who already have paying clients." });
+  await expect.poll(async () => (await db`select settings->'aiCheck' as ai from forms where id = ${formId}`)[0]!.ai).toEqual({ enabled: true, instructions: "Coaches who already have paying clients.", model: "" });
 
   // The booking page on its own is closed.
   const ctx = await browser.newContext({ viewport: MOBILE });
@@ -134,6 +140,7 @@ test("AI answer check: review, fix, pass to the booking page, the gate, and Appr
 
 test("the check in a page's pop-up form, next to a booking calendar: fixing the answer opens the calendar", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "AiCheckPopup");
+  await allow(agencyId, subAccountId);
   await page.goto(`/s/${subAccountId}/settings/ai`);
   await page.getByLabel("Claude (Anthropic) API key").fill(`sk-ant-e2e-${"k".repeat(24)}WXYZ`);
   await page.getByRole("button", { name: "Save Claude (Anthropic) key" }).click();
@@ -173,4 +180,89 @@ test("the check in a page's pop-up form, next to a booking calendar: fixing the 
   await expect(visitor.getByText("Please fill in our application form first")).toHaveCount(0);
   expect(await noSideScroll(visitor)).toBe(true);
   await ctx.close();
+});
+
+test("training: switched on in Agency settings, 'Wrong call' teaches the AI, and examples can be edited and deleted", async ({ page }) => {
+  test.slow();
+  const { agencyId, subAccountId } = await newWorkspace(page, "AiTrain");
+  const field = (id: string, kind: string, label: string) => ({ id, kind, label, placeholder: null, required: true, options: [], customFieldKey: null, param: null, showIf: null });
+  const [f] = await db`insert into forms (agency_id, sub_account_id, name, fields, settings, status) values (${agencyId}, ${subAccountId}, 'Apply',
+    ${db.json([field("name", "first_name", "First name"), field("email", "email", "Email"), field("biz", "textarea", "What does your business do?")])},
+    ${db.json({ validateLeads: false, aiCheck: { enabled: false, instructions: "" } })}, 'active') returning id`;
+  const formId = f!.id as string;
+  const builder = `/s/${subAccountId}/forms/${formId}`;
+
+  // Off for the agency, then off for the account, then the agency turns the account on.
+  await page.goto(builder);
+  await expect(page.locator('[data-ai-check-off="agency_off"]')).toBeVisible();
+  await expect(page.getByLabel("AI answer check")).toBeDisabled();
+  await db`insert into agency_ai_lead_checks (agency_id, enabled) values (${agencyId}, true)`;
+  await page.reload();
+  await page.locator('[data-ai-check-off="account_off"]').getByRole("link", { name: "Turn it on in Agency settings" }).click();
+  const card = page.locator("#ai-lead-check");
+  await card.getByRole("switch", { name: "AI answer check for AiTrain Clinic" }).check();
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db`select ai from sub_account_lead_checks where sub_account_id = ${subAccountId}`)[0]?.ai).toBe(true);
+
+  // No key yet: a note says so. With one, pick a model.
+  await page.goto(builder);
+  await page.getByLabel("AI answer check").check();
+  await expect(page.getByRole("link", { name: "Connect your AI key" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/settings/ai`);
+  await page.getByLabel("Claude (Anthropic) API key").fill(`sk-ant-e2e-${"k".repeat(24)}WXYZ`);
+  await page.getByRole("button", { name: "Save Claude (Anthropic) key" }).click();
+  await expect(page.getByText("Claude (Anthropic) key saved.")).toBeVisible();
+  await page.goto(builder);
+  await page.getByLabel("AI answer check").check();
+  await page.getByLabel("Good and bad applicants").fill("Trainers with paying clients.");
+  await page.getByLabel("AI model").selectOption("claude-sonnet-5-5");
+  await page.getByRole("button", { name: "Save changes" }).first().click();
+  await expect.poll(async () => (await db`select settings->'aiCheck' as ai from forms where id = ${formId}`)[0]!.ai).toMatchObject({ enabled: true, model: "claude-sonnet-5-5" });
+
+  const apply = (name: string) => page.request.post(`/api/forms/${formId}/headless`, { data: { fields: { first_name: name, email: `${unique("t")}@gmail.com`, what_does_your_business_do: "ASDF training" } } });
+  expect((await apply("Neha")).status()).toBe(422);
+  const asked = (await sentTo("anthropic")).filter((r) => JSON.stringify(r.body).includes("Trainers with paying clients."));
+  expect((asked.at(-1)!.body as { model: string }).model).toBe("claude-sonnet-5-5");
+
+  // "Wrong call" on the contact's timeline, as an example only.
+  const [row] = await db`select id, contact_id from form_submissions where form_id = ${formId}`;
+  await page.goto(`/s/${subAccountId}/contacts/${row!.contact_id}`);
+  const item = page.locator(`[data-submission="${row!.id}"]`);
+  if (!(await item.getByRole("button", { name: "Wrong call" }).isVisible())) await item.getByRole("button").first().click();
+  await item.getByRole("button", { name: "Wrong call" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Approve: this is a good lead")).toBeChecked();
+  await dialog.getByLabel("Why? (a short reason)").fill("ASDF is a real training company");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Thanks, the AI will learn from this.")).toBeVisible();
+  expect((await db`select ai_check from form_submissions where id = ${row!.id}`)[0]!.ai_check).toBe("rejected");
+
+  // The next one like it passes.
+  expect((await apply("Ravi")).status()).toBe(200);
+
+  // Turned down by the team from Submissions: that lead is rejected now.
+  const [second] = await db`select id from form_submissions where form_id = ${formId} and ai_check = 'approved'`;
+  await page.goto(`${builder}/submissions/${second!.id}`);
+  await page.getByRole("button", { name: "Wrong call" }).click();
+  await dialog.getByLabel("Why? (a short reason)").fill("Only wants a job");
+  await dialog.getByLabel(/Also reject this lead now/).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("ai-check")).toContainText("Rejected by the team.");
+  await expect(page.getByRole("button", { name: "Corrected" })).toBeVisible();
+
+  // The training section lists both; edit one, delete the other. It fits a phone.
+  await page.setViewportSize(MOBILE);
+  await page.goto(builder);
+  const list = page.getByTestId("ai-examples");
+  await expect(list.locator("[data-ai-example]")).toHaveCount(2);
+  expect(await noSideScroll(page)).toBe(true);
+  const first = list.locator("[data-ai-example]").filter({ hasText: "Only wants a job" });
+  await first.getByRole("button", { name: "Edit" }).click();
+  await dialog.getByLabel("Why? (a short reason)").fill("Looking for a job, not for help");
+  await dialog.getByRole("button", { name: "Save example" }).click();
+  await expect(list.getByText("Looking for a job, not for help")).toBeVisible();
+  await list.locator("[data-ai-example]").filter({ hasText: "ASDF is a real training company" }).getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete example" }).click();
+  await expect(list.locator("[data-ai-example]")).toHaveCount(1);
+  expect((await apply("Asha")).status()).toBe(422);
 });

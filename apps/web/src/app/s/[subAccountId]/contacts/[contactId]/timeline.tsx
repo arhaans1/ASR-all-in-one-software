@@ -1,6 +1,7 @@
 "use client";
 
 import { AiCheckBadge } from "@/components/forms/ai-check-badge";
+import { WrongCallButton } from "@/components/forms/wrong-call";
 import type { ActivityAnswer, ActivityItem, ActivityKind } from "@asr/core";
 import { ArrowUpRight, CalendarDays, ChevronDown, CircleDollarSign, ClipboardList, FileText, KanbanSquare, ListChecks, Loader2, MessageCircle, Phone, Pin, PinOff, Search, StickyNote, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
@@ -411,7 +412,10 @@ function FormItem({ it, subAccountId, time }: { it: ActivityItem; subAccountId: 
             <p className="px-3 py-2 text-sm text-muted">No answers were sent.</p>
           )}
           {href ? (
-            <div className="border-t border-line px-3 py-2">
+            <div className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2">
+              {it.formId && it.aiCheck && it.aiCheck !== "pending" ? (
+                <WrongCallButton key={`${it.aiCheck}:${it.aiCorrected?.shouldBe}:${it.aiCorrected?.reason}`} subAccountId={subAccountId} formId={it.formId} submissionId={it.id} aiCheck={it.aiCheck} saved={it.aiCorrected} />
+              ) : null}
               <Link href={href} className="inline-flex min-h-8 items-center gap-1 text-sm font-medium text-brand hover:underline">
                 Open submission <ArrowUpRight className="size-3.5" aria-hidden />
               </Link>

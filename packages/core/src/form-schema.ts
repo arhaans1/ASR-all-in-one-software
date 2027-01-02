@@ -1,3 +1,4 @@
+import { LEAD_CHECK_MODEL_IDS } from "./form-ai-models";
 import { z } from "zod";
 import { DEFAULT_FORM_THEME, formThemeSchema } from "./form-theme";
 import { popupHeaderSchema } from "./popup-header";
@@ -201,13 +202,18 @@ export const fillScoreUrl = (url: string, score: number, outcome: string) =>
     .replace(/(?:\{\{|%7B%7B)\s*score\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(String(score)))
     .replace(/(?:\{\{|%7B%7B)\s*outcome\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(outcome));
 
-/** "AI answer check": on or off, and the owner's own words on who is a qualified lead. */
-export const MAX_AI_INSTRUCTIONS = 1500;
+/** "AI answer check": on or off, the owner's own words on good and bad applicants, and the model ("": the quick one). */
+export const MAX_AI_INSTRUCTIONS = 4000;
 export const aiCheckSchema = z.object({
   enabled: z.boolean().default(false),
   instructions: z.string().trim().max(MAX_AI_INSTRUCTIONS, `Keep this under ${MAX_AI_INSTRUCTIONS} characters`).default(""),
+  model: z.string().trim().max(80).refine((v) => !v || LEAD_CHECK_MODEL_IDS.includes(v), "Pick one of the listed AI models").catch("").default(""),
 });
-export const DEFAULT_AI_CHECK: z.infer<typeof aiCheckSchema> = { enabled: false, instructions: "" };
+export const DEFAULT_AI_CHECK: z.infer<typeof aiCheckSchema> = { enabled: false, instructions: "", model: "" };
+/** The team's reason on a "Wrong call". */
+export const MAX_AI_CORRECTION_REASON = 500;
+/** How many of the team's latest corrections go along with each check. */
+export const AI_EXAMPLES_USED = 20;
 /** What the team sees for each verdict (form_submissions.ai_check). */
 export const AI_CHECK_LABELS: Record<string, string> = { pending: "AI check running", approved: "AI approved", rejected: "AI rejected", skipped: "AI check skipped" };
 /** Why a check was skipped (form_submissions.ai_note), in plain words. */
@@ -217,6 +223,7 @@ export const AI_CHECK_NOTES: Record<string, string> = {
   timeout: "The AI took too long to answer.",
   error: "The AI had a problem.",
   interrupted: "The check didn't finish.",
+  off: "The AI answer check is turned off for this account.",
   no_answers: "There were no answers for the AI to read.",
 };
 /** How many times someone may fix their answers before the final "no". */
@@ -277,7 +284,7 @@ export const formSettingsSchema = z.object({
   contactLink: z.boolean().catch(false).default(false),
   /**
    * "AI answer check" (docs/FORMS.md "AI answer check"): after submit, AI reads the answers and only real, qualified
-   * leads go on. `instructions`: what counts as a qualified lead for this form (only ever on the server).
+   * leads go on. `instructions`: good and bad applicants for this form (only ever on the server).
    */
   aiCheck: aiCheckSchema.catch(DEFAULT_AI_CHECK).default(DEFAULT_AI_CHECK),
   /** The form's look (docs/FORMS.md "Design"): colours, font, corners, or "Match page". */

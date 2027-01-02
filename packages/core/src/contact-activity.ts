@@ -5,7 +5,7 @@ import {
   contactNotes,
   contactTasks,
   conversations,
-  formSubmissions,
+  formAiCorrections, formSubmissions,
   forms,
   messages,
   opportunities,
@@ -70,6 +70,8 @@ export type ActivityItem = {
   /** "AI answer check": its verdict, and the reasons a rejected lead was given. */
   aiCheck?: string;
   aiReasons?: { label: string | null; reason: string }[];
+  /** "Wrong call": what the team said it should have been. */
+  aiCorrected?: { shouldBe: "approved" | "rejected"; reason: string } | null;
 };
 
 /** One answer of a form submission, as the visitor sent it. A drawn signature keeps its encoded value (`signature`). */
@@ -202,9 +204,10 @@ export async function contactActivity(
   }
   if (want("form")) {
     const rows = await tx
-      .select({ id: formSubmissions.id, at: formSubmissions.createdAt, form: forms.name, formId: forms.id, answers: formSubmissions.answers, disqualified: formSubmissions.disqualified, aiCheck: formSubmissions.aiCheck, aiReasons: formSubmissions.aiReasons })
+      .select({ id: formSubmissions.id, at: formSubmissions.createdAt, form: forms.name, formId: forms.id, answers: formSubmissions.answers, disqualified: formSubmissions.disqualified, aiCheck: formSubmissions.aiCheck, aiReasons: formSubmissions.aiReasons, shouldBe: formAiCorrections.shouldBe, correction: formAiCorrections.reason })
       .from(formSubmissions)
       .innerJoin(forms, eq(forms.id, formSubmissions.formId))
+      .leftJoin(formAiCorrections, eq(formAiCorrections.submissionId, formSubmissions.id))
       .where(and(mine(formSubmissions), eq(formSubmissions.contactId, contactId), older(formSubmissions.createdAt)))
       .orderBy(desc(formSubmissions.createdAt))
       .limit(limit);
@@ -228,7 +231,7 @@ export async function contactActivity(
           };
         }),
         disqualified: f.disqualified,
-        ...(f.aiCheck ? { aiCheck: f.aiCheck, aiReasons: f.aiReasons } : {}),
+        ...(f.aiCheck ? { aiCheck: f.aiCheck, aiReasons: f.aiReasons, aiCorrected: f.shouldBe ? { shouldBe: f.shouldBe, reason: f.correction ?? "" } : null } : {}),
       });
   }
   if (want("automation")) {

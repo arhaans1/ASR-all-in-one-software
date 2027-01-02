@@ -1,3 +1,4 @@
+import { LEAD_CHECK_MODEL_IDS } from "./form-ai-models";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
@@ -59,8 +60,8 @@ export const formSpecSettingsSchema = z
     validateLeads: z.boolean(),
     /** The next page gets a signed contact link (asr_c) so it can use the person's name (docs/CUSTOM-PAGES.md). */
     contactLink: z.boolean(),
-    /** "AI answer check": on or off, and what counts as a qualified lead (docs/FORMS.md). */
-    aiCheck: z.object({ enabled: z.boolean(), instructions: z.string().trim().max(MAX_AI_INSTRUCTIONS) }).partial(),
+    /** "AI answer check": on or off, good and bad applicants in plain words, and the model (docs/FORMS.md). */
+    aiCheck: z.object({ enabled: z.boolean(), instructions: z.string().trim().max(MAX_AI_INSTRUCTIONS), model: z.string().refine((v) => !v || LEAD_CHECK_MODEL_IDS.includes(v), `Pick one of: ${LEAD_CHECK_MODEL_IDS.join(", ")}, or "" for the quick one`) }).partial(),
     primaryColor: z.string().trim().max(20).nullable(),
     /** The country phone fields start on (docs/FORMS.md "Phone country"); null: the account's country, else the visitor's. */
     phoneCountry: z

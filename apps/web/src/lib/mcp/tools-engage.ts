@@ -80,6 +80,8 @@ import {
   STEP_TYPES,
   UserFacingError,
   workflowProgress,
+  LEAD_CHECK_MODEL_IDS,
+  MAX_AI_INSTRUCTIONS,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { formSteps } from "@asr/core/form-steps";
@@ -825,10 +827,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       ai_check: z
         .object({
           enabled: z.boolean().optional(),
-          instructions: z.string().max(1500).optional().describe("What counts as a qualified lead for this form, in plain words (never shown to visitors)"),
+          instructions: z.string().max(MAX_AI_INSTRUCTIONS).optional().describe("AI qualification training: good and bad applicants for this form, in plain words (never shown to visitors)"),
+          model: z.enum(["", ...LEAD_CHECK_MODEL_IDS]).optional().describe("The AI model, used while the connected key is from that provider. Empty: that provider's quick, cheap one"),
         })
         .optional()
-        .describe('"AI answer check" (default off): after submit, AI reads the answers with the account\'s AI key and lets only real, qualified leads go on to the redirect (and book on a calendar there). Others see a polite reason per question and can fix their answers up to 3 times. No key or an AI problem lets the lead through (docs/FORMS.md)'),
+        .describe('"AI answer check" (default off): after submit, AI reads the answers with the account\'s AI key and lets only real, qualified leads go on to the redirect (and book on a calendar there). Others see a polite reason per question and can fix their answers up to 3 times. It also learns from the team\'s corrections (list_form_ai_examples). No key or an AI problem lets the lead through. The agency must allow it for the account (get_ai_lead_check_accounts) (docs/FORMS.md)'),
       contact_link: z.boolean().optional().describe("Pass the person on to the next page of this account (a signed asr_c link) so it can show their first name and book them without asking again (docs/CUSTOM-PAGES.md). On for forms made from a custom page's HTML; default off"),
       phone_country: z.string().length(2).nullable().optional().describe("Country phone fields start on, two letters (e.g. IN for +91). null: the client account's country (from its time zone), else the visitor's"),
       primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
