@@ -124,7 +124,8 @@ In a client account a phone number belongs to one contact, like an email (migrat
   moment. WhatsApp groups aren't people and are left out, as are one shared number and one account chosen to stay as they
   were (both in the index).
 - **Signing up, booking, buying, writing in** never fails on it. `app.match_contact` uses the contact who has the number; a new
-  email typed with it is saved as another email and never replaces the main one. When the number is one contact's and the email
+  email typed with it is saved as another email and never replaces the main one, and the contact keeps its name (one of the
+  family may have bought). When the number is one contact's and the email
   another's, the number decides, with a "Possible duplicate" note on that contact (unless only the email's contact
   already has access, orders or documents: then that one is used and keeps its own number).
 - **Adding or editing by hand** (and from an AI app) is refused with whose number or email it is, and offers **Open

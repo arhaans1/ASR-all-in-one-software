@@ -137,9 +137,12 @@ describe("a number belongs to one contact", () => {
 describe("signing up, booking or paying with a known number", () => {
   it("uses that contact; a new email becomes an extra one and never the primary", async () => {
     const p = phone();
-    const c = await contact({ phone: p, email: "first@example.com" });
-    expect(await signUp({ phone: p.slice(3), email: "Second@Example.com", first_name: "Asha" })).toBe(c);
+    const c = await contact({ phone: p, email: "first@example.com", first: "Asha" });
+    // Someone else of the family, with their own email: the contact keeps its name too.
+    expect(await signUp({ phone: p.slice(3), email: "Second@Example.com", first_name: "Ravi" })).toBe(c);
     expect(await get(c)).toEqual({ email: "first@example.com", phone: p, first_name: "Asha" });
+    expect(await signUp({ phone: p, email: "first@example.com", first_name: "Asha Devi" })).toBe(c);
+    expect((await get(c)).first_name).toBe("Asha Devi");
     expect(await extras(c)).toEqual([{ email: "second@example.com", can_sign_in: true, source: "form" }]);
     // The new email alone finds them from now on, and typing it again adds nothing.
     expect(await signUp({ email: "second@example.com" })).toBe(c);

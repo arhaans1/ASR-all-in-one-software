@@ -240,6 +240,13 @@ DECLARE
   v_other uuid;
   v_soft boolean := coalesce(current_setting('app.contact_match', true), '') = 'on' OR (TG_OP = 'UPDATE' AND auth.uid() IS NULL);
 BEGIN
+  -- Found by the number with an email that isn't their own (one of the family, say): they keep their name.
+  IF TG_OP = 'UPDATE' AND coalesce(current_setting('app.contact_match', true), '') = 'on' AND nullif(btrim(OLD.email), '') IS NOT NULL AND nullif(btrim(OLD.first_name), '') IS NOT NULL
+    AND coalesce(nullif(current_setting('app.contact_match_email', true), ''), lower(btrim(OLD.email))) <> lower(btrim(OLD.email)) THEN
+    NEW.first_name := OLD.first_name;
+    NEW.last_name := OLD.last_name;
+  END IF;
+
   IF NEW.phone IS NOT NULL AND NEW.wa_group_jid IS NULL AND (TG_OP = 'INSERT' OR NEW.phone IS DISTINCT FROM OLD.phone) THEN
     NEW.phone := app.phone_e164(NEW.phone, (SELECT s.timezone FROM public.sub_accounts s WHERE s.id = NEW.sub_account_id));
     v_digits := app.phone_digits(NEW.phone);
@@ -325,6 +332,7 @@ DECLARE
   c record;
 BEGIN
   PERFORM set_config('app.contact_match', 'on', true);
+  PERFORM set_config('app.contact_match_email', coalesce(v_email, ''), true);
   v_phone := app.phone_e164(p_phone, (SELECT s.timezone FROM public.sub_accounts s WHERE s.id = p_sub_account_id));
   v_digits := app.phone_digits(v_phone);
   -- Two sign-ups at once with the same number or email wait for each other (up to 2 seconds), so both find one contact.
