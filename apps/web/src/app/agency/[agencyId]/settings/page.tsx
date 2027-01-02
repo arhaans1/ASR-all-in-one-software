@@ -34,23 +34,30 @@ export const metadata = { title: "Agency settings" };
 
 export default async function AgencySettingsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgencySection(agencyId, ["settings", "whatsapp_otp"]);
-  const notetaker = await asUser((tx) => getNotetakerAccess(tx, agencyId));
-  // Agency admins open this page for the WhatsApp OTP and notetaker cards only; the rest is the owners'.
+  const ctx = await requireAgencySection(agencyId, ["settings", "whatsapp_otp", "ai_lead_check"]);
+  // By their own permissions, as the database checks it (RLS): a support visit without them would read "not turned on".
+  const canAiCheck = ctx.permissions.includes("ai_settings.manage") || ctx.permissions.includes("team.manage");
+  const [notetaker, aiLeadCheck] = await asUser((tx) => Promise.all([getNotetakerAccess(tx, agencyId), canAiCheck ? getAiLeadCheckAccounts(tx, agencyId) : null]));
+  // Agency admins open this page for the WhatsApp OTP, notetaker and AI answer check cards only; the rest is the owners'.
   if (!canSeeAgencySection(ctx, "settings")) {
+    const team = canSeeAgencySection(ctx, "whatsapp_otp");
     return (
       <div className="max-w-5xl space-y-6">
-        <PageHeader title="Agency settings" description="The WhatsApp number your sign-in codes come from, and who can use the meeting notetaker. Agency owners change the other settings." />
-        <WhatsAppOtpCard agencyId={agencyId} />
-        <NotetakerCard agencyId={agencyId} data={notetaker} />
+        <PageHeader
+          title="Agency settings"
+          description={`${team ? "The WhatsApp number your sign-in codes come from, and who can use the meeting notetaker and the AI answer check." : "Which subaccounts can use the AI answer check on their forms."} Agency owners change the other settings.`}
+        />
+        {team ? <WhatsAppOtpCard agencyId={agencyId} /> : null}
+        {team ? <NotetakerCard agencyId={agencyId} data={notetaker} /> : null}
+        {aiLeadCheck ? <AiLeadCheckCard agencyId={agencyId} data={aiLeadCheck} /> : null}
       </div>
     );
   }
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");
-  const [checker, menuLinks, accounts, alertEmails, phoneChecker, leadChecks, aiLeadCheck] = await asUser((tx) =>
-    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null, canManageTeam ? getLeadCheckAccounts(tx, agencyId) : null, canManageTeam ? getAiLeadCheckAccounts(tx, agencyId) : null]),
+  const [checker, menuLinks, accounts, alertEmails, phoneChecker, leadChecks] = await asUser((tx) =>
+    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null, canManageTeam ? getLeadCheckAccounts(tx, agencyId) : null]),
   );
   const clientAccounts = accounts.filter((a) => a.kind === "client").map((a) => ({ id: a.id, name: a.name }));
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
@@ -66,7 +73,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
-    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }, { id: "lead-check-accounts", label: "Paid checks by subaccount" }, { id: "ai-lead-check", label: "AI answer check" }] : []),
+    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }, { id: "lead-check-accounts", label: "Paid checks by subaccount" }] : []),
+    ...(aiLeadCheck ? [{ id: "ai-lead-check", label: "AI answer check" }] : []),
   ];
 
   return (

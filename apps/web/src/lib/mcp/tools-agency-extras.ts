@@ -621,6 +621,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
   const teamManager = async (agencyId: string) => {
     if (!(await member(agencyId)).permissions.includes("team.manage")) throw new UserFacingError("Only agency owners and admins can see or change which subaccounts use the paid checks.");
   };
+  const aiCheckManager = async (agencyId: string) => {
+    const { permissions } = await member(agencyId);
+    if (!permissions.includes("ai_settings.manage") && !permissions.includes("team.manage")) throw new UserFacingError("Only agency owners, admins and people with the AI settings permission can see or change which subaccounts use the AI answer check.");
+  };
 
   tool(
     "get_lead_check_accounts",
@@ -662,10 +666,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_ai_lead_check_accounts",
-    "Which subaccounts may use the AI answer check on their forms. agency_enabled: whether the super admin turned it on for the agency. scope: selected subaccounts or all. For each subaccount: selected (its own switch, used while the scope is selected) and runs (whether its forms with the check on are checked now). It runs on the subaccount's own AI key, or the agency's. Agency owners and admins.",
+    "Which subaccounts may use the AI answer check on their forms. agency_enabled: whether the super admin turned it on for the agency. scope: selected subaccounts or all. For each subaccount: selected (its own switch, used while the scope is selected) and runs (whether its forms with the check on are checked now). It runs on the subaccount's own AI key, or the agency's. Agency owners, admins and people with the AI settings permission.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
-      await teamManager(agency_id);
+      await aiCheckManager(agency_id);
       return { ...(await aiLeadCheck(agency_id)), url: `${page(agency_id, "settings")}#ai-lead-check` };
     },
     { readOnly: true },
@@ -673,10 +677,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_ai_lead_check_accounts",
-    "Choose which subaccounts may use the AI answer check on their forms. accounts switches single subaccounts on or off (they count while the scope is selected); scope: selected, or all (every subaccount, new ones too). Anything left out stays as it is. Needs the super admin to have turned it on for the agency. Each form still has its own switch (update_form ai_check). Agency owners and admins.",
+    "Choose which subaccounts may use the AI answer check on their forms. accounts switches single subaccounts on or off (they count while the scope is selected); scope: selected, or all (every subaccount, new ones too). Anything left out stays as it is. Needs the super admin to have turned it on for the agency. Each form still has its own switch (update_form ai_check). Agency owners, admins and people with the AI settings permission.",
     { agency_id: z.uuid(), scope: z.enum(AI_LEAD_CHECK_SCOPES).optional(), accounts: z.array(z.object({ sub_account_id: z.uuid(), on: z.boolean() })).max(500).optional() },
     async ({ agency_id, scope, accounts }) => {
-      await teamManager(agency_id);
+      await aiCheckManager(agency_id);
       await ctx.as((tx) => saveAiLeadCheckAccounts(tx, agency_id, { scope, accounts: (accounts ?? []).map((a) => ({ id: a.sub_account_id, ai: a.on })) }));
       return aiLeadCheck(agency_id);
     },

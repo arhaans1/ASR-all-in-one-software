@@ -1199,7 +1199,7 @@ is done there too.
 | `get_phone_checker` / `set_phone_checker` | The Twilio Lookup phone checker for form leads: whether an account is saved, on or off, and which line types it blocks. |
 | `test_phone_checker` | One live lookup with the saved Twilio account (billed to it): valid, line type, carrier, accepted or blocked. |
 | `get_lead_check_accounts` / `set_lead_check_accounts` | Which subaccounts use the paid email and phone checks: each check's scope (`selected` or `all`) and each subaccount's own switches. |
-| `get_ai_lead_check_accounts` / `set_ai_lead_check_accounts` | Which subaccounts may use the AI answer check on their forms: selected or all, and each one's switch (agency owners and admins). |
+| `get_ai_lead_check_accounts` / `set_ai_lead_check_accounts` | Which subaccounts may use the AI answer check on their forms: selected or all, and each one's switch (agency owners, admins and people with the AI settings permission). |
 | `get_ai_lead_check_agencies` / `set_agency_ai_lead_check` | Super admins: which agencies have the AI answer check on forms, and turning it on or off for one. |
 | `list_form_ai_examples` / `correct_form_ai_verdict` / `update_form_ai_example` / `delete_form_ai_example` | AI qualification training: a form's corrections the AI learns from; `correct_form_ai_verdict` marks a wrong call (it doesn't change the lead). |
 | `list_agency_roles` | System and custom roles at agency and client-account level, with keys, holders and `pushDefault`; a system role the agency changed has `edited`, `defaultPermissions` and `newDefaults`. |
