@@ -1,4 +1,5 @@
-import { bookingLengths, checkTimeZone, questionInputName, slotDays, withLength } from "@asr/core";
+import { BOOKING_GATE_MESSAGE, bookingGate, bookingLengths, checkTimeZone, questionInputName, slotDays, withLength } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { loadBookingCalendar } from "@/lib/page-forms";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ cale
   const url = new URL(request.url);
   const cal = await loadBookingCalendar(calendarId).catch(() => null);
   if (!cal || cal.status !== "active") return Response.json({ error: "This calendar isn't taking bookings right now." }, { status: 404, headers: CORS });
+  // Only for people who passed an AI-checked form: `?asr_c=` is their signed contact link (docs/CALENDARS.md).
+  if (cal.gated && !(await withService(getDatabase(), (tx) => bookingGate(tx, calendarId, url.searchParams.get("asr_c")))).open)
+    return Response.json({ error: BOOKING_GATE_MESSAGE, gated: true }, { status: 403, headers: CORS });
   const timeZone = checkTimeZone(url.searchParams.get("tz")) ?? cal.timezone;
   const days = Number(url.searchParams.get("days")) || undefined;
   const lengths = bookingLengths(cal);

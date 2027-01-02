@@ -201,6 +201,27 @@ export const fillScoreUrl = (url: string, score: number, outcome: string) =>
     .replace(/(?:\{\{|%7B%7B)\s*score\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(String(score)))
     .replace(/(?:\{\{|%7B%7B)\s*outcome\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(outcome));
 
+/** "AI answer check": on or off, and the owner's own words on who is a qualified lead. */
+export const MAX_AI_INSTRUCTIONS = 1500;
+export const aiCheckSchema = z.object({
+  enabled: z.boolean().default(false),
+  instructions: z.string().trim().max(MAX_AI_INSTRUCTIONS, `Keep this under ${MAX_AI_INSTRUCTIONS} characters`).default(""),
+});
+export const DEFAULT_AI_CHECK: z.infer<typeof aiCheckSchema> = { enabled: false, instructions: "" };
+/** What the team sees for each verdict (form_submissions.ai_check). */
+export const AI_CHECK_LABELS: Record<string, string> = { pending: "AI check running", approved: "AI approved", rejected: "AI rejected", skipped: "AI check skipped" };
+/** Why a check was skipped (form_submissions.ai_note), in plain words. */
+export const AI_CHECK_NOTES: Record<string, string> = {
+  no_key: "No AI key is connected. Add one in Settings → AI.",
+  limit: "This month's AI limit is used up.",
+  timeout: "The AI took too long to answer.",
+  error: "The AI had a problem.",
+  interrupted: "The check didn't finish.",
+  no_answers: "There were no answers for the AI to read.",
+};
+/** How many times someone may fix their answers before the final "no". */
+export const MAX_AI_FIXES = 3;
+
 export const FORM_LAYOUTS = ["steps", "one_per_screen"] as const;
 export type FormLayout = (typeof FORM_LAYOUTS)[number];
 export const formSettingsSchema = z.object({
@@ -254,6 +275,11 @@ export const formSettingsSchema = z.object({
    * stay as they are.
    */
   contactLink: z.boolean().catch(false).default(false),
+  /**
+   * "AI answer check" (docs/FORMS.md "AI answer check"): after submit, AI reads the answers and only real, qualified
+   * leads go on. `instructions`: what counts as a qualified lead for this form (only ever on the server).
+   */
+  aiCheck: aiCheckSchema.catch(DEFAULT_AI_CHECK).default(DEFAULT_AI_CHECK),
   /** The form's look (docs/FORMS.md "Design"): colours, font, corners, or "Match page". */
   theme: formThemeSchema.catch(DEFAULT_FORM_THEME).default(DEFAULT_FORM_THEME),
   /** The header above the form in a pop-up (docs/FORMS.md "Pop-up header"); pages and buttons can override it. */
@@ -293,6 +319,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   customCss: "",
   scoring: DEFAULT_SCORING,
   contactLink: false,
+  aiCheck: DEFAULT_AI_CHECK,
   theme: DEFAULT_FORM_THEME,
   popup: {},
   phoneCountry: null,

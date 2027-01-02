@@ -362,7 +362,7 @@ export async function idleFormAutomations(tx: UserTx, subAccountId: string, form
   const rows = await tx
     .select({ id: workflows.id, name: workflows.name, status: workflows.status, trigger: workflows.trigger })
     .from(workflows)
-    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started')`));
+    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started', 'form_ai_approved', 'form_ai_rejected')`));
   const wanted = new Set(formIds);
   return rows.flatMap((r) => {
     const t = r.trigger as { formId?: unknown; formIds?: unknown };

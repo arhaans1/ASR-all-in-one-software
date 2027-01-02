@@ -67,6 +67,9 @@ export type ActivityItem = {
   formId?: string;
   answers?: ActivityAnswer[];
   disqualified?: boolean;
+  /** "AI answer check": its verdict, and the reasons a rejected lead was given. */
+  aiCheck?: string;
+  aiReasons?: { label: string | null; reason: string }[];
 };
 
 /** One answer of a form submission, as the visitor sent it. A drawn signature keeps its encoded value (`signature`). */
@@ -199,7 +202,7 @@ export async function contactActivity(
   }
   if (want("form")) {
     const rows = await tx
-      .select({ id: formSubmissions.id, at: formSubmissions.createdAt, form: forms.name, formId: forms.id, answers: formSubmissions.answers, disqualified: formSubmissions.disqualified })
+      .select({ id: formSubmissions.id, at: formSubmissions.createdAt, form: forms.name, formId: forms.id, answers: formSubmissions.answers, disqualified: formSubmissions.disqualified, aiCheck: formSubmissions.aiCheck, aiReasons: formSubmissions.aiReasons })
       .from(formSubmissions)
       .innerJoin(forms, eq(forms.id, formSubmissions.formId))
       .where(and(mine(formSubmissions), eq(formSubmissions.contactId, contactId), older(formSubmissions.createdAt)))
@@ -225,6 +228,7 @@ export async function contactActivity(
           };
         }),
         disqualified: f.disqualified,
+        ...(f.aiCheck ? { aiCheck: f.aiCheck, aiReasons: f.aiReasons } : {}),
       });
   }
   if (want("automation")) {

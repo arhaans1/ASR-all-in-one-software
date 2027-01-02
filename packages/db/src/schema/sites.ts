@@ -484,9 +484,26 @@ export const formSubmissions = pgTable(
     notifiedAt: timestamp("notified_at", { withTimezone: true }),
     /** When the form's confirmation email to the person was claimed (sent or skipped). */
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /**
+     * AI answer check (docs/FORMS.md "AI answer check"): null when the form doesn't use it; "pending" while it runs;
+     * "skipped" let the lead through without a verdict (no AI key, an error, too slow).
+     */
+    aiCheck: text("ai_check").$type<"pending" | "approved" | "rejected" | "skipped">(),
+    /** What to fix, per question (label null: about the answers as a whole). */
+    aiReasons: jsonb("ai_reasons").$type<{ label: string | null; reason: string }[]>().notNull().default([]),
+    /** How many times the person fixed their answers (at most 3). */
+    aiAttempts: integer("ai_attempts").notNull().default(0),
+    /** Why the check was skipped (no_key, limit, timeout, error, interrupted). */
+    aiNote: text("ai_note"),
+    aiCheckedAt: timestamp("ai_checked_at", { withTimezone: true }),
+    /** "Approve anyway": who let a rejected lead through, and when. */
+    aiApprovedBy: uuid("ai_approved_by").references(() => profiles.id, { onDelete: "set null" }),
+    aiApprovedAt: timestamp("ai_approved_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("form_submissions_ai_check_check", sql`${t.aiCheck} in ('pending', 'approved', 'rejected', 'skipped')`),
+    index("form_submissions_ai_pending_idx").on(t.createdAt).where(sql`${t.aiCheck} = 'pending'`),
     foreignKey({
       name: "form_submissions_sub_account_fk",
       columns: [t.subAccountId, t.agencyId],

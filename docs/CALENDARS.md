@@ -444,6 +444,23 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
   `/p/` or `/site/` on the app or the client's domain, through the anon functions). The form then shows its thank-you message (`data-asr-success`), and the
   calendar takes the visitor on once they've booked.
 
+## Only for people who passed the AI check
+
+When a form with the **AI answer check** on (docs/FORMS.md) leads to a calendar, the calendar opens only for people who
+passed. It "leads to" it when the form's redirect (or a survey outcome's) is the calendar's booking page, a booking menu
+with it, or a page of the account with it on; or when the form and the calendar are on the same published page.
+
+- **The pass** is the signed contact link the form adds to the next page's address (`asr_c`, 30 days). It only says who
+  the person is: each time, the server asks the database whether their latest response to one of those forms passed
+  (`bookingGate`, `app.form_ai_passed`). So someone turned down later is stopped even with an old link, and
+  **Approve anyway** opens it at once.
+- Without one the booking page says "Please fill in our application form first". `GET .../slots` and
+  `POST /api/book/<calendar>` refuse too (403), so skipping the page doesn't help.
+- People whose check was skipped, or who filled in the form before it was turned on, can book.
+- Not held back: bookings made by the team or through MCP, and the manage link (move, cancel) of a booking.
+- **A plain booking link in an email or ad stops working for such a calendar.** Send people to the form, or use a second
+  calendar that no checked form leads to.
+
 ## Paid bookings
 
 A calendar can charge for bookings (calendar → Settings → **Payment**). Pick an active one-time

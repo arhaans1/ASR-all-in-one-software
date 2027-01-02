@@ -261,7 +261,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "find_form_submissions",
-    'A form\'s responses, newest first, as the Submissions page finds them (docs/FORMS.md "Find and delete submissions"): q searches every answer (any case; 5 or more digits also find phone numbers however they were written), from / to are days (YYYY-MM-DD, inclusive) in the client account\'s time zone, disqualified true keeps only disqualified responses. Pages with limit (1 to 200, default 50) and offset; total is how many match in all. Each response has id (for delete_form_submissions and get_form_file), created_at, contact_id, disqualified and answers [{label, value}].',
+    'A form\'s responses, newest first, as the Submissions page finds them (docs/FORMS.md "Find and delete submissions"): q searches every answer (any case; 5 or more digits also find phone numbers however they were written), from / to are days (YYYY-MM-DD, inclusive) in the client account\'s time zone, disqualified true keeps only disqualified responses. Pages with limit (1 to 200, default 50) and offset; total is how many match in all. Each response has id (for delete_form_submissions and get_form_file), created_at, contact_id, disqualified, ai_check and ai_reasons (forms with the AI answer check) and answers [{label, value}].',
     {
       ...subArg,
       form_id: z.uuid(),
@@ -269,17 +269,18 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       disqualified: z.boolean().optional(),
+      ai_rejected: z.boolean().optional().describe("Only responses the AI answer check turned down"),
       limit: z.number().int().min(1).max(200).default(50),
       offset: z.number().int().min(0).max(1_000_000).default(0),
     },
-    async ({ sub_account_id, form_id, q, from, to, disqualified, limit, offset }) => {
+    async ({ sub_account_id, form_id, q, from, to, disqualified, ai_rejected, limit, offset }) => {
       const a = await funnelsAccess(sub_account_id);
-      const filter = cleanSubmissionFilter({ q, from, to, disqualified });
+      const filter = cleanSubmissionFilter({ q, from, to, disqualified, aiRejected: ai_rejected });
       const { rows, total } = await ctx.as((tx) => findSubmissions(tx, a.scope.subAccountId, form_id, filter, { limit, offset, timeZone: a.subAccount?.timezone }));
       return {
         total,
         offset,
-        responses: rows.map((r) => ({ id: r.id, created_at: r.createdAt.toISOString(), contact_id: r.contactId, disqualified: r.disqualified, answers: r.answers.map((x) => ({ label: x.label, value: x.value })) })),
+        responses: rows.map((r) => ({ id: r.id, created_at: r.createdAt.toISOString(), contact_id: r.contactId, disqualified: r.disqualified, ...(r.aiCheck ? { ai_check: r.aiCheck, ai_reasons: r.aiReasons } : {}), answers: r.answers.map((x) => ({ label: x.label, value: x.value })) })),
       };
     },
     { readOnly: true },

@@ -8,6 +8,7 @@ import {
   FORM_PURPOSES,
   JUMP_KINDS,
   JUMP_TO_END,
+  MAX_AI_INSTRUCTIONS,
   newField,
   OPTION_KINDS,
   QUESTION_KINDS,
@@ -65,8 +66,11 @@ export function FormBuilder({
   team,
   paidChecks,
   agencyId,
+  aiReady,
 }: {
   subAccountId: string;
+  /** An AI key is connected (the account's own or the agency's), for the AI answer check. */
+  aiReady: boolean;
   form: { id: string; name: string; status: string; fields: FormField[]; settings: FormSettings };
   customDefs: Def[];
   shareUrl: string;
@@ -131,7 +135,7 @@ export function FormBuilder({
 
   const usedKeys = new Set(fields.map((f) => f.customFieldKey).filter(Boolean));
   const embed = `<iframe src="${origin}/f/${form.id}?embed=1" style="width:100%;min-height:560px;border:0" title="${name.replace(/"/g, "&quot;")}"></iframe>`;
-  const preview: PublicFormData = { id: form.id, fields, settings, customDefs, status: "active" };
+  const preview: PublicFormData = { id: form.id, fields, settings: { ...settings, aiCheck: settings.aiCheck.enabled }, customDefs, status: "active" };
   // The preview sits on the form's own background (as in a pop-up), never the app's light or dark colours.
   const previewLook = hasFormTheme(settings.theme) ? resolveFormTheme(settings.theme, settings.primaryColor ?? brandColor) : null;
   const previewShell = previewLook
@@ -354,6 +358,34 @@ export function FormBuilder({
                 </span>
               </label>
               {settings.validateLeads && paidChecks ? <PaidChecksNote status={paidChecks} agencyId={agencyId} /> : null}
+              <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+                <input type="checkbox" className="mt-0.5" checked={settings.aiCheck.enabled} onChange={(e) => setS({ ...settings, aiCheck: { ...settings.aiCheck, enabled: e.target.checked } })} />
+                <span>
+                  AI answer check
+                  <span className="block text-muted">
+                    After they submit, AI reads the answers for a few seconds. Real, qualified leads go on to the next step. Others see what to fix and can try again up to 3 times. If they don&apos;t pass, they can&apos;t book a call. You can still approve anyone yourself in Submissions.
+                  </span>
+                </span>
+              </label>
+              {settings.aiCheck.enabled ? (
+                <div className="mt-3 ml-6 space-y-2">
+                  <Label htmlFor="aiInstructions">What counts as a qualified lead</Label>
+                  <Textarea
+                    id="aiInstructions"
+                    rows={4}
+                    maxLength={MAX_AI_INSTRUCTIONS}
+                    value={settings.aiCheck.instructions}
+                    onChange={(e) => setS({ ...settings, aiCheck: { ...settings.aiCheck, instructions: e.target.value } })}
+                    placeholder="Example: They run a coaching or service business, already have paying clients, and can tell us clearly what is holding them back."
+                  />
+                  <p className="text-xs text-muted">Write it the way you would explain it to a new team member. People filling in the form never see this. It uses your AI key and counts toward your AI usage.</p>
+                  {aiReady ? null : (
+                    <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning" data-ai-key-missing>
+                      No AI key is connected yet, so every lead will be let through without a check. Add a key in <a href={`/s/${subAccountId}/settings/ai`} className="font-medium underline">Settings → AI</a>.
+                    </p>
+                  )}
+                </div>
+              ) : null}
               <label className="mt-3 flex items-start gap-2 text-sm text-ink">
                 <input type="checkbox" className="mt-0.5" checked={settings.saveFirstStep} onChange={(e) => setS({ ...settings, saveFirstStep: e.target.checked })} />
                 <span>

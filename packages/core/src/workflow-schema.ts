@@ -38,6 +38,8 @@ import { z } from "zod";
 export const TRIGGER_TYPES = {
   form_submitted: "Form submitted",
   form_started: "Started a form (first step saved)",
+  form_ai_approved: "Passed the AI answer check on a form",
+  form_ai_rejected: "Didn't pass the AI answer check on a form",
   appointment_booked: "Appointment booked",
   appointment_no_show: "Appointment marked no-show",
   appointment_completed: "Appointment completed (call done)",
@@ -128,6 +130,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("form_submitted"), formId: z.string().nullable(), formIds: refIds }),
   /** Multi-step forms with "save the lead after the first step" on: the visitor finished step 1. */
   z.object({ type: z.literal("form_started"), formId: z.string().nullable(), formIds: refIds }),
+  z.object({ type: z.literal("form_ai_approved"), formId: z.string().nullable(), formIds: refIds }),
+  z.object({ type: z.literal("form_ai_rejected"), formId: z.string().nullable(), formIds: refIds }),
   z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable(), calendarIds: refIds }),
   z.object({ type: z.literal("appointment_no_show"), calendarId: z.string().nullable(), calendarIds: refIds }),
   z.object({ type: z.literal("appointment_completed"), calendarId: z.string().nullable(), calendarIds: refIds }),

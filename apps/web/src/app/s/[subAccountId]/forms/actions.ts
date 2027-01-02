@@ -1,6 +1,7 @@
 "use server";
 
-import { buildFormWithAi, canManage, createForm, getAccountBrandKit, deleteForm, deleteSubmissions, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { approvedNextStep, approveFormSubmission, buildFormWithAi, canManage, createForm, getAccountBrandKit, getContact, getForm, getSubmission, sendApprovedEmail, deleteForm, deleteSubmissions, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -99,5 +100,31 @@ export async function deleteSubmissionsAction(subAccountId: string, formId: stri
     const deleted = await asUser((tx) => deleteSubmissions(tx, subAccountId, formId, Array.isArray(ids) ? ids.map(String) : []));
     revalidatePath(`${base(subAccountId)}/${formId}/submissions`);
     return { deleted };
+  });
+}
+
+/**
+ * "Approve anyway" (docs/FORMS.md "AI answer check"): lets a lead the AI turned down through, as the person (the
+ * database checks they may), then emails the contact their next step with their signed pass. `link` comes back when the
+ * email didn't go, for the team to send.
+ */
+export async function approveSubmissionAction(subAccountId: string, formId: string, submissionId: string): Promise<DataResult<{ email: "sent" | "failed" | "no_email"; link: string | null }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const { form, row, contact } = await asUser(async (tx) => {
+      const [form, row] = [await getForm(tx, subAccountId, formId), await getSubmission(tx, subAccountId, formId, submissionId)];
+      if (!form || !row) throw new UserFacingError("That response no longer exists.");
+      if (!(await approveFormSubmission(tx, row.id))) throw new UserFacingError("This response was already approved. Reload the page to see it.");
+      return { form, row, contact: row.contactId ? await getContact(tx, subAccountId, row.contactId) : null };
+    });
+    revalidatePath(`${base(subAccountId)}/${formId}/submissions`);
+    if (!contact) return { email: "no_email" as const, link: null };
+    // Approved already: a problem with the link or the email never undoes it.
+    const db = getDatabase();
+    const link = await withService(db, (tx) => approvedNextStep(tx, form, { contactId: contact.id, subAccountId, meta: row.meta })).catch(() => null);
+    const email = await withService(db, (tx) =>
+      sendApprovedEmail(tx, { contactId: contact.id, subAccountId, email: contact.email, firstName: contact.firstName, business: ctx.subAccount.name, link }),
+    ).catch((error) => (console.error("approval email failed", error instanceof Error ? error.message : "error"), "failed" as const));
+    return { email, link };
   });
 }

@@ -100,6 +100,7 @@ export * from "./headless-booking";
 export { bookingPrefill, bookingLinkFor, type BookingPrefill } from "./booking-prefill";
 export * from "./booking-script";
 export * from "./booking-step";
+export * from "./form-ai-check";
 export * from "./page-calendar";
 export * from "./forms-script";
 export * from "./contact-filter";

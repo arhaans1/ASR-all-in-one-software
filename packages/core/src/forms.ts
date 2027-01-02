@@ -20,6 +20,7 @@ import {
   formSteps,
   JUMP_KINDS,
   isRatingScale,
+  MAX_AI_FIXES,
   JUMP_TO_END,
   fillScore,
   fillScoreUrl,
@@ -254,8 +255,9 @@ function toPublicForm(r: PublicFormRow): PublicForm {
   const record = toRecord({ id: r.id, name: r.name, status: r.status, fields: r.fields as Record<string, unknown>[], settings: r.settings, updatedAt: new Date() } as typeof forms.$inferSelect);
   return {
     ...record,
-    // Who gets notified and the confirmation email are internal: never sent to visitors.
-    settings: { ...record.settings, notify: { userIds: [] }, confirmation: DEFAULT_CONFIRMATION },
+    // Who gets notified and the confirmation email are internal: never sent to visitors. (Nor are the AI check's
+    // instructions: the submit routes need to know it's on, and only app.form_ai_begin reads them.)
+    settings: { ...record.settings, notify: { userIds: [] }, confirmation: DEFAULT_CONFIRMATION, aiCheck: { enabled: record.settings.aiCheck.enabled, instructions: "" } },
     subAccountId: r.sub_account_id,
     businessName: r.business_name,
     branding: r.branding ?? {},
@@ -509,9 +511,14 @@ export async function submitForm(
   leadOpts: LeadCheckOptions = {},
   tracking: TrackingValues = {},
   fileStore: FormFileStore | null = null,
+  /** "AI answer check": the response whose answers they're correcting (a checked fix token). Then `tx` is withService. */
+  fixSubmissionId: string | null = null,
 ) {
-  const form = await getPublicForm(tx, formId);
+  let form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
+  // A correction goes onto the same response. Files were stored with the first try, so they stay as they are.
+  const fixing = fixSubmissionId ? await fixableSubmission(tx, form.id, fixSubmissionId) : null;
+  if (fixing) form = { ...form, fields: form.fields.filter((f) => f.kind !== "file") };
   const checked = validateSubmission(form, raw);
   await checkLeads(form, raw, checked, leadOpts);
   const { contact, custom, answers, disqualified } = checked;
@@ -533,6 +540,7 @@ export async function submitForm(
   const score = sc.enabled ? surveyScore(form.fields, sc, raw, form.settings.layout) : null;
   const outcomeIndex = score !== null && !disqualified ? surveyOutcome(sc, score) : null;
   const outcome = outcomeIndex !== null ? sc.outcomes[outcomeIndex]! : null;
+  if (fixing) answers.push(...fixing.answers.filter((a) => a.file || a.files));
   if (score !== null) answers.push({ label: "Score", value: outcome ? `${score} (${outcome.label})` : String(score) });
   // Older forms have hidden fields for tracking parameters: their values fill the tracking when the
   // tracker had no touch (a touch stays whole).
@@ -552,24 +560,39 @@ export async function submitForm(
   if (score !== null) cleanMeta.survey_score = String(Math.max(-9999999, Math.min(9999999, score)));
   if (outcomeIndex !== null) cleanMeta.survey_outcome = String(outcomeIndex);
   const [saved] = await tx.execute<{ id: string | null }>(
-    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb) as id`,
+    fixing
+      ? sql`select app.form_ai_resubmit(${fixSubmissionId}::uuid, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb) as id`
+      : sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb) as id`,
   );
   // The contact the response went to: only for the server (the checkout hand-off), never sent to the browser.
   const contactId = saved?.id ?? null;
   // With contactLink on, the next page of this account gets a signed contact link (asr_c), so it can greet them by name (contact-links.ts).
-  const link = async (url: string | null) => (form.settings.contactLink ? withContactLink(tx, url, contactId, form.subAccountId) : url);
+  // After an AI answer check it's also their pass to the booking page (form-ai-check.ts), so it always goes along.
+  const { aiCheck, contactLink } = form.settings;
+  const subAccountId = form.subAccountId;
+  const link = async (url: string | null) => (contactLink || (aiCheck.enabled && !disqualified) ? withContactLink(tx, url, contactId, subAccountId) : url);
+  // The caller then runs the check (runFormAiCheck) and shows the next step only if they pass.
+  const aiReview = aiCheck.enabled && !disqualified ? { form, raw } : null;
   if (disqualified) {
     const d = form.settings.disqualify;
-    return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId, subAccountId: form.subAccountId };
+    return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId, subAccountId, aiReview };
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || (await formRedirect(tx, form.settings.redirectUrl, meta.page));
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId, subAccountId: form.subAccountId };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId, subAccountId, aiReview };
   }
   const redirect = await formRedirect(tx, form.settings.redirectUrl, meta.page);
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(redirect ? safeHref(redirect) : null), contactId, subAccountId: form.subAccountId };
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(redirect ? safeHref(redirect) : null), contactId, subAccountId, aiReview };
+}
+
+/** The rejected response being corrected (withService); refuses when it can't be changed any more. */
+async function fixableSubmission(tx: UserTx, formId: string, submissionId: string): Promise<{ answers: FormAnswer[] }> {
+  const [row] = await tx.execute<{ s: { form_id: string; status: string | null; attempts: number; answers: FormAnswer[] | null } | null }>(sql`select app.form_ai_fixable(${submissionId}::uuid) as s`);
+  const s = row?.s;
+  if (!s || s.form_id !== formId || s.status !== "rejected" || s.attempts >= MAX_AI_FIXES) throw new UserFacingError("These answers can't be changed any more. Please reload the page and try again.");
+  return { answers: s.answers ?? [] };
 }
 
 /**

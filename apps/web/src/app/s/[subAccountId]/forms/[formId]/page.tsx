@@ -1,4 +1,4 @@
-import { getForm, idleFormAutomations, listCustomFields, leadCheckStatus, listAccountTeam, oneByOne } from "@asr/core";
+import { canManage, getAiConnection, getForm, idleFormAutomations, listCustomFields, leadCheckStatus, listAccountTeam, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -21,12 +21,14 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         // Automations this form starts that aren't on (its submissions would go nowhere).
         () => (/^[0-9a-f-]{36}$/i.test(formId) ? idleFormAutomations(tx, subAccountId, [formId]).catch(() => []) : Promise.resolve([])),
         () => leadCheckStatus(tx, subAccountId).catch(() => null),
+        // Whether the AI answer check has a key to use (only admins can see that).
+        () => getAiConnection(tx, subAccountId).catch(() => null),
       ),
     ),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
-  const [form, defs, team, idle, paidChecks] = await loaded();
+  const [form, defs, team, idle, paidChecks, ai] = await loaded();
   if (!form) notFound();
   return (
     <>
@@ -44,6 +46,7 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         brandColor={(ctx.agency.branding.primaryColor as string | undefined) ?? "#4f46e5"}
         team={team}
         paidChecks={paidChecks}
+        aiReady={!canManage(ctx.level) || !ai || ai.inUse !== null}
         agencyId={ctx.agency.id}
       />
     </>

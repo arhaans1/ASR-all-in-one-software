@@ -2,7 +2,7 @@ import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
-import { CONTACT_FIELD_KINDS, FIELD_KINDS, FORM_PURPOSE_EVENTS, FORM_PURPOSES, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { CONTACT_FIELD_KINDS, FIELD_KINDS, FORM_PURPOSE_EVENTS, FORM_PURPOSES, MAX_AI_INSTRUCTIONS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
 import { FORM_FILE_TYPES } from "./form-file";
 import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
 import { mergePopupHeader, popupHeaderInputSchema } from "./popup-header";
@@ -59,6 +59,8 @@ export const formSpecSettingsSchema = z
     validateLeads: z.boolean(),
     /** The next page gets a signed contact link (asr_c) so it can use the person's name (docs/CUSTOM-PAGES.md). */
     contactLink: z.boolean(),
+    /** "AI answer check": on or off, and what counts as a qualified lead (docs/FORMS.md). */
+    aiCheck: z.object({ enabled: z.boolean(), instructions: z.string().trim().max(MAX_AI_INSTRUCTIONS) }).partial(),
     primaryColor: z.string().trim().max(20).nullable(),
     /** The country phone fields start on (docs/FORMS.md "Phone country"); null: the account's country, else the visitor's. */
     phoneCountry: z
@@ -193,7 +195,7 @@ export function headlessFormSnippet(formId: string, fields: FormField[], submitL
 }
 
 function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefined): FormSettings {
-  const { scoring, disqualify, theme, popup, ...p } = formSpecSettingsSchema.parse(patch ?? {});
+  const { scoring, disqualify, theme, popup, aiCheck, ...p } = formSpecSettingsSchema.parse(patch ?? {});
   const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   const next = { ...current, ...defined(p), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
   // A purpose without an event: the purpose's usual event (Other keeps the event as it is).
@@ -208,6 +210,7 @@ function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefine
       ...(rest.enabled === undefined && rest.points && Object.keys(rest.points).length ? { enabled: true } : {}),
     };
   }
+  if (aiCheck) next.aiCheck = { ...current.aiCheck, ...Object.fromEntries(Object.entries(aiCheck).filter(([, v]) => v !== undefined)) };
   if (theme) {
     const given = Object.fromEntries(Object.entries(theme).filter(([, v]) => v !== null && v !== undefined));
     const checked = formThemeInputSchema.strict().safeParse(given);

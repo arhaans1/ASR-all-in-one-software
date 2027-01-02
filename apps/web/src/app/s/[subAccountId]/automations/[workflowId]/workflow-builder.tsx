@@ -275,7 +275,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, pr
 
   const setTriggerType = (type: TriggerType) => {
     setTrigger(
-      type === "form_submitted" || type === "form_started"
+      type === "form_submitted" || type === "form_started" || type === "form_ai_approved" || type === "form_ai_rejected"
         ? { type, formId: null }
         : isAppointmentTrigger(type)
           ? { type, calendarId: null }
@@ -459,7 +459,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, pr
                   {canEdit ? <span className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-brand">Change <ChevronRight className="size-3.5" /></span> : null}
                 </button>
               </div>
-              {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
+              {trigger.type === "form_submitted" || trigger.type === "form_started" || trigger.type === "form_ai_approved" || trigger.type === "form_ai_rejected" ? refMulti("Forms", options.forms, "Any form") : null}
               {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
               {isCourseTrigger(trigger.type) && "courseId" in trigger ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
               {trigger.type === "quiz_submitted" ? (

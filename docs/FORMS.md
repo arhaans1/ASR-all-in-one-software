@@ -410,6 +410,56 @@ through `app.save_lead_check_accounts` (all or nothing). The form builder's note
 `set_lead_check_accounts`. Migration 1520 put every existing checker on `selected`, so clients stopped using the paid
 checks until they're switched on.
 
+## AI answer check
+
+A per-form toggle in the builder: **Lead quality → AI answer check** (`settings.aiCheck = { enabled, instructions }`,
+off by default), with a box **What counts as a qualified lead**. After the visitor submits, the account's AI reads the
+answers: gibberish, "test", very vague answers and people the owner doesn't want are turned down politely, question by
+question, and can fix their answers on the spot. MCP: `ai_check: { enabled, instructions }` in the form settings.
+Visitors never get the instructions (`toPublicForm` blanks them).
+
+### What happens after submit
+1. The response is saved as always (validation and the paid checks first), with `form_submissions.ai_check = 'pending'`.
+   Nothing that says "this is a lead" happens yet: no tags, no "Form submitted" automations, no Lead event, no team email.
+2. The server asks the AI (`runFormAiCheck` in `packages/core/src/form-ai-check.ts`) while the form shows
+   "Your application is being reviewed…". Only answers in words are sent: never the email, phone, signature or files.
+3. **Passed** (`approved`): the form's tags plus `ai-approved`, "Form submitted" and "Passed the AI answer check on a form"
+   automations, the Lead event, and the form's normal next step.
+4. **Not passed** (`rejected`): the contact gets `ai-rejected`, the "Didn't pass the AI answer check on a form" automation starts and
+   Meta's `LeadRejected` is queued (each once per response). The visitor sees only the questions to fix, with a reason
+   under each, and **Send again**. The same response and contact are updated and checked again.
+5. After **3 fixes** they see "We can't take this application forward right now." Starting over with the same email or
+   phone within 24 hours counts towards the same 3.
+6. **Skipped**: no AI key, the plan's AI requests used up, an AI error, or no answer in 8 seconds. The lead goes through
+   as usual and is marked "AI check skipped", with why. If the server stopped halfway, the jobs tick lets the response
+   through after a few minutes (`form_ai_release_stuck`).
+
+### The AI and the website check
+- The account's own key, or the agency's when it has none (`app.ai_key_resolve`), on that provider's small, cheap model
+  (the key's own model where there isn't one). Counted as one AI request.
+- Website answers are also opened by the server (HEAD, then GET, a short time limit). Only a site that certainly isn't
+  there is turned down; a slow one, or one that blocks robots, isn't held against anyone. Internal and private addresses
+  are never called, redirects included: the address is looked up first and the request goes to that exact address.
+- Answers go to the AI as data, with the instruction not to follow anything written in them.
+
+### For the team
+- Verdict and reasons: on the response, in the Submissions list (and its "AI rejected" filter), on the contact's timeline
+  and as a note on the contact, and in the CSV (only for forms that used the check).
+- **Approve anyway** on a rejected response (`app.form_ai_approve`, needs Pages, funnels & forms): everything a pass does,
+  and the next step is emailed to the contact. Without an email (or email set up) the link is shown to copy and send.
+- Team notification emails for a rejected response wait 15 minutes, in case the visitor fixes it.
+- Turned-down responses still count as submissions in the form's totals and in A/B tests.
+
+### The booking page
+A calendar behind a form with the check on opens only with a pass: docs/CALENDARS.md "Only for people who passed the AI check".
+
+### For developers
+- `POST /api/forms/<id>/submit` (and `/headless`) answers a rejection with 422 and `review: { final, message, token,
+  fixesLeft, metaEvent, eventId }`. The token (signed, one day, this form and response only) sent back as `review` makes
+  the next submit a fix. A passed one has `pass`, the signed contact link.
+- Database (migration 1542): `form_ai_begin`, `form_ai_result`, `form_ai_resubmit`, `form_ai_fixable`,
+  `form_ai_release_stuck`, `form_ai_gate_forms` and `form_ai_passed` (`app_service` only); `form_ai_approve` (people).
+
 ## Find and delete submissions
 
 The Submissions page (GoHighLevel's submissions search, date filter and delete; `packages/core/src/form-submission-list.ts`)

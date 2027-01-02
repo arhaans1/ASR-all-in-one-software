@@ -51,6 +51,18 @@ async function pageAt(tx: UserTx, u: URL, appHost: string | null) {
   return slug ? { subAccountId: domain.subAccountId, slug } : null;
 }
 
+/** The published page of this account behind a link (relative, the app's address or the account's own domain), else null. */
+export async function publishedPageAt(tx: UserTx, url: string, subAccountId: string) {
+  const u = parse(url.startsWith("/") ? `${appOrigin() ?? "https://app.invalid"}${url}` : url);
+  if (!u) return null;
+  return tx
+    .transaction(async (sp) => {
+      const at = await pageAt(sp, u, parse(appOrigin())?.host ?? null);
+      return at && at.subAccountId === subAccountId.toLowerCase() ? getPublishedPage(sp, at.subAccountId, at.slug) : null;
+    })
+    .catch(() => null);
+}
+
 /**
  * For visitors (withAnon), after a form was sent from `pageUrl`: true when that page is a funnel step with a booking
  * calendar on it and the form's redirect goes where the calendar goes once booked (the funnel's next step). The form
