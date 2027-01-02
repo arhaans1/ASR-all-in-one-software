@@ -3,7 +3,7 @@
 import { bookingLengths, bookingPageSlots, seatsLeft, withLength, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
 import { bookingPrefill, type BookingPrefill } from "@asr/core/booking-prefill";
-import { fetchKnownContact, knownContactParams, knownContactToken } from "@asr/core/known-contact";
+import { fetchKnownContact, knownContactParams, knownContactToken, LEAD_PASS_EVENT } from "@asr/core/known-contact";
 import { BOOKING_BASE_CSS } from "@asr/core/page-tree/booking-look";
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
@@ -45,6 +45,8 @@ export type BookingCalendarData = AvailabilitySettings & {
   bookingQuestions?: BookingQuestion[];
   /** Paid bookings: the price shown ("₹500"); the visitor pays on the provider's page before it's confirmed. */
   price?: string | null;
+  /** Only for people who passed a form's AI answer check (docs/CALENDARS.md): the widget asks for the visitor's pass. */
+  gated?: boolean;
   /** The person shown on the booking page: name and https photo. */
   hostName?: string | null;
   hostPhotoUrl?: string | null;
@@ -262,6 +264,42 @@ export function BookingWidget({
       live = false;
     };
   }, [preview, moving, calendar.bookingQuestions]);
+  // A calendar only for people who passed a form's AI answer check: closed until the server says their pass is good (the
+  // booking itself checks again). It opens by itself once a form on the same page, or the page around the frame, has one.
+  const locked = calendar.gated === true && !preview && !moving;
+  const [gate, setGate] = useState<"checking" | "closed" | "open">("checking");
+  const calendarId = calendar.id;
+  useEffect(() => {
+    if (!locked) return;
+    let live = true;
+    let opened = false;
+    const ask = async (token: string | null) => {
+      if (!token || opened) return;
+      const res = await fetch(`/api/book/${calendarId}/pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contact_token: token }) }).catch(() => null);
+      const ok = res?.ok ? ((await res.json().catch(() => ({}))) as { open?: boolean }).open === true : false;
+      if (!live || !ok) return;
+      opened = true;
+      setKnownToken(token);
+      setGate("open");
+    };
+    const text = (v: unknown) => (typeof v === "string" && v.length <= 200 ? v : null);
+    const onPass = (e: Event) => void ask(text((e as CustomEvent).detail));
+    const onMessage = (e: MessageEvent) => {
+      if (e.source === window.parent && window.parent !== window && (e.data as { type?: unknown } | null)?.type === "asr:book:pass") void ask(text((e.data as { token?: unknown }).token));
+    };
+    window.addEventListener(LEAD_PASS_EVENT, onPass);
+    window.addEventListener("message", onMessage);
+    void (async () => {
+      await ask(knownContactToken(window.location));
+      if (!opened) await askPage({ type: "asr:book:pass" }, 800).then((m) => ask(text(m?.token)));
+      if (live && !opened) setGate("closed");
+    })();
+    return () => {
+      live = false;
+      window.removeEventListener(LEAD_PASS_EVENT, onPass);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [locked, calendarId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** A paid booking: its payment, opened again when the visitor closed the window, and the gateway's page instead. */
@@ -283,6 +321,25 @@ export function BookingWidget({
   const range = (start: Date) => `${timeFmt.format(start)} – ${timeFmt.format(endOf(calendar, start))}`;
 
   if (calendar.status !== "active" && !preview) return <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">This calendar isn't taking bookings right now.</p>;
+  if (locked && gate !== "open") {
+    return (
+      <div className="asr-bk asr-bk-gate mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center" role="status" style={style} data-booking-gate={gate}>
+        <BaseStyle />
+        {gate === "checking" ? (
+          <>
+            <Loader2 className="size-6 animate-spin opacity-60 motion-reduce:animate-none" aria-hidden />
+            <p className={cn("text-[15px]", muted)}>One moment…</p>
+          </>
+        ) : (
+          <>
+            <CalendarDays className="size-8 opacity-60" aria-hidden />
+            <p className="text-lg font-semibold">Please fill in our application form first</p>
+            <p className={cn("text-[15px]", muted)}>Once your application is approved, you can pick a time here.</p>
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (done) {
     const links = calendarLinks(calendar, done, meetingUrl);

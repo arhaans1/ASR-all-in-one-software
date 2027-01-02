@@ -11,6 +11,7 @@ import {
   moveMenuLink,
   removeAgencyAppDomain,
   removeDomainFromVercel,
+  saveAiLeadCheckAccounts,
   saveLeadCheckAccounts,
   saveMailboxChecker,
   savePhoneChecker,
@@ -193,6 +194,17 @@ export async function saveLeadCheckAccountsAction(agencyId: string, _: ActionSta
     const scope = (name: string) => (formText(form, name) || undefined) as "selected" | "all" | undefined;
     const accounts = JSON.parse(formText(form, "changes") || "[]");
     await asUser((tx) => saveLeadCheckAccounts(tx, agencyId, { emailScope: scope("emailScope"), phoneScope: scope("phoneScope"), accounts }));
+    revalidatePath(`/agency/${agencyId}/settings`);
+    return { message: "Saved." };
+  });
+}
+
+/** Which subaccounts can use the forms' AI answer check (docs/FORMS.md "Who may use it"). Agency owners and admins. */
+export async function saveAiLeadCheckAccountsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await assertAgencySection(agencyId, "settings");
+    const scope = (formText(form, "scope") || undefined) as "selected" | "all" | undefined;
+    await asUser((tx) => saveAiLeadCheckAccounts(tx, agencyId, { scope, accounts: JSON.parse(formText(form, "changes") || "[]") }));
     revalidatePath(`/agency/${agencyId}/settings`);
     return { message: "Saved." };
   });

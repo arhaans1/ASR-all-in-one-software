@@ -1,5 +1,5 @@
 {
-  "id": "55935363-3047-4743-874b-180d00eb1c3b",
+  "id": "807f2d45-569c-4d13-a536-42ee3b31d57f",
   "prevId": "da3ce699-58ca-42c5-b9f1-709279c3b24b",
   "version": "7",
   "dialect": "postgresql",
@@ -5449,6 +5449,91 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.agency_ai_lead_checks": {
+      "name": "agency_ai_lead_checks",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'selected'"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agency_ai_lead_checks_agency_id_agencies_id_fk": {
+          "name": "agency_ai_lead_checks_agency_id_agencies_id_fk",
+          "tableFrom": "agency_ai_lead_checks",
+          "tableTo": "agencies",
+          "columnsFrom": [
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agency_ai_lead_checks_updated_by_profiles_id_fk": {
+          "name": "agency_ai_lead_checks_updated_by_profiles_id_fk",
+          "tableFrom": "agency_ai_lead_checks",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agency_ai_lead_checks_scope_check": {
+          "name": "agency_ai_lead_checks_scope_check",
+          "value": "\"agency_ai_lead_checks\".\"scope\" in ('selected', 'all')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.agency_mailbox_checkers": {
       "name": "agency_mailbox_checkers",
       "schema": "",
@@ -6414,6 +6499,196 @@
       },
       "isRLSEnabled": false
     },
+    "public.form_ai_corrections": {
+      "name": "form_ai_corrections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "form_id": {
+          "name": "form_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submission_id": {
+          "name": "submission_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answers": {
+          "name": "answers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "ai_verdict": {
+          "name": "ai_verdict",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "should_be": {
+          "name": "should_be",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "form_ai_corrections_form_idx": {
+          "name": "form_ai_corrections_form_idx",
+          "columns": [
+            {
+              "expression": "form_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "form_ai_corrections_submission_id_form_submissions_id_fk": {
+          "name": "form_ai_corrections_submission_id_form_submissions_id_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "form_submissions",
+          "columnsFrom": [
+            "submission_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "form_ai_corrections_created_by_profiles_id_fk": {
+          "name": "form_ai_corrections_created_by_profiles_id_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "form_ai_corrections_sub_account_fk": {
+          "name": "form_ai_corrections_sub_account_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "form_ai_corrections_form_fk": {
+          "name": "form_ai_corrections_form_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "forms",
+          "columnsFrom": [
+            "form_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "form_ai_corrections_submission_key": {
+          "name": "form_ai_corrections_submission_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "submission_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "form_ai_corrections_verdict_check": {
+          "name": "form_ai_corrections_verdict_check",
+          "value": "\"form_ai_corrections\".\"ai_verdict\" in ('approved', 'rejected', 'skipped')"
+        },
+        "form_ai_corrections_should_check": {
+          "name": "form_ai_corrections_should_check",
+          "value": "\"form_ai_corrections\".\"should_be\" in ('approved', 'rejected')"
+        },
+        "form_ai_corrections_reason_check": {
+          "name": "form_ai_corrections_reason_check",
+          "value": "length(\"form_ai_corrections\".\"reason\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.form_submissions": {
       "name": "form_submissions",
       "schema": "",
@@ -6489,6 +6764,50 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ai_check": {
+          "name": "ai_check",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_reasons": {
+          "name": "ai_reasons",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "ai_attempts": {
+          "name": "ai_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ai_note": {
+          "name": "ai_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_checked_at": {
+          "name": "ai_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_approved_by": {
+          "name": "ai_approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_approved_at": {
+          "name": "ai_approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6498,6 +6817,22 @@
         }
       },
       "indexes": {
+        "form_submissions_ai_pending_idx": {
+          "name": "form_submissions_ai_pending_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"form_submissions\".\"ai_check\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "form_submissions_form_idx": {
           "name": "form_submissions_form_idx",
           "columns": [
@@ -6557,6 +6892,19 @@
         }
       },
       "foreignKeys": {
+        "form_submissions_ai_approved_by_profiles_id_fk": {
+          "name": "form_submissions_ai_approved_by_profiles_id_fk",
+          "tableFrom": "form_submissions",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "ai_approved_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "form_submissions_sub_account_fk": {
           "name": "form_submissions_sub_account_fk",
           "tableFrom": "form_submissions",
@@ -6591,7 +6939,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "form_submissions_ai_check_check": {
+          "name": "form_submissions_ai_check_check",
+          "value": "\"form_submissions\".\"ai_check\" in ('pending', 'approved', 'rejected', 'skipped')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.form_visits": {
@@ -8263,6 +8616,12 @@
         },
         "phone": {
           "name": "phone",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai": {
+          "name": "ai",
           "type": "boolean",
           "primaryKey": false,
           "notNull": false
@@ -58479,12 +58838,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "voice_call_id": {
-          "name": "voice_call_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "recorder_user_id": {
           "name": "recorder_user_id",
           "type": "uuid",
@@ -58668,21 +59021,6 @@
           "method": "btree",
           "with": {}
         },
-        "comm_call_recordings_voice_call_key": {
-          "name": "comm_call_recordings_voice_call_key",
-          "columns": [
-            {
-              "expression": "voice_call_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "comm_call_recordings_sub_account_idx": {
           "name": "comm_call_recordings_sub_account_idx",
           "columns": [
@@ -58765,19 +59103,6 @@
           "tableTo": "comm_calls",
           "columnsFrom": [
             "call_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "comm_call_recordings_voice_call_id_voice_agent_calls_id_fk": {
-          "name": "comm_call_recordings_voice_call_id_voice_agent_calls_id_fk",
-          "tableFrom": "comm_call_recordings",
-          "tableTo": "voice_agent_calls",
-          "columnsFrom": [
-            "voice_call_id"
           ],
           "columnsTo": [
             "id"
@@ -65322,20 +65647,6 @@
           "notNull": true,
           "default": "''"
         },
-        "mind": {
-          "name": "mind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "mind_model": {
-          "name": "mind_model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "provider_ref": {
           "name": "provider_ref",
           "type": "jsonb",
@@ -65507,392 +65818,6 @@
         "ai_voice_keys_lengths_check": {
           "name": "ai_voice_keys_lengths_check",
           "value": "char_length(\"ai_voice_keys\".\"key_hint\") <= 8 and char_length(\"ai_voice_keys\".\"model\") <= 100 and char_length(\"ai_voice_keys\".\"voice\") <= 100"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.voice_agent_calls": {
-      "name": "voice_agent_calls",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "direction": {
-          "name": "direction",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'starting'"
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "alerted_at": {
-          "name": "alerted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "key_source": {
-          "name": "key_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_ref": {
-          "name": "provider_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "max_seconds": {
-          "name": "max_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1200
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_beat_at": {
-          "name": "last_beat_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "end_reason": {
-          "name": "end_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "duration_s": {
-          "name": "duration_s",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "session": {
-          "name": "session",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lines": {
-          "name": "lines",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "summary_status": {
-          "name": "summary_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'none'"
-        },
-        "summary_error": {
-          "name": "summary_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "summary": {
-          "name": "summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "action_items": {
-          "name": "action_items",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "decisions": {
-          "name": "decisions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_run_at": {
-          "name": "next_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claim": {
-          "name": "claim",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "voice_agent_calls_agency_idx": {
-          "name": "voice_agent_calls_agency_idx",
-          "columns": [
-            {
-              "expression": "agency_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "voice_agent_calls_sub_account_idx": {
-          "name": "voice_agent_calls_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "voice_agent_calls_user_idx": {
-          "name": "voice_agent_calls_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "voice_agent_calls_live_idx": {
-          "name": "voice_agent_calls_live_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "status in ('starting', 'ringing', 'active')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "voice_agent_calls_due_idx": {
-          "name": "voice_agent_calls_due_idx",
-          "columns": [
-            {
-              "expression": "next_run_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "summary_status in ('pending', 'processing')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "voice_agent_calls_agency_id_agencies_id_fk": {
-          "name": "voice_agent_calls_agency_id_agencies_id_fk",
-          "tableFrom": "voice_agent_calls",
-          "tableTo": "agencies",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "voice_agent_calls_user_id_profiles_id_fk": {
-          "name": "voice_agent_calls_user_id_profiles_id_fk",
-          "tableFrom": "voice_agent_calls",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "voice_agent_calls_requested_by_profiles_id_fk": {
-          "name": "voice_agent_calls_requested_by_profiles_id_fk",
-          "tableFrom": "voice_agent_calls",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "voice_agent_calls_sub_account_fk": {
-          "name": "voice_agent_calls_sub_account_fk",
-          "tableFrom": "voice_agent_calls",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "voice_agent_calls_direction_check": {
-          "name": "voice_agent_calls_direction_check",
-          "value": "\"voice_agent_calls\".\"direction\" in ('inbound', 'outbound', 'test') and (\"voice_agent_calls\".\"direction\" = 'test') = (\"voice_agent_calls\".\"sub_account_id\" is null)"
-        },
-        "voice_agent_calls_status_check": {
-          "name": "voice_agent_calls_status_check",
-          "value": "\"voice_agent_calls\".\"status\" in ('starting', 'ringing', 'active', 'ended', 'missed', 'declined', 'failed')"
-        },
-        "voice_agent_calls_summary_check": {
-          "name": "voice_agent_calls_summary_check",
-          "value": "\"voice_agent_calls\".\"summary_status\" in ('none', 'pending', 'processing', 'ready', 'failed')"
-        },
-        "voice_agent_calls_lengths_check": {
-          "name": "voice_agent_calls_lengths_check",
-          "value": "char_length(\"voice_agent_calls\".\"purpose\") <= 2000 and jsonb_typeof(\"voice_agent_calls\".\"lines\") = 'object' and \"voice_agent_calls\".\"duration_s\" >= 0"
         }
       },
       "isRLSEnabled": false

@@ -185,4 +185,6 @@ export const NOT_IN_MCP: Record<string, string> = {
   aiAgentAgencies: "read only to see which of those switches changed",
   setNotetakerAgency: "a spending switch: super admins turn it on or off in the app",
   setNotetakerAccounts: "a spending switch: agency owners and team managers turn it on or off in the app",
+  // Letting someone the AI check turned down through is the team's own call, made in Submissions (docs/FORMS.md "AI answer check").
+  ...because("Approve anyway: a person's decision after reading the answers, which emails the lead their next step", ["approveFormSubmission", "approvedNextStep", "sendApprovedEmail"]),
 };

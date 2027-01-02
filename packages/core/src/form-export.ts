@@ -6,6 +6,7 @@
 import { formSubmissions, type UserTx } from "@asr/db";
 import { and, desc, eq } from "drizzle-orm";
 import { submissionConditions, type SubmissionFilter } from "./form-submission-list";
+import { AI_CHECK_LABELS } from "./form-schema";
 import { answerText } from "./form-signature";
 import { TRACKING_FIELDS } from "./tracking-fields";
 
@@ -16,6 +17,9 @@ export type ExportedSubmission = {
   createdAt: Date;
   contactId: string | null;
   disqualified: boolean;
+  /** "AI answer check" and the reasons given (null: the form didn't use it). */
+  aiCheck?: string | null;
+  aiReasons?: { label: string | null; reason: string }[];
   answers: { label: string; value: string }[];
   meta: Record<string, string>;
   tracking: Record<string, string>;
@@ -29,6 +33,8 @@ export async function exportSubmissions(tx: UserTx, subAccountId: string, formId
       createdAt: formSubmissions.createdAt,
       contactId: formSubmissions.contactId,
       disqualified: formSubmissions.disqualified,
+      aiCheck: formSubmissions.aiCheck,
+      aiReasons: formSubmissions.aiReasons,
       answers: formSubmissions.answers,
       meta: formSubmissions.meta,
       tracking: formSubmissions.tracking,
@@ -48,19 +54,21 @@ export function submissionsCsvRows(rows: ExportedSubmission[], timeZone: string,
   const labels: string[] = [];
   for (const r of [...rows].reverse()) for (const a of Array.isArray(r.answers) ? r.answers : []) if (a?.label && !labels.includes(a.label)) labels.push(a.label);
   const tracking = TRACKING_FIELDS.filter((f) => rows.some((r) => r.tracking?.[f.key]));
+  const ai = rows.some((r) => r.aiCheck);
   const page = rows.some((r) => r.meta?.page);
   const when = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const stamp = (d: Date) => {
     const p = Object.fromEntries(when.formatToParts(d).map((x) => [x.type, x.value]));
     return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
   };
-  const header = ["Submitted", ...labels, "Disqualified", ...(page ? ["Page"] : []), ...tracking.map((f) => f.label), "Contact"];
+  const header = ["Submitted", ...labels, "Disqualified", ...(ai ? ["AI check", "AI check reasons"] : []), ...(page ? ["Page"] : []), ...tracking.map((f) => f.label), "Contact"];
   const body = rows.map((r) => {
     const answers = new Map((Array.isArray(r.answers) ? r.answers : []).map((a) => [a.label, a.value]));
     return [
       stamp(r.createdAt),
       ...labels.map((l) => answerText(String(answers.get(l) ?? ""))),
       r.disqualified ? "Yes" : "",
+      ...(ai ? [r.aiCheck ? (AI_CHECK_LABELS[r.aiCheck] ?? r.aiCheck) : "", (r.aiReasons ?? []).map((x) => (x.label ? `${x.label}: ${x.reason}` : x.reason)).join("; ")] : []),
       ...(page ? [r.meta?.page ?? ""] : []),
       ...tracking.map((f) => r.tracking?.[f.key] ?? ""),
       r.contactId ? contactUrl(r.contactId) : "",

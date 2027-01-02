@@ -22,6 +22,8 @@ import {
   UserFacingError,
   visibleModules,
   teamPhones,
+  aiLeadCheckAgencies,
+  setAiLeadCheckAgency,
 } from "@asr/core";
 import { z } from "zod";
 import { phoneOut } from "./team-phone";
@@ -266,6 +268,28 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       if (!admin) throw new UserFacingError("Only super admins can mark the platform's agency.");
       await ctx.as((tx) => setPlatformAgency(tx, agency_id, on));
       return { agencyId: agency_id, platformAgency: (await ctx.as((tx) => platformAgencyId(tx))) === agency_id };
+    },
+  );
+
+  tool(
+    "get_ai_lead_check_agencies",
+    "Super admin only: which agencies may use the AI answer check on forms (agency_ids). Each agency then picks its subaccounts (get_ai_lead_check_accounts).",
+    {},
+    async () => {
+      if (!(await ctx.as((tx) => isPlatformAdmin(tx)))) throw new UserFacingError("Only super admins can see which agencies have the AI answer check.");
+      return { agency_ids: [...(await ctx.as((tx) => aiLeadCheckAgencies(tx)))] };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_agency_ai_lead_check",
+    "Super admin only: turn the AI answer check on forms on or off for an agency. On: the agency picks which subaccounts use it (set_ai_lead_check_accounts). Off: off in all its subaccounts, so their forms let every lead through and booking pages behind them open up. It only ever runs on the agency's or subaccount's own AI key.",
+    { agency_id: z.uuid(), on: z.boolean() },
+    async ({ agency_id, on }) => {
+      if (!(await ctx.as((tx) => isPlatformAdmin(tx)))) throw new UserFacingError("Only super admins can turn the AI answer check on or off for an agency.");
+      await ctx.as((tx) => setAiLeadCheckAgency(tx, agency_id, on));
+      return { agency_id, on: (await ctx.as((tx) => aiLeadCheckAgencies(tx))).has(agency_id) };
     },
   );
 }

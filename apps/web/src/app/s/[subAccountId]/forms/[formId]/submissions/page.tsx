@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { DateRangeInput } from "@/components/date-range-picker";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
+import { AiCheckBadge } from "@/components/forms/ai-check-badge";
 import { SignatureImage } from "@/components/forms/signature-image";
 import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -17,14 +18,14 @@ export const metadata = { title: "Submissions" };
 
 const field = "h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
 
-type Search = { q?: string; range?: string; from?: string; to?: string; dq?: string; page?: string };
+type Search = { q?: string; range?: string; from?: string; to?: string; dq?: string; ai?: string; page?: string };
 
 export default async function SubmissionsPage({ params, searchParams }: { params: Promise<{ subAccountId: string; formId: string }>; searchParams: Promise<Search> }) {
   const { subAccountId, formId } = await params;
   const sp = await searchParams;
   // docs/FORMS.md "Find and delete submissions": search, dates (the account's time zone), Disqualified only, pages.
-  const filter = cleanSubmissionFilter({ q: sp.q, range: sp.range, from: sp.from, to: sp.to, disqualified: sp.dq });
-  const filtered = !!(filter.q || filter.range || filter.from || filter.to || filter.disqualified);
+  const filter = cleanSubmissionFilter({ q: sp.q, range: sp.range, from: sp.from, to: sp.to, disqualified: sp.dq, aiRejected: sp.ai });
+  const filtered = !!(filter.q || filter.range || filter.from || filter.to || filter.disqualified || filter.aiRejected);
   const pageNo = Math.max(1, Math.min(Number.parseInt(sp.page ?? "1", 10) || 1, 10_000));
   const validId = /^[0-9a-f-]{36}$/i.test(formId);
   // The form and its submissions (RLS applies). Without dates they load while the access check runs; dates need the
@@ -53,6 +54,7 @@ export default async function SubmissionsPage({ params, searchParams }: { params
     if (filter.from) q.set("from", filter.from);
     if (filter.to) q.set("to", filter.to);
     if (filter.disqualified) q.set("dq", "1");
+    if (filter.aiRejected) q.set("ai", "1");
     for (const [k, v] of Object.entries(extra)) if (v != null) q.set(k, String(v));
     const out = q.toString();
     return out ? `?${out}` : "";
@@ -96,6 +98,11 @@ export default async function SubmissionsPage({ params, searchParams }: { params
         <label className="flex h-9 items-center gap-2">
           <input name="dq" type="checkbox" value="1" defaultChecked={!!filter.disqualified} className="size-4 accent-[var(--color-brand)]" /> Disqualified only
         </label>
+        {form.settings.aiCheck.enabled || filter.aiRejected || rows.some((r) => r.aiCheck) ? (
+          <label className="flex h-9 items-center gap-2">
+            <input name="ai" type="checkbox" value="1" defaultChecked={!!filter.aiRejected} className="size-4 accent-[var(--color-brand)]" /> AI rejected only
+          </label>
+        ) : null}
         <button type="submit" className={buttonClass("secondary")}>Apply</button>
         {filtered ? (
           <Link href={here} className="h-9 content-center text-sm font-medium text-brand hover:underline">
@@ -147,6 +154,7 @@ export default async function SubmissionsPage({ params, searchParams }: { params
                   <td className={`${table.td} whitespace-nowrap text-muted`}>
                     <RowLink href={`${here}/${r.id}`} className="font-medium text-ink hover:underline">{zoneTime(r.createdAt, ctx.subAccount.timezone)}</RowLink>
                     {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
+                    {r.aiCheck ? <AiCheckBadge status={r.aiCheck} className="ml-2" title={r.aiReasons.map((x) => x.reason).join("\n") || undefined} /> : null}
                   </td>
                   {labels.map((l) => {
                     const a = r.answers.find((x) => x.label === l);

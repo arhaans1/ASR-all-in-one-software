@@ -28,6 +28,21 @@ export function knownContactToken(location: { search: string; hash: string }): s
   }
 }
 
+/** The window event when this visit gets a pass to the booking page (a form with the AI answer check was passed). */
+export const LEAD_PASS_EVENT = "asr:pass";
+
+/** Keeps the pass for the tab and tells a calendar on this same page, which opens with it (docs/CALENDARS.md). */
+export function keepLeadPass(token: string) {
+  if (!TOKEN.test(token)) return;
+  try {
+    sessionStorage.setItem(KNOWN_CONTACT_PARAM, token);
+  } catch {
+    /* storage off: the event still opens this page's calendar */
+  }
+  const w = globalThis as unknown as { dispatchEvent?: (e: unknown) => void; CustomEvent: new (type: string, init: { detail: string }) => unknown };
+  w.dispatchEvent?.(new w.CustomEvent(LEAD_PASS_EVENT, { detail: token }));
+}
+
 export type KnownContact = { firstName: string; lastName: string; email: string; phone: string };
 
 /** The person behind a contact link (same origin; null when it isn't valid any more). */

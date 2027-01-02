@@ -1,3 +1,4 @@
+import { AI_CHECK_LABELS } from "./form-schema";
 import { clientOriginsForRun, textOnClientDomain } from "./client-origin";
 import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, poolMax, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
@@ -363,7 +364,7 @@ export async function idleFormAutomations(tx: UserTx, subAccountId: string, form
   const rows = await tx
     .select({ id: workflows.id, name: workflows.name, status: workflows.status, trigger: workflows.trigger })
     .from(workflows)
-    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started')`));
+    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started', 'form_ai_approved', 'form_ai_rejected')`));
   const wanted = new Set(formIds);
   return rows.flatMap((r) => {
     const t = r.trigger as { formId?: unknown; formIds?: unknown };
@@ -683,7 +684,7 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 type NotifyPerson = { user_id: string; email: string | null; name: string; reason: string; phone: string | null; time_zone: string | null };
 type NotifyContext = {
   appointment: (AppointmentRow & { status: string; answers: { label: string; value: string }[] | null; host_time_zone?: string | null }) | null;
-  form: { form: string; answers: { label: string; value: string }[] | null } | null;
+  form: { form: string; answers: { label: string; value: string }[] | null; ai_check?: string | null; ai_reasons?: { label: string | null; reason: string }[] | null } | null;
 };
 
 /** The first real time zone: the host's own (My profile), the calendar's, then the account's (India time last). */
@@ -700,15 +701,21 @@ export function notifyTimeZone(zones: (string | null | undefined)[]): string {
   return "Asia/Kolkata";
 }
 
-/** "Notify team" merge fields: {{appointment.*}} for the appointment the run is about, {{form.name}} / {{form.answers}}. */
+/** "Notify team" merge fields: {{appointment.*}} for the appointment the run is about, {{form.name}} / {{form.answers}} / {{form.ai_result}} / {{form.ai_reasons}}. */
 export function notifyMergeFields(c: NotifyContext | null): { appointment: Record<string, string> | null; form: Record<string, string> } {
   const a = c?.appointment ?? null;
   const answers = [...(c?.form?.answers ?? []), ...(a?.answers ?? [])].filter((x) => x && `${x.value ?? ""}`.trim());
   return {
     appointment: a ? { ...appointmentMergeFields(a), status: a.status } : null,
-    form: { name: c?.form?.form ?? "", answers: answers.map((x) => `${x.label}: ${Array.isArray(x.value) ? x.value.join(", ") : x.value}`).join("\n") },
+    form: { name: c?.form?.form ?? "", answers: answers.map((x) => `${x.label}: ${Array.isArray(x.value) ? x.value.join(", ") : x.value}`).join("\n"), ...formAiFields(c?.form ?? null) },
   };
 }
+
+/** The form's AI answer check in words: {{form.ai_result}} ("AI rejected") and {{form.ai_reasons}} (one per line). */
+const formAiFields = (f: NotifyContext["form"]) => ({
+  ai_result: f?.ai_check ? (AI_CHECK_LABELS[f.ai_check] ?? f.ai_check) : "",
+  ai_reasons: (f?.ai_reasons ?? []).map((r) => (r.label ? `${r.label}: ${r.reason}` : r.reason)).join("\n"),
+});
 
 /** "Include the lead's details": who they are, what they answered and the appointment, as plain lines. */
 export function leadDetails(contact: Record<string, string>, c: NotifyContext | null): string {
@@ -811,17 +818,27 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batc
       .then((link) => ((ctx as Record<string, unknown>).funnel = { ...((ctx as Record<string, unknown>).funnel as Record<string, string> | undefined), watch_link: link }))
       .catch((error) => console.error("watch link", error));
   }
-  // {{appointment.*}}: the contact's next booked appointment (the one "Wait until event time" uses).
-  if (JSON.stringify(e.steps).includes("appointment.")) {
+  // {{appointment.*}}: the booking this run is about (the one that started it, or the one it waited for), else the contact's
+  // next booked one (app.workflow_run_appointment; docs/AUTOMATIONS.md "Appointments").
+  const usesAppointment = JSON.stringify(e.steps).includes("appointment.");
+  const loadAppointment = async () => {
+    if (!usesAppointment) return;
     await run((tx) => tx.execute<{ a: AppointmentRow | null }>(sql`select app.workflow_appointment(${e.id}) as a`))
       .then(([row]) => ((ctx as Record<string, unknown>).appointment = appointmentMergeFields(row?.a ?? null)))
       .catch((error) => console.error("appointment merge fields", error));
-  }
+  };
+  await loadAppointment();
   // {{contact.lead_score}}: loaded only when a step uses it (kept up to date by "Change lead score" steps below).
   const usesScore = JSON.stringify(e.steps).includes("contact.lead_score");
   if (usesScore) {
     const [row] = await run((tx) => tx.execute<{ s: number | null }>(sql`select app.workflow_lead_score(${e.id}) as s`)).catch(() => []);
     ctx.contact = { ...ctx.contact, lead_score: String(row?.s ?? 0) };
+  }
+  // {{form.*}}: the form this run is about (else the lead's latest), its answers and what the AI answer check said.
+  if (/\{\{\s*form\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ c: NotifyContext | null }>(sql`select app.workflow_notify_context(${e.id}) as c`))
+      .then(([row]) => ((ctx as Record<string, unknown>).form = notifyMergeFields(row?.c?.form ? { appointment: null, form: row.c.form } : null).form))
+      .catch((error) => console.error("form merge fields", error));
   }
   // {{webhook.*}}: the fields of the inbound webhook request that started this run.
   if (JSON.stringify(e.steps).includes("webhook.")) {
@@ -975,6 +992,54 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batc
       }
     }
   }
+  /** When a "Wait until event time" ends (null: no time found), and for an appointment, which one it's about. */
+  const eventWait = async (step: WorkflowStep & { type: "wait_event" }) => {
+    let event: Date | null = null;
+    let booking: { id: string | null; cancelled: boolean } | null = null;
+    if (step.source === "appointment") {
+      const [row] = await run((tx) => tx.execute<{ w: { id: string | null; at: string | null; cancelled: boolean } | null }>(sql`select app.workflow_appointment_wait(${e.id}, ${step.ref}) as w`));
+      event = row?.w?.at ? new Date(row.w.at) : null;
+      booking = { id: row?.w?.id ?? null, cancelled: row?.w?.cancelled === true };
+    } else {
+      const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_event_time(${e.id}, ${step.source}, ${step.ref}) as at`));
+      event = row?.at ? new Date(row.at) : null;
+    }
+    let at: Date | null = null;
+    if (step.when === "day_of") {
+      at = dayOfWaitEnds(step, event);
+    } else if (event) {
+      at = new Date(event.getTime() + waitMs(step) * (step.when === "before" ? -1 : 1));
+    }
+    return { event, at, booking };
+  };
+  /** Waits at step `next - 1` until `at`; for an appointment, a move or cancellation meanwhile wakes the run. */
+  const waitForEvent = async (step: WorkflowStep & { type: "wait_event" }, next: number, at: Date, bookingId: string | null) => {
+    if (bookingId) await run((tx) => tx.execute(sql`select app.workflow_appointment_mark(${e.id}, ${JSON.stringify({ id: bookingId, step: next, at: at.toISOString() })}::jsonb)`));
+    await advance(next, "active", new Date(at.getTime() - 5_000), null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+  };
+  // Back from waiting for an appointment's time: it may have moved (wait for the new time) or been cancelled (nothing
+  // after this is wanted any more: the run ends).
+  if (!testRun && steps.length && JSON.stringify(e.steps).includes("wait_event")) {
+    const [row] = await run((tx) => tx.execute<{ m: { id: string; step: number; at: string } | null }>(sql`select app.workflow_appointment_mark(${e.id}, null) as m`)).catch((error) => {
+      console.error("appointment wait check", error);
+      return [];
+    });
+    const before = program[i - 1];
+    if (row?.m && row.m.step === i && before?.op === "run" && before.step.type === "wait_event" && before.step.source === "appointment") {
+      const step = before.step;
+      const w = await eventWait(step);
+      if (!w.event) {
+        await advance(i, "completed", null, null, "completed", `${describeStep(step)}: the appointment was cancelled, so the run ended`);
+        return "completed";
+      }
+      if (w.at && w.at.getTime() > now().getTime() + 30_000) {
+        await waitForEvent(step, i, w.at, w.booking?.id ?? null);
+        return "waiting";
+      }
+      // Moved so close that this moment has already passed.
+      if (w.at?.toISOString() !== row.m.at) skipMessages = step.ifPassed === "skip_messages";
+    }
+  }
   let stepsDone = 0;
   for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
     const op = program[i];
@@ -1062,24 +1127,21 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batc
           return "waiting";
         }
         case "wait_event": {
-          const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_event_time(${e.id}, ${step.source}, ${step.ref}) as at`));
-          const event = row?.at ? new Date(row.at) : null;
-          let at: Date | null = null;
-          if (step.when === "day_of") {
-            at = dayOfWaitEnds(step, event);
-          } else if (event) {
-            const offset = waitMs(step) * (step.when === "before" ? -1 : 1);
-            at = new Date(event.getTime() + offset);
+          const { event, at, booking } = await eventWait(step);
+          if (booking?.cancelled) {
+            await advance(i, "completed", null, null, "completed", `${describeStep(step)}: the appointment was cancelled, so the run ended`);
+            return "completed";
           }
           if (!at || at.getTime() <= now().getTime()) {
             skipMessages = step.ifPassed === "skip_messages";
             kind = "skipped";
             detail = `${describeStep(step)}: ${event || at ? "that time has passed" : "no event time found"}${skipMessages ? ", skipping messages until the next wait" : ""}`;
+            // The wait may have settled which booking the next messages are about.
+            if (booking?.id) await loadAppointment();
             break;
           }
           skipMessages = false;
-          const due = new Date(at.getTime() - 5_000);
-          await advance(i + 1, "active", due, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          await waitForEvent(step, i + 1, at, booking?.id ?? null);
           return "waiting";
         }
         case "wait_until": {

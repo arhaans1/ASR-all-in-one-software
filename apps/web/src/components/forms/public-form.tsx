@@ -1,9 +1,9 @@
 "use client";
 
-import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
+import { formSteps, missingInStep, safeFormCss, visibleFields, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import { pageParams, prefillFromParams } from "@asr/core/form-prefill";
-import { fetchKnownContact, knownContactParams, knownContactToken } from "@asr/core/known-contact";
+import { fetchKnownContact, keepLeadPass, knownContactParams, knownContactToken } from "@asr/core/known-contact";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
 import { FormFontLinks } from "./font-links";
@@ -24,7 +24,9 @@ export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme>; popup?: PopupHeader; phoneCountry?: string | null };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme>; popup?: PopupHeader; phoneCountry?: string | null;
+    /** "AI answer check": the visitor waits a few seconds, and may be asked to fix some answers (docs/FORMS.md). */
+    aiCheck?: boolean };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -39,6 +41,22 @@ const inputCls =
 type AfterTap = (fn: () => void) => void;
 const AfterTapContext = createContext<AfterTap>((fn) => fn());
 const TAP_WINDOW_MS = 800;
+
+/** The server's answer when the AI answer check wants something fixed (form-ai-check.ts FormReview). */
+type Review = { final: boolean; message: string; token: string | null; fixesLeft: number; metaEvent: string | null; eventId: string | null };
+
+/** What a correction shows: the answers to fix and the questions that hang on them (all questions when none is named). */
+function fieldsToFix(form: PublicFormData, values: FormValues, flagged: string[]): FormField[] {
+  const shown = visibleFields(form.fields, values, form.settings.layout).filter((f) => !["hidden", "page_break", "heading", "file"].includes(f.kind));
+  const ids = new Set(flagged);
+  const picked = shown.filter((f) => {
+    const on = ids.has(f.id) || (f.showIf != null && ids.has(f.showIf.fieldId));
+    if (on) ids.add(f.id);
+    // A question the corrected answers open up that still needs an answer.
+    return on || missingInStep({ title: null, fields: [f] }, values).length > 0;
+  });
+  return shown.some((f) => flagged.includes(f.id)) ? picked : shown;
+}
 
 /**
  * The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). In a forms.js pop-up
@@ -124,6 +142,10 @@ export function PublicForm({
   const [message, setMessage] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // "AI answer check": what has to be fixed, which questions, and the final "no".
+  const [review, setReview] = useState<Review | null>(null);
+  const [flagged, setFlagged] = useState<string[]>([]);
+  const [reviewing, setReviewing] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const [step, setStep] = useState(0);
   // Lead validation: the last check per email/phone field (for the value it checked).
@@ -222,7 +244,7 @@ export function PublicForm({
     return (
       <div className="asr-form asr-success flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" data-form-id={form.id}>
         {css}
-        <CheckCircle2 className="size-10" style={{ color: look && look.buttonBg !== "transparent" ? look.buttonBg : primary }} />
+        {review?.final ? null : <CheckCircle2 className="size-10" style={{ color: look && look.buttonBg !== "transparent" ? look.buttonBg : primary }} />}
         <p className="text-lg font-medium whitespace-pre-line">{message}</p>
       </div>
     );
@@ -240,21 +262,24 @@ export function PublicForm({
       // In a pop-up or embed, the page's tracking as it is now (not as it was when the frame loaded).
       if (parent) await syncParentTracking();
       const tracking = browserTracking();
+      if (form.settings.aiCheck) setReviewing(true);
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp }),
+        body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp, ...(review?.token ? { review: review.token } : {}) }),
       });
-      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown; metaEvent?: string | null };
+      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown; metaEvent?: string | null; review?: Review; pass?: string | null };
       // The server's event for this response (null: the person's repeat Lead in the same funnel, nothing to fire).
       const metaEvent = body.metaEvent === undefined ? form.settings.metaEvent || "Lead" : body.metaEvent;
       if (res.ok) {
         sendFormEvent(form.id, "submit");
         onSuccess?.();
+        // Their pass to the booking page, for a calendar on this same page (docs/CALENDARS.md).
+        if (body.pass) keepLeadPass(body.pass);
         // The person for the Pixel (advanced matching, hashes only) before its Lead, here or on the page around the frame.
         if (!preview) identifyVisitor(body.am, body.ak);
         if (parent && window.parent !== window) {
-          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent, redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
+          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent, redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, pass: body.pass ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
           setMessage(body.redirectUrl ? "Thank you! Taking you to the next page…" : body.successMessage || "Thank you!");
           return;
         }
@@ -268,8 +293,28 @@ export function PublicForm({
           }
         }
         else setMessage(body.successMessage || "Thank you!");
+      } else if (body.review) {
+        const r = body.review;
+        const errs = body.errors ?? {};
+        // A rejected lead's own event (never Lead), once, with the id the server sends too.
+        if (r.metaEvent && r.eventId) {
+          if (parent && window.parent !== window) window.parent.postMessage({ type: "asr:form:rejected", formId: form.id, eventId: r.eventId, metaEvent: r.metaEvent }, "*");
+          else firePixelEvent(r.metaEvent, r.eventId, "lead");
+        }
+        setReview(r);
+        if (r.final) return setMessage(r.message);
+        setErrors(errs);
+        setFlagged(Object.keys(errs));
+        setStep(0);
+        setTimeout(() => {
+          const top = formRef.current;
+          top?.scrollIntoView({ block: "nearest" });
+          top?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus({ preventScroll: true });
+        }, 50);
       } else if (body.errors) {
         setErrors(body.errors);
+        // While fixing answers, a question with a new problem is shown too.
+        if (review) return setFlagged((ids) => [...new Set([...ids, ...Object.keys(body.errors!)])]);
         // Go back to the first step with a problem.
         const bad = formSteps(form.fields, values, form.settings.layout).findIndex((st) => st.fields.some((f) => body.errors![f.id]));
         if (bad >= 0) setStep(bad);
@@ -279,10 +324,12 @@ export function PublicForm({
       setFailure("Couldn't send. Check your connection and try again.");
     } finally {
       setBusy(false);
+      setReviewing(false);
     }
   };
 
-  const steps = formSteps(form.fields, values, form.settings.layout);
+  const fixing = !!review && !review.final;
+  const steps = fixing ? [{ title: null, fields: fieldsToFix(form, values, flagged) }] : formSteps(form.fields, values, form.settings.layout);
   const at = Math.min(step, steps.length - 1);
   const current = steps[at] ?? { title: null, fields: [] };
   const last = at >= steps.length - 1;
@@ -337,6 +384,14 @@ export function PublicForm({
   };
   return (
     <AfterTapContext.Provider value={afterTap}>
+    {reviewing ? (
+      <div className="asr-form asr-reviewing flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" data-form-id={form.id}>
+        {css}
+        <Loader2 className="size-9 animate-spin motion-reduce:animate-none" style={{ color: look && look.buttonBg !== "transparent" ? look.buttonBg : primary }} aria-hidden />
+        <p className="text-lg font-medium">Your application is being reviewed…</p>
+        <p className="text-sm opacity-70">This takes a few seconds. Please keep this page open.</p>
+      </div>
+    ) : null}
     <form
       ref={formRef}
       onSubmit={(e) => {
@@ -346,6 +401,7 @@ export function PublicForm({
         } else void onSubmit(e);
       }}
       noValidate
+      hidden={reviewing}
       onPointerDownCapture={() => (pointerAt.current = Date.now())}
       className={cn("asr-form space-y-4 text-left", form.settings.layout === "one_per_screen" && "asr-one-per-screen")}
       data-form-id={form.id}
@@ -355,6 +411,12 @@ export function PublicForm({
       {css}
       {/* Spam trap: humans never see or fill this. */}
       <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
+      {fixing ? (
+        <div className="asr-review rounded-xl border border-current/15 bg-current/[0.04] px-4 py-3" role="status">
+          <p className="text-[15px] font-medium">{review.message}</p>
+          <p className="mt-1 text-sm opacity-70">Your other answers are saved. You can send this {review.fixesLeft === 1 ? "one more time" : `${review.fixesLeft} more times`}.</p>
+        </div>
+      ) : null}
       {steps.length > 1 ? (
         <div className="asr-progress space-y-1.5">
           <div className="flex items-center justify-between text-xs opacity-70">
@@ -401,7 +463,7 @@ export function PublicForm({
           style={look ? formButtonStyle(look) : { backgroundColor: primary }}
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-          {last ? form.settings.submitLabel : "Next"}
+          {fixing ? "Send again" : last ? form.settings.submitLabel : "Next"}
         </button>
       </div>
     </form>

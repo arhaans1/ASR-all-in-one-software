@@ -276,7 +276,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, pr
 
   const setTriggerType = (type: TriggerType) => {
     setTrigger(
-      type === "form_submitted" || type === "form_started"
+      type === "form_submitted" || type === "form_started" || type === "form_ai_approved" || type === "form_ai_rejected"
         ? { type, formId: null }
         : isAppointmentTrigger(type)
           ? { type, calendarId: null }
@@ -460,7 +460,13 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, pr
                   {canEdit ? <span className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-brand">Change <ChevronRight className="size-3.5" /></span> : null}
                 </button>
               </div>
-              {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
+              {trigger.type === "form_submitted" || trigger.type === "form_started" || trigger.type === "form_ai_approved" || trigger.type === "form_ai_rejected" ? refMulti("Forms", options.forms, "Any form") : null}
+              {trigger.type === "form_ai_approved" || trigger.type === "form_ai_rejected" ? (
+                <p className="text-xs text-muted sm:col-span-2">
+                  {trigger.type === "form_ai_rejected" ? "Starts once per response, the first time the AI (or your team) turns it down. If they fix their answers and pass, “Form lead approved by AI” starts too. " : "Starts when the AI passes a lead, or your team approves them. "}
+                  Steps can use {"{{form.name}}"}, {"{{form.answers}}"}, {"{{form.ai_result}}"} and {"{{form.ai_reasons}}"}.
+                </p>
+              ) : null}
               {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
               {isCourseTrigger(trigger.type) && "courseId" in trigger ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
               {trigger.type === "quiz_submitted" ? (
@@ -953,7 +959,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, pr
               )}
             </CardBody>
           </Card>
-          <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, {"{{appointment.start_time}}"} and {"{{appointment.meeting_location}}"} for the contact's next booked appointment, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
+          <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, {"{{appointment.start_time}}"} and {"{{appointment.meeting_location}}"} for the appointment that started the run (else the contact's next booked one), and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
         </div>
 
         <Card className="h-fit lg:sticky lg:top-6">
@@ -1937,8 +1943,8 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           ) : null}
           <p className="text-xs text-muted">
             {s.status === "cancelled"
-              ? "Cancels their next booked appointment and removes it from the connected Google / Outlook calendar. No message is sent to them; add an email or WhatsApp step for that."
-              : "Applies to their latest booked appointment that has already started (in the last 30 days)."}{" "}
+              ? "Cancels the appointment the run is about (else their next booked one) and removes it from the connected Google / Outlook calendar. No message is sent to them; add an email or WhatsApp step for that."
+              : "Applies to the appointment the run is about (else their latest booked one), once it has started (in the last 30 days)."}{" "}
             It starts &ldquo;Appointment marked no-show / completed / cancelled&rdquo; automations, as when the team changes it. Skipped when there&apos;s no such appointment.
           </p>
         </div>

@@ -14,9 +14,9 @@ export type MergeContext = {
   user?: Record<string, string | undefined>;
   /** {{funnel.*}}: the funnel's settings (see funnel-settings). */
   funnel?: Record<string, string | undefined>;
-  /** {{appointment.*}} in automations: the contact's next booked appointment (start_time, meeting_location, …). */
+  /** {{appointment.*}} in automations: the booking the run is about, else the contact's next booked one (start_time, meeting_location, …). */
   appointment?: Record<string, string | undefined>;
-  /** {{form.name}} and {{form.answers}} in a form's confirmation email. */
+  /** {{form.name}} and {{form.answers}} in a form's confirmation email; in automations also {{form.ai_result}} and {{form.ai_reasons}}. */
   form?: Record<string, string | undefined>;
   /** {{recipient.first_name}} in "Notify team": the team member the message goes to. */
   recipient?: Record<string, string | undefined>;
