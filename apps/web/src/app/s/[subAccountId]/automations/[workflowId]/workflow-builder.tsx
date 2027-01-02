@@ -21,6 +21,7 @@ import { SearchPicker, type PickerOption } from "@/components/search-picker";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { InboundWebhookPanel } from "./inbound-webhook";
 import { WEEKDAYS } from "@asr/core/availability";
+import { fixedWaitDay } from "@asr/core/wait-day";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
 import { NotifyWhatsApp, type TeamPhoneState, type WaLine } from "./notify-whatsapp";
 import { TeamPhone } from "@/components/team-phone";
@@ -1734,7 +1735,11 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”. “Open deal in a stage” counts open deals only; course and community access count however they got it. Opened / clicked: an email this automation sent them during this run (sent with the built-in email, which tracks opens and clicks).</p>
         </div>
       );
-    case "wait_event":
+    case "wait_event": {
+      // "On the day of" a fixed date keeps the date alone ("At" has the time); before / after need its time too.
+      const day = s.source === "date" ? fixedWaitDay(s.ref, s.timezone) : null;
+      const changeWhen = (when: typeof s.when) =>
+        onChange({ when, ...(day && when === "day_of" ? { ref: day } : day && s.when === "day_of" ? { ref: fromLocalInput(`${day}T${s.time}`, timeZone) } : {}) });
       return (
         <div className={cn(box, "space-y-3")}>
           <div className="flex flex-wrap items-end gap-2">
@@ -1750,7 +1755,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
                 </Select>
               </>
             )}
-            <Select aria-label="Before or after" className="w-36" value={s.when} disabled={disabled} onChange={(e) => onChange({ when: e.target.value as "before" })}>
+            <Select aria-label="Before or after" className="w-36" value={s.when} disabled={disabled} onChange={(e) => changeWhen(e.target.value as "before")}>
               <option value="before">before</option>
               <option value="after">after</option>
               <option value="day_of">on the day of</option>
@@ -1760,7 +1765,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               <option value="appointment">their next appointment</option>
               <option value="funnel">the funnel&apos;s event time</option>
               <option value="custom_value">a date in a custom value</option>
-              <option value="date">a fixed date and time</option>
+              <option value="date">{s.when === "day_of" ? "a fixed date" : "a fixed date and time"}</option>
             </Select>
             {s.when === "day_of" ? <Input aria-label="Time zone" className="w-40" value={s.timezone} disabled={disabled} onChange={(e) => onChange({ timezone: e.target.value.trim() })} placeholder="Asia/Kolkata" /> : null}
           </div>
@@ -1776,7 +1781,9 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           {s.source === "custom_value" ? (
             <div><Label htmlFor={f("cv")} hint="its value must be a date-time like 2026-12-20T19:00+05:30">Custom value key</Label><Input id={f("cv")} value={s.ref} disabled={disabled} placeholder="funnel_event_start" onChange={(e) => onChange({ ref: e.target.value.trim().toLowerCase() })} /></div>
           ) : null}
-          {s.source === "date" ? (
+          {s.source === "date" && s.when === "day_of" ? (
+            <div className="w-44"><Label htmlFor={f("dt")}>Date</Label><Input id={f("dt")} type="date" value={day ?? ""} disabled={disabled} onChange={(e) => onChange({ ref: e.target.value })} /></div>
+          ) : s.source === "date" ? (
             <div><Label htmlFor={f("dt")} hint={`in ${timeZone}`}>Event date and time</Label><Input id={f("dt")} type="datetime-local" value={toLocalInput(s.ref, timeZone)} disabled={disabled} onChange={(e) => onChange({ ref: fromLocalInput(e.target.value, timeZone) })} /></div>
           ) : null}
           <div>
@@ -1786,9 +1793,10 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               <option value="skip">Skip just this wait and carry on</option>
             </Select>
           </div>
-          <p className="text-xs text-muted">{s.when === "day_of" ? "Skipped if that time is after the event starts (e.g. a 9:00 reminder for an 8:00 event)." : s.source === "funnel" ? "Uses the event time in the settings of the funnel this automation belongs to." : "Set the time to 0 to wait until the event starts."}</p>
+          <p className="text-xs text-muted">{s.when === "day_of" && s.source === "date" ? "Waits until that time on the date you pick." : s.when === "day_of" ? "Skipped if that time is after the event starts (e.g. a 9:00 reminder for an 8:00 event)." : s.source === "funnel" ? "Uses the event time in the settings of the funnel this automation belongs to." : "Set the time to 0 to wait until the event starts."}</p>
         </div>
       );
+    }
     case "register_webinar":
       return (
         <div className={box}>

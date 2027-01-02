@@ -429,7 +429,7 @@ Like the paid checks, three switches must all be on (`app.form_ai_state`: `on`, 
 
 Where it's off, forms behave as if their switch were off: leads go straight through and booking pages behind them are
 open. It only ever runs on the subaccount's own AI key or its agency's, never a platform key, so ASR is never charged.
-Without a key the builder shows "Connect your AI key" and every lead goes through. Migration 1542 turned it on for ASR
+Without a key the builder shows "Connect your AI key" and every lead goes through. Migration 1543 turned it on for ASR
 Media Pro's agency and the Meta App Review Demo account; no form uses it until someone turns it on there.
 
 ### AI qualification training
@@ -493,7 +493,7 @@ A calendar behind a form with the check on opens only with a pass: docs/CALENDAR
 - `POST /api/forms/<id>/submit` (and `/headless`) answers a rejection with 422 and `review: { final, message, token,
   fixesLeft, metaEvent, eventId }`. The token (signed, one day, this form and response only) sent back as `review` makes
   the next submit a fix. A passed one has `pass`, the signed contact link.
-- Database (migration 1542): `form_ai_begin`, `form_ai_result`, `form_ai_resubmit`, `form_ai_fixable`,
+- Database (migration 1543): `form_ai_begin`, `form_ai_result`, `form_ai_resubmit`, `form_ai_fixable`,
   `form_ai_release_stuck`, `form_ai_gate_forms` and `form_ai_passed` (`app_service` only); `form_ai_approve`, `form_ai_correct`, `form_ai_status`,
   `set_agency_ai_lead_check`, `ai_lead_check_agencies_on` and `save_ai_lead_check_accounts` (people).
 

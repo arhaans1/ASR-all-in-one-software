@@ -74,7 +74,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
 export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   wait: "unit: minutes | hours | days; amount 1-365.",
   wait_event:
-    "when: before | after | day_of (day_of uses time 'HH:MM' and timezone); source: webinar | appointment | custom_value (ref = its key) | date (ref = ISO date-time) | funnel (the funnel's event start); ifPassed: skip | skip_messages.",
+    "when: before | after | day_of (at time 'HH:MM', default 09:00, in timezone, default the account's, on that day); source: webinar | appointment | custom_value (ref = its key) | date (ref = ISO date-time with its offset; for day_of a date, YYYY-MM-DD, and only time decides when that day) | funnel (the funnel's event start); ifPassed: skip | skip_messages.",
   wait_until:
     "Carries on as soon as the contact replies, books, pays, has the tag, opens or clicks a link in this workflow's email (condition: replied | booked | paid | has_tag (tag) | opened | clicked (stepId = the send_email step's id; '' = any email this run sent); counted from when this step began), or once amount / unit has passed, whichever is first. Checked every few minutes. Follow it with an if_else on the same condition to treat the two outcomes differently.",
   wait_window: "Carries on only inside the window (days: mon | tue | wed | thu | fri | sat | sun; from / to 'HH:MM', to may be '24:00') in the client account's time zone: straight on when inside, else waits until it next opens. E.g. before a sales WhatsApp, so it doesn't go out at night.",

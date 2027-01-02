@@ -134,7 +134,7 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 
 **Waiting**
 - **Wait**: 1 to 365 minutes, hours or days.
-- **Wait until event time**: before, after or on the day of their webinar session, their next appointment, the funnel's event time, a date in a custom value or a fixed date. **If that time has already passed**: skip just this wait, or skip this wait and the messages after it.
+- **Wait until event time**: before, after or on the day of their webinar session, their next appointment, the funnel's event time, a date in a custom value or a fixed date. **On the day of** a fixed date waits until the time you set on that date. **If that time has already passed**: skip just this wait, or skip this wait and the messages after it.
 - **Wait until they reply, book, pay… (or time runs out)**: carries on as soon as they reply, book, pay, get a tag, or open / click an email from this workflow, or when the time runs out.
 - **Wait for a time window**: only carries on inside chosen days and hours (for example weekdays 9:00 to 18:00).
 - **Drip (let contacts through in batches)**: at most a number of contacts every few minutes, hours or days.

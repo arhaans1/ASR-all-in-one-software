@@ -1,5 +1,5 @@
 import { getDatabase, withService } from "@asr/db";
-import { aiLeadCheckAgencies, countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
+import { AI_AGENT_PRODUCT_KEYS, aiAgentAgencies, aiLeadCheckAgencies, countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
@@ -7,21 +7,24 @@ import { InvitePhoneField } from "@/components/invite-phone-field";
 import { FormDialog } from "@/components/form-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
-import { Badge, Card, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
+import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { asSuperAdmin, requireUser } from "@/lib/session";
-import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { activateInvitationsAction, archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, setAiLeadCheckAgencyAction, setNotetakerAgencyAction, updateAgencyAction } from "./actions";
+import { activateInvitationsAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction } from "./actions";
 import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
+import { AgentsDialog, AiCheckDialog, DeleteDialog, EditDialog, NotetakerDialog, PlanDialog } from "./row-dialogs";
 import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Super admin" };
+
+/** One list for every row (sent to the browser once). */
+const PLAN_CHOICES = PLAN_KEYS.map((key) => ({ key, label: PLANS[key].label }));
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const q = ((await searchParams).q ?? "").trim();
   // The super-admin check and the page's data in one transaction.
   const me = await requireUser();
-  const [all, grants, owner, emailUse, notetaker, aiCheck] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx), await aiLeadCheckAgencies(tx)] as const);
+  const [all, grants, owner, emailUse, notetaker, agents, aiCheck] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx), await aiAgentAgencies(tx), await aiLeadCheckAgencies(tx)] as const);
   // Only after the super-admin check above.
   const waiting = await countOpenInvitations((fn) => withService(getDatabase(), fn)).catch(() => ({ open: 0, expired: 0 }));
   const agencies = all.filter((a) => !a.deletedAt);
@@ -202,6 +205,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <th className={table.th} title="People on the agency's own team. Plan & usage also counts client account users and pending invitations.">Agency team</th>
               <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
               <th className={table.th}>Notetaker</th>
+              <th className={table.th}>AI agents</th>
               <th className={table.th} title="AI reads form answers and lets only good leads through, on the agency's or client's own AI key">AI answer check</th>
               <th className={table.th}>Created</th>
               <th className={table.th}>
@@ -230,25 +234,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   {/* A plan change is deliberate: it opens a small dialog instead of changing on the first pick. */}
                   <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <Badge tone={a.plan === "free" ? "neutral" : "brand"}>{planOf(a.plan).label}</Badge>
-                    <FormDialog
-                      trigger="Change"
-                      triggerVariant="ghost"
-                      triggerSize="sm"
-                      plusIcon={false}
-                      triggerLabel={`Change plan for ${a.name}`}
-                      title={`Change ${a.name}'s plan`}
-                      description="Limits change straight away. This doesn't touch the agency's billing: change or cancel its subscription separately."
-                      action={setAgencyPlanAction.bind(null, a.id)}
-                      submitLabel="Change plan"
-                    >
-                      <SelectField label="Plan" name="plan" defaultValue={a.plan}>
-                        {PLAN_KEYS.map((k) => (
-                          <option key={k} value={k}>
-                            {PLANS[k].label}
-                          </option>
-                        ))}
-                      </SelectField>
-                    </FormDialog>
+                    <PlanDialog id={a.id} name={a.name} plan={a.plan} plans={PLAN_CHOICES} />
                   </div>
                 </td>
                 <td className={table.td} data-label="Client accounts">
@@ -276,67 +262,28 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 <td className={table.td} data-label="Notetaker">
                   <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <Badge tone={notetaker.has(a.id) ? "success" : "neutral"}>{notetaker.has(a.id) ? "On" : "Off"}</Badge>
-                    <ConfirmDialog
-                      trigger={notetaker.has(a.id) ? "Turn off" : "Turn on"}
-                      triggerLabel={`Turn the notetaker ${notetaker.has(a.id) ? "off" : "on"} for ${a.name}`}
-                      danger={notetaker.has(a.id)}
-                      title={`Turn the notetaker ${notetaker.has(a.id) ? "off" : "on"} for ${a.name}?`}
-                      description={
-                        notetaker.has(a.id)
-                          ? "Recordings going on now stop, and planned ones are canceled, in all its accounts. Recordings already made stay."
-                          : "Recording and transcribing Google Meet calls costs ASR money. The agency then picks which of its accounts can use it; all of them start off."
-                      }
-                      action={setNotetakerAgencyAction.bind(null, a.id, !notetaker.has(a.id))}
-                      confirmLabel={notetaker.has(a.id) ? "Turn off" : "Turn on"}
-                    />
+                    <NotetakerDialog id={a.id} name={a.name} on={notetaker.has(a.id)} />
+                  </div>
+                </td>
+                <td className={table.td} data-label="AI agents">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <Badge tone={AI_AGENT_PRODUCT_KEYS.some((p) => agents.get(a.id)?.[p]) ? "success" : "neutral"}>
+                      {AI_AGENT_PRODUCT_KEYS.filter((p) => agents.get(a.id)?.[p]).map((p) => (p === "voice" ? "Voice" : "Assistant")).join(", ") || "Off"}
+                    </Badge>
+                    <AgentsDialog id={a.id} name={a.name} on={AI_AGENT_PRODUCT_KEYS.filter((p) => agents.get(a.id)?.[p])} />
                   </div>
                 </td>
                 <td className={table.td} data-label="AI answer check">
                   <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <Badge tone={aiCheck.has(a.id) ? "success" : "neutral"}>{aiCheck.has(a.id) ? "On" : "Off"}</Badge>
-                    <ConfirmDialog
-                      trigger={aiCheck.has(a.id) ? "Turn off" : "Turn on"}
-                      triggerLabel={`Turn the AI answer check ${aiCheck.has(a.id) ? "off" : "on"} for ${a.name}`}
-                      danger={aiCheck.has(a.id)}
-                      title={`Turn the AI answer check ${aiCheck.has(a.id) ? "off" : "on"} for ${a.name}?`}
-                      description={
-                        aiCheck.has(a.id)
-                          ? "Forms in all its subaccounts let every lead through without a check, and their booking pages open to everyone. Verdicts and training stay."
-                          : "The agency then picks which subaccounts can use it on their forms. It only runs on the agency's or the subaccount's own AI key, so it costs ASR nothing."
-                      }
-                      action={setAiLeadCheckAgencyAction.bind(null, a.id, !aiCheck.has(a.id))}
-                      confirmLabel={aiCheck.has(a.id) ? "Turn off" : "Turn on"}
-                    />
+                    <AiCheckDialog id={a.id} name={a.name} on={aiCheck.has(a.id)} />
                   </div>
                 </td>
                 <td className={`${table.td} text-muted`} data-label="Created">{formatDate(a.createdAt)}</td>
                 <td className={`${table.td} text-right`} data-actions="">
                   <div className="flex justify-end gap-1">
-                    <FormDialog
-                      trigger="Edit"
-                      triggerVariant="ghost"
-                      triggerSize="sm"
-                      plusIcon={false}
-                      title={`Edit ${a.name}`}
-                      description={`Its URL name (${a.slug}) stays the same.`}
-                      action={updateAgencyAction.bind(null, a.id)}
-                      submitLabel="Save"
-                    >
-                      <Field label="Agency name" name="name" defaultValue={a.name} required minLength={2} maxLength={100} />
-                      <Field label="Logo URL" name="logoUrl" type="url" defaultValue={a.branding.logoUrl ?? ""} placeholder="https://…/logo.png" hint="optional, https://" />
-                      <BrandColorField defaultValue={a.branding.primaryColor ?? ""} />
-                    </FormDialog>
-                    <ConfirmDialog
-                      trigger="Delete"
-                      triggerClassName="text-danger hover:text-danger"
-                      title={`Delete ${a.name}?`}
-                      description="Its people can't sign in, its client accounts are hidden, their pages and forms stop working and nothing more is sent. You can restore it here for 7 days; after that it's deleted for good with everything in it."
-                      action={archiveAgencyAction.bind(null, a.id)}
-                      confirmLabel="Delete agency"
-                      typeToConfirm={a.name}
-                    >
-                      <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-ink">Deleting doesn&apos;t cancel the agency&apos;s plan billing: cancel its subscription separately.</p>
-                    </ConfirmDialog>
+                    <EditDialog id={a.id} name={a.name} slug={a.slug} logoUrl={a.branding.logoUrl} color={a.branding.primaryColor} />
+                    <DeleteDialog id={a.id} name={a.name} />
                   </div>
                 </td>
               </tr>
