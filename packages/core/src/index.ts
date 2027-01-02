@@ -428,3 +428,4 @@ export * from "./member-message-files";
 export * from "./comm-calls";
 export * from "./comm-recordings";
 export * from "./meetings";
+export * from "./ai-brain";

@@ -1,7 +1,7 @@
 "use server";
 
 import { getDatabase, withService } from "@asr/db";
-import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setNotetakerAgency, setPlatformAgency } from "@asr/core";
+import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setAiAgentAgency, setNotetakerAgency, setPlatformAgency, AI_AGENT_PRODUCTS, type AiAgentProduct } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -63,6 +63,16 @@ export async function setNotetakerAgencyAction(agencyId: string, on: boolean, _:
     await asUser((tx) => setNotetakerAgency(tx, agencyId, on));
     revalidatePath("/admin");
     return { message: on ? "Notetaker turned on. The agency now picks its accounts in Agency settings." : "Notetaker turned off for this agency and its accounts." };
+  });
+}
+
+/** Super admin: whether an agency can use the voice Account Manager or the Assistant (docs/AI-BRAIN.md "Who may use it"). */
+export async function setAiAgentAgencyAction(agencyId: string, product: AiAgentProduct, on: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => setAiAgentAgency(tx, agencyId, product, on));
+    revalidatePath("/admin");
+    return { message: `${AI_AGENT_PRODUCTS[product]?.label ?? "It"} turned ${on ? "on. The agency now picks its accounts in AI settings → AI agents." : "off for this agency and its accounts."}` };
   });
 }
 

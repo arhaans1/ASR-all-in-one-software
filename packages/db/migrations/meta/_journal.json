@@ -5573,6 +5573,13 @@
       "when": 1798693663225,
       "tag": "1541_notetaker_guest",
       "breakpoints": true
+    },
+    {
+      "idx": 798,
+      "version": "7",
+      "when": 1798870039475,
+      "tag": "1542_ai_brain",
+      "breakpoints": true
     }
   ]
 }

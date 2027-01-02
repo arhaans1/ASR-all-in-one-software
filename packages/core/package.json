@@ -32,6 +32,7 @@
     "./member-messages-view": "./src/member-messages-view.ts",
     "./comm-calls-client": "./src/comm-calls-client.ts",
     "./meetings-client": "./src/meetings-client.ts",
+    "./ai-brain-client": "./src/ai-brain-client.ts",
     "./goal-metrics": "./src/goal-metrics.ts",
     "./gst-states": "./src/gst-states.ts",
     "./custom-field-sections": "./src/custom-field-sections.ts",
@@ -182,6 +183,7 @@
     "sanitize-html": "2.18.2",
     "sharp": "0.35.5",
     "turndown": "7.2.5",
+    "unpdf": "3.1.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {

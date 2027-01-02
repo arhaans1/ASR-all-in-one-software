@@ -1,0 +1,65 @@
+import { getAiAgentAccess, getBrain, isPlatformOwner, listAgentActions, listSubAccounts, listVoiceKeys } from "@asr/core";
+import { AgentAccountsCard } from "@/components/ai-brain/accounts-card";
+import { AgentActionsCard } from "@/components/ai-brain/actions-card";
+import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
+import { VoiceKeysCard } from "@/components/ai-brain/voice-keys-card";
+import { PageHeader, SettingsLayout } from "@/components/ui";
+import { asUser, requireAgencySection } from "@/lib/session";
+
+export const metadata = { title: "AI agents" };
+
+/** The voice Account Manager's training, voice provider and accounts, and which accounts have the Assistant (docs/AI-BRAIN.md). */
+export default async function AgencyAgentsPage({ params }: { params: Promise<{ agencyId: string }> }) {
+  const { agencyId } = await params;
+  const ctx = await requireAgencySection(agencyId, "ai_settings");
+  const owner = { agencyId, subAccountId: null };
+  const d = await asUser(async (tx) => ({
+    access: await getAiAgentAccess(tx, agencyId),
+    brain: await getBrain(tx, owner),
+    keys: await listVoiceKeys(tx, owner),
+    actions: await listAgentActions(tx, { agencyId }, 30),
+    subs: await listSubAccounts(tx, agencyId),
+    platformOwner: await isPlatformOwner(tx),
+  }));
+  const canEdit = ctx.permissions.includes("ai_settings.manage") || (ctx.role === "platform_admin" && d.platformOwner);
+  // The agency's own workspace: where its Library files are.
+  const library = d.subs.find((s) => s.kind === "internal")?.id ?? null;
+  const accounts = (p: "voice" | "assistant") => d.access.accounts.map((a) => ({ id: a.id, name: a.name, enabled: a[p] }));
+  return (
+    <>
+      <PageHeader
+        back={{ href: `/agency/${agencyId}/ai`, label: "AI settings" }}
+        title="AI agents"
+        description="Train the Account Manager that answers your clients' calls, connect its voice, and pick which client accounts have it and the Assistant. Each client trains their own Assistant in their Settings."
+      />
+      {canEdit ? null : (
+        <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted px-3 py-2 text-sm text-muted">
+          View only: only the platform owner and this agency&apos;s people with the AI settings permission can change these.
+        </p>
+      )}
+      <fieldset disabled={!canEdit} className="min-w-0">
+        <SettingsLayout
+          sections={[
+            { id: "accounts-voice", label: "Accounts" },
+            { id: "voice", label: "Voice provider" },
+            { id: "persona", label: "Who it is" },
+            { id: "training", label: "Training" },
+            { id: "faqs", label: "Questions and answers" },
+            { id: "documents", label: "Documents" },
+            { id: "accounts-assistant", label: "Assistant" },
+            { id: "actions", label: "Actions taken" },
+          ]}
+        >
+          <AgentAccountsCard agencyId={agencyId} product="voice" on={d.access.agency.voice} accounts={accounts("voice")} />
+          <VoiceKeysCard owner={owner} keys={d.keys} />
+          <PersonaCard owner={owner} settings={d.brain.settings} voice libraryAccountId={library} />
+          <TrainingCard owner={owner} settings={d.brain.settings} voice />
+          <FaqCard owner={owner} faqs={d.brain.settings.faqs} />
+          <DocumentsCard owner={owner} documents={d.brain.documents} libraryAccountId={library} />
+          <AgentAccountsCard agencyId={agencyId} product="assistant" on={d.access.agency.assistant} accounts={accounts("assistant")} />
+          <AgentActionsCard actions={d.actions} showAccount />
+        </SettingsLayout>
+      </fieldset>
+    </>
+  );
+}

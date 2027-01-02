@@ -1,5 +1,5 @@
 import { getDatabase, withService } from "@asr/db";
-import { countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
+import { AI_AGENT_PRODUCT_KEYS, AI_AGENT_PRODUCTS, aiAgentAgencies, countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
@@ -11,7 +11,7 @@ import { Badge, Card, Field, formatDate, inputClass, PageHeader, SelectField, ta
 import { asSuperAdmin, requireUser } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { activateInvitationsAction, archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, setNotetakerAgencyAction, updateAgencyAction } from "./actions";
+import { activateInvitationsAction, archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, setAiAgentAgencyAction, setNotetakerAgencyAction, updateAgencyAction } from "./actions";
 import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { accountHome } from "@/lib/account-home";
 
@@ -21,7 +21,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const q = ((await searchParams).q ?? "").trim();
   // The super-admin check and the page's data in one transaction.
   const me = await requireUser();
-  const [all, grants, owner, emailUse, notetaker] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx)] as const);
+  const [all, grants, owner, emailUse, notetaker, agents] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx), await aiAgentAgencies(tx)] as const);
   // Only after the super-admin check above.
   const waiting = await countOpenInvitations((fn) => withService(getDatabase(), fn)).catch(() => ({ open: 0, expired: 0 }));
   const agencies = all.filter((a) => !a.deletedAt);
@@ -202,6 +202,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <th className={table.th} title="People on the agency's own team. Plan & usage also counts client account users and pending invitations.">Agency team</th>
               <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
               <th className={table.th}>Notetaker</th>
+              <th className={table.th}>AI agents</th>
               <th className={table.th}>Created</th>
               <th className={table.th}>
                 <span className="sr-only">Actions</span>
@@ -288,6 +289,29 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                       action={setNotetakerAgencyAction.bind(null, a.id, !notetaker.has(a.id))}
                       confirmLabel={notetaker.has(a.id) ? "Turn off" : "Turn on"}
                     />
+                  </div>
+                </td>
+                <td className={table.td} data-label="AI agents">
+                  <div className="space-y-1.5">
+                    {AI_AGENT_PRODUCT_KEYS.map((p) => {
+                      const on = agents.get(a.id)?.[p] ?? false;
+                      const label = AI_AGENT_PRODUCTS[p].label;
+                      return (
+                        <div key={p} className="flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="text-xs text-muted">{p === "voice" ? "Voice" : "Assistant"}</span>
+                          <Badge tone={on ? "success" : "neutral"}>{on ? "On" : "Off"}</Badge>
+                          <ConfirmDialog
+                            trigger={on ? "Turn off" : "Turn on"}
+                            triggerLabel={`Turn the ${label} ${on ? "off" : "on"} for ${a.name}`}
+                            danger={on}
+                            title={`Turn the ${label} ${on ? "off" : "on"} for ${a.name}?`}
+                            description={on ? "It stops in all its accounts. Training, keys and history stay." : "The agency connects its own AI provider, which bills it directly, and picks which of its accounts can use it; all of them start off."}
+                            action={setAiAgentAgencyAction.bind(null, a.id, p, !on)}
+                            confirmLabel={on ? "Turn off" : "Turn on"}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </td>
                 <td className={`${table.td} text-muted`} data-label="Created">{formatDate(a.createdAt)}</td>
