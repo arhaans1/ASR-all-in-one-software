@@ -352,7 +352,16 @@ export function startMocks(port: number) {
   function anthropicChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
     if (req.method !== "POST" || path !== "/v1/messages") return json(res, 404, { type: "error", error: { type: "not_found_error", message: `mock: ${path}` } });
     type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
-    const body = JSON.parse(raw) as { model: string; messages: { role: string; content: string | Block[] }[] };
+    const body = JSON.parse(raw) as { model: string; stream?: boolean; messages: { role: string; content: string | Block[] }[] };
+    // A form's AI answer check (spec 358): one JSON answer. "asdf" answers are turned down, unless the team's
+    // corrections say it's a real name; it takes a moment.
+    const check = typeof body.messages[0]?.content === "string" && /^Form: [\s\S]*\n\nAnswers \(JSON\):\n(\[[\s\S]*\])$/.exec(body.messages[0].content);
+    if (!body.stream && check) {
+      const bad = (JSON.parse(check[1]!) as { number: number; answer: string }[]).filter((a) => /asdf/i.test(a.answer) && !/"right_call":"good applicant","why":"[^"]*ASDF/.test(body.messages[0]!.content as string));
+      const text = JSON.stringify({ qualified: !bad.length, problems: bad.map((a) => ({ question: a.number, reason: "Please describe your business properly." })) });
+      const answer = { id: "msg_e2e_check", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 400, output_tokens: 40 } };
+      return void setTimeout(() => json(res, 200, answer), 1200);
+    }
     const blocks = (c: string | Block[]) => (typeof c === "string" ? [{ type: "text", text: c }] : c);
     const last = body.messages.at(-1)!;
     const lastBlocks = blocks(last.content);

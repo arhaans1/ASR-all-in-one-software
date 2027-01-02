@@ -1,3 +1,4 @@
+import { AI_CHECK_LABELS } from "./form-schema";
 import { clientOriginsForRun, textOnClientDomain } from "./client-origin";
 import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, poolMax, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
@@ -363,7 +364,7 @@ export async function idleFormAutomations(tx: UserTx, subAccountId: string, form
   const rows = await tx
     .select({ id: workflows.id, name: workflows.name, status: workflows.status, trigger: workflows.trigger })
     .from(workflows)
-    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started')`));
+    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started', 'form_ai_approved', 'form_ai_rejected')`));
   const wanted = new Set(formIds);
   return rows.flatMap((r) => {
     const t = r.trigger as { formId?: unknown; formIds?: unknown };
@@ -683,7 +684,7 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 type NotifyPerson = { user_id: string; email: string | null; name: string; reason: string; phone: string | null; time_zone: string | null };
 type NotifyContext = {
   appointment: (AppointmentRow & { status: string; answers: { label: string; value: string }[] | null; host_time_zone?: string | null }) | null;
-  form: { form: string; answers: { label: string; value: string }[] | null } | null;
+  form: { form: string; answers: { label: string; value: string }[] | null; ai_check?: string | null; ai_reasons?: { label: string | null; reason: string }[] | null } | null;
 };
 
 /** The first real time zone: the host's own (My profile), the calendar's, then the account's (India time last). */
@@ -700,15 +701,21 @@ export function notifyTimeZone(zones: (string | null | undefined)[]): string {
   return "Asia/Kolkata";
 }
 
-/** "Notify team" merge fields: {{appointment.*}} for the appointment the run is about, {{form.name}} / {{form.answers}}. */
+/** "Notify team" merge fields: {{appointment.*}} for the appointment the run is about, {{form.name}} / {{form.answers}} / {{form.ai_result}} / {{form.ai_reasons}}. */
 export function notifyMergeFields(c: NotifyContext | null): { appointment: Record<string, string> | null; form: Record<string, string> } {
   const a = c?.appointment ?? null;
   const answers = [...(c?.form?.answers ?? []), ...(a?.answers ?? [])].filter((x) => x && `${x.value ?? ""}`.trim());
   return {
     appointment: a ? { ...appointmentMergeFields(a), status: a.status } : null,
-    form: { name: c?.form?.form ?? "", answers: answers.map((x) => `${x.label}: ${Array.isArray(x.value) ? x.value.join(", ") : x.value}`).join("\n") },
+    form: { name: c?.form?.form ?? "", answers: answers.map((x) => `${x.label}: ${Array.isArray(x.value) ? x.value.join(", ") : x.value}`).join("\n"), ...formAiFields(c?.form ?? null) },
   };
 }
+
+/** The form's AI answer check in words: {{form.ai_result}} ("AI rejected") and {{form.ai_reasons}} (one per line). */
+const formAiFields = (f: NotifyContext["form"]) => ({
+  ai_result: f?.ai_check ? (AI_CHECK_LABELS[f.ai_check] ?? f.ai_check) : "",
+  ai_reasons: (f?.ai_reasons ?? []).map((r) => (r.label ? `${r.label}: ${r.reason}` : r.reason)).join("\n"),
+});
 
 /** "Include the lead's details": who they are, what they answered and the appointment, as plain lines. */
 export function leadDetails(contact: Record<string, string>, c: NotifyContext | null): string {
@@ -822,6 +829,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batc
   if (usesScore) {
     const [row] = await run((tx) => tx.execute<{ s: number | null }>(sql`select app.workflow_lead_score(${e.id}) as s`)).catch(() => []);
     ctx.contact = { ...ctx.contact, lead_score: String(row?.s ?? 0) };
+  }
+  // {{form.*}}: the form this run is about (else the lead's latest), its answers and what the AI answer check said.
+  if (/\{\{\s*form\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ c: NotifyContext | null }>(sql`select app.workflow_notify_context(${e.id}) as c`))
+      .then(([row]) => ((ctx as Record<string, unknown>).form = notifyMergeFields(row?.c?.form ? { appointment: null, form: row.c.form } : null).form))
+      .catch((error) => console.error("form merge fields", error));
   }
   // {{webhook.*}}: the fields of the inbound webhook request that started this run.
   if (JSON.stringify(e.steps).includes("webhook.")) {

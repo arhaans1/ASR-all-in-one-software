@@ -39,6 +39,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
   try {
     const form = /^[0-9a-f-]{36}$/i.test(formId) ? await withAnon(getDatabase(), (tx) => getPublicForm(tx, formId)) : null;
     if (!form) return Response.json({ error: "Form not found." }, { status: 404, headers: PUBLIC_CORS });
+    // Custom forms ask once, at submit, whether to say "Your application is being reviewed…" (forms.js).
+    if (body.name === "" && !body.value) return Response.json({ ok: true, review: form.settings.aiCheck.enabled }, { headers: PUBLIC_CORS });
     const result = typeof body.fieldId === "string" ? await checkFormField(form, body.fieldId, body.value, body.country) : await checkHeadlessField(form, String(body.name), body.value, body.country);
     return Response.json(result, { headers: PUBLIC_CORS });
   } catch (error) {

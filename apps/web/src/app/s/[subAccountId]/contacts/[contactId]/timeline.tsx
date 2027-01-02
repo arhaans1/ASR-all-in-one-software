@@ -1,5 +1,7 @@
 "use client";
 
+import { AiCheckBadge } from "@/components/forms/ai-check-badge";
+import { WrongCallButton } from "@/components/forms/wrong-call";
 import type { ActivityAnswer, ActivityItem, ActivityKind } from "@asr/core";
 import { ArrowUpRight, CalendarDays, ChevronDown, CircleDollarSign, ClipboardList, FileText, KanbanSquare, ListChecks, Loader2, MessageCircle, Phone, Pin, PinOff, Search, StickyNote, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
@@ -387,6 +389,7 @@ function FormItem({ it, subAccountId, time }: { it: ActivityItem; subAccountId: 
             <span className="min-w-0 break-words">
               <span className="text-muted">Form submitted:</span> <span className="font-medium text-ink group-hover:underline">{form}</span>
               {it.disqualified ? <span className="ml-1.5 inline-flex h-5 items-center rounded-full bg-warning/12 px-1.5 align-[1px] text-[11px] font-medium text-warning">Disqualified</span> : null}
+              {it.aiCheck ? <AiCheckBadge status={it.aiCheck} className="ml-1.5 align-[1px]" /> : null}
               <span className="text-muted"> · {answers.length} answer{answers.length === 1 ? "" : "s"}</span>
             </span>
             <ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} aria-hidden />
@@ -409,7 +412,10 @@ function FormItem({ it, subAccountId, time }: { it: ActivityItem; subAccountId: 
             <p className="px-3 py-2 text-sm text-muted">No answers were sent.</p>
           )}
           {href ? (
-            <div className="border-t border-line px-3 py-2">
+            <div className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2">
+              {it.formId && it.aiCheck && it.aiCheck !== "pending" ? (
+                <WrongCallButton key={`${it.aiCheck}:${it.aiCorrected?.shouldBe}:${it.aiCorrected?.reason}`} subAccountId={subAccountId} formId={it.formId} submissionId={it.id} aiCheck={it.aiCheck} saved={it.aiCorrected} />
+              ) : null}
               <Link href={href} className="inline-flex min-h-8 items-center gap-1 text-sm font-medium text-brand hover:underline">
                 Open submission <ArrowUpRight className="size-3.5" aria-hidden />
               </Link>

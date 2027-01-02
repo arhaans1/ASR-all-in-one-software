@@ -35,6 +35,11 @@ import {
   type ButtonAction,
   type FormSpecField,
   type PagePopupInput,
+  correctFormVerdict,
+  deleteAiCorrection,
+  getSubmission,
+  listAiCorrections,
+  updateAiCorrection,
 } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -261,7 +266,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "find_form_submissions",
-    'A form\'s responses, newest first, as the Submissions page finds them (docs/FORMS.md "Find and delete submissions"): q searches every answer (any case; 5 or more digits also find phone numbers however they were written), from / to are days (YYYY-MM-DD, inclusive) in the client account\'s time zone, disqualified true keeps only disqualified responses. Pages with limit (1 to 200, default 50) and offset; total is how many match in all. Each response has id (for delete_form_submissions and get_form_file), created_at, contact_id, disqualified and answers [{label, value}].',
+    'A form\'s responses, newest first, as the Submissions page finds them (docs/FORMS.md "Find and delete submissions"): q searches every answer (any case; 5 or more digits also find phone numbers however they were written), from / to are days (YYYY-MM-DD, inclusive) in the client account\'s time zone, disqualified true keeps only disqualified responses. Pages with limit (1 to 200, default 50) and offset; total is how many match in all. Each response has id (for delete_form_submissions and get_form_file), created_at, contact_id, disqualified, ai_check and ai_reasons (forms with the AI answer check) and answers [{label, value}].',
     {
       ...subArg,
       form_id: z.uuid(),
@@ -269,20 +274,69 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       disqualified: z.boolean().optional(),
+      ai_rejected: z.boolean().optional().describe("Only responses the AI answer check turned down"),
       limit: z.number().int().min(1).max(200).default(50),
       offset: z.number().int().min(0).max(1_000_000).default(0),
     },
-    async ({ sub_account_id, form_id, q, from, to, disqualified, limit, offset }) => {
+    async ({ sub_account_id, form_id, q, from, to, disqualified, ai_rejected, limit, offset }) => {
       const a = await funnelsAccess(sub_account_id);
-      const filter = cleanSubmissionFilter({ q, from, to, disqualified });
+      const filter = cleanSubmissionFilter({ q, from, to, disqualified, aiRejected: ai_rejected });
       const { rows, total } = await ctx.as((tx) => findSubmissions(tx, a.scope.subAccountId, form_id, filter, { limit, offset, timeZone: a.subAccount?.timezone }));
       return {
         total,
         offset,
-        responses: rows.map((r) => ({ id: r.id, created_at: r.createdAt.toISOString(), contact_id: r.contactId, disqualified: r.disqualified, answers: r.answers.map((x) => ({ label: x.label, value: x.value })) })),
+        responses: rows.map((r) => ({ id: r.id, created_at: r.createdAt.toISOString(), contact_id: r.contactId, disqualified: r.disqualified, ...(r.aiCheck ? { ai_check: r.aiCheck, ai_reasons: r.aiReasons } : {}), answers: r.answers.map((x) => ({ label: x.label, value: x.value })) })),
       };
     },
     { readOnly: true },
+  );
+
+  tool(
+    "list_form_ai_examples",
+    'AI qualification training: what the team taught the AI answer check on one form, newest first. Each example has the answers, ai_verdict (what the AI said), should_be (the right call), reason and who saved it. The newest 20 go along with every check; the form\'s own description is ai_check.instructions in get_form.',
+    { ...subArg, form_id: z.uuid() },
+    async ({ sub_account_id, form_id }) => {
+      const a = await funnelsAccess(sub_account_id);
+      return { examples: (await ctx.as((tx) => listAiCorrections(tx, a.scope.subAccountId, form_id))).map((e) => ({ id: e.id, submission_id: e.submissionId, ai_verdict: e.aiVerdict, should_be: e.shouldBe, reason: e.reason, answers: e.answers, by: e.by, at: e.at.toISOString() })) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "correct_form_ai_verdict",
+    "\"Wrong call\" on a response the AI answer check judged: saves what it should have been and why as an example the AI learns from on this form (one per response; a later one replaces it). It doesn't change the lead: for that, the team uses Approve anyway or Wrong call on the response in the app. Only with a person's own judgement of the lead, never your guess.",
+    { ...subArg, form_id: z.uuid(), submission_id: z.uuid().describe("From find_form_submissions"), should_be: z.enum(["approved", "rejected"]), reason: z.string().min(1).max(500) },
+    async ({ sub_account_id, form_id, submission_id, should_be, reason }) => {
+      const a = await funnelsAccess(sub_account_id);
+      await ctx.as(async (tx) => {
+        if (!(await getSubmission(tx, a.scope.subAccountId, form_id, submission_id))) throw new UserFacingError("No response with that id on this form.");
+        await correctFormVerdict(tx, submission_id, { shouldBe: should_be, reason });
+      });
+      return { saved: true, submission_id, should_be };
+    },
+  );
+
+  tool(
+    "update_form_ai_example",
+    "Change one training example of a form (id from list_form_ai_examples): the right call and the reason.",
+    { ...subArg, form_id: z.uuid(), example_id: z.uuid(), should_be: z.enum(["approved", "rejected"]), reason: z.string().max(500) },
+    async ({ sub_account_id, form_id, example_id, should_be, reason }) => {
+      const a = await funnelsAccess(sub_account_id);
+      await ctx.as((tx) => updateAiCorrection(tx, a.scope.subAccountId, form_id, example_id, { shouldBe: should_be, reason }));
+      return { id: example_id, should_be, reason };
+    },
+  );
+
+  tool(
+    "delete_form_ai_example",
+    "Delete one training example of a form (id from list_form_ai_examples), so the AI no longer learns from it. The response and contact stay.",
+    { ...subArg, form_id: z.uuid(), example_id: z.uuid() },
+    async ({ sub_account_id, form_id, example_id }) => {
+      const a = await funnelsAccess(sub_account_id);
+      await ctx.as((tx) => deleteAiCorrection(tx, a.scope.subAccountId, form_id, example_id));
+      return { deleted: example_id };
+    },
+    { destructive: true },
   );
 
   tool(

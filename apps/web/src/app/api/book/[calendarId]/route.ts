@@ -1,4 +1,4 @@
-import { bookingAnswersByName, clientPublicOrigin, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingPayment, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
+import { BOOKING_GATE_MESSAGE, bookingAnswersByName, bookingGate, clientPublicOrigin, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingPayment, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
@@ -54,6 +54,8 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
     // contact link from the form before (asr_c) books that contact without asking their details again.
     const cal = await withAnon(db, (tx) => getPublicCalendar(tx, calendarId));
     const link = verifyContactLinkToken(body.contact_token);
+    // Only for people who passed an AI-checked form (docs/CALENDARS.md): no booking without their pass, whatever the page shows.
+    if (!(await withService(db, (tx) => bookingGate(tx, calendarId, body.contact_token))).open) return Response.json({ error: BOOKING_GATE_MESSAGE, gated: true }, { status: 403 });
     const known = link && cal && link.subAccountId === cal.subAccountId ? await withService(db, (tx) => contactLinkPerson(tx, link.contactId, link.subAccountId)).catch(() => null) : null;
     const given = (k: string) => (typeof body[k] === "string" ? (body[k] as string).trim() : "");
     const name = given("name") || [known?.firstName, known?.lastName].filter(Boolean).join(" ");

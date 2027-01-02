@@ -17,18 +17,19 @@ import { HTML_BOOKING_FRAME } from "./page-calendar";
  *   length picked (they reload when it changes) and books that length.
  * - A calendar's booking page in a frame (`<iframe src=".../book/<id>?embed=1">`): the frame gets the page's tracking
  *   before booking; once booked the page sends the Pixel event (the booking's event id) and goes to the funnel's next step.
+ * - A calendar only for people who passed a form's AI answer check: the visitor's `asr_c` (also kept for the tab) opens it.
  * - `window.asrBooking`: `slots(calendarId, {days, timeZone, duration})`, `book(calendarId, data)`, `contact()` (promises).
  */
 export const BOOKING_SCRIPT = `(function(w,d){
 if(w.asrBooking)return;
 var cur=d.currentScript,O=(function(){try{return cur&&cur.src?new URL(cur.src).origin:location.origin}catch(e){return location.origin}})();
 var Q=(function(){try{return new URLSearchParams(location.search)}catch(e){return{get:function(){return null}}}})();
-var tok=Q.get('asr_c')||'';
+var tok=Q.get('asr_c')||(function(){try{return sessionStorage.getItem('asr_c')||''}catch(e){return ''}})();
 // A custom page in its frame on the isolated pages host (docs/FUNNELS.md "The pages host") acts as at its own address.
 var A=w.asrFrame,L=location;if(A)try{L=new URL(A.url)}catch(e){A=null}
 var tz=(function(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){return ''}})();
 function j(u,o){return fetch(u,o).then(function(r){return r.json().catch(function(){return{}}).then(function(b){if(!r.ok)throw new Error(b&&b.error||'Something went wrong. Please try again.');return b})})}
-function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/slots?tz='+encodeURIComponent(o.timeZone||tz)+(o.days?'&days='+o.days:'')+(o.duration?'&duration='+encodeURIComponent(o.duration):''))}
+function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/slots?tz='+encodeURIComponent(o.timeZone||tz)+(o.days?'&days='+o.days:'')+(o.duration?'&duration='+encodeURIComponent(o.duration):'')+(tok?'&asr_c='+encodeURIComponent(tok):''))}
 function tracking(){var t=w.asrTracking,o={};if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}o.event_source_url=String(L.href).slice(0,1000);if(!o.event_id)o.event_id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);return o}
 function book(id,data){var b={};for(var k in data)b[k]=data[k];if(tok&&!b.contact_token)b.contact_token=tok;if(!b.tracking)b.tracking=tracking();
 return j(O+'/api/book/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){var t=w.asrTracking;if(r&&r.am&&t&&typeof t.identify==='function'){try{t.identify(r.am,r.ak)}catch(e){}}if(w.fbq&&b.tracking.event_id){try{w.fbq('track','Schedule',{},{eventID:b.tracking.event_id})}catch(e){}}return r})}
@@ -86,14 +87,20 @@ function onward(next,m,own){var u=new URL((A&&A.out(next))||next,location.href),
 if(u.origin!==location.origin&&p&&!A&&!/^\\/p\\//.test(location.pathname))u=new URL('/'+p[1]+u.search+u.hash,location.origin);
 var s=Date.parse(m.start),en=Date.parse(m.end);if(s&&en&&en>s){u.searchParams.set('asr_booked',Math.floor(s/1000)+'-'+Math.floor(en/1000));var n=typeof m.name==='string'?m.name.trim().slice(0,100):'';if(n)u.searchParams.set('asr_bkn',n)}
 if(tok&&(u.origin===L.origin||(own&&u.protocol==='https:')))u.searchParams.set('asr_c',tok);return u.href}
-w.addEventListener('message',function(e){var m=e.data;if(!m||typeof m!=='object'||(m.type!=='asr:book:trk'&&m.type!=='asr:book:done'))return;var f=bookFrame(e);if(!f)return;
-try{if(m.type==='asr:book:trk'){var t=tracking();delete t.event_id;e.source.postMessage({type:'asr:book:trk',trk:t},back(e));return}
+// A calendar only for people who passed an AI-checked form (docs/CALENDARS.md): its frame asks for the visitor's pass,
+// and gets it as soon as a form on this page was passed.
+function passTo(win,org){if(tok)try{win.postMessage({type:'asr:book:pass',token:tok},org)}catch(x){}}
+function passAll(){[].forEach.call(d.getElementsByTagName('iframe'),function(f){try{var u=new URL(f.src,location.href);if(u.origin===O&&/^\\/book\\/[0-9a-f-]{36}/i.test(u.pathname)&&f.contentWindow)passTo(f.contentWindow,location.origin==='null'?'*':u.origin)}catch(x){}})}
+w.addEventListener('asr:pass',function(e){if(typeof e.detail!=='string'||e.detail===tok)return;tok=e.detail;me=null;passAll();[].forEach.call(d.querySelectorAll('form[data-asr-booking]'),function(f){if(f.__asrB){err(f,'');picker(f,f.getAttribute('data-asr-booking'));known(f)}})});
+w.addEventListener('message',function(e){var m=e.data;if(!m||typeof m!=='object'||(m.type!=='asr:book:trk'&&m.type!=='asr:book:done'&&m.type!=='asr:book:pass'))return;var f=bookFrame(e);if(!f)return;
+try{if(m.type==='asr:book:pass'){passTo(e.source,back(e));return}
+if(m.type==='asr:book:trk'){var t=tracking();delete t.event_id;e.source.postMessage({type:'asr:book:trk',trk:t},back(e));return}
 var eid=typeof m.eventId==='string'?m.eventId.slice(0,100):'',a=w.asrTracking,nm='Schedule';try{if(a&&typeof a.name==='function')nm=a.name('Schedule')||nm}catch(x){}
 if(eid){try{if(a&&typeof a.track==='function')a.track(nm,{},eid);else if(w.fbq)w.fbq('track',nm,{},{eventID:eid})}catch(x){}}
 var ns=d.querySelector('meta[name="asr-next-step"]'),next=ns&&ns.getAttribute('content'),to=null;if(next){try{to=onward(next,m,ns.hasAttribute('data-asr-own'))}catch(x){to=null}}
 try{f.dispatchEvent(new CustomEvent('asr:booked',{bubbles:true,detail:{eventId:eid,next:to}}))}catch(x){}
 e.source.postMessage({type:'asr:book:done',go:!!to},back(e));if(to)go(to)}catch(x){}});
-function run(){try{[].forEach.call(d.querySelectorAll('form[data-asr-booking]'),wire);greet();carry()}catch(e){}}
+function run(){try{[].forEach.call(d.querySelectorAll('form[data-asr-booking]'),wire);greet();carry();passAll()}catch(e){}}
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',run);else run();
 })(window,document);`;
 

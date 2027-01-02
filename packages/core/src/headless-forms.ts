@@ -131,7 +131,7 @@ export class HeadlessValidationError extends UserFacingError {
 }
 
 /** For visitors (withAnon): a custom form's submission into one of our forms. Same result as submitForm. */
-export async function submitHeadlessForm(tx: UserTx, formId: string, raw: Raw, meta: Record<string, string>, leadOpts: LeadCheckOptions = {}, tracking: TrackingValues = {}) {
+export async function submitHeadlessForm(tx: UserTx, formId: string, raw: Raw, meta: Record<string, string>, leadOpts: LeadCheckOptions = {}, tracking: TrackingValues = {}, fixSubmissionId: string | null = null) {
   if (!/^[0-9a-f-]{36}$/i.test(formId)) throw new UserFacingError("This form isn't available.");
   const form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
@@ -139,8 +139,9 @@ export async function submitHeadlessForm(tx: UserTx, formId: string, raw: Raw, m
   const allMeta: Record<string, string> = { ...meta };
   for (const [k, v] of Object.entries(extras)) allMeta[`x_${k}`] = v;
   try {
-    const result = await submitForm(tx, formId, values, allMeta, leadOpts, tracking);
-    return { ...result, metaEvent: form.settings.metaEvent || "Lead" };
+    const result = await submitForm(tx, formId, values, allMeta, leadOpts, tracking, null, fixSubmissionId);
+    // `reviewErrors`: the AI answer check's reasons next to the page's own inputs.
+    return { ...result, metaEvent: form.settings.metaEvent || "Lead", reviewErrors: (reasons: Record<string, string>) => errorsByName(reasons, names, form) };
   } catch (error) {
     if (error instanceof FormValidationError) throw new HeadlessValidationError(errorsByName(error.fieldErrors, names, form));
     throw error;

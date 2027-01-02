@@ -184,6 +184,8 @@ export const TRIGGER_GROUPS: CatalogGroup<TriggerType>[] = [
     items: [
       { key: "form_submitted", icon: FormInput },
       { key: "form_started", icon: FormInput },
+      { key: "form_ai_approved", icon: FormInput },
+      { key: "form_ai_rejected", icon: FormInput },
       { key: "website_form_submitted", icon: FormInput },
       { key: "facebook_lead_form", icon: FormInput },
       { key: "page_visited", icon: MousePointerClick },

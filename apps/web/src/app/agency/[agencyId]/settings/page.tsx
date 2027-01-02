@@ -1,4 +1,4 @@
-import { agencyAppDomain, canSeeAgencySection, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getLeadCheckAccounts, getMailboxChecker, getNotetakerAccess, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { agencyAppDomain, canSeeAgencySection, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getAiLeadCheckAccounts, getLeadCheckAccounts, getMailboxChecker, getNotetakerAccess, getPhoneChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
@@ -23,6 +23,7 @@ import {
   uploadLogoAction,
 } from "./actions";
 import { AlertEmailsCard } from "./alert-emails";
+import { AiLeadCheckCard } from "./ai-lead-check-card";
 import { LeadCheckAccountsCard } from "./lead-check-accounts";
 import { MenuLinkFields } from "./menu-link-fields";
 import { NotetakerCard } from "./notetaker-card";
@@ -48,8 +49,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");
-  const [checker, menuLinks, accounts, alertEmails, phoneChecker, leadChecks] = await asUser((tx) =>
-    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null, canManageTeam ? getLeadCheckAccounts(tx, agencyId) : null]),
+  const [checker, menuLinks, accounts, alertEmails, phoneChecker, leadChecks, aiLeadCheck] = await asUser((tx) =>
+    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId), canManageTeam ? getPhoneChecker(tx, agencyId) : null, canManageTeam ? getLeadCheckAccounts(tx, agencyId) : null, canManageTeam ? getAiLeadCheckAccounts(tx, agencyId) : null]),
   );
   const clientAccounts = accounts.filter((a) => a.kind === "client").map((a) => ({ id: a.id, name: a.name }));
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
@@ -65,7 +66,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
     { id: "alert-emails", label: "Alert emails" },
-    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }, { id: "lead-check-accounts", label: "Paid checks by subaccount" }] : []),
+    ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }, { id: "phone-checking", label: "Phone verification" }, { id: "lead-check-accounts", label: "Paid checks by subaccount" }, { id: "ai-lead-check", label: "AI answer check" }] : []),
   ];
 
   return (
@@ -389,6 +390,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
         ) : null}
 
         {leadChecks ? <LeadCheckAccountsCard agencyId={agencyId} data={leadChecks} /> : null}
+        {aiLeadCheck ? <AiLeadCheckCard agencyId={agencyId} data={aiLeadCheck} /> : null}
       </SettingsLayout>
     </div>
   );
