@@ -162,6 +162,35 @@ Empty (the default) gives "Calendar name: contact's name", as before.
 `1404_calendar_event_title_fns`). Code: `packages/core/src/calendar-event-title.ts`. Tests:
 `packages/core/test/calendar-event-title.test.ts`, `calendar-sync.test.ts`.
 
+## Calendar invites
+
+With the host's Google or Outlook calendar connected, the person who books is a guest of the booking's event, so Google
+or Outlook emails them a normal invite with the time and the meeting link. Calendar → Settings → **Details** → **Send
+calendar invite to the person who booked** (`calendars.invite_booker`, on by default, existing calendars too).
+
+- The invite goes to the email typed when booking (`appointments.booker_email`), else the contact's. No valid email, or
+  an address the provider refuses: the host's event is still made, without a guest.
+- Moving the booking updates the invite; cancelling or deleting it cancels the invite. A new host (round robin): the old
+  event is cancelled and the person is invited on the new host's event. One event per booking: pushes of the same booking
+  wait for each other (`pushAppointment` in `calendar-sync.ts`, an advisory lock).
+- Google calls carry `sendUpdates=all`; Graph emails attendees by itself. Guests can't add or see other guests. Moves send
+  only the times, never the guest list, so answers (and the notetaker's account) stay.
+- The guest sees the event's title, location and description, so notes the team typed when booking for a contact are left
+  out. When the typed email isn't the contact's, only what the visitor typed is shown, nothing of the contact's.
+- It applies to events made from then on. Nothing is emailed about bookings already over.
+
+### Extra invitees
+
+**Extra invitees** (`calendars.extra_invitees`, up to 20 emails, e.g. the business owner) get every booking on their own
+calendar. They're guests of a second event in the host's calendar, marked free (`transparency: transparent` / `showAs:
+free`; `appointments.copy_event_id`), so neither Google, Outlook nor the CRM's own free / busy checks count it: a team
+member who is an extra invitee keeps their booking slots. It moves, changes host and is cancelled with the booking. The
+host and the person who booked are left out of it. The list is the calendar's when the copy is made.
+
+MCP: `create_calendar` / `update_calendar` `invite_booker`, `extra_invitees`; `get_calendar` returns both.
+**Code:** migration `1544_booking_invites`; tests in `packages/core/test/booking-invites.test.ts`, e2e
+`81-google-calendar.spec.ts`.
+
 ## Gaps before and after
 
 A calendar keeps time free around each appointment (GoHighLevel's pre- and post-buffer): calendar → Settings →

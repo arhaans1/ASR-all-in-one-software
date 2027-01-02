@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { GOOGLE_ACCOUNT, MOCK_URL } from "../servers/env";
 import { db, newWorkspace, nextDay, openBooking, sentTo, tick, unique } from "./helpers";
 
-type GEvent = { id: string; status: string; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
+type GEvent = { id: string; status: string; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string; attendees?: { email: string }[]; transparency?: string };
 const google = async (body?: unknown) =>
   (await (await fetch(`${MOCK_URL}/__mock/google`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})).json()) as { events: GEvent[] };
 
@@ -56,6 +56,13 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
   await expect(page.locator("[data-connect]")).toHaveCount(0);
   await page.getByLabel("Video meeting").selectOption("google_meet");
   await expect(page.getByText("The link is made in the host's Google Calendar")).toBeVisible(); // the host has connected Google
+  // The person who books is invited by default; the owner gets a copy of every booking.
+  await expect(page.getByLabel("Send calendar invite to the person who booked")).toBeChecked();
+  await page.getByLabel("Extra invitees").fill("not-an-email");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(`Extra invitees: "not-an-email" isn't an email address`)).toBeVisible();
+  const boss = `${unique("boss")}@gmail.com`;
+  await page.getByLabel("Extra invitees").fill(boss);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Calendar saved.")).toBeVisible();
 
@@ -87,6 +94,11 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
   expect(appt!.meeting_url).toBe(event.hangoutLink);
   const insert = (await sentTo("google")).find((r) => r.method === "POST" && r.path.startsWith("/calendar/v3/calendars/primary/events"));
   expect(insert!.path).toContain("conferenceDataVersion=1");
+  // Google is asked to email the booker their invite; the owner's copy is a second event, marked free.
+  expect(insert!.path).toContain("sendUpdates=all");
+  expect(event.attendees).toMatchObject([{ email }]);
+  const copyOf = async () => (await google()).events.find((e) => e.attendees?.some((a) => a.email === boss))!;
+  expect(await copyOf()).toMatchObject({ status: "confirmed", transparency: "transparent", attendees: [{ email: boss }], start: event.start });
 
   // Busy in Google for the next hour after it: those times aren't offered; the one after is.
   const t0 = new Date(appt!.starts_at);
@@ -122,6 +134,10 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
     expect(link.searchParams.get("location")).toBe(meetUrl);
     expect(link.searchParams.get("details") ?? link.searchParams.get("body")).toContain(`Join: ${meetUrl}`);
   }
+  // The invite and the owner's copy move too, and the guests are told.
+  const [now] = await db`select starts_at from appointments where id = ${appt!.id}`;
+  await expect.poll(async () => +new Date((await google()).events.find((e) => e.id === event.id)!.start.dateTime)).toBe(+now!.starts_at);
+  await expect.poll(async () => +new Date((await copyOf()).start.dateTime)).toBe(+now!.starts_at);
   const ics = decodeURIComponent((await moved.getByRole("link", { name: "Download for Apple Calendar (.ics)" }).getAttribute("href"))!);
   expect(ics).toContain(`LOCATION:${meetUrl}`);
   expect(ics).toContain(`URL:${meetUrl}`);
@@ -135,6 +151,10 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
   await expect(page.getByText("Appointment updated.")).toBeVisible();
   expect((await db`select cancel_reason from appointments where id = ${appt!.id}`)[0]!.cancel_reason).toBe("Host is unwell");
   await expect.poll(async () => (await google()).events.find((e) => e.id === event.id)!.status).toBe("cancelled");
+  await expect.poll(async () => (await copyOf()).status).toBe("cancelled");
+  const changes = (await sentTo("google")).filter((r) => (r.method === "PATCH" || r.method === "DELETE") && r.path.includes(event.id));
+  expect(changes.length).toBeGreaterThan(0);
+  for (const r of changes) expect(r.path).toContain("sendUpdates=all");
   expect((await db`select external_event_id from appointments where id = ${appt!.id}`)[0]!.external_event_id).toBeNull();
 
   // Disconnect: the calendar no longer blocks slots or gets bookings.

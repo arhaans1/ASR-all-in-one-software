@@ -100,6 +100,13 @@ export const calendars = pgTable(
      */
     eventTitle: text("event_title"),
     /**
+     * "Send calendar invite to the person who booked" (docs/CALENDARS.md "Calendar invites"): they are a guest of the
+     * Google / Outlook event, which sends them the invite, its changes and its cancellation.
+     */
+    inviteBooker: boolean("invite_booker").notNull().default(true),
+    /** Addresses that get a copy of every booking in their calendar, as free time (docs/CALENDARS.md "Extra invitees"). */
+    extraInvitees: text("extra_invitees").array().notNull().default(sql`'{}'::text[]`),
+    /**
      * Lengths to choose from (docs/CALENDARS.md "Lengths to choose from"): other lengths in minutes a visitor can pick
      * besides `durationMinutes`, up to 4. Only for one booking per time (not group calendars). Null = only the one.
      */
@@ -132,6 +139,7 @@ export const calendars = pgTable(
     check("calendars_max_per_day_check", sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
     check("calendars_look_busy_check", sql`${t.lookBusyPercent} between 0 and 50`),
     check("calendars_event_title_check", sql`${t.eventTitle} is null or char_length(${t.eventTitle}) between 1 and 200`),
+    check("calendars_extra_invitees_check", sql`cardinality(${t.extraInvitees}) <= 20`),
     check("calendars_color_check", sql`${t.color} is null or ${t.color} ~ '^#[0-9a-f]{6}$'`),
     check(
       "calendars_duration_options_check",
@@ -166,6 +174,11 @@ export const appointments = pgTable(
     source: text("source").notNull().default("team"),
     /** The event created for this appointment in the connected Google / Outlook calendar. */
     externalEventId: text("external_event_id"),
+    /** The separate "free" event in that same calendar that carries the calendar's extra invitees. */
+    copyEventId: text("copy_event_id"),
+    /** The email and name given on the booking page (the contact's own may differ); null for bookings made by the team. */
+    bookerEmail: text("booker_email"),
+    bookerName: text("booker_name"),
     /** Round robin: the team member this booking went to. */
     assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** The Google Meet or Zoom join link made for this booking. */

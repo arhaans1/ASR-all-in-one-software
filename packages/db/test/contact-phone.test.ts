@@ -6,7 +6,7 @@ import { subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * One number, one contact (1544/1545, docs/CONTACTS.md): numbers in one format, refused when another contact has them,
+ * One number, one contact (1545/1546, docs/CONTACTS.md): numbers in one format, refused when another contact has them,
  * public sign-ups that find the contact by number and keep a new email as an extra one, and merging contacts without losing
  * anything or setting anything off.
  */
@@ -435,7 +435,7 @@ describe("merging contacts", () => {
     expect(await rows(sql`select contact_id from orders where sub_account_id = ${sub}`)).toEqual([{ contact_id: c.buyer }]);
     expect(await extras(c.login!)).toEqual([]);
     // The unique index, made while the skipped number is still shared: only those contacts are left out of it.
-    const file = await readFile(new URL("../migrations/1545_contact_phone_key.sql", import.meta.url), "utf8");
+    const file = await readFile(new URL("../migrations/1546_contact_phone_key.sql", import.meta.url), "utf8");
     await t.admin.execute(sql.raw(file));
     const { def } = await one<{ def: string }>(sql`select pg_get_indexdef('contacts_phone_digits_key'::regclass) as def`);
     for (const k of ["skip1", "skip2"]) expect(def).toContain(c[k]);
