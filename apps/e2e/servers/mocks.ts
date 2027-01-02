@@ -49,7 +49,7 @@ import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID, PLATFORM_PLANS } from "./env";
 /** A chat webhook's receiver (93.184.216.34/hooks/…) keeps the headers and the raw body, to check the signature. */
 type Recorded = { service: string; method: string; path: string; body: unknown; at: number; urgency?: string; bytes?: string; headers?: Record<string, unknown>; raw?: string };
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
-type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
+type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string; attendees?: { email: string }[]; transparency?: string };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
 type CfLink = { id: string; amount: number; currency: string; returnUrl: string; purpose: string; phone: string; status: "ACTIVE" | "PAID"; orderId: string | null };
 
@@ -660,10 +660,10 @@ export function startMocks(port: number) {
     if (host === "openidconnect.googleapis.com" && path === "/v1/userinfo") return json(res, 200, { sub: "1029384756", email: GOOGLE_ACCOUNT, email_verified: true });
     if (host === "www.googleapis.com" && req.method === "POST" && path === "/calendar/v3/freeBusy") return json(res, 200, { kind: "calendar#freeBusy", calendars: { primary: { busy: google.busy } } });
     if (host === "www.googleapis.com" && req.method === "POST" && path === "/calendar/v3/calendars/primary/events") {
-      const b = JSON.parse(raw) as { summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; conferenceData?: { createRequest?: unknown } };
+      const b = JSON.parse(raw) as { summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; conferenceData?: { createRequest?: unknown }; attendees?: { email: string }[]; transparency?: string };
       const id = `e2e${randomBytes(8).toString("hex")}`;
       const code = randomBytes(5).toString("hex");
-      const event: GEvent = { id, status: "confirmed", summary: b.summary, description: b.description, start: b.start, end: b.end, hangoutLink: b.conferenceData?.createRequest ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7)}` : undefined };
+      const event: GEvent = { id, status: "confirmed", summary: b.summary, description: b.description, start: b.start, end: b.end, attendees: b.attendees, transparency: b.transparency, hangoutLink: b.conferenceData?.createRequest ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7)}` : undefined };
       google.events.set(id, event);
       return json(res, 200, event);
     }

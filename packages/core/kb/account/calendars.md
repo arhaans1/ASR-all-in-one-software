@@ -70,6 +70,8 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 - **Location**: an address, phone number or a fixed video link.
 - **Video meeting**: **No automatic meeting link**, **Google Meet link for every booking** or **Zoom link for every booking** (see "Google Meet and Zoom links" below).
 - **Event title in connected calendars** (optional): the title of the event in the host's Google or Outlook calendar and of the Zoom meeting, such as `{{contact.name}} - Strategy call`. Click the buttons under the box to add the contact's name, first or last name, email or phone, or the calendar's name. Empty gives "Calendar name: contact's name". It applies to events made from then on.
+- **Send calendar invite to the person who booked** (on by default): they get a normal Google or Outlook invite with the time and meeting link, at the email they booked with. It updates when the booking moves or goes to another team member, and is cancelled when the booking is. The host needs a connected calendar. The person sees the event's title and location, so keep private notes out of them.
+- **Extra invitees** (optional): up to 20 emails, separated by commas, such as the business owner. They get every booking on this calendar in their own calendar, marked as free, so it never blocks their own availability or booking slots. Moves and cancellations reach them too. In the host's calendar this shows as a second event, marked free.
 - **Payment**: **Free: no payment**, or pick an active one-time product from Payments to charge for bookings (see "Paid bookings").
 - **Message after booking** (optional): shown on the confirmation, for example "Please arrive 10 minutes early."
 - **Page after booking** (optional): a full https:// link, such as your own thank-you page. Free bookings from the calendar's booking link go straight there instead of seeing the confirmation. Paid bookings from the booking link ignore it (they go to the payment page, then their booking's page). On a funnel page you don't need it: the booking goes on to the funnel's next step (see below).
@@ -120,7 +122,7 @@ Click **Save** on the team card when done.
 - Each member's other bookings and their own connected calendar block a time.
 - A collective booking makes every member busy on their other calendars too.
 - Visitors' reschedule links only offer times the whole team is free.
-- The event goes to the connected calendar of the calendar's owner (or to the calendar's own older connection, if it still has one). Other members are not sent invitations.
+- The event goes to the connected calendar of the calendar's owner (or to the calendar's own older connection, if it still has one). Other members are not sent invitations; add them under **Extra invitees** if they should get one.
 
 ## Group bookings (classes and workshops)
 
@@ -297,7 +299,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - `book_appointment_for_contact`: book an existing contact at any time, like Book for a contact (needs Book and move appointments).
 - `disconnect_calendar_sync`: disconnect a calendar's own (older) Google / Outlook connection.
 - `create_calendar`: creates a calendar with any settings in one call (or updates one with the same name).
-- `update_calendar`: changes only the settings you give (hours, rules, team, messages, payment, status and more).
+- `update_calendar`: changes only the settings you give (hours, rules, team, messages, payment, calendar invites, extra invitees, status and more).
 - `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats`: set one setting each.
 - `list_appointments`: appointments between two dates (default the next 14 days), for one calendar or contact.
 - `get_free_slots`: the open times on a calendar for a date or a range of dates, in any time zone: the same times the booking page offers.
@@ -321,6 +323,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - **Visitors see "That time isn't available any more. Please pick another." or "Someone just booked that time."** Someone else took it a moment earlier.
 - **Visitors see "You've already booked this time."** On group calendars, the same person can't book two seats at one time.
 - **No times show on the booking page** ("No times are available right now"): check weekly hours, days off, minimum notice, **Bookable up to**, the host's connected calendar (busy times block slots) and, for collective calendars, that every member is free.
+- **The person who booked got no calendar invite**: check that **Send calendar invite to the person who booked** is on, that the host's calendar is connected under **My profile → Calendar**, and that the contact has a valid email. Ask them to look in spam too. Bookings made before this was available don't get one.
 - **No Meet or Zoom link**: the settings page names who still needs to connect Google or Zoom under **My profile → Calendar**.
 - **A meeting wasn't recorded**: open the contact's **Call Recordings** to see why. Most often nobody pressed **Admit**, or the booking had no Google Meet link.
 - **Reminders aren't going out**: turn on **Send by email** or WhatsApp in **Booking messages**, and make sure an email account or WhatsApp number is connected.
