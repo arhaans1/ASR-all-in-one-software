@@ -13,7 +13,7 @@ const wide = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth 
 test("a super admin turns the agents on, the agency trains the Account Manager, the client account its Assistant", async ({ page }) => {
   test.setTimeout(180_000);
   const { email, agencyId, subAccountId } = await newWorkspace(page, "Brain");
-  const [me] = await db<{ id: string }[]>`select id from auth.users where email = ${email}`;
+  const [me] = await db<{ id: string }[]>`select id from profiles where email = ${email.toLowerCase()}`;
 
   // Off for everyone at first: no Assistant tab, and the accounts can't be picked.
   await page.goto(`/s/${subAccountId}/settings/ai`);
@@ -25,7 +25,7 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await db`insert into platform_admins (user_id, role) values (${me!.id}, 'admin')`;
   try {
     await page.goto("/admin");
-    for (const product of ["Account Manager", "Assistant"]) {
+    for (const product of ["Voice Account Manager", "Assistant"]) {
       await page.getByRole("button", { name: new RegExp(`^Turn the ${product} on for Brain Agency`) }).first().click();
       await page.getByRole("dialog").getByRole("button", { name: "Turn on" }).click();
       await expect(page.getByRole("button", { name: new RegExp(`^Turn the ${product} off for Brain Agency`) }).first()).toBeVisible();
@@ -57,8 +57,8 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await persona.getByLabel("Language").selectOption("hindi");
   await persona.getByRole("button", { name: "Save" }).click();
   await eventually(async () => (await db`select 1 from ai_brains where agency_id = ${agencyId} and sub_account_id is null and display_name = 'Asha' and language = 'hindi'`).length, "the name");
-  await page.locator("#faqs").getByLabel("Question 1").fill("When is my review?");
-  await page.locator("#faqs").getByLabel("Answer 1").fill("Every Monday.");
+  await page.locator("#faqs").getByLabel("Question 1", { exact: true }).fill("When is my review?");
+  await page.locator("#faqs").getByLabel("Answer 1", { exact: true }).fill("Every Monday.");
   await page.locator("#faqs").getByRole("button", { name: "Save questions" }).click();
   await eventually(async () => (await db`select 1 from ai_brains where agency_id = ${agencyId} and sub_account_id is null and jsonb_array_length(faqs) = 1 and display_name = 'Asha'`).length, "the question");
   const docs = page.locator("#documents");
