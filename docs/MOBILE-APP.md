@@ -216,6 +216,8 @@ account is best done on a computer. White-label agencies' people can use this ap
 - **Android's Back button** goes to the page before, or puts the app away when there's none. Something open over the page can take it first:
   `takeBack(close)` (`lib/back-event.ts`), the last opened first. Every `Dialog` and `Sheet` does (the same as its X, so "Add contact" asks
   "Discard this contact?" when something is filled in), and so does the "who reacted" panel in chats.
+  The browser's own Back button does the same, in the app's web pages and in any browser: an extra history entry is added while
+  something is open, and passed over by later Backs (`back-event.ts`). Listen for Back with `takeBack`, not your own `popstate` entry.
 - `device_push_tokens` (migration 1510): the person, `platform`, `push_provider`, `token`, `voip_token`, `call_version` ("Calls"), `device_id`,
   `app_version`, `badge_count`, `last_seen_at`, `disabled_at`. People see and remove only their own (RLS); saving goes only through
   `app.device_push_register`. A phone belongs to whoever signed in on it last, up to 10 phones each.
