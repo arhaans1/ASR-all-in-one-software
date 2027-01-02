@@ -2,7 +2,7 @@ import { contacts, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createContact, createCustomValue, createSubAccount, createWorkflow, dayOfWaitEnds, describeStep, fixedWaitDay, runDueWorkflows, saveWorkflow, setWorkflowStatus, workflowProgress, type WorkflowStep } from "../src";
+import { contactAutomations, createAgency, createContact, createCustomValue, createSubAccount, createWorkflow, dayOfWaitEnds, describeStep, fixedWaitDay, runDueWorkflows, saveWorkflow, setWorkflowStatus, workflowProgress, type WorkflowStep } from "../src";
 
 /** "Wait until event time" set to "on the day of" a fixed date (docs/AUTOMATIONS.md "On the day of"). India is UTC+5:30. */
 const IST = "Asia/Kolkata";
@@ -70,6 +70,7 @@ describe("the run", () => {
     await runDueWorkflows(run, { now: () => new Date(now) });
     return {
       ...(await state()),
+      contactId: c,
       wake: async (at: string) => {
         await t.admin.execute(sql`update workflow_enrollments set next_run_at = now() - interval '1 second' where workflow_id = ${wf}`);
         await runDueWorkflows(run, { now: () => new Date(at) });
@@ -98,6 +99,13 @@ describe("the run", () => {
     expect(after).toMatchObject({ status: "completed", tagged: true });
     expect(after.log).toContain("WhatsApp isn't connected"); // got as far as sending
     expect(after.log).not.toContain("event time passed");
+  });
+
+  it("shows the same time on the contact's page as in the automation", async () => {
+    const r = await reach(dayOf("2027-01-05", { time: "09:00" }), "2027-01-02T09:00:00Z");
+    expect(r.log).toContain("(until 2027-01-05 03:30 UTC)");
+    const { runs } = await as((tx) => contactAutomations(tx, scope.subAccountId, r.contactId));
+    expect(runs.find((x) => x.status === "active")!.next!.at.toISOString()).toBe("2027-01-05T03:30:00.000Z");
   });
 
   it("waits for times around midnight in India", async () => {
