@@ -7,7 +7,7 @@ test("phone side menu closes on browser Back, on a page change and on the deskto
   test.setTimeout(150_000);
   const phone = { width: 390, height: 844 };
   await page.setViewportSize(phone);
-  const { subAccountId } = await newWorkspace(page, "Menu back");
+  const { subAccountId } = await newWorkspace(page, "Menu");
   const menu = page.getByRole("dialog", { name: "Menu" });
   const openMenu = page.getByRole("button", { name: "Open menu" });
   const add = page.getByRole("button", { name: "Add contact" }).first();
@@ -34,7 +34,7 @@ test("phone side menu closes on browser Back, on a page change and on the deskto
     await test.step(`Contacts opened by ${how}: Back closes the menu, the next Back leaves the page`, async () => {
       await arrive(how);
       // From the top bar's button, and from the bottom tabs' More.
-      for (const opener of [openMenu, page.getByRole("button", { name: "More", exact: true })]) {
+      for (const opener of [openMenu, page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "More" })]) {
         await opener.click();
         await expect(menu).toBeVisible();
         await page.goBack();
