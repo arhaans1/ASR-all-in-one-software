@@ -188,7 +188,7 @@ member who is an extra invitee keeps their booking slots. It moves, changes host
 host and the person who booked are left out of it. The list is the calendar's when the copy is made.
 
 MCP: `create_calendar` / `update_calendar` `invite_booker`, `extra_invitees`; `get_calendar` returns both.
-**Code:** migration `1542_booking_invites`; tests in `packages/core/test/booking-invites.test.ts`, e2e
+**Code:** migration `1543_booking_invites`; tests in `packages/core/test/booking-invites.test.ts`, e2e
 `81-google-calendar.spec.ts`.
 
 ## Gaps before and after

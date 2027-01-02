@@ -21,10 +21,11 @@ import { createAiClient, decryptSecret, modelOrDefault, type AiClient, type AiCr
 import type { AiProvider } from "./ai-providers";
 import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, notifyRecipients, parseNotifyPhones, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
 import { findStep, replaceStep } from "./workflow-check";
+import { dayOfWaitEnds, fixedWaitDay } from "./wait-day";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
-import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
+import { nextTimeWindow } from "./availability";
 import { formatBookingParts, formatBookingTime } from "./calendar-notifications";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { findPlaceholders, listPlaceholders } from "./placeholders";
@@ -56,7 +57,7 @@ export const workflowInput = z
       if (s.type === "wait_until" && s.condition === "has_tag" && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Wait until” step", path: ["steps"] });
       if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "custom_value" && !/^[a-z0-9_]{1,60}$/.test(s.ref)) ctx.addIssue({ code: "custom", message: "Choose the custom value that holds the event time", path: ["steps"] });
-      if (s.type === "wait_event" && s.source === "date" && Number.isNaN(Date.parse(s.ref))) ctx.addIssue({ code: "custom", message: "Enter the event date and time", path: ["steps"] });
+      if (s.type === "wait_event" && s.source === "date" && (s.when === "day_of" ? !fixedWaitDay(s.ref, s.timezone) : Number.isNaN(Date.parse(s.ref)) || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s.ref))) ctx.addIssue({ code: "custom", message: s.when === "day_of" ? "Choose the date to wait for" : "Enter the event date and time", path: ["steps"] });
       if (s.type === "update_opportunity" && s.owner === "user" && !UUID.test(s.userId)) ctx.addIssue({ code: "custom", message: "Choose the team member for the “Update deal” step", path: ["steps"] });
       if (s.type === "update_opportunity" && !s.title && !s.value && s.owner === "keep") ctx.addIssue({ code: "custom", message: "The “Update deal” step changes nothing: fill in a name, a value or an owner", path: ["steps"] });
       if (s.type === "ai_prompt" && s.saveTo !== "none" && !/^[a-z0-9_]{1,60}$/.test(s.target)) ctx.addIssue({ code: "custom", message: s.saveTo === "field" ? "Choose the contact field for the “Ask AI” answer" : "Choose the custom value for the “Ask AI” answer", path: ["steps"] });
@@ -991,16 +992,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batc
       event = row?.at ? new Date(row.at) : null;
     }
     let at: Date | null = null;
-    if (event && step.when === "day_of") {
-      // At a set time on the event's day (in the step's time zone), only if that's before the event.
-      let tz = step.timezone;
-      try {
-        new Intl.DateTimeFormat("en-IN", { timeZone: tz });
-      } catch {
-        tz = "Asia/Kolkata";
-      }
-      const t = zonedTimeToUtc(ymdInZone(event, tz), step.time, tz);
-      at = t.getTime() < event.getTime() ? t : null;
+    if (step.when === "day_of") {
+      at = dayOfWaitEnds(step, event);
     } else if (event) {
       at = new Date(event.getTime() + waitMs(step) * (step.when === "before" ? -1 : 1));
     }
@@ -1126,10 +1119,10 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, batch: Batc
             await advance(i, "completed", null, null, "completed", `${describeStep(step)}: the appointment was cancelled, so the run ended`);
             return "completed";
           }
-          if (!at || at.getTime() <= now().getTime() + 30_000) {
+          if (!at || at.getTime() <= now().getTime()) {
             skipMessages = step.ifPassed === "skip_messages";
             kind = "skipped";
-            detail = `${describeStep(step)}: ${event ? "that time has passed" : "no event time found"}${skipMessages ? ", skipping messages until the next wait" : ""}`;
+            detail = `${describeStep(step)}: ${event || at ? "that time has passed" : "no event time found"}${skipMessages ? ", skipping messages until the next wait" : ""}`;
             // The wait may have settled which booking the next messages are about.
             if (booking?.id) await loadAppointment();
             break;

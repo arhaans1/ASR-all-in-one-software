@@ -2,6 +2,15 @@
 
 The step catalog for AI tools is docs/AUTOMATIONS-MCP.md; the help article is `packages/core/kb/account/automations.md`.
 
+## On the day of
+
+"Wait until event time" set to "on the day of" (`wait-day.ts`) ends at the step's `time` in its `timezone`:
+
+- **A fixed date**: at that time on that date. The date is kept as `YYYY-MM-DD`; older steps and AI apps may have saved a
+  date-time, whose own time doesn't matter. It counts as passed only once that moment has.
+- **An event** (webinar, appointment, funnel, custom value): at that time on the event's day, but skipped when the event has
+  started by then (a 9:00 reminder for an 8:00 event).
+
 ## Notify team on WhatsApp
 
 The "Notify team" step (`notify_team`) sends by email, WhatsApp or both. The code: the step's schema in
