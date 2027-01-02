@@ -1,6 +1,7 @@
 import { agencyMembers, appointments, type BookingAnswer, type BookingQuestion, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, inArray, isNotNull, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { appointmentHost } from "./appointment-host";
 import { bookingLengths, countSeats, DEFAULT_WEEKLY_HOURS, everyoneFreeAt, isSlotOpen, membersFreeAt, WEEKDAYS, withLength, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -371,6 +372,8 @@ export async function deleteCalendar(tx: UserTx, subAccountId: string, calendarI
 export const APPOINTMENT_STATUSES = ["booked", "cancelled", "completed", "no_show"] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
+const hostId = appointmentHost("appointments", "calendars");
+
 export async function listAppointments(tx: UserTx, subAccountId: string, range: { from: Date; to: Date; calendarId?: string; contactId?: string }) {
   const where = [eq(appointments.subAccountId, subAccountId), gte(appointments.startsAt, range.from), lt(appointments.startsAt, range.to)];
   if (range.calendarId) where.push(eq(appointments.calendarId, range.calendarId));
@@ -392,10 +395,10 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
       contactName: sql<string | null>`nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), '')`,
       contactEmail: contacts.email,
       contactPhone: contacts.phone,
-      assignedUserId: appointments.assignedUserId,
+      assignedUserId: hostId,
       meetingProvider: appointments.meetingProvider,
       meetingHostUserId: appointments.meetingHostUserId,
-      assignedName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = appointments.assigned_user_id)`,
+      assignedName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${hostId})`,
     })
     .from(appointments)
     .innerJoin(calendars, eq(calendars.id, appointments.calendarId))

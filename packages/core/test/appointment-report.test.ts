@@ -78,12 +78,12 @@ describe("appointment report", () => {
 
   it("groups by team member and by where it was booked", async () => {
     const byUser = await as(owner, (tx) => appointmentReport(tx, subA, 30, { group: "user" }));
-    // Same counts: by name.
     expect(byUser.rows).toEqual([
-      expect.objectContaining({ label: NOT_ASSIGNED, total: 2, cancelled: 1, unmarked: 1 }),
-      expect.objectContaining({ label: "owner", total: 2, showed: 1, noShow: 1 }),
+      // Two of these have no person saved: they're with the calendar's host.
+      expect.objectContaining({ label: "owner", total: 4, showed: 1, noShow: 1, cancelled: 1, unmarked: 1 }),
       expect.objectContaining({ label: "staff", total: 2, showed: 2 }),
     ]);
+    expect(byUser.rows.map((x) => x.label)).not.toContain(NOT_ASSIGNED);
     const bySource = await as(owner, (tx) => appointmentReport(tx, subA, 30, { group: "source" }));
     expect(bySource.rows.map((x) => [x.label, x.total])).toEqual([["Booking page", 4], ["Booked by the team", 2]]);
     expect(appointmentTable(bySource)).toEqual([

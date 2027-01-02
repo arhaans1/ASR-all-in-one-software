@@ -126,7 +126,7 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
           {row("Email", appt.contactEmail)}
           {row("Phone", appt.contactPhone)}
           {row("Calendar", appt.calendarName)}
-          {row("Assigned to", appt.assignedName ?? "No one")}
+          {row("Assigned to", appt.assignedName ?? (appt.assignedUserId ? "Team member" : "No one"))}
           {row(
             "Meeting link",
             appt.meetingUrl ? (

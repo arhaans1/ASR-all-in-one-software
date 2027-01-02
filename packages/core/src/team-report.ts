@@ -1,5 +1,6 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
+import { appointmentHost } from "./appointment-host";
 import { reportWindow, type ReportRange } from "./report-window";
 
 /**
@@ -75,10 +76,11 @@ export async function teamReport(tx: UserTx, scope: { agencyId: string; subAccou
     ),
     replies as (select uid, count(*) as first_replies, percentile_cont(0.5) within group (order by secs) as median from waits group by 1),
     appts as (
-      select a.assigned_user_id as uid, count(*) as appointments,
+      select ${appointmentHost("a", "c")} as uid, count(*) as appointments,
         count(*) filter (where a.status = 'completed') as showed, count(*) filter (where a.status = 'no_show') as no_show
       from appointments a
-      where a.sub_account_id = ${sub} and a.assigned_user_id is not null and a.status <> 'pending_payment'
+      left join calendars c on c.id = a.calendar_id
+      where a.sub_account_id = ${sub} and ${appointmentHost("a", "c")} is not null and a.status <> 'pending_payment'
         and a.starts_at >= ${since} and a.starts_at < ${until}
       group by 1
     ),

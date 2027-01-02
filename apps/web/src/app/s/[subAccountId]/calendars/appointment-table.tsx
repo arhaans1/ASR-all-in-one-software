@@ -169,7 +169,7 @@ export function AppointmentTable({
                     {a.contactName && (a.contactEmail || a.contactPhone) ? <span className="block truncate text-xs text-muted" title={a.contactEmail ?? a.contactPhone ?? undefined}>{a.contactEmail ?? a.contactPhone}</span> : null}
                   </td>
                   <td className={cn(table.td, PHONE_HIDDEN)}>{a.calendarName}</td>
-                  <td className={cn(table.td, PHONE_HIDDEN)}>{a.assignedName ?? <span className="text-muted">—</span>}</td>
+                  <td className={cn(table.td, PHONE_HIDDEN)}>{a.assignedName ?? (a.assignedUserId ? "Team member" : null) ?? <span className="text-muted">—</span>}</td>
                   <td className={cn(table.td, PHONE_HIDDEN)}>
                     {a.meetingUrl ? (
                       <a href={a.meetingUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-brand hover:underline">

@@ -1,6 +1,7 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { appointmentHost } from "./appointment-host";
 import { reportWindow, type ReportRange } from "./report-window";
 
 /**
@@ -39,6 +40,7 @@ export const cancelRate = (c: AppointmentCounts) => (c.total ? c.cancelled / c.t
 
 export const NOT_ASSIGNED = "(not assigned)";
 const SOURCE_LABELS: Record<string, string> = { "booking page": "Booking page", team: "Booked by the team" };
+const hostId = appointmentHost("a", "c");
 const n = (v: unknown) => Number(v ?? 0);
 
 export async function appointmentReport(
@@ -56,7 +58,7 @@ export async function appointmentReport(
     group === "calendar"
       ? sql`c.id::text`
       : group === "user"
-        ? sql`coalesce(a.assigned_user_id::text, '')`
+        ? sql`coalesce(${hostId}::text, '')`
         : sql`a.source`;
   const label =
     group === "calendar"
@@ -73,7 +75,7 @@ export async function appointmentReport(
       count(*) filter (where a.status = 'cancelled') as cancelled
     from appointments a
     join calendars c on c.id = a.calendar_id and c.sub_account_id = a.sub_account_id
-    left join profiles p on p.id = a.assigned_user_id
+    left join profiles p on p.id = ${hostId}
     where a.sub_account_id = ${subAccountId} and a.status <> 'pending_payment' and ${inRange}
     group by ${key}
     order by count(*) desc, 1`);
