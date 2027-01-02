@@ -98,7 +98,8 @@ describe("contacts matched by phone digits", () => {
     await leadChecksOff(t.admin);
     await withAnon(t.admin, (tx) => submitForm(tx, form, { f1: "Ravi", f2: "ravi.shah@example.com", f3: "98222 33344" }, {}));
     const rows = await t.admin.select({ id: contacts.id, firstName: contacts.firstName, email: contacts.email }).from(contacts).where(sql`app.phone_key(${contacts.phone}) = '9822233344'`);
-    expect(rows).toEqual([{ id: meera!.id, firstName: "Ravi", email: "meera@example.com" }]);
+    // Someone else of the family, with their own email: Meera keeps her name too.
+    expect(rows).toEqual([{ id: meera!.id, firstName: "Meera", email: "meera@example.com" }]);
     expect(await t.admin.execute(sql`select email from public.contact_emails where contact_id = ${meera!.id}`)).toMatchObject([{ email: "ravi.shah@example.com" }]);
     expect(await match("ravi.shah@example.com", "")).toBe(meera!.id);
   });
