@@ -53,7 +53,7 @@ const page = (section: Parameters<typeof requireAgencySection>[1]) =>
 const action = (section: Parameters<typeof assertAgencySection>[1]) =>
   assertAgencySection(AGENCY, section).then(() => "OK", (e: Error) => e.message);
 
-const HIDDEN = ["plans", "templates", "client_delivery", "prospecting", "reports", "revenue", "activity", "team", "roles", "client_tickets", "support_access", "help", "ai_settings", "ai_skills", "ai_spend", "usage", "settings", "email", "google_ads"] as const;
+const HIDDEN = ["plans", "templates", "client_delivery", "prospecting", "reports", "revenue", "activity", "team", "roles", "client_tickets", "support_access", "help", "ai_settings", "ai_skills", "ai_spend", "usage", "settings", "email", "google_ads", "whatsapp_otp", "ai_lead_check"] as const;
 const SHOWN = ["clients", "board", "projects", "chat", "meta_ads"] as const;
 
 describe("seeded section keys", () => {

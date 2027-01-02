@@ -1,6 +1,6 @@
 {
-  "id": "1d132d6f-451a-41fa-8bfd-ff386a7e36ca",
-  "prevId": "d290627a-6be2-4bb9-a016-3543cd8d2985",
+  "id": "c6ad9f1a-e159-433e-9193-aca0251f1c4c",
+  "prevId": "b03d2e7c-1abe-4b68-a862-c167d61d1b78",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3910,28 +3910,6 @@
           ],
           "isUnique": true,
           "where": "\"contacts\".\"email\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contacts_phone_digits_key": {
-          "name": "contacts_phone_digits_key",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "app.phone_digits(\"phone\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"contacts\".\"phone\" is not null and \"contacts\".\"wa_group_jid\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

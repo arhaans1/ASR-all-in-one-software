@@ -215,7 +215,8 @@ account is best done on a computer. White-label agencies' people can use this ap
   token with `POST /api/push/native` each time the app opens or comes back. That handles changed tokens and puts the badge back to 0.
 - **Android's Back button** goes to the page before, or puts the app away when there's none. Something open over the page can take it first:
   `takeBack(close)` (`lib/back-event.ts`), the last opened first. Every `Dialog` and `Sheet` does (the same as its X, so "Add contact" asks
-  "Discard this contact?" when something is filled in), and so does the "who reacted" panel in chats.
+  "Discard this contact?" when something is filled in), and so do the phone's side menu (the member
+  portal's too) and the "who reacted" panel in chats.
   The browser's own Back button does the same, in the app's web pages and in any browser: an extra history entry is added while
   something is open, and passed over by later Backs (`back-event.ts`). Listen for Back with `takeBack`, not your own `popstate` entry.
 - `device_push_tokens` (migration 1510): the person, `platform`, `push_provider`, `token`, `voip_token`, `call_version` ("Calls"), `device_id`,

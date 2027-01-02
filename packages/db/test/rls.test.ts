@@ -3926,6 +3926,22 @@ describe("lead validation", () => {
     const g = agencyAiLeadChecks;
     expect(await as(ids.ownerA, (tx) => tx.select({ enabled: g.enabled, scope: g.scope }).from(g))).toEqual([{ enabled: true, scope: "all" }]);
     for (const who of [ids.ownerB, ids.clientAdmin]) expect(await as(who, (tx) => tx.select().from(g))).toEqual([]);
+    // Agency staff: with "AI settings and keys" in their role (no team rights) they see and change it; without, neither.
+    const person = await t.createUser("ai-check-person@example.com");
+    await t.admin.execute(sql`insert into public.agency_members (agency_id, user_id, role) values (${ids.agencyA}, ${person}, 'staff')`);
+    await t.admin.execute(sql`update public.memberships set role_id = (select id from public.roles where key = 'agency_staff' and agency_id is null)
+      where user_id = ${person} and agency_id = ${ids.agencyA} and sub_account_id is null`);
+    const seen = () => as(person, (tx) => tx.select({ scope: g.scope }).from(g));
+    expect(await seen()).toEqual([]);
+    expect(await pgError(as(person, save(ids.agencyA, "selected", [])))).toBe("42501");
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect)
+      select m.id, 'ai_settings.manage', 'allow' from public.memberships m where m.user_id = ${person} and m.agency_id = ${ids.agencyA} and m.sub_account_id is null`);
+    expect(await seen()).toEqual([{ scope: "all" }]);
+    await as(person, save(ids.agencyA, "selected", []));
+    expect(await seen()).toEqual([{ scope: "selected" }]);
+    expect((await as(person, (tx) => tx.execute(sql`select can_manage from app.form_ai_status(${ids.subA1})`)))[0]?.can_manage).toBe(true);
+    expect(await pgError(as(person, save(ids.agencyB, "all", [])))).toBe("42501");
+    await t.admin.execute(sql`delete from public.agency_members where user_id = ${person}`);
     expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(g)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.update(g).set({ enabled: false })))).toBe("42501");
 

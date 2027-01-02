@@ -114,7 +114,7 @@ same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/t
 
 ## One number, one contact
 
-In a client account a phone number belongs to one contact, like an email (migrations 1545 and 1546).
+In a client account a phone number belongs to one contact, like an email (migrations 1546 and 1547).
 
 - **Saved one way.** Whatever is typed (`98100 00001`, `098100-00001`, `+91 (98100) 00001`, `0091…`) is saved as
   `+919810000001` by the database (`app.phone_e164`, trigger `contact_identity`). A number without a country code gets the
@@ -122,7 +122,7 @@ In a client account a phone number belongs to one contact, like an email (migrat
 - **The rule is the database's**, so it holds for every way in: the trigger looks for another contact with the number
   (`app.phone_digits`, with the country code), and the unique index `contacts_phone_digits_key` settles two saves at the same
   moment. WhatsApp groups aren't people and are left out, as are contacts that still shared a number on purpose when the
-  index was made: migration 1546 leaves those out by id, so nothing about them is in the code.
+  index was made: migration 1547 leaves those out by id, so nothing about them is in the code.
 - **Signing up, booking, buying, writing in** never fails on it. `app.match_contact` uses the contact who has the number; a new
   email typed with it is saved as another email and never replaces the main one, and the contact keeps its name (one of the
   family may have bought). When the number is one contact's and the email

@@ -1,5 +1,5 @@
 -- One contact per phone number in a client account (docs/CONTACTS.md "One number, one contact"). Apply only after the numbers
--- shared from before were merged (app.merge_phone_duplicates, migration 1545). Contacts that still share one at that moment
+-- shared from before were merged (app.merge_phone_duplicates, migration 1546). Contacts that still share one at that moment
 -- (kept apart on purpose) are left out of the index by their ids, and stay as they are: app.contact_identity already stops
 -- anyone else from getting their number. A new database has none, so its index is the schema's.
 DO $$

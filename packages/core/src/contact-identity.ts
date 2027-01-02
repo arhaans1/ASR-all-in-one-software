@@ -5,7 +5,7 @@ import { UserFacingError } from "./errors";
 
 /**
  * One number, one contact (docs/CONTACTS.md "One number, one contact"). The database keeps the rule
- * (app.contact_identity, migration 1545); this finds who has a number or email, for the forms and imports that people
+ * (app.contact_identity, migration 1546); this finds who has a number or email, for the forms and imports that people
  * use, and keeps a contact's other emails.
  */
 

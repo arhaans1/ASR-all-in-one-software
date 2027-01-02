@@ -11,8 +11,9 @@ all of this in **Settings** in the agency menu (`/agency/<your agency>/settings`
 
 ## Who can use it
 
-**Settings** is in the menu for the **agency owner**. **Agency admins** see it too, with only the **WhatsApp OTP** card on
-it. Managers and staff don't see it.
+**Settings** is in the menu for the **agency owner**. **Agency admins** see it too, with only the **WhatsApp OTP**,
+**Meeting notetaker** and **AI answer check by subaccount** cards on it. Managers and staff don't see it, unless their role
+has **AI settings and keys**: then they see the AI answer check card.
 
 - Brand, logo, client onboarding, menu links and the custom app domain: agency owners. Others get "Only agency owners
   can change these settings."
@@ -185,7 +186,7 @@ the form's own switch under **Lead quality** too.
 
 ## AI answer check by subaccount
 
-AI can read form answers and let only genuine, qualified leads through (see [Forms](/help/forms)). Under **AI answer check by subaccount**, choose **Selected subaccounts** and switch on the ones that may use it, or **All subaccounts, new ones too**. Clients start switched off.
+AI can read form answers and let only genuine, qualified leads through (see [Forms](/help/forms)). Under **AI answer check by subaccount**, choose **Selected subaccounts** and switch on the ones that may use it, or **All subaccounts, new ones too**. Clients start switched off. Agency owners, agency admins and anyone whose role has **AI settings and keys** see this card; **AI settings → AI answer check** opens it too.
 
 - ASR has to turn it on for your agency first. If it isn't, the card says so: ask support.
 - It always runs on the subaccount's own AI key, or yours where you share it with them.
