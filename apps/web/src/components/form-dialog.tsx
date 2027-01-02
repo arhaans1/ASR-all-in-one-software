@@ -1,11 +1,27 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActionState } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "./action-form";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./ui/button";
 import { Dialog, Sheet } from "./ui/overlay";
+
+/** What's filled in, to tell whether anything changed since the form opened. */
+const filledIn = (form: HTMLFormElement) => JSON.stringify([...new FormData(form)].map(([k, v]) => [k, typeof v === "string" ? v.trim() : `${v.name} ${v.size}`]));
+
+/** Inside the form, after its fields: gives the dialog a way to ask whether anything was changed since it opened. */
+function WatchEdits({ edited }: { edited: { current: () => boolean } }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const form = ref.current?.closest("form");
+    if (!form) return;
+    const start = filledIn(form);
+    edited.current = () => filledIn(form) !== start;
+    return () => void (edited.current = () => false);
+  }, [edited]);
+  return <span ref={ref} hidden />;
+}
 
 /** A button that opens a dialog containing a server-action form; closes on success. */
 export function FormDialog({
@@ -25,6 +41,7 @@ export function FormDialog({
   triggerLabel,
   plusIcon = true,
   onSuccess,
+  discardTitle,
   open: openProp,
   onOpenChange,
 }: {
@@ -49,17 +66,25 @@ export function FormDialog({
   submitVariant?: ButtonVariant;
   /** Runs after a successful submit (the dialog closes too, unless keepOpenOnSuccess or the result has a link to copy). */
   onSuccess?: () => void;
+  /** Asks this ("Discard this contact?") before closing a form with something filled in: X, Cancel, Esc, a click outside or Android's Back. */
+  discardTitle?: string;
   /** Opened from outside (e.g. a menu item), with no trigger button of its own. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   const [own, setOwn] = useState(false);
   const open = openProp ?? own;
-  const setOpen = onOpenChange ?? setOwn;
+  const edited = useRef(() => false);
+  const [asking, setAsking] = useState(false);
+  const setOpen = (next: boolean) => {
+    setAsking(false);
+    (onOpenChange ?? setOwn)(next);
+  };
+  const close = () => (discardTitle && edited.current() ? setAsking(true) : setOpen(false));
   return (
     <Dialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
       title={title}
       description={description}
       wide={wide}
@@ -83,13 +108,26 @@ export function FormDialog({
         }}
       >
         {children}
+        {discardTitle ? <WatchEdits edited={edited} /> : null}
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(false)}>
+          <button type="button" className={buttonClass("secondary")} onClick={close}>
             {keepOpenOnSuccess ? "Done" : "Cancel"}
           </button>
           <SubmitButton variant={submitVariant}>{submitLabel}</SubmitButton>
         </div>
       </ActionForm>
+      {discardTitle ? (
+        <Dialog over open={asking} onOpenChange={setAsking} title={discardTitle} description="What you filled in won't be saved.">
+          <div className="flex justify-end gap-2">
+            <button type="button" className={buttonClass("secondary")} onClick={() => setAsking(false)}>
+              Keep editing
+            </button>
+            <button type="button" className={buttonClass("danger")} onClick={() => setOpen(false)}>
+              Discard
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
     </Dialog>
   );
 }

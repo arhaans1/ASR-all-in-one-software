@@ -4,7 +4,7 @@ import { ExternalLink, EyeOff, Filter, Globe, Rocket, Search, Trash2, X } from "
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { QrButton } from "@/components/qr-code";
 import { Badge, Button, formatDate, Input, Label, Select, table } from "@/components/ui";
@@ -53,6 +53,16 @@ export function AllPages({
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
+  // The search box says all it looks through only where that fits (not on a phone, or next to the filters on a narrow window).
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [roomy, setRoomy] = useState(false);
+  useEffect(() => {
+    const el = searchBox.current;
+    if (!el) return;
+    const size = new ResizeObserver(() => setRoomy(el.offsetWidth >= 400));
+    size.observe(el);
+    return () => size.disconnect();
+  }, []);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -96,7 +106,7 @@ export function AllPages({
         <label className="relative min-w-48 flex-1">
           <span className="sr-only">Search pages</span>
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by page name, address, funnel or website" className="pl-8" type="search" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} ref={searchBox} placeholder={roomy ? "Search by page name, address, funnel or website" : "Search pages"} className="pl-8" type="search" />
         </label>
         <div className="flex flex-wrap gap-1 rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="Show">
           {(

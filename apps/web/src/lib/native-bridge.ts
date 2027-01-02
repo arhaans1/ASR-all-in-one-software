@@ -3,6 +3,7 @@
  * `window.Capacitor` with its plugins into the app's own pages, so the web app needs no Capacitor package; in a browser
  * none of this exists and everything here answers null. Browser-only.
  */
+import { BACK_EVENT } from "./back-event";
 import { appPath, nativePlatformOf, type NativePlatform } from "./native-app-ua";
 
 type Handle = { remove: () => unknown };
@@ -127,8 +128,6 @@ export function holdSignOut(e: SubmitEvent) {
 export const OPEN_EVENT = "asr-app-open";
 /** Asks whether a chat topic is on screen, so its message needs no notice. */
 export const SHOWING_EVENT = "asr-app-showing-topic";
-/** Android's Back button: something open over the page closes itself and takes it. */
-export const BACK_EVENT = "asr-app-back";
 
 /** The app path in a notification's data, or null when it has none that's safe to open. */
 export const pushPath = (push: NativePush | null | undefined) => appPath(push?.data?.url);
