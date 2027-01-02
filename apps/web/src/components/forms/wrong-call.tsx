@@ -41,6 +41,8 @@ export function WrongCallButton({ subAccountId, formId, submissionId, aiCheck, s
   const [reason, setReason] = useState(saved?.reason ?? "");
   const [apply, setApply] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  // Right after saving, before the page's fresh copy arrives (a slow or dropped refresh left it on "Wrong call").
+  const [corrected, setCorrected] = useState(!!saved);
   const [pending, start] = useTransition();
   // Nothing to change when the lead already stands where the team wants them ("skipped" went through like a pass).
   const changes = right === "approved" ? aiCheck === "rejected" : aiCheck !== "rejected";
@@ -48,6 +50,7 @@ export function WrongCallButton({ subAccountId, formId, submissionId, aiCheck, s
     start(async () => {
       const res = await correctVerdictAction(subAccountId, formId, submissionId, { shouldBe: right, reason, apply: apply && changes });
       if (!res.ok) return void toast.error(res.error);
+      setCorrected(true);
       const sent = res.data.approved;
       if (sent?.link && sent.email !== "sent") return setLink(sent.link);
       toast.success(
@@ -66,7 +69,7 @@ export function WrongCallButton({ subAccountId, formId, submissionId, aiCheck, s
   return (
     <>
       <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
-        {saved ? <Check className="size-4" /> : <ThumbsDown className="size-4" />} {saved ? "Corrected" : "Wrong call"}
+        {corrected ? <Check className="size-4" /> : <ThumbsDown className="size-4" />} {corrected ? "Corrected" : "Wrong call"}
       </Button>
       <Dialog open={open} onOpenChange={close} title={link ? "Approved" : "Was this the wrong call?"} description={link ? undefined : "Tell the AI what it should have said. It uses your corrections the next time someone fills in this form."}>
         {link ? (

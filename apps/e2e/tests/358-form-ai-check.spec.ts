@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, eventually, mailText, newWorkspace, sentTo, unique } from "./helpers";
+import { db, eventually, mailText, newWorkspace, sentTo, signUp, unique } from "./helpers";
 
 // docs/FORMS.md "AI answer check": after submit the AI (a stand-in here) reads the answers; only real, qualified leads
 // reach the booking page. The others fix their answers on the spot, or the team approves them.
@@ -112,6 +112,16 @@ test("AI answer check: review, fix, pass to the booking page, the gate, and Appr
   const [row] = await db`select s.id, s.contact_id from form_submissions s join contacts c on c.id = s.contact_id where s.form_id = ${formId} and c.email = ${other}`;
   await page.goto(`/s/${subAccountId}/forms/${formId}/submissions/${row!.id}`);
   await expect(page.getByTestId("ai-check")).toContainText("Please describe your business properly.");
+  // On a phone the badge, the explanation and the buttons are under each other, each with the card's whole width.
+  await page.setViewportSize(MOBILE);
+  const box = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!;
+  const verdict = page.getByTestId("ai-check");
+  const [badge, why, wrong] = [await box(verdict.getByText("AI rejected")), await box(verdict.getByText(/They saw the reasons below/)), await box(page.getByRole("button", { name: "Wrong call" }))];
+  expect(why.y).toBeGreaterThanOrEqual(badge.y + badge.height);
+  expect(wrong.y).toBeGreaterThanOrEqual(why.y + why.height);
+  expect(why.width).toBeGreaterThan(250);
+  expect(await noSideScroll(page)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("button", { name: "Approve anyway" }).click();
   await expect(page.getByText("Approved. We emailed them their next step.")).toBeVisible();
   await expect(page.getByTestId("ai-check")).toContainText("Approved by the team");
@@ -237,6 +247,17 @@ test("training: switched on in Agency settings, 'Wrong call' teaches the AI, and
   await expect(page.getByText("Thanks, the AI will learn from this.")).toBeVisible();
   expect((await db`select ai_check from form_submissions where id = ${row!.id}`)[0]!.ai_check).toBe("rejected");
 
+  // On the response's page the button says "Corrected" as soon as it's saved, even when the page's refresh never arrives.
+  await db`delete from form_ai_corrections where submission_id = ${row!.id}`;
+  await page.goto(`${builder}/submissions/${row!.id}`);
+  await page.route(/[?&]_rsc=/, (r) => r.abort());
+  await page.getByRole("button", { name: "Wrong call" }).click();
+  await dialog.getByLabel("Why? (a short reason)").fill("ASDF is a real training company");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Corrected" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Wrong call" })).toHaveCount(0);
+  await page.unroute(/[?&]_rsc=/);
+
   // The next one like it passes.
   expect((await apply("Ravi")).status()).toBe(200);
 
@@ -265,4 +286,45 @@ test("training: switched on in Agency settings, 'Wrong call' teaches the AI, and
   await page.getByRole("button", { name: "Delete example" }).click();
   await expect(list.locator("[data-ai-example]")).toHaveCount(1);
   expect((await apply("Asha")).status()).toBe(422);
+});
+
+test("a new form shows the check with the rest of Lead quality, and agency admins choose the subaccounts", async ({ page, browser }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "AiAdmin");
+  await db`insert into agency_ai_lead_checks (agency_id, enabled) values (${agencyId}, true)`;
+  await page.goto(`/s/${subAccountId}/forms`);
+  // Every state the page shows while the new form opens.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+    new MutationObserver(() => {
+      const text = document.body.textContent ?? "";
+      if (text.includes("Lead quality")) seen.push(text.includes("AI answer check") ? "with" : "without");
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await page.getByRole("button", { name: "New form" }).first().click();
+  await page.getByRole("dialog").getByLabel("Form name").fill("Apply");
+  await page.getByRole("dialog").getByRole("button", { name: "Create form" }).click();
+  await expect(page.getByLabel("AI answer check")).toBeVisible();
+  expect([...new Set(await page.evaluate(() => (window as unknown as { seen: string[] }).seen))]).toEqual(["with"]);
+
+  const person = async (role: string) => {
+    const p = await (await browser.newContext({ viewport: MOBILE })).newPage();
+    const email = `${unique(role)}@e2e.test`;
+    await signUp(p, "Asha", email);
+    const [u] = await db<{ id: string }[]>`select id from profiles where lower(email) = ${email.toLowerCase()}`;
+    await db`insert into agency_members (agency_id, user_id, role) values (${agencyId}, ${u!.id}, 'staff')`;
+    await db`update memberships set role_id = (select id from roles where key = ${role} and agency_id is null) where user_id = ${u!.id} and agency_id = ${agencyId} and sub_account_id is null`;
+    return p;
+  };
+  const admin = await person("agency_admin");
+  await admin.goto(`/agency/${agencyId}/ai`);
+  await admin.getByRole("link", { name: "AI answer check" }).click();
+  const card = admin.locator("#ai-lead-check");
+  await card.getByRole("switch", { name: "AI answer check for AiAdmin Clinic" }).check();
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await db`select ai from sub_account_lead_checks where sub_account_id = ${subAccountId}`)[0]?.ai).toBe(true);
+  await expect(admin.locator("#lead-check-accounts")).toHaveCount(0);
+  expect(await noSideScroll(admin)).toBe(true);
+  const staff = await person("agency_staff");
+  await staff.goto(`/agency/${agencyId}/settings`);
+  await expect(staff).toHaveURL(/no-access/);
 });
