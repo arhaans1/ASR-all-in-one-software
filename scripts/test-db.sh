@@ -18,7 +18,8 @@ case "${1:-}" in
     if [ ! -d "$DATA_DIR" ]; then
       mkdir -p "$DATA_DIR"
       [ "$(id -u)" = "0" ] && chown postgres:postgres "$DATA_DIR"
-      run "$PG_BIN/initdb" -D "$DATA_DIR" -U postgres --auth=trust >/dev/null
+      # Sorts like production and CI (en_US: "lead" before "Old"), also where the system has no en_US locale.
+      run "$PG_BIN/initdb" -D "$DATA_DIR" -U postgres --auth=trust --encoding=UTF8 --locale=C.UTF-8 --locale-provider=icu --icu-locale=en-US >/dev/null
     fi
     run "$PG_BIN/pg_ctl" -D "$DATA_DIR" -o "-p $PORT -k /tmp" -l "$DATA_DIR/server.log" -w start >/dev/null
     echo "export TEST_DATABASE_URL=postgres://postgres@localhost:$PORT/postgres"
