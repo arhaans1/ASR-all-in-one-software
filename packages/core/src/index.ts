@@ -154,6 +154,7 @@ export * from "./lead-scoring";
 export * from "./manual-actions";
 export * from "./workflow-versions";
 export * from "./workflow-schema";
+export * from "./wait-day";
 export * from "./workflow-check";
 export * from "./workflow-ai";
 export * from "./workflow-recipes";
