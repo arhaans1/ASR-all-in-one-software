@@ -3,9 +3,21 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { X } from "lucide-react";
-import { useCallback, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { takeBack } from "@/lib/back-event";
 import { cn } from "./cn";
+
+/** The X of a dialog or panel. In the phone app, Android's Back does the same as pressing it, instead of leaving the page. */
+function CloseX() {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => takeBack(() => ref.current?.click()), []);
+  return (
+    <DialogPrimitive.Close ref={ref} className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Close">
+      <X className="size-4" />
+    </DialogPrimitive.Close>
+  );
+}
 
 /** Centered modal dialog. Pass a trigger element, or control with open/onOpenChange. */
 export function Dialog({
@@ -17,6 +29,7 @@ export function Dialog({
   onOpenChange,
   wide,
   extraWide,
+  over,
 }: {
   trigger?: ReactNode;
   title: ReactNode;
@@ -27,18 +40,21 @@ export function Dialog({
   wide?: boolean;
   /** Full-width editors (e.g. the email designer). */
   extraWide?: boolean;
+  /** Opened from another dialog: dims that one too. */
+  over?: boolean;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger> : null}
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] animate-in" />
+        <DialogPrimitive.Overlay className={cn("fixed inset-0 bg-black/40 backdrop-blur-[2px] animate-in", over ? "z-[60]" : "z-40")} />
         <DialogPrimitive.Content
           className={cn(
             // On a phone it's a sheet from the bottom edge (easier to reach, room for the keyboard); a centred card from sm up.
-            "fixed z-50 overflow-y-auto border border-line bg-surface p-5 shadow-lg animate-in sm:p-6",
+            "fixed overflow-y-auto border border-line bg-surface p-5 shadow-lg animate-in sm:p-6",
             "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]",
             "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:pb-6",
+            over ? "z-[60]" : "z-50",
             extraWide ? "sm:max-w-6xl" : wide ? "sm:max-w-2xl" : "sm:max-w-md",
           )}
         >
@@ -51,9 +67,7 @@ export function Dialog({
                 <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
               )}
             </div>
-            <DialogPrimitive.Close className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Close">
-              <X className="size-4" />
-            </DialogPrimitive.Close>
+            <CloseX />
           </div>
           {children}
         </DialogPrimitive.Content>
@@ -99,9 +113,7 @@ export function Sheet({
                 {description ?? title}
               </DialogPrimitive.Description>
             </div>
-            <DialogPrimitive.Close className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Close">
-              <X className="size-4" />
-            </DialogPrimitive.Close>
+            <CloseX />
           </div>
           <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
           {footer ? (

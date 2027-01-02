@@ -1,4 +1,5 @@
-import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { contacts, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -9,6 +10,7 @@ import {
   createContact,
   createCustomField,
   createSubAccount,
+  deleteContact,
   deleteCustomField,
   exportContacts,
   fieldKey,
@@ -22,8 +24,10 @@ import {
   parseDate,
   toCsv,
   updateContact,
+  updateContactField,
   updateCustomField,
 } from "../src";
+import { TYPED_PHONE_ERROR, typedPhoneError } from "../src/phone-typed";
 
 // Every account also has the tracking fields (T4, system fields); these tests are about people's own.
 const ownFields = <T extends { isSystem: boolean }>(defs: T[]) => defs.filter((d) => !d.isSystem);
@@ -48,6 +52,29 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await t?.cleanup();
+});
+
+describe("typed phone numbers", () => {
+  it("takes digits, spaces, +, - and brackets with 7 to 15 digits", () => {
+    for (const ok of ["", null, undefined, "+91 98100 00000", "098450-55555", "+1 (415) 555-0123", "2345678"]) expect(typedPhoneError(ok)).toBeNull();
+    for (const bad of ["xyzphone", "abcdef", "98100 00000 x", "12345", "()", "+12345678901234567"]) expect(typedPhoneError(bad)).toBe(TYPED_PHONE_ERROR);
+  });
+
+  it("are checked on create and edit; one saved before stays while other details change", async () => {
+    await expect(as(owner, (tx) => createContact(tx, scope(), { firstName: "Letters", phone: "xyzphone" }))).rejects.toThrow(TYPED_PHONE_ERROR);
+    const c = await as(owner, (tx) => createContact(tx, scope(), { firstName: "Typed", phone: "+91 98100 12121" }));
+    expect(c.phone).toBe("+919810012121");
+    const save = (firstName: string, phone: string | null) => as(owner, (tx) => updateContact(tx, subAccountId, c.id, { firstName, phone }));
+    await expect(save("Typed", "abcdef")).rejects.toThrow(TYPED_PHONE_ERROR);
+    await expect(as(owner, (tx) => updateContactField(tx, subAccountId, c.id, "phone", "abcdef"))).rejects.toThrow(TYPED_PHONE_ERROR);
+
+    await t.admin.update(contacts).set({ phone: "abcdef" }).where(eq(contacts.id, c.id));
+    expect(await save("Renamed", "abcdef")).toMatchObject({ firstName: "Renamed", phone: "abcdef" });
+    expect(await as(owner, (tx) => updateContactField(tx, subAccountId, c.id, "firstName", "Again"))).toMatchObject({ value: "Again" });
+    await expect(save("Renamed", "xyzphone")).rejects.toThrow(TYPED_PHONE_ERROR);
+    expect(await as(owner, (tx) => updateContactField(tx, subAccountId, c.id, "phone", ""))).toMatchObject({ value: "" });
+    await as(owner, (tx) => deleteContact(tx, subAccountId, c.id));
+  });
 });
 
 describe("custom fields", () => {

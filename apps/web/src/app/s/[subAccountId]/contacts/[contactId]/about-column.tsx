@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ContactEditField } from "@asr/core";
+import { typedPhoneError } from "@asr/core/phone-typed";
 import { cn } from "@/components/ui/cn";
 import { ContactFieldSections, hideEmptyKey, openFieldGroup } from "@/components/contact-field-sections";
 import { setContactDndAction, setLeadScoreAction } from "../actions";
@@ -213,6 +214,12 @@ export function InlineField({
   }, [value]);
   const save = async (next: string, undo = false) => {
     if (next.trim() === savedRef.current.trim()) return setDraft(savedRef.current);
+    const wrong = field === "phone" ? typedPhoneError(next) : null;
+    if (wrong) {
+      setError(wrong);
+      toast.error(wrong);
+      return;
+    }
     const res = await track(saveContactFieldAction(subAccountId, contactId, field, next));
     if (!res.ok) {
       setError(res.error);

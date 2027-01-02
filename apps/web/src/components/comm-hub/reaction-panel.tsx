@@ -5,7 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Avatar, cn } from "@/components/ui";
-import { BACK_EVENT } from "@/lib/native-bridge";
+import { takeBack } from "@/lib/back-event";
 
 const ALL = "all";
 /** The popover's most height, and its gap to the emojis and the window's edges. */
@@ -61,15 +61,7 @@ export function ReactionPanel({ m, me, byId, at, end, onRemove, onClose, onClose
   // The phone app's Back button closes it and stays on the page.
   const close = useRef(onClose);
   useEffect(() => void (close.current = onClose));
-  useEffect(() => {
-    const onBack = (e: Event) => {
-      if (e.defaultPrevented) return;
-      e.preventDefault();
-      close.current();
-    };
-    window.addEventListener(BACK_EVENT, onBack);
-    return () => window.removeEventListener(BACK_EVENT, onBack);
-  }, []);
+  useEffect(() => takeBack(() => close.current()), []);
 
   function onKeyDown(e: ReactKeyboardEvent) {
     const i = all.findIndex((t) => t.key === tab);

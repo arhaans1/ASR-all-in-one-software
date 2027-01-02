@@ -149,6 +149,7 @@ export default async function ContactsPage({
       action={createContactAction.bind(null, subAccountId)}
       submitLabel="Add contact"
       successMessage="Contact added."
+      discardTitle="Discard this contact?"
     >
       <ContactFields autoFocus customFields={fields} />
       <AddAnyway />
