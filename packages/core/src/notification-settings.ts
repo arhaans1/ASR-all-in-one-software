@@ -19,11 +19,13 @@ export type NotificationSetting = {
   own: boolean;
   /** Your own settings only: your accounts have different defaults and you haven't chosen, so it depends on the account. */
   varies?: boolean;
+  /** Your own settings only, for types with a sound of their own in the phone app: whether it plays. */
+  sound?: boolean;
 };
-export type ChannelChange = { type: string } & Partial<ChannelSwitches>;
+export type ChannelChange = { type: string; sound?: boolean } & Partial<ChannelSwitches>;
 
-type Row = { type: string; push: boolean | null; email: boolean | null; inApp: boolean | null };
-const byType = (rows: Row[]) => new Map<string, ChannelChoices>(rows.map((r) => [r.type, r]));
+type Row = { type: string; sound?: boolean | null; push: boolean | null; email: boolean | null; inApp: boolean | null };
+const byType = (rows: Row[]) => new Map<string, ChannelChoices & { sound?: boolean | null }>(rows.map((r) => [r.type, r]));
 const hasOwn = (c?: ChannelChoices) => NOTIFICATION_CHANNELS.some((ch) => c?.[ch] != null);
 
 async function defaultRows(tx: UserTx, subAccountId: string) {
@@ -48,7 +50,7 @@ export async function getNotificationDefaults(tx: UserTx, subAccountId: string, 
 export async function getMyNotificationSettings(tx: UserTx, userId: string): Promise<NotificationSetting[]> {
   const mine = byType(
     await tx
-      .select({ type: notificationPreferences.type, push: notificationPreferences.push, email: notificationPreferences.email, inApp: notificationPreferences.inApp })
+      .select({ type: notificationPreferences.type, push: notificationPreferences.push, email: notificationPreferences.email, inApp: notificationPreferences.inApp, sound: notificationPreferences.sound })
       .from(notificationPreferences)
       .where(eq(notificationPreferences.userId, userId)),
   );
@@ -75,7 +77,8 @@ export async function getMyNotificationSettings(tx: UserTx, userId: string): Pro
     return {
       type: t.key,
       channels: { push: on("push"), email: on("email"), inApp: on("inApp") },
-      own: hasOwn(own),
+      own: hasOwn(own) || own?.sound != null,
+      ...(t.sound ? { sound: own?.sound ?? true } : {}),
       varies: NOTIFICATION_CHANNELS.some((c) => each.some((e) => e[c] !== each[0]![c])),
     };
   });
@@ -86,16 +89,17 @@ function clean(changes: ChannelChange[]): ChannelChange[] {
   return changes.map((c) => {
     if (!notificationType(c.type)) throw new UserFacingError(`There's no notification type "${c.type}".`);
     return c;
-  }).filter((c) => NOTIFICATION_CHANNELS.some((ch) => c[ch] !== undefined));
+  }).filter((c) => c.sound !== undefined || NOTIFICATION_CHANNELS.some((ch) => c[ch] !== undefined));
 }
 
 /** The switches in `wanted` that differ from what's shown now: only those become someone's own choice. */
-export function changedSwitches(now: NotificationSetting[], wanted: ({ type: string } & ChannelSwitches)[]): ChannelChange[] {
-  const shown = new Map(now.map((s) => [s.type, s.channels]));
+export function changedSwitches(now: NotificationSetting[], wanted: ({ type: string; sound?: boolean } & ChannelSwitches)[]): ChannelChange[] {
+  const shown = new Map(now.map((s) => [s.type, s]));
   return wanted.flatMap((w) => {
     const was = shown.get(w.type);
     if (!was) return [];
-    const diff = Object.fromEntries(NOTIFICATION_CHANNELS.filter((c) => was[c] !== w[c]).map((c) => [c, w[c]]));
+    const diff: Partial<ChannelSwitches> & { sound?: boolean } = Object.fromEntries(NOTIFICATION_CHANNELS.filter((c) => was.channels[c] !== w[c]).map((c) => [c, w[c]]));
+    if (was.sound !== undefined && w.sound !== undefined && was.sound !== w.sound) diff.sound = w.sound;
     return Object.keys(diff).length ? [{ type: w.type, ...diff }] : [];
   });
 }
@@ -110,10 +114,11 @@ const keep = (table: string) => ({
 
 export async function setMyNotificationSettings(tx: UserTx, userId: string, changes: ChannelChange[]): Promise<void> {
   for (const c of clean(changes)) {
+    if (c.sound !== undefined && !notificationType(c.type)?.sound) throw new UserFacingError(`"${c.type}" has no sound of its own.`);
     await tx
       .insert(notificationPreferences)
-      .values({ userId, type: c.type, ...values(c) })
-      .onConflictDoUpdate({ target: [notificationPreferences.userId, notificationPreferences.type], set: keep("notification_preferences") });
+      .values({ userId, type: c.type, ...values(c), sound: c.sound ?? null })
+      .onConflictDoUpdate({ target: [notificationPreferences.userId, notificationPreferences.type], set: { ...keep("notification_preferences"), sound: sql`coalesce(excluded.sound, notification_preferences.sound)` } });
   }
 }
 
@@ -135,7 +140,7 @@ export async function canSetNotificationDefaults(tx: UserTx, scope: { agencyId: 
 }
 
 export async function setNotificationDefaults(tx: UserTx, scope: { agencyId: string; subAccountId: string }, level: DefaultsLevel, changes: ChannelChange[]): Promise<void> {
-  const list = clean(changes);
+  const list = clean(changes.map(({ sound: _, ...c }) => c)); // the sound is each person's own
   if (!(await canSetNotificationDefaults(tx, scope, level))) throw new UserFacingError(NOT_ALLOWED[level]);
   for (const c of list) {
     await tx

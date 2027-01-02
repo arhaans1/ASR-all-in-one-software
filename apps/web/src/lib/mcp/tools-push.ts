@@ -23,11 +23,16 @@ const changesArg = z
   .array(z.object({ type: z.string().max(60), push: z.boolean().optional(), email: z.boolean().optional(), in_app: z.boolean().optional() }))
   .max(100)
   .optional()
-  .describe("Switches to change, by type (keys from the matching get tool). Leave a switch out to keep it.");
+  .describe("Switches to change, by type (keys from get_notification_defaults). Leave a switch out to keep it.");
+const myChangesArg = z
+  .array(z.object({ type: z.string().max(60), push: z.boolean().optional(), email: z.boolean().optional(), in_app: z.boolean().optional(), sound: z.boolean().optional().describe("sale only: play the cash-register sound in the phone app.") }))
+  .max(100)
+  .optional()
+  .describe("Switches to change, by type (keys from get_my_notification_settings). Leave a switch out to keep it.");
 const resetArg = z.boolean().optional().describe("true forgets this level's own choices first, so it follows the next level again.");
 const levelArg = z.enum(["account", "agency"]).describe("account: what the account chose for its own team. agency: what the agency set for that account to begin with.");
-const toChanges = (list: { type: string; push?: boolean; email?: boolean; in_app?: boolean }[] = []): ChannelChange[] =>
-  list.map((c) => ({ type: c.type, ...(c.push === undefined ? {} : { push: c.push }), ...(c.email === undefined ? {} : { email: c.email }), ...(c.in_app === undefined ? {} : { inApp: c.in_app }) }));
+const toChanges = (list: { type: string; push?: boolean; email?: boolean; in_app?: boolean; sound?: boolean }[] = []): ChannelChange[] =>
+  list.map((c) => ({ type: c.type, ...(c.push === undefined ? {} : { push: c.push }), ...(c.email === undefined ? {} : { email: c.email }), ...(c.in_app === undefined ? {} : { inApp: c.in_app }), ...(c.sound === undefined ? {} : { sound: c.sound }) }));
 const settingsOut = (list: NotificationSetting[]) =>
   list.map((s) => ({
     type: s.type,
@@ -35,6 +40,7 @@ const settingsOut = (list: NotificationSetting[]) =>
     push: s.channels.push,
     email: s.channels.email,
     in_app: s.channels.inApp,
+    ...(s.sound === undefined ? {} : { sound: s.sound }),
     changed: s.own,
     ...(s.varies ? { depends_on_account: true } : {}),
   }));
@@ -92,7 +98,7 @@ export function pushTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "set_my_notification_settings",
     `Switch your own notifications on or off by type. Your choices win over every account's defaults. Types: ${TYPE_KEYS}. Returns all your settings.`,
-    { changes: changesArg, reset: resetArg },
+    { changes: myChangesArg, reset: resetArg },
     async ({ changes, reset }) => {
       if (!changes?.length && !reset) throw new UserFacingError("Pass changes, or reset: true.");
       return ctx.as(async (tx) => {

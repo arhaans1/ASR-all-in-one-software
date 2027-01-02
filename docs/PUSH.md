@@ -120,6 +120,33 @@ Tapping one opens the contact with `?appointment=<id>` or `?submission=<id>`: a 
 answers and everything they sent in forms. Types marked `update` in the list show in app as one quiet "updates" line
 instead of a warning each.
 
+## Sales and payments
+
+Everyone on the account who can see Payments (`payments.view`; its owners and admins have it) hears, with the amount,
+product and buyer. The agency's people hear only when they're on that account. Whoever wrote the payment down or asked
+for the refund isn't told about it.
+
+| Type | When | Opens |
+| --- | --- | --- |
+| `sale` | An order is paid: a checkout, an upsell, a paid booking, or a subscription's first payment | The order |
+| `payment_received` | An invoice is paid (online, or written down by hand), or a renewal or later instalment goes through | The order or the invoice |
+| `payment_failed` | A renewal or instalment fails (`subscription_payment_failures`) | The contact |
+| `payment_refunded` | A refund goes through, made in the app or at the gateway | The order |
+
+A one-time checkout that isn't finished isn't an alert: nobody was charged, and the buyer often tries again.
+
+**The sale sound.** On phones with the app a `sale` push plays its own short "cha-ching" (docs/MOBILE-APP.md). Each person
+can switch it off under My profile → Notifications (`notification_preferences.sound`); the sale then arrives with the
+ordinary sound. Browsers can't play a custom sound for a push.
+
+## Deals and tasks
+
+| Type | When | Who |
+| --- | --- | --- |
+| `deal_won` | A deal is marked won, or moves to a stage with "won" in its name; once per win, not for deals imported as won | The deal's owner, the contact's owner and assignees, and the account's owners |
+| `task_assigned` | A contact's task or a project's task is given to someone (a project filled in at once gives one alert) | That person |
+| `task_due` | A contact's open task reaches its due time (`app.task_due_alerts`, every minute) | The person it's assigned to |
+
 ## How it works
 
 - `push_subscriptions`: one row per device (the browser's push address and keys, a label such as "Chrome on Android"),

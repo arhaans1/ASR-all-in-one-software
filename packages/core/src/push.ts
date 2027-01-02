@@ -7,6 +7,7 @@
  * environment (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY, base64url, as `pushVapidKeys()` makes them); without it push is
  * off and the settings page says so.
  */
+import { notificationType, type PushSound } from "./notification-types";
 import { createCipheriv, createECDH, createHmac, createPrivateKey, randomBytes, sign, type KeyObject } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { UserTx } from "@asr/db";
@@ -30,7 +31,9 @@ export type PushKind = "call" | "missed-call" | "call-ended";
  */
 export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null; topic?: string | null; icon?: string | null;
   /** For phones with the app (push-native.ts): which Android channel it's in, and a call's details. Browsers ignore both. */
-  category?: "message" | "announcement" | null; call?: NativeCallPayload | null };
+  category?: "message" | "announcement" | null; call?: NativeCallPayload | null;
+  /** Phones with the app play this sound instead of the ordinary one. */
+  sound?: PushSound | null };
 /** One place a person's push goes: a browser or installed web app, or a phone with the ASR CRM app (app.push_targets). */
 export type PushTarget = PushSubscriptionKeys | NativeTarget;
 export type PushDevice = { id: string; label: string; /** A phone with the ASR CRM app, not a browser. */ app: boolean; createdAt: string; lastSentAt: string | null };
@@ -336,7 +339,7 @@ export async function pushIconsVia(run: <T>(fn: (tx: UserTx) => Promise<T>) => P
 
 // ── The every-minute tick (withService) ──────────────────────────────────────────────────────────────────────────
 
-type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushTarget[] | null };
+type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushTarget[] | null; /** An alert's type, and whether the person wants its own sound. */ type?: string | null; sound?: boolean | null };
 
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 type PushTally = { notifications: number; sent: number; removed: number };
@@ -348,7 +351,7 @@ async function deliverDue(run: Run, due: DuePush[], opts: PushTransports & { dea
     // A person is waiting for an answer: wake sleeping phones, like chat messages.
     ...(d.kind === "message" ? { urgency: "high" as const } : {}),
     // Alerts from the system and the agency share the phone's Announcements channel; contacts' messages are Messages.
-    message: { title: d.title, body: d.body, link: d.link, tag: d.tag, icon: iconOf(d.link), category: d.kind === "alert" ? ("announcement" as const) : ("message" as const) },
+    message: { title: d.title, body: d.body, link: d.link, tag: d.tag, icon: iconOf(d.link), category: d.kind === "alert" ? ("announcement" as const) : ("message" as const), sound: (d.sound !== false && d.type && notificationType(d.type)?.sound) || null },
   }));
   return { notifications: due.length, ...(await deliverPushes(run, jobs, opts)) };
 }

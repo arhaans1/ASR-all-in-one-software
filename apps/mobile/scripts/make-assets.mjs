@@ -1,4 +1,4 @@
-// Draws the app's icons, splash screens and call ring from the web app's ASR Media Pro logo (pnpm --filter @asr/mobile assets).
+// Draws the app's icons, splash screens, call ring and sale sound from the web app's ASR Media Pro logo (pnpm --filter @asr/mobile assets).
 // The results are committed; run it again after the logo changes. The source is a 512 px picture: with a vector logo,
 // point SOURCE at a larger export and the icons come out sharper.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -84,6 +84,10 @@ function ring() {
     const tone = (wobble === 1 ? Math.sin(2 * Math.PI * 1046.5 * t) : Math.sin(2 * Math.PI * 880 * t)) * 0.6 + Math.sin(2 * Math.PI * 1318.5 * t) * 0.25;
     samples.writeInt16LE(Math.round(tone * edge * 0.75 * 32_767), i * 2);
   }
+  return wav(samples, rate);
+}
+/** 16-bit mono PCM with its header. */
+function wav(samples, rate) {
   const head = Buffer.alloc(44);
   head.write("RIFF", 0);
   head.writeUInt32LE(36 + samples.length, 4);
@@ -99,6 +103,28 @@ function ring() {
   head.writeUInt32LE(samples.length, 40);
   return Buffer.concat([head, samples]);
 }
+/** A sale's "cha-ching", made here too: a drawer's two quick clicks, then two bright bells that fade out (1.3 s). */
+function sale() {
+  const rate = 22_050;
+  const seconds = 1.3;
+  const samples = Buffer.alloc(Math.floor(rate * seconds) * 2);
+  let seed = 7; // the same noise every time, so the file doesn't change between runs
+  const noise = () => ((seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647) * 2 - 1;
+  const bell = (t, start, hz) => {
+    const x = t - start;
+    if (x < 0) return 0;
+    const ring = [[1, 0.5, 4], [2.76, 0.28, 7], [5.4, 0.14, 11]].reduce((sum, [k, level, fade]) => sum + Math.sin(2 * Math.PI * hz * k * x) * level * Math.exp(-fade * x), 0);
+    return ring * Math.min(1, x / 0.002);
+  };
+  for (let i = 0; i < samples.length / 2; i++) {
+    const t = i / rate;
+    const click = [0, 0.07].reduce((sum, at) => sum + (t >= at ? noise() * Math.exp(-90 * (t - at)) * 0.45 : 0), 0);
+    const end = Math.min(1, (seconds - t) / 0.1);
+    const value = (click + bell(t, 0.14, 1_568) * 0.8 + bell(t, 0.24, 2_093)) * 0.7 * end;
+    samples.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32_767), i * 2);
+  }
+  return wav(samples, rate);
+}
 await mkdir(join(RES, "raw"), { recursive: true });
-await Promise.all([writeFile(join(IOS, "ring.wav"), ring()), writeFile(join(RES, "raw/ring.wav"), ring())]);
-console.log("Icons, splash screens and ring written.");
+await Promise.all([writeFile(join(IOS, "ring.wav"), ring()), writeFile(join(RES, "raw/ring.wav"), ring()), writeFile(join(IOS, "sale.wav"), sale()), writeFile(join(RES, "raw/sale.wav"), sale())]);
+console.log("Icons, splash screens, ring and sale sound written.");

@@ -10,7 +10,7 @@ const COLUMNS = "grid grid-cols-[minmax(0,1fr)_repeat(3,2.75rem)] items-center g
 export function NotificationMatrix({ settings, disabled }: { settings: NotificationSetting[]; disabled?: boolean }) {
   const byType = new Map(settings.map((s) => [s.type, s]));
   // The boxes are uncontrolled: draw them afresh when the saved settings change (a reset, another account).
-  const saved = settings.map((s) => NOTIFICATION_CHANNELS.map((c) => (s.channels[c] ? 1 : 0)).join("")).join("");
+  const saved = settings.map((s) => NOTIFICATION_CHANNELS.map((c) => (s.channels[c] ? 1 : 0)).join("") + (s.sound === false ? "q" : "")).join("");
   return (
     <fieldset key={saved} disabled={disabled} className="min-w-0 space-y-4">
       <legend className="sr-only">Notifications by type</legend>
@@ -37,6 +37,12 @@ export function NotificationMatrix({ settings, disabled }: { settings: Notificat
                       <p className="text-sm font-medium text-ink">{t.label}</p>
                       <p className="mt-0.5 text-xs text-muted">{t.description}</p>
                       {s.varies ? <p className="mt-0.5 text-xs text-muted">Depends on the account until you change it.</p> : null}
+                      {s.sound === undefined ? null : (
+                        <label className="mt-1 inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs text-ink has-disabled:cursor-default">
+                          <input type="checkbox" name={`${t.key}:sound`} defaultChecked={s.sound} aria-label={`${t.label}: sound`} className="size-5 shrink-0 rounded border-line-strong accent-[var(--brand)] sm:size-4" />
+                          Play the cha-ching sound in the phone app
+                        </label>
+                      )}
                     </div>
                     {NOTIFICATION_CHANNELS.map((c) => (
                       <label key={c} className="flex h-10 cursor-pointer items-center justify-center has-disabled:cursor-default">

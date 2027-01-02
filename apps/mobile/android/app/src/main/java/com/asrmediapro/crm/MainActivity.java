@@ -72,6 +72,17 @@ public class MainActivity extends BridgeActivity {
         calls.setVibrationPattern(new long[] { 0, 800, 200, 800, 1200, 800, 200, 800, 1200, 800, 200, 800 });
         manager.createNotificationChannel(calls);
 
+        // A sale's short cash-register sound. It rings as loud as other notifications, not as a call.
+        NotificationChannel sales = channel("sales", R.string.channel_sales, NotificationManager.IMPORTANCE_HIGH);
+        sales.setSound(
+            Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + getPackageName() + "/" + R.raw.sale),
+            new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        );
+        manager.createNotificationChannel(sales);
+
         manager.createNotificationChannel(channel("quiet", R.string.channel_quiet, NotificationManager.IMPORTANCE_LOW));
     }
 

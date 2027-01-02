@@ -379,6 +379,8 @@ export async function runTeamAlerts(
   opts: { send?: (m: { to: string; subject: string; text: string }) => Promise<unknown>; origin?: string | null; downMinutes?: number } = {},
 ) {
   const [down] = await run((tx) => tx.execute<{ n: number }>(sql`select app.whatsapp_qr_down_alerts(${opts.downMinutes ?? 15}::int) as n`));
+  // Contacts' tasks that just became due alert whoever they're assigned to (docs/PUSH.md "Deals and tasks").
+  await run((tx) => tx.execute(sql`select app.task_due_alerts(200)`)).catch((error) => console.error("task due alerts failed", error instanceof Error ? error.message : "error"));
   const send = opts.send ?? ((m: { to: string; subject: string; text: string }) => import("./platform-email").then((pe) => pe.sendPlatformEmail(m)));
   const origin = opts.origin === undefined ? (await import("./trigger-links")).appOrigin() : opts.origin;
   const due = await run((tx) => tx.execute<DueAlertEmail>(sql`select * from app.team_notifications_email_due(50)`));

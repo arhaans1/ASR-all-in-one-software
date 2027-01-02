@@ -41,6 +41,8 @@ describe("the notification type list", () => {
     const now = [{ type: "note_mention", channels: { push: true, email: true, inApp: true }, own: false }];
     expect(changedSwitches(now, [{ type: "note_mention", push: true, email: false, inApp: true }, { type: "made_up", push: true, email: true, inApp: true }])).toEqual([{ type: "note_mention", email: false }]);
     expect(changedSwitches(now, [{ type: "note_mention", push: true, email: true, inApp: true }])).toEqual([]);
+    const sale = [{ type: "sale", channels: { push: true, email: false, inApp: true }, own: false, sound: true }];
+    expect(changedSwitches(sale, [{ type: "sale", push: true, email: false, inApp: true, sound: false }])).toEqual([{ type: "sale", sound: false }]);
   });
 });
 

@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       marketing_version:
-        description: Version people see, e.g. 1.1
-        default: "1.1"
+        description: Version people see, e.g. 1.2
+        default: "1.2"
       build_number:
         description: Build number (empty = this workflow's run number)
         default: ""
@@ -38,12 +38,12 @@ jobs:
     steps:
       - name: Check the version
         env:
-          MARKETING_VERSION: ${{ inputs.marketing_version || '1.1' }}
+          MARKETING_VERSION: ${{ inputs.marketing_version || '1.2' }}
           BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
           for value in "$MARKETING_VERSION" "$BUILD_NUMBER"; do
             if ! [[ "$value" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
-              echo "::error::Versions and build numbers are one to three numbers with dots, e.g. 1.1"
+              echo "::error::Versions and build numbers are one to three numbers with dots, e.g. 1.2"
               exit 1
             fi
           done

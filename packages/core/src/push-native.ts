@@ -27,9 +27,12 @@ export type NativeTarget = { native: true; id: string; platform: NativePlatform;
 export type NativePushResult = { ok: boolean; gone: boolean; status: number; reason?: string; alerted?: boolean; rang?: boolean; voip?: { ok: boolean; gone: boolean } };
 
 /** Android notification channels; MainActivity.java makes them with these ids, so keep the two in step. */
-export const ANDROID_CHANNELS = { messages: "messages", announcements: "announcements", calls: "calls", quiet: "quiet" } as const;
+export const ANDROID_CHANNELS = { messages: "messages", announcements: "announcements", calls: "calls", quiet: "quiet", sales: "sales" } as const;
 /** The iOS ring (bundled in the app, under Apple's 30 second limit) and Android's (the calls channel uses it). */
 export const RING_SOUND = { ios: "ring.wav", android: "ring" } as const;
+/** A type's own sound (notification-types.ts `sound`), from app version 1.2. Older iPhone apps play the ordinary sound, and
+ *  older Android ones, without the channel, show it under Messages (the manifest's default channel). */
+export const PUSH_SOUNDS = { sale: { ios: "sale.wav", android: "sale", channel: ANDROID_CHANNELS.sales } } as const;
 export const NATIVE_APP_ID = "com.asrmediapro.crm";
 
 /**
@@ -122,7 +125,7 @@ export type NativeSendOptions = {
 };
 
 const channelOf = (m: PushMessage) =>
-  m.kind === "call" ? ANDROID_CHANNELS.calls : m.kind === "call-ended" ? ANDROID_CHANNELS.quiet : m.category === "announcement" ? ANDROID_CHANNELS.announcements : ANDROID_CHANNELS.messages;
+  m.kind === "call" ? ANDROID_CHANNELS.calls : m.kind === "call-ended" ? ANDROID_CHANNELS.quiet : m.sound ? PUSH_SOUNDS[m.sound].channel : m.category === "announcement" ? ANDROID_CHANNELS.announcements : ANDROID_CHANNELS.messages;
 
 /** Only an app path is ever opened from a tap. */
 const pathOf = (link: string | null | undefined) => (link && /^\/(?![/\\])/.test(link) ? link : "/");
@@ -146,7 +149,7 @@ export function apnsRequest(target: NativeTarget, m: PushMessage, bundleId: stri
       aps: {
         alert: { title: m.title.slice(0, 200), body: m.body.slice(0, 300) },
         badge: badgeOf(target, o),
-        ...(quiet ? {} : { sound: call ? RING_SOUND.ios : "default" }),
+        ...(quiet ? {} : { sound: call ? RING_SOUND.ios : m.sound ? PUSH_SOUNDS[m.sound].ios : "default" }),
         ...(m.tag ? { "thread-id": m.tag } : {}),
         "interruption-level": call ? "time-sensitive" : quiet ? "passive" : "active",
       },
@@ -211,7 +214,7 @@ export function fcmRequest(target: NativeTarget, m: PushMessage, o: NativeSendOp
           // The same tag replaces the last one: one notification per chat or call, like in the browser.
           ...(m.tag ? { tag: m.tag } : {}),
           notification_priority: call ? "PRIORITY_MAX" : quiet ? "PRIORITY_LOW" : "PRIORITY_HIGH",
-          ...(quiet ? {} : call ? { sound: RING_SOUND.android } : { default_sound: true }),
+          ...(quiet ? {} : call ? { sound: RING_SOUND.android } : m.sound ? { sound: PUSH_SOUNDS[m.sound].android } : { default_sound: true }),
           notification_count: badgeOf(target, o),
           visibility: "PRIVATE",
         },

@@ -5622,6 +5622,20 @@
       "when": 1798899760160,
       "tag": "1548_notify_appointments_forms",
       "breakpoints": true
+    },
+    {
+      "idx": 805,
+      "version": "7",
+      "when": 1798899786237,
+      "tag": "1549_notify_sales_deals_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 806,
+      "version": "7",
+      "when": 1798899811545,
+      "tag": "1550_sale_sound",
+      "breakpoints": true
     }
   ]
 }
