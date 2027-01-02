@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { takeBack } from "@/lib/back-event";
 import { cn } from "./cn";
 
-/** The X of a dialog or panel. In the phone app, Android's Back does the same as pressing it, instead of leaving the page. */
+/** The X of a dialog or panel. Back (the browser's, or Android's in the phone app) does the same as pressing it, instead of leaving the page. */
 function CloseX() {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => takeBack(() => ref.current?.click()), []);
