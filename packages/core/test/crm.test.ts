@@ -2,6 +2,8 @@ import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addToContact,
+  listContactEmails,
   addNote,
   createAgency,
   createContact,
@@ -91,15 +93,17 @@ describe("contacts", () => {
     await as(owner, (tx) => createContact(tx, scope(), { firstName: "Rahul", companyName: "Acme Foods" }));
 
     await expect(as(owner, (tx) => createContact(tx, scope(), { email: "priya@example.com" }))).rejects.toThrow(
-      "already exists",
+      "Priya Sharma already has this email.",
     );
     await expect(as(owner, (tx) => createContact(tx, scope(), { source: "ads" }))).rejects.toThrow();
-    // The same phone in another format is caught (forms and bookings match it the same way), unless added anyway.
+    // The same phone in another format is caught: one number, one contact. The error says whose it is, for Open contact and Merge.
     const dup = await as(owner, (tx) => createContact(tx, scope(), { firstName: "Copy", phone: "098100 00001" })).catch((e: { code?: string; message: string }) => e);
-    expect(dup).toMatchObject({ code: "duplicate_phone", message: expect.stringContaining("Priya Sharma already has this phone number") });
-    const twin = await as(owner, (tx) => createContact(tx, scope(), { firstName: "Twin", phone: "+919810000001" }, undefined, { allowDuplicatePhone: true }));
-    expect(twin.phone).toBe("+919810000001");
-    await as(owner, (tx) => deleteContact(tx, subAccountId, twin.id));
+    expect(dup).toMatchObject({ code: "duplicate_phone", message: "Priya Sharma already has this phone number.", ref: expect.any(String) });
+    // "Merge" puts what was typed on that contact, replacing nothing they have: the other email is kept beside theirs.
+    await as(owner, (tx) => addToContact(tx, scope(), (dup as unknown as { ref: string }).ref, { firstName: "Copy", email: "priya.work@example.com", companyName: "Glow", tags: ["walk-in"] }));
+    const merged = (await as(owner, (tx) => listContacts(tx, subAccountId, { q: "priya.work@example.com" }))).rows;
+    expect(merged).toMatchObject([{ firstName: "Priya", email: "priya@example.com", phone: "+919810000001", companyName: "Glow", tags: ["walk-in"] }]);
+    expect((await as(owner, (tx) => listContactEmails(tx, subAccountId, merged[0]!.id))).map((e) => e.email)).toEqual(["priya.work@example.com"]);
 
     const byName = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "pri sha" }));
     expect(byName.rows.map((r) => r.email)).toEqual(["priya@example.com"]);

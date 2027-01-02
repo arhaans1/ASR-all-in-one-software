@@ -444,8 +444,10 @@ describe("refunds", () => {
 });
 
 describe("subscriptions and instalments", () => {
+  // Each buyer has their own number: one number is one contact.
+  let line = 2000;
   const begin = async (g: PP, productId: string, email: string) => {
-    const r = await start(g, productId, { email });
+    const r = await start(g, productId, { email, phone: `+1415555${++line}` });
     return { id: r.orderId, pp: (await subRow(r.orderId)).providerSubscriptionId!, url: r.url };
   };
   const sale = (g: PP, x: { id: string; amount: number }, pp: string, id: string) =>

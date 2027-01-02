@@ -19,6 +19,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "checkUpload",
     "cleanFilter",
     "contactEmails",
+    "contactMergeOrder",
     "customReportFromParams",
     "dimensions",
     "docImageFolder",
@@ -125,7 +126,8 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...because("A browser upload; MCP uploads with upload_media and upload_library_file, then attach_onboarding_file", [
     "intakeQuestionFileLocation",
   ]),
-  ...coveredBy({ removeIntakeQuestionFile: "remove_onboarding_file" }),
+  ...coveredBy({
+    addToContact: "create_contact's error, which gives the contact that has the number, then update_contact and add_contact_email", removeIntakeQuestionFile: "remove_onboarding_file" }),
   // The contact page's one-field inline edit (with Undo); update_contact changes any of those fields.
   ...coveredBy({ updateContactField: "update_contact" }),
   // The contact page's previous / next past the list's page: the next ids in the list's order; search_contacts lists them.

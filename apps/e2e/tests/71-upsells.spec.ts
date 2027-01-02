@@ -90,12 +90,12 @@ test("Upsell and downsell: after paying, the upsell; no thanks shows the downsel
   await payOnRazorpay(b2, 99_900);
   await b2.waitForURL(/\/pay\/return/);
   await expect(b2).not.toHaveURL(/\/pay\/offer\//);
-  const orders2 = await db<{ product_name: string; status: string }[]>`
-    select o.product_name, o.status from orders o join contacts c on c.id = o.contact_id where o.sub_account_id = ${subAccountId} and c.email = ${email2} order by o.created_at`;
+  // One number is one contact (docs/CONTACTS.md): the purchase goes to Meera's, who keeps her name and sign-in email; the new email is kept beside it.
+  const people = await db<{ id: string; first_name: string; email: string }[]>`select id, first_name, email from contacts where sub_account_id = ${subAccountId} order by created_at`;
+  expect(people.map((p) => [p.first_name, p.email])).toEqual([["Meera", email1]]);
+  expect((await db<{ email: string }[]>`select email from contact_emails where contact_id = ${people[0]!.id}`).map((e) => e.email)).toEqual([email2]);
+  const orders2 = await db<{ product_name: string; status: string }[]>`select product_name, status from orders where contact_id = ${people[0]!.id} order by created_at offset 2`;
   expect(orders2.map((o) => [o.product_name, o.status])).toEqual([["Glow course", "paid"], ["VIP recordings", "paid"]]);
-  // Ravi shares Meera's phone (family) but has his own email: his own contact; Meera keeps her name.
-  const people = await db<{ first_name: string; email: string }[]>`select first_name, email from contacts where sub_account_id = ${subAccountId} order by created_at`;
-  expect(people.map((p) => [p.first_name, p.email])).toEqual([["Meera", email1], ["Ravi", email2]]);
 
   // An offer link someone edited doesn't open.
   const tampered = upsellUrl.replace(/.$/, (c) => (c === "A" ? "B" : "A"));

@@ -1,5 +1,5 @@
-import { contacts, type UserTx } from "@asr/db";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { contactMerges, contacts, type UserTx } from "@asr/db";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { UserFacingError } from "./errors";
@@ -64,6 +64,21 @@ export async function findDuplicateGroups(tx: UserTx, subAccountId: string): Pro
   return picked
     .map((g) => ({ reason: g.reason, key: g.key, contacts: g.ids.map((id) => byId.get(id)).filter((c): c is DuplicateContact => Boolean(c)) }))
     .filter((g) => g.contacts.length > 1);
+}
+
+/** The contact a merged one became, for old links to it. Null when it wasn't merged, or the person can't see the kept one (RLS). */
+export async function keptContact(tx: UserTx, subAccountId: string, contactId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ id: contactMerges.keptContactId })
+    .from(contactMerges)
+    .where(and(eq(contactMerges.subAccountId, subAccountId), eq(contactMerges.mergedId, contactId), isNull(contactMerges.undoneAt)));
+  return row?.id ?? null;
+}
+
+/** The member a portal session or sign-in link is for now: the contact theirs was merged into, else themselves (withService, after the signature was checked). */
+export async function mergedInto(tx: UserTx, contactId: string): Promise<string> {
+  const [row] = await tx.execute<{ id: string }>(sql`select app.merged_into(${contactId}::uuid) as id`);
+  return row!.id;
 }
 
 const mergeInput = z.object({

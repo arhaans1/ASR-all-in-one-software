@@ -224,7 +224,7 @@ export function ImportWizard({
           <CardHeader title="Options" />
           <CardBody className="space-y-5">
             <fieldset>
-              <legend className="mb-2 text-sm font-medium text-ink">When an email already exists</legend>
+              <legend className="mb-2 text-sm font-medium text-ink">When an email or phone number already exists</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
                   [

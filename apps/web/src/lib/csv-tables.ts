@@ -10,7 +10,7 @@ const dayFormat = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZ
 /** Contacts → Export: the standard columns, every contact custom field (by label), then the day added. */
 export function contactsCsvTable(rows: Awaited<ReturnType<typeof exportContacts>>, fields: Awaited<ReturnType<typeof listCustomFields>>, timeZone: string) {
   const day = dayFormat(timeZone);
-  const header = ["First name", "Last name", "Email", "Phone", "Company", "Tags", "Source", ...fields.map((f) => f.label), "Added"];
+  const header = ["First name", "Last name", "Email", "Phone", "Company", "Tags", "Source", ...fields.map((f) => f.label), "Added", "Other emails"];
   const body = rows.map((c) => [
     c.firstName,
     c.lastName,
@@ -21,6 +21,7 @@ export function contactsCsvTable(rows: Awaited<ReturnType<typeof exportContacts>
     c.source,
     ...fields.map((f) => formatCustomValue(f, c.customFields[f.key])),
     day.format(c.createdAt),
+    c.otherEmails,
   ]);
   return [header, ...body];
 }

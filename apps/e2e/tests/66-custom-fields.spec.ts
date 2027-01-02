@@ -70,11 +70,11 @@ test("Custom fields: add several types, order and group them, rename and delete;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   expect(res.headers()["content-disposition"]).toContain(`-contacts-${today}.csv`);
   const [head, row] = (await csv()).split("\r\n");
-  expect(head).toMatch(/^First name,Last name,Email,Phone,Company,Tags,Source,Temperature,VIP,Next call,Budget,.*,Added$/);
+  expect(head).toMatch(/^First name,Last name,Email,Phone,Company,Tags,Source,Temperature,VIP,Next call,Budget,.*,Added,Other emails$/);
   const cells = row!.split(",");
   expect(cells.slice(0, 3)).toEqual(["Kavya", "Iyer", "kavya.iyer@e2e.test"]);
   expect(row).toContain("Warm");
-  expect(cells.at(-1)).toBe(today);
+  expect(cells.slice(-2)).toEqual([today, ""]);
 
   // Deleting a field removes it (and its values) everywhere.
   await page.goto(`/s/${subAccountId}/contacts/fields`);

@@ -15,6 +15,7 @@ import { and, asc, count, desc, eq, ilike, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { fieldKey, parseCustomValues, type CustomFieldDef } from "./custom-fields";
+import { contactIdsByEmail } from "./contact-identity";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { CUSTOM_FIELD_TYPE_KEYS, OPTION_FIELD_TYPES, type CustomFieldType } from "./field-types";
 
@@ -669,14 +670,7 @@ export async function importObjectRecords(tx: UserTx, scope: { agencyId: string;
   const phones = [...new Set(valid.map((v) => v.phone).filter((p): p is string => !!p))];
   const byEmail = new Map<string, string>();
   const byPhone = new Map<string, string>();
-  if (emails.length) {
-    const found = await tx
-      .select({ id: contacts.id, email: sql<string>`lower(${contacts.email})` })
-      .from(contacts)
-      .where(and(eq(contacts.subAccountId, scope.subAccountId), inArray(sql`lower(${contacts.email})`, emails)))
-      .orderBy(asc(contacts.createdAt));
-    for (const c of found) if (!byEmail.has(c.email)) byEmail.set(c.email, c.id);
-  }
+  for (const [email, id] of await contactIdsByEmail(tx, scope.subAccountId, emails)) byEmail.set(email, id);
   if (phones.length) {
     const digits = sql`right(regexp_replace(coalesce(${contacts.phone}, ''), '\\D', '', 'g'), 10)`;
     const found = await tx

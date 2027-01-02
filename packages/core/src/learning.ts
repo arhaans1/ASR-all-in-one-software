@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { levelFor } from "./community";
 import { getLevels, levelOf } from "./community-points";
+import { contactIdsByEmail } from "./contact-identity";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 import { GROUP_COURSE_RULE_LABEL, GROUP_COURSE_RULES, type GroupCourseRule } from "./group-course-rules";
 
@@ -687,11 +688,8 @@ export async function addPeopleToPortal(
   if (!people.length) throw new UserFacingError("Add at least one email address.");
   if (people.length > LEARNING_BULK_MAX) throw new UserFacingError(`Add at most ${LEARNING_BULK_MAX} people at a time.`);
   const emails = people.map((p) => p.email);
-  const existing = await tx
-    .select({ id: contacts.id, email: sql<string>`lower(${contacts.email})` })
-    .from(contacts)
-    .where(and(eq(contacts.subAccountId, scope.subAccountId), inArray(sql`lower(${contacts.email})`, emails)));
-  const byEmail = new Map(existing.map((c) => [c.email, c.id]));
+  // By any of their emails: one of their others is the same person, not a new contact.
+  const byEmail = await contactIdsByEmail(tx, scope.subAccountId, emails);
   const missing = people.filter((p) => !byEmail.has(p.email));
   if (missing.length) {
     const added = await tx
@@ -705,7 +703,7 @@ export async function addPeopleToPortal(
       .returning({ id: contacts.id, email: contacts.email });
     for (const a of added) byEmail.set(a.email!.toLowerCase(), a.id);
   }
-  const contactIds = emails.map((e) => byEmail.get(e)!).filter(Boolean);
+  const contactIds = [...new Set(emails.map((e) => byEmail.get(e)!).filter(Boolean))];
   if (target.courseId) await giveCourseToContacts(tx, scope, target.courseId, contactIds);
   if (target.communityId) await addContactsToGroup(tx, scope, target.communityId, contactIds);
   return { contactIds, created: missing.length };

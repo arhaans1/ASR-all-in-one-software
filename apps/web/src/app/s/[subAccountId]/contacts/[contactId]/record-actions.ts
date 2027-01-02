@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  addContactEmail,
   addNote,
   bulkAddTag,
   bulkRemoveTag,
@@ -11,11 +12,14 @@ import {
   CONTACT_EDIT_FIELDS,
   deliverMessage,
   getContact,
+  makeContactEmailPrimary,
   openConversation,
   parseContactSort,
   pinNote,
   queueMessage,
+  removeContactEmail,
   requestPaymentRetryEmail,
+  setContactEmailSignIn,
   updateContactField,
   UserFacingError,
   type ActivityItem,
@@ -41,6 +45,30 @@ export async function saveContactFieldAction(subAccountId: string, contactId: st
     revalidatePath(contactPath(subAccountId, contactId));
     return saved;
   });
+}
+
+/** "Add another email" on the contact page. */
+export async function addContactEmailAction(subAccountId: string, contactId: string, email: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    await asUser((tx) => addContactEmail(tx, { agencyId: ctx.agency.id, subAccountId }, contactId, email));
+  });
+  if (result?.ok) revalidatePath(contactPath(subAccountId, contactId));
+  return result;
+}
+
+/** One of the contact's other emails: whether it signs in to the member portal, making it the main one, or removing it. */
+export async function changeContactEmailAction(subAccountId: string, contactId: string, id: string, op: "allow_sign_in" | "stop_sign_in" | "make_main" | "remove"): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    await asUser((tx) => {
+      if (op === "remove") return removeContactEmail(tx, subAccountId, contactId, id);
+      if (op === "make_main") return makeContactEmailPrimary(tx, subAccountId, contactId, id);
+      return setContactEmailSignIn(tx, subAccountId, contactId, id, op === "allow_sign_in");
+    });
+  });
+  if (result?.ok) revalidatePath(contactPath(subAccountId, contactId));
+  return result;
 }
 
 /**

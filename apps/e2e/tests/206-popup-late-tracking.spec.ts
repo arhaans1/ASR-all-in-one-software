@@ -58,9 +58,15 @@ test("a pop-up preloaded while the page's tracker is still loading submits with 
     args: [`--host-resolver-rules=MAP ${domain} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=${origin}`],
   });
 
+  // Each person has their own number: one number is one contact (docs/CONTACTS.md).
+  const numbers = new Map<string, string>();
+  const numberOf = (email: string) => {
+    if (!numbers.has(email)) numbers.set(email, `98450 ${66666 + numbers.size}`);
+    return numbers.get(email)!;
+  };
   const submit = async (form: FrameLocator, email: string) => {
     await form.getByRole("textbox", { name: /^Name/ }).fill("Late Visitor");
-    await form.getByRole("textbox", { name: /^WhatsApp number/ }).fill("98450 66666");
+    await form.getByRole("textbox", { name: /^WhatsApp number/ }).fill(numberOf(email));
     await form.getByRole("textbox", { name: /^Email/ }).fill(email);
     await form.getByRole("checkbox").check();
     await form.getByRole("button", { name: "Continue to payment" }).click();
@@ -127,7 +133,7 @@ test("a pop-up preloaded while the page's tracker is still loading submits with 
     await pg.frameLocator("[data-asr-popup-box] iframe").getByRole("button", { name: "Continue to payment" }).waitFor();
     const form = pg.frameLocator("[data-asr-popup-box] iframe");
     await form.getByRole("textbox", { name: /^Name/ }).fill("Headless Visitor");
-    await form.getByRole("textbox", { name: /^WhatsApp number/ }).fill("98450 77777");
+    await form.getByRole("textbox", { name: /^WhatsApp number/ }).fill(numberOf(mail));
     await form.getByRole("textbox", { name: /^Email/ }).fill(mail);
     await form.getByRole("checkbox").check();
     await form.getByRole("button", { name: "Continue to payment" }).click();

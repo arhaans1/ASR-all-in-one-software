@@ -1,5 +1,11 @@
 import "server-only";
 import {
+  addContactEmail,
+  DuplicateContactError,
+  listContactEmails,
+  makeContactEmailPrimary,
+  removeContactEmail,
+  setContactEmailSignIn,
   createCustomFieldGroup,
   deleteCustomFieldGroup,
   moveCustomFieldGroup,
@@ -116,6 +122,13 @@ const contactFields = {
 /** Contacts and opportunities (deals). */
 export function crmTools(tool: ToolFn, ctx: McpCtx) {
   const contactUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/contacts/${id}`;
+  /** A number or email that's taken: the error says whose, with the contact's id and link. */
+  const naming = <T>(sub: string, work: Promise<T>) =>
+    work.catch((error: unknown) => {
+      if (!(error instanceof DuplicateContactError) || !error.owner.contactId) throw error;
+      const id = error.owner.contactId;
+      throw new UserFacingError(`${error.message} Their contact id is ${id} (${contactUrl(sub, id)}): use that contact, or ask the user about merging (merge_contacts).`);
+    });
 
   tool(
     "search_contacts",
@@ -177,13 +190,14 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const c = await getContact(tx, sub, contact_id);
         if (!c) throw new UserFacingError("No contact with that id.");
-        const [notes, deals, defs, groups, lifecycle, dates] = await Promise.all([
+        const [notes, deals, defs, groups, lifecycle, dates, otherEmails] = await Promise.all([
           listNotes(tx, sub, contact_id).catch(() => []),
           listContactOpportunities(tx, sub, contact_id).catch(() => []),
           listCustomFields(tx, sub),
           listCustomFieldGroups(tx, sub),
           contactLifecycle(tx, contact_id),
           contactTouchDates(tx, sub, contact_id),
+          listContactEmails(tx, sub, contact_id),
         ]);
         const values = (c.customFields ?? {}) as Record<string, unknown>;
         const details = fieldSections(defs, groups)
@@ -201,7 +215,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
                 latest: latest ? { ...latest, at: dates.latest?.toISOString() ?? null } : null,
               }
             : null;
-        return { ...c, url: contactUrl(sub, contact_id), lifecycle, touches, details, notes, deals };
+        return { ...c, otherEmails, url: contactUrl(sub, contact_id), lifecycle, touches, details, notes, deals };
       });
     },
     { readOnly: true },
@@ -307,18 +321,18 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_contact",
-    "Add a contact (needs at least a name, email or phone).",
+    "Add a contact (needs at least a name, email or phone). A phone number (in any format) or email belongs to one contact in an account: when someone already has it, nothing is added and the error gives that contact's id, to use or update instead.",
     { ...subArg, ...contactFields, tags: z.array(z.string().max(50)).max(50).default([]) },
     async ({ sub_account_id, first_name, last_name, email, phone, company_name, source, tags }) => {
       const a = await ctx.account(sub_account_id);
-      const c = await ctx.as((tx) => createContact(tx, a.scope, { firstName: first_name, lastName: last_name, email, phone, companyName: company_name, source, tags }));
+      const c = await naming(a.scope.subAccountId, ctx.as((tx) => createContact(tx, a.scope, { firstName: first_name, lastName: last_name, email, phone, companyName: company_name, source, tags })));
       return { id: c.id, url: contactUrl(a.scope.subAccountId, c.id) };
     },
   );
 
   tool(
     "update_contact",
-    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations). owner_user_id sets the contact's owner (a user id from list_account_people, \"me\", or null for nobody).",
+    "Change a contact's details. Only the fields you pass change. A phone or email another contact has is refused, with that contact's id (merge_contacts makes them one, after asking the user). A new email replaces the main one; add_contact_email keeps both. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations). owner_user_id sets the contact's owner (a user id from list_account_people, \"me\", or null for nobody).",
     {
       ...subArg,
       contact_id: z.uuid(),
@@ -330,7 +344,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, contact_id, custom_fields, lead_score, owner_user_id, ...f }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
+      return naming(sub, ctx.as(async (tx) => {
         const c = await getContact(tx, sub, contact_id);
         if (!c) throw new UserFacingError("No contact with that id.");
         await updateContact(tx, sub, contact_id, {
@@ -353,8 +367,41 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         if (lead_score !== undefined) await setLeadScore(tx, sub, contact_id, lead_score);
         if (owner_user_id !== undefined) await setContactOwner(tx, sub, contact_id, owner_user_id === "me" ? a.scope.userId : owner_user_id);
         return { ok: true, url: contactUrl(sub, contact_id) };
+      }));
+    },
+  );
+
+  tool(
+    "add_contact_email",
+    "Add another email to a contact, beside the main one: it finds the same contact on forms, bookings and checkouts, and signs in to the member portal. Messages still go to the main email. get_contact lists them as otherEmails.",
+    { ...subArg, contact_id: z.uuid(), email: z.string().max(320) },
+    async ({ sub_account_id, contact_id, email }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return naming(sub, ctx.as(async (tx) => {
+        if (!(await getContact(tx, sub, contact_id))) throw new UserFacingError("No contact with that id.");
+        await addContactEmail(tx, a.scope, contact_id, email);
+        return { otherEmails: await listContactEmails(tx, sub, contact_id), url: contactUrl(sub, contact_id) };
+      }));
+    },
+  );
+
+  tool(
+    "change_contact_email",
+    "Change one of a contact's other emails (email_id from get_contact's otherEmails): allow_sign_in or stop_sign_in for the member portal (one typed on a public page onto someone who already has access waits for this; ask the user first), make_main (the old main email stays as another one), or remove.",
+    { ...subArg, contact_id: z.uuid(), email_id: z.uuid(), change: z.enum(["allow_sign_in", "stop_sign_in", "make_main", "remove"]) },
+    async ({ sub_account_id, contact_id, email_id, change }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await listContactEmails(tx, sub, contact_id)).some((e) => e.id === email_id)) throw new UserFacingError("No such email on that contact (get_contact lists otherEmails).");
+        if (change === "remove") await removeContactEmail(tx, sub, contact_id, email_id);
+        else if (change === "make_main") await makeContactEmailPrimary(tx, sub, contact_id, email_id);
+        else await setContactEmailSignIn(tx, sub, contact_id, email_id, change === "allow_sign_in");
+        return { email: (await getContact(tx, sub, contact_id))?.email ?? null, otherEmails: await listContactEmails(tx, sub, contact_id), url: contactUrl(sub, contact_id) };
       });
     },
+    { destructive: true },
   );
 
   tool(

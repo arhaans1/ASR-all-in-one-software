@@ -1,7 +1,8 @@
-import { contactNotes, contacts, customObjectRecordContacts, customObjectRecords, opportunities, profiles, type UserTx } from "@asr/db";
-import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { contactEmails, contactNotes, contacts, customObjectRecordContacts, customObjectRecords, opportunities, profiles, type UserTx } from "@asr/db";
+import { and, count, eq, getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { addContactEmail, assertContactFree, contactOwners, duplicateContactMessage } from "./contact-identity";
+import { isPermissionDenied, UserFacingError } from "./errors";
 import { DEFAULT_CONTACT_SORT, type ContactSort } from "./contact-columns";
 import { isLifecycleStage, type ContactLifecycle, type LifecycleStage } from "./contact-lifecycle";
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
@@ -30,8 +31,8 @@ export const contactInput = z
       .transform((v) => (v === "" ? null : v))
       .pipe(z.email("Enter a valid email").nullable())
       .nullish(),
-    // Saved as +<country code><number> when it's a valid Indian mobile typed without the code.
-    phone: optionalText(30).transform((v) => (v ? (normalizeStoredPhone(v) ?? v) : v)),
+    // The database saves it as +<country code><number>, read as the account's country (app.contact_identity).
+    phone: optionalText(30),
     companyName: optionalText(200),
     source: optionalText(100),
     tags: z.array(z.string().trim().min(1).max(50)).max(50).default([]),
@@ -103,7 +104,8 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
     const tsq = toPrefixQuery(q);
     const like = likeEscape(q);
     filters.push(
-      sql`(${tsq ? sql`${contacts.search} @@ to_tsquery('simple', ${tsq}) or ` : sql``}${contacts.email} ilike ${like} or ${contacts.phone} ilike ${like})`,
+      sql`(${tsq ? sql`${contacts.search} @@ to_tsquery('simple', ${tsq}) or ` : sql``}${contacts.email} ilike ${like} or ${contacts.phone} ilike ${like}
+        or ${contacts.id} in (select ce.contact_id from ${contactEmails} ce where ce.sub_account_id = ${subAccountId} and ce.email ilike ${like}))`,
     );
   }
   // Tags match ignoring case, as automations ("has the tag") and broadcasts do.
@@ -321,22 +323,12 @@ export async function createContact(
   scope: { agencyId: string; subAccountId: string; userId: string },
   input: ContactInput,
   custom?: CustomFieldChanges,
-  opts: { allowDuplicatePhone?: boolean } = {},
 ) {
   const data = contactInput.parse(input);
   checkTypedPhone(input.phone);
   await assertWithinLimit(tx, scope.agencyId, "contacts");
-  if (data.phone && !opts.allowDuplicatePhone) {
-    // Same number in another format (+91 98337 78712, 098337 78712…): matched like forms and bookings do (app.phone_key).
-    const [same] = await tx
-      .select({ firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone })
-      .from(contacts)
-      .where(and(eq(contacts.subAccountId, scope.subAccountId), sql`app.phone_key(${contacts.phone}) = app.phone_key(${data.phone})`))
-      .limit(1);
-    if (same) {
-      throw new UserFacingError(`${contactDisplayName(same)} already has this phone number (${same.phone}). Open their contact, or tick "Add anyway" to add a second contact with it.`, "duplicate_phone");
-    }
-  }
+  // The same number in another format counts too (DuplicateContactError names the contact).
+  await assertContactFree(tx, scope.subAccountId, { phone: data.phone, email: data.email });
   try {
     const [row] = await tx
       .insert(contacts)
@@ -350,9 +342,46 @@ export async function createContact(
       .returning();
     return row!;
   } catch (error) {
-    if (isUniqueViolation(error)) throw new UserFacingError("A contact with this email already exists.");
+    const taken = duplicateContactMessage(error);
+    if (taken) throw new UserFacingError(taken);
     throw error;
   }
+}
+
+/** The number and email that differ from the ones the contact has. */
+const changedIdentity = (current: { phone: string | null; email: string | null }, next: { phone?: string | null; email?: string | null }) => ({
+  phone: next.phone && next.phone !== current.phone ? next.phone : null,
+  email: next.email && next.email !== current.email?.toLowerCase() ? next.email : null,
+});
+
+/**
+ * "Merge" in Add contact (docs/CONTACTS.md "One number, one contact"): the details typed for someone who is already a contact go
+ * onto that contact. What it has stays; blanks are filled in, tags added, and a different email becomes another email.
+ */
+export async function addToContact(tx: UserTx, scope: { agencyId: string; subAccountId: string }, contactId: string, input: ContactInput, custom?: CustomFieldChanges) {
+  const data = contactInput.parse(input);
+  const current = await getContact(tx, scope.subAccountId, contactId);
+  if (!current) throw new UserFacingError("This contact no longer exists.");
+  const owners = await contactOwners(tx, scope.subAccountId, { phones: [data.phone], emails: [data.email] });
+  const other = owners.find((o) => o.contactId !== contactId);
+  if (other) throw new UserFacingError(`The ${other.kind === "phone" ? "phone number" : "email"} belongs to ${other.name ?? "another contact"}. Merge the two contacts first (Contacts, Duplicates).`);
+  const sameName = !current.firstName || current.firstName.toLowerCase() === data.firstName?.toLowerCase();
+  const had = (v: unknown) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0);
+  const extra = Object.fromEntries(Object.entries(custom?.set ?? {}).filter(([k, v]) => had(v) && !had((current.customFields as Record<string, unknown> | null)?.[k])));
+  await tx
+    .update(contacts)
+    .set({
+      firstName: current.firstName ?? data.firstName,
+      lastName: current.lastName ?? (sameName ? data.lastName : null),
+      email: current.email ?? data.email,
+      phone: current.phone ?? data.phone,
+      companyName: current.companyName ?? data.companyName,
+      source: current.source ?? data.source,
+      tags: [...current.tags, ...data.tags.filter((t) => !current.tags.some((x) => x.toLowerCase() === t.toLowerCase()))],
+      customFields: mergeCustom({ set: extra, clear: [] }),
+    })
+    .where(and(eq(contacts.subAccountId, scope.subAccountId), eq(contacts.id, contactId)));
+  if (data.email && current.email && current.email.toLowerCase() !== data.email && !owners.some((o) => o.kind === "email")) await addContactEmail(tx, scope, contactId, data.email);
 }
 
 export async function updateContact(
@@ -363,11 +392,11 @@ export async function updateContact(
   custom?: CustomFieldChanges,
 ) {
   const data = contactInput.parse(input);
-  if (typedPhoneError(input.phone)) {
-    // One saved before this check stays as it is while other details change.
-    const current = await getContact(tx, subAccountId, contactId);
-    if (current && current.phone !== data.phone) checkTypedPhone(input.phone);
-  }
+  const current = await getContact(tx, subAccountId, contactId);
+  if (!current) return null;
+  // One saved before these checks stays as it is while other details change.
+  if (current.phone !== data.phone) checkTypedPhone(input.phone);
+  await assertContactFree(tx, subAccountId, changedIdentity(current, data), contactId);
   try {
     const [row] = await tx
       .update(contacts)
@@ -376,7 +405,8 @@ export async function updateContact(
       .returning();
     return row ?? null;
   } catch (error) {
-    if (isUniqueViolation(error)) throw new UserFacingError("A contact with this email already exists.");
+    const taken = duplicateContactMessage(error);
+    if (taken) throw new UserFacingError(taken);
     throw error;
   }
 }
@@ -410,16 +440,21 @@ export async function updateContactField(
     tags: current.tags,
     [field]: value,
   });
+  if (field === "phone" || field === "email") await assertContactFree(tx, subAccountId, changedIdentity(current, { [field]: data[field] }), contactId);
+  let saved: string | null | undefined;
   try {
-    await tx
+    const [row] = await tx
       .update(contacts)
       .set({ [field]: data[field] ?? null })
-      .where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, contactId)));
+      .where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, contactId)))
+      .returning();
+    saved = row?.[field];
   } catch (error) {
-    if (isUniqueViolation(error)) throw new UserFacingError("A contact with this email already exists.");
+    const taken = duplicateContactMessage(error);
+    if (taken) throw new UserFacingError(taken);
     throw error;
   }
-  return { previous: current[field] ?? "", value: data[field] ?? "" };
+  return { previous: current[field] ?? "", value: saved ?? "" };
 }
 
 /** Changes only custom fields (a contact page section); standard fields stay as they are. */
@@ -701,10 +736,15 @@ export async function bulkAddToPipeline(
 
 export const EXPORT_LIMIT = 50_000;
 
+const exportColumns = {
+  ...getTableColumns(contacts),
+  otherEmails: sql<string | null>`(select string_agg(ce.email, ', ' order by ce.created_at, ce.email) from ${contactEmails} ce where ce.contact_id = ${contacts.id})`,
+};
+
 /** All contacts matching the filter (up to EXPORT_LIMIT), oldest first, for CSV export. */
 export async function exportContacts(tx: UserTx, subAccountId: string, filter: ContactQuery = {}) {
   return tx
-    .select()
+    .select(exportColumns)
     .from(contacts)
     .where(contactWhere(subAccountId, filter))
     .orderBy(contacts.createdAt)
@@ -715,7 +755,7 @@ export async function exportContacts(tx: UserTx, subAccountId: string, filter: C
 export async function exportContactsByIds(tx: UserTx, subAccountId: string, ids: string[]) {
   const list = bulkIds.parse(ids);
   return tx
-    .select()
+    .select(exportColumns)
     .from(contacts)
     .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list)))
     .orderBy(contacts.createdAt);
@@ -745,10 +785,14 @@ export async function normalizeContactPhones(tx: UserTx, subAccountId: string, o
     .select({ id: contacts.id, phone: contacts.phone })
     .from(contacts)
     .where(and(eq(contacts.subAccountId, subAccountId), sql`${contacts.phone} is not null and ${contacts.phone} !~ '^[+][0-9]+$'`));
-  const changes = rows.flatMap((r) => {
+  const read = rows.flatMap((r) => {
     const next = normalizeStoredPhone(r.phone, opts.country);
     return next ? [{ id: r.id, from: r.phone!, to: next }] : [];
   });
+  // One that is another contact's number stays as it is: merge the two instead.
+  const taken = new Set((await contactOwners(tx, subAccountId, { phones: read.map((c) => c.to) })).filter((o) => read.some((c) => c.to === o.value && c.id !== o.contactId)).map((o) => o.value));
+  const seen = new Set<string>();
+  const changes = read.filter((c) => !taken.has(c.to) && !seen.has(c.to) && seen.add(c.to));
   if (opts.apply) for (const c of changes) await tx.update(contacts).set({ phone: c.to }).where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, c.id)));
   return { checked: rows.length, changed: changes.length, left: rows.length - changes.length, sample: changes.slice(0, 5) };
 }

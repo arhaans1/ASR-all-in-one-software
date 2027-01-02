@@ -5,6 +5,7 @@ export * from "./db-warm";
 export * from "./tick-schedule";
 export * from "./account-lifecycle";
 export * from "./contacts";
+export * from "./contact-identity";
 export * from "./contact-ai";
 export * from "./contact-calls";
 export * from "./contact-activity";

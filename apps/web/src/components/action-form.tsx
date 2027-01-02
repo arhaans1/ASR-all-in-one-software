@@ -25,7 +25,7 @@ type Props = {
 const PendingContext = createContext(false);
 const StateContext = createContext<ActionState>(undefined);
 
-/** The form's last result, for fields that appear only after a particular error (e.g. "Add anyway"). */
+/** The form's last result, for fields that appear only after a particular error (e.g. "Open contact" and "Merge" for a number that's taken). */
 export const useActionFormState = () => useContext(StateContext);
 
 /**

@@ -162,7 +162,7 @@ export async function sendBroadcastTest(
     .where(
       and(
         eq(contacts.subAccountId, scope.subAccountId),
-        sql`lower(${contacts.email}) = ${addresses[0]}`,
+        sql`${contacts.id} = (select o.contact_id from app.contact_owners(${scope.subAccountId}::uuid, '{}', array[${addresses[0]}]::text[]) o)`,
       ),
     )
     .limit(1);

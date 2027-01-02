@@ -3,11 +3,11 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DateRangeValue } from "./date-range";
 import { dateFilterWhere } from "./report-window";
-import { contactInput, textArray } from "./contacts";
+import { contactOwners, phoneDigits } from "./contact-identity";
+import { contactInput } from "./contacts";
 import { formatCustomValue, listCustomFields, parseCustomValues, type CustomFieldDef } from "./custom-fields";
 import { UserFacingError } from "./errors";
 import type { DealStatus } from "./opportunities";
-import { normalizeStoredPhone } from "./phone";
 import { assertWithinLimit } from "./plans";
 
 // ── Export ──────────────────────────────────────────────────────────────────────────
@@ -184,9 +184,6 @@ export function parseDealValue(raw: string | undefined): number | null {
   return n <= 1e12 ? n : null;
 }
 
-const digits = (s: string) => s.replace(/\D/g, "");
-const phoneKeys = (raw: string) => [...new Set([digits(normalizeStoredPhone(raw) ?? raw), digits(raw)].filter((d) => d.length >= 6))];
-
 function splitName(full?: string): { firstName?: string; lastName?: string } {
   const parts = (full ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return {};
@@ -236,7 +233,6 @@ export async function importOpportunities(
     lostReason: string | null;
     custom: Record<string, unknown>;
     contact: NonNullable<ReturnType<typeof contactInput.safeParse>["data"]>;
-    phoneKeys: string[];
   };
   const prepared: Prepared[] = [];
   for (const row of rows) {
@@ -294,39 +290,24 @@ export async function importOpportunities(
       lostReason: row.lostReason?.trim().slice(0, 500) || null,
       custom: custom.set,
       contact: contact.data,
-      phoneKeys: contact.data.phone ? phoneKeys(contact.data.phone) : [],
     });
   }
 
-  // Contacts with the rows' emails or phone digits.
-  const emails = [...new Set(prepared.map((p) => p.contact.email).filter((e): e is string => !!e))];
-  const phones = [...new Set(prepared.flatMap((p) => p.phoneKeys))];
-  type Found = { id: string; name: string; email: string | null; digits: string | null };
-  const found: Found[] =
-    emails.length || phones.length
-      ? await tx
-          .select({
-            id: contacts.id,
-            name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, ${contacts.phone}, 'Contact')`,
-            email: sql<string | null>`lower(${contacts.email})`,
-            digits: sql<string | null>`regexp_replace(${contacts.phone}, '\\D', '', 'g')`,
-          })
-          .from(contacts)
-          .where(
-            and(
-              eq(contacts.subAccountId, scope.subAccountId),
-              sql`(lower(${contacts.email}) = any(${textArray(emails.length ? emails : [""])}) or regexp_replace(${contacts.phone}, '\\D', '', 'g') = any(${textArray(phones.length ? phones : [""])}))`,
-            ),
-          )
-          .orderBy(asc(contacts.createdAt))
-      : [];
+  // Contacts with the rows' emails (their own or another of theirs) or phone numbers, in any format.
+  type Found = { id: string | null; name: string };
+  const phones = prepared.map((p) => p.contact.phone);
+  const owners = await contactOwners(tx, scope.subAccountId, { emails: prepared.map((p) => p.contact.email), phones });
+  const digits = await phoneDigits(tx, scope.subAccountId, phones);
+  const phoneId = (p: Prepared) => (p.contact.phone ? (digits.get(p.contact.phone) ?? p.contact.phone) : null);
   const byEmail = new Map<string, Found>();
   const byPhone = new Map<string, Found>();
-  for (const f of found) {
-    if (f.email && !byEmail.has(f.email)) byEmail.set(f.email, f);
-    if (f.digits && !byPhone.has(f.digits)) byPhone.set(f.digits, f);
+  for (const o of owners) {
+    const f = { id: o.contactId, name: o.name ?? "Contact" };
+    if (o.kind === "email") byEmail.set(o.value, f);
+    else byPhone.set(digits.get(o.value) ?? o.value, f);
   }
-  const match = (p: Prepared) => (p.contact.email && byEmail.get(p.contact.email)) || p.phoneKeys.map((k) => byPhone.get(k)).find(Boolean);
+  const match = (p: Prepared) => (p.contact.email && byEmail.get(p.contact.email)) || byPhone.get(phoneId(p) ?? "");
+  const found = owners.flatMap((o) => (o.contactId ? [o.contactId] : []));
 
   // Plan limit: the contacts this batch would add (rows sharing an email or phone add one).
   if (canCreateContacts) {
@@ -334,7 +315,7 @@ export async function importOpportunities(
     let adding = 0;
     for (const p of prepared) {
       if (match(p)) continue;
-      const k = p.contact.email ?? p.phoneKeys[0];
+      const k = p.contact.email ?? phoneId(p);
       if (k && keys.has(k)) continue;
       if (k) keys.add(k);
       adding++;
@@ -355,7 +336,7 @@ export async function importOpportunities(
         and(
           eq(opportunities.subAccountId, scope.subAccountId),
           eq(opportunities.pipelineId, pipeline.id),
-          inArray(opportunities.contactId, found.map((f) => f.id)),
+          inArray(opportunities.contactId, found),
         ),
       )
       .orderBy(desc(opportunities.updatedAt));
@@ -382,18 +363,22 @@ export async function importOpportunities(
       contact = {
         id: row!.id,
         name: [row!.firstName, row!.lastName].filter(Boolean).join(" ") || row!.email || row!.phone || "Contact",
-        email: row!.email?.toLowerCase() ?? null,
-        digits: row!.phone ? digits(row!.phone) : null,
       };
-      if (contact.email) byEmail.set(contact.email, contact);
-      for (const k of p.phoneKeys) byPhone.set(k, contact);
+      if (p.contact.email) byEmail.set(p.contact.email, contact);
+      const k = phoneId(p);
+      if (k) byPhone.set(k, contact);
       result.contactsCreated++;
     }
 
+    if (!contact.id) {
+      result.errors.push({ line: p.line, message: "Another contact in this account, which you can't see, already has this email or phone." });
+      continue;
+    }
+    const contactId = contact.id;
     const title = p.title ?? contact.name;
     const existingId =
-      existingDeals.get(dealKey(contact.id, title)) ??
-      (!pipeline.allowDuplicates && (p.status ?? "open") === "open" ? openDeal.get(contact.id) : undefined);
+      existingDeals.get(dealKey(contactId, title)) ??
+      (!pipeline.allowDuplicates && (p.status ?? "open") === "open" ? openDeal.get(contactId) : undefined);
     if (existingId) {
       if (opts.onDuplicate === "skip") {
         result.skipped++;
@@ -422,7 +407,7 @@ export async function importOpportunities(
         ownerUserId: scope.userId,
         pipelineId: pipeline.id,
         stageId: p.stageId ?? stages[0]!.id,
-        contactId: contact.id,
+        contactId,
         title,
         value: (p.value ?? 0).toFixed(2),
         currency: p.currency ?? "INR",
@@ -431,8 +416,8 @@ export async function importOpportunities(
         customFields: p.custom,
       })
       .returning({ id: opportunities.id });
-    existingDeals.set(dealKey(contact.id, title), deal!.id);
-    if (status === "open" && !openDeal.has(contact.id)) openDeal.set(contact.id, deal!.id);
+    existingDeals.set(dealKey(contactId, title), deal!.id);
+    if (status === "open" && !openDeal.has(contactId)) openDeal.set(contactId, deal!.id);
     result.created++;
   }
   return result;

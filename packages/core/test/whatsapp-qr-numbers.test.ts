@@ -239,18 +239,18 @@ describe("several WhatsApp (QR) numbers", () => {
       expect(await counts()).toEqual(before);
     });
 
-    it("a contact saved with 10 digits and an email still gets their message, unchanged; an exact number wins", async () => {
+    it("a contact saved with 10 digits and an email still gets their message; no second contact can take the number", async () => {
       const saved = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Tara", email: "tara@example.com", phone: "+919811100077" }))).id;
       await t.admin.update(contacts).set({ phone: "9811100077" }).where(eq(contacts.id, saved));
       const before = await counts();
       expect(await inbound(samQr, "+919811100077", "known-1")).not.toBeNull();
       expect(await counts()).toEqual({ c: before.c, v: before.v + 1, m: before.m + 1 });
       expect((await t.admin.select().from(conversations).where(eq(conversations.contactId, saved)))[0]).toMatchObject({ whatsappQrChannelId: samQr });
-      expect((await t.admin.select().from(contacts).where(eq(contacts.id, saved)))[0]).toMatchObject({ firstName: "Tara", email: "tara@example.com", phone: "9811100077" });
+      expect((await t.admin.select().from(contacts).where(eq(contacts.id, saved)))[0]).toMatchObject({ firstName: "Tara", email: "tara@example.com", phone: "+919811100077" });
 
-      const [exact] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Exact", phone: "+91 98111 00077" }).returning();
+      await expect(t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Exact", phone: "+91 98111 00077" })).rejects.toMatchObject({ cause: { code: "23505" } });
       expect(await inbound(samQr, "919811100077", "known-2")).not.toBeNull();
-      expect(await t.admin.select().from(conversations).where(eq(conversations.contactId, exact!.id))).toHaveLength(1);
+      expect(await t.admin.select().from(conversations).where(eq(conversations.contactId, saved))).toHaveLength(1);
     });
 
     it("the number's owner or an admin turns it on; new senders become contacts and the worker's state stays", async () => {

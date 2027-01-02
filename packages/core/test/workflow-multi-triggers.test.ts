@@ -88,23 +88,25 @@ describe("contacts matched by phone digits", () => {
     expect(await key(null)).toBeNull();
   });
 
-  it("a phone shared with someone who has another email doesn't merge two people", async () => {
+  it("one number is one contact: another email with it is kept as their other email, never as the main one", async () => {
     const [meera] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Meera", email: "meera@example.com", phone: "+91 98222 33344", tags: [] }).returning({ id: contacts.id });
     const match = async (email: string | null, phone: string) => (await t.admin.execute<{ id: string | null }>(sql`select app.match_contact(${subAccountId}::uuid, ${email}, ${phone}) as id`))[0]!.id;
-    expect(await match("ravi.shah@example.com", "9822233344")).toBeNull();
+    expect(await match("ravi.shah@example.com", "9822233344")).toBe(meera!.id);
     expect(await match(null, "9822233344")).toBe(meera!.id);
     expect(await match("MEERA@example.com", "9822233344")).toBe(meera!.id);
-    // A form from the other person creates their own contact; the first keeps her name.
     const form = await as(owner, (tx) => createForm(tx, scope(), "Family"));
     await leadChecksOff(t.admin);
     await withAnon(t.admin, (tx) => submitForm(tx, form, { f1: "Ravi", f2: "ravi.shah@example.com", f3: "98222 33344" }, {}));
     const rows = await t.admin.select({ id: contacts.id, firstName: contacts.firstName, email: contacts.email }).from(contacts).where(sql`app.phone_key(${contacts.phone}) = '9822233344'`);
-    expect(rows.map((r) => [r.firstName, r.email]).sort()).toEqual([["Meera", "meera@example.com"], ["Ravi", "ravi.shah@example.com"]]);
+    // Someone else of the family, with their own email: Meera keeps her name too.
+    expect(rows).toEqual([{ id: meera!.id, firstName: "Meera", email: "meera@example.com" }]);
+    expect(await t.admin.execute(sql`select email from public.contact_emails where contact_id = ${meera!.id}`)).toMatchObject([{ email: "ravi.shah@example.com" }]);
+    expect(await match("ravi.shah@example.com", "")).toBe(meera!.id);
   });
 
-  it("email still wins over phone", async () => {
-    const [a] = await t.admin.insert(contacts).values({ agencyId, subAccountId, email: "ravi@example.com", tags: [] }).returning({ id: contacts.id });
-    await t.admin.insert(contacts).values({ agencyId, subAccountId, phone: "+919800000001", tags: [] });
+  it("when the number and the email are two contacts, the number's contact is used", async () => {
+    await t.admin.insert(contacts).values({ agencyId, subAccountId, email: "ravi@example.com", tags: [] });
+    const [a] = await t.admin.insert(contacts).values({ agencyId, subAccountId, phone: "+919800000001", tags: [] }).returning({ id: contacts.id });
     const m = await t.admin.execute<{ id: string }>(sql`select app.match_contact(${subAccountId}::uuid, 'Ravi@Example.com', '9800000001') as id`);
     expect(m[0]!.id).toBe(a!.id);
   });

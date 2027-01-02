@@ -22,7 +22,7 @@ import {
   workflowEnrollments,
   type UserTx,
 } from "@asr/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { createAgency, createSubAccount, createWorkflow, deleteContact, findDuplicateGroups, mergeContacts, saveWorkflow, setWorkflowStatus } from "../src";
@@ -42,6 +42,9 @@ beforeAll(async () => {
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Clinic" }));
   await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: member, role: "user", modules: ["contacts"] });
+  // As saved before one number meant one contact (migration 1546): two contacts share a number, one without a country code.
+  await t.admin.execute(sql`drop index public.contacts_phone_digits_key`);
+  await t.admin.execute(sql`alter table public.contacts disable trigger contact_identity`);
   const rows = await t.admin
     .insert(contacts)
     .values([
@@ -53,6 +56,7 @@ beforeAll(async () => {
       { agencyId, subAccountId, firstName: "Solo", phone: "+919830000003" },
     ])
     .returning({ id: contacts.id, email: contacts.email, phone: contacts.phone, firstName: contacts.firstName });
+  await t.admin.execute(sql`alter table public.contacts enable trigger contact_identity`);
   ids.priyaPhone = rows[0]!.id;
   ids.priyaForm = rows[1]!.id;
   ids.rahul = rows[2]!.id;
@@ -140,6 +144,7 @@ describe("duplicate contacts", () => {
   });
 
   it("moves the duplicate's documents, object record links, lesson comments and review requests too", async () => {
+    await t.admin.execute(sql`alter table public.contacts disable trigger contact_identity`);
     const [a, b] = await t.admin
       .insert(contacts)
       .values([
@@ -147,6 +152,7 @@ describe("duplicate contacts", () => {
         { agencyId, subAccountId, firstName: "Kavya", lastName: "Iyer", email: "kavya@example.com", phone: "98400 00004" },
       ])
       .returning({ id: contacts.id });
+    await t.admin.execute(sql`alter table public.contacts enable trigger contact_identity`);
     const [doc] = await t.admin.insert(billingDocuments).values({ agencyId, subAccountId, kind: "estimate", contactId: b!.id }).returning({ id: billingDocuments.id });
     const [obj] = await t.admin.insert(customObjects).values({ agencyId, subAccountId, key: "pets", name: "Pet", pluralName: "Pets" }).returning({ id: customObjects.id });
     const [rec] = await t.admin.insert(customObjectRecords).values({ agencyId, subAccountId, objectId: obj!.id, name: "Bruno" }).returning({ id: customObjectRecords.id });

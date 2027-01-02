@@ -234,7 +234,7 @@ export function listTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "merge_contacts",
-    'Merge contacts into the one to keep (needs "Edit contacts" and "Delete contacts"): their notes, deals, bookings, orders, messages, automation runs, courses and the rest move over, blank details are filled in, tags combined, and the others are deleted. This can\'t be undone: show the user the contacts and which one is kept first. Up to 10 at a time.',
+    'Merge contacts into the one to keep (needs "Edit contacts" and "Delete contacts"): their notes, deals, bookings, orders, messages, automation runs, courses and the rest move over, blank details are filled in, tags combined, their emails are kept as other emails that still sign in, and the others are deleted. Nothing is sent and no automation starts. This can\'t be undone: show the user the contacts and which one is kept first. Up to 10 at a time.',
     { ...subArg, keep_id: z.uuid(), merge_ids: z.array(z.uuid()).min(1).max(10) },
     async ({ sub_account_id, keep_id, merge_ids }) => {
       const a = await contactsAccount(sub_account_id);

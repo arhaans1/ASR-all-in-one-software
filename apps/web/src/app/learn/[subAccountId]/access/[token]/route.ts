@@ -1,6 +1,6 @@
 import { safePortalNext, studentSignedIn, verifyStudentToken } from "@asr/core";
 import { NextResponse } from "next/server";
-import { openStudentSession, portalService } from "@/lib/learn";
+import { memberNow, openStudentSession, portalService } from "@/lib/learn";
 import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +18,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const landing = next ? new URL(`${base}${next}`, request.url) : home;
   // A link and its session are for one portal (docs/MULTI-PORTAL.md): this one.
   const portalId = await portalIdOf(subAccountId);
-  const contactId = verifyStudentToken(token, portalId);
-  if (!contactId) return NextResponse.redirect(new URL(portalHome(base, "?expired=1"), request.url));
+  const signed = verifyStudentToken(token, portalId);
+  if (!signed) return NextResponse.redirect(new URL(portalHome(base, "?expired=1"), request.url));
+  const contactId = await memberNow(signed);
   // "Signed in to the student portal" automations; a failure here never blocks the sign-in.
   await portalService((tx) => studentSignedIn(tx, subAccountId, contactId)).catch((e) => console.error("student sign-in automations", e));
   const res = NextResponse.redirect(landing);

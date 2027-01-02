@@ -689,7 +689,9 @@ it is admin-only).
 | `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
 | `delete_tag` | Takes it off every contact and out of the tag list (admins); other uses stay. |
 | `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
-| `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
+| `add_contact_email` | `contact_id`, `email`: another email beside the main one (docs/CONTACTS.md "Other emails"). `get_contact` lists them as `otherEmails`. |
+| `change_contact_email` | `contact_id`, `email_id`, `change`: `allow_sign_in`, `stop_sign_in`, `make_main` or `remove`. |
+| `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact, their emails stay as other emails, and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given, and `stages` (lifecycle stages: lead, prospect, customer, past_customer; set automatically from payments and deals, docs/CONTACTS.md "Lifecycle stage"). Each contact comes with `lifecycleStage`. |
 | `get_contact` | Also returns `lifecycle`: the stage and why (`basis`: payment, invoice, deal_won or deal_open, with `basisAt`; `amount` in paise, `currency` and `label` only with the Payments / Opportunities module). |
 | `get_contact` (touches) | `touches.first` / `touches.latest`: `channel`, `source`, `medium`, `campaign`, `adset`, `adName` (`ad`: the ad name, else the ad set), `campaignId` (`utm_campaign_id`, else `utm_id`), `adsetId`, `adId`, `placement`, `page`, `referrer` and `at`; null fields were not tracked. |
@@ -959,7 +961,7 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 
 | Tool | What it does |
 |---|---|
-| `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
+| `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). Rows match a contact by email, then phone. `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
 | `import_opportunities` | `pipeline_id`, `rows` of `title`, `stage` (by name; empty = first), `status`, `value`, `currency`, `lost_reason`, contact fields and deal `custom`. Contacts found by email then phone; `create_contacts` (needs Import contacts) adds missing ones. `on_duplicate` for a contact's deal of the same name. |
 | `fix_contact_phones` | Admins. `apply: false` (default) previews how many phones without a country code become +91…; `apply: true` changes them. |
 | `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `duration_minutes` (5 to 480, default the calendar's length; not on group calendars), `host_user_id` (round robin), `notes`, `send_confirmation`, `repeat_every` (`week`, `2weeks`, `4weeks`, `month`) and `repeat_times` (2 to 12; all or nothing, one confirmation; returns `appointment_ids`). Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
@@ -981,7 +983,7 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 | `upload_contact_file` | `contact_id` and `url` (a public link; Google Drive and Dropbox share links work) or `base64`, optional `name`: any file but programs, installers and macro files, up to 20 GB from a link (25 MB without Cloudflare R2). Needs Edit contacts. |
 | `delete_contact_file` | `file_id`: removes the file from the contact for good. Needs Edit contacts. Destructive. |
 
-`update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
+`create_contact` and `update_contact` refuse a phone or email another contact has, with that contact's id. `update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
 
 ## Roles and people's access
 
