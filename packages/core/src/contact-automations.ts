@@ -43,6 +43,18 @@ export function nextStepOf(steps: WorkflowStep[], position: number): { label: st
   return { label, step: at < 0 ? i + 1 : at + 1, total: flat.length };
 }
 
+/**
+ * When an active run goes on, as the automation's own activity shows it. The runner makes waits for a set moment (a date,
+ * a time window, a drip batch) due 5 seconds early, so 9:00 is stored as 8:59:55. A plain Wait's activity shows its stored
+ * time, so that one stays as it is.
+ */
+export function shownNextRun(steps: WorkflowStep[], position: number, due: Date): Date {
+  const before = compileWorkflow(steps)[position - 1];
+  const setMoment = before?.op === "run" && ["wait_event", "wait_window", "drip"].includes(before.step.type);
+  // A message held for the automation's time window stays at its own step; windows open on the minute.
+  return setMoment || due.getTime() % 60_000 === 55_000 ? new Date(due.getTime() + 5_000) : due;
+}
+
 function flatSteps(steps: WorkflowStep[]): WorkflowStep[] {
   return steps.flatMap((s) => (s.type === "if_else" ? [s, ...flatSteps(s.yes), ...(s.branches ?? []).flatMap((b) => flatSteps(b.steps)), ...flatSteps(s.no)] : [s]));
 }
@@ -79,7 +91,8 @@ export async function contactAutomations(
   const ended = rows.filter((r) => r.status !== "active").slice(0, ENDED_RUNS_SHOWN);
   const runs = [...active, ...ended].map((r): ContactAutomationRun => {
     const live = r.status === "active";
-    const next = live ? nextStepOf(z.array(stepSchema).catch([]).parse(r.steps), r.currentStep) : null;
+    const steps = live ? z.array(stepSchema).catch([]).parse(r.steps) : [];
+    const next = live ? nextStepOf(steps, r.currentStep) : null;
     return {
       id: r.id,
       workflowId: r.workflowId,
@@ -88,7 +101,7 @@ export async function contactAutomations(
       status: r.status as ContactAutomationRun["status"],
       enrolledAt: r.enrolledAt,
       endedAt: live ? null : r.updatedAt,
-      next: live ? { label: next?.label ?? "Finishing", at: r.nextRunAt } : null,
+      next: live ? { label: next?.label ?? "Finishing", at: shownNextRun(steps, r.currentStep, r.nextRunAt) } : null,
       stepOf: next ? { step: next.step, total: next.total } : null,
       error: r.lastError,
     };
