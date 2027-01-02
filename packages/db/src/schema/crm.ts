@@ -396,6 +396,8 @@ export const contactTasks = pgTable(
     check("contact_tasks_status_check", sql`${t.status} in ('open', 'done')`),
     check("contact_tasks_title_check", sql`length(${t.title}) between 1 and 200`),
     check("contact_tasks_body_check", sql`length(${t.body}) <= 5000`),
+    // The jobs tick looks for tasks that just became due, across accounts (app.task_due_alerts).
+    index("contact_tasks_due_idx").on(t.dueAt).where(sql`${t.status} = 'open' and ${t.assignedUserId} is not null`),
     index("contact_tasks_list_idx").on(t.subAccountId, t.status, t.dueAt),
     index("contact_tasks_contact_idx").on(t.contactId, t.status),
     index("contact_tasks_assignee_idx").on(t.assignedUserId, t.status, t.dueAt),
