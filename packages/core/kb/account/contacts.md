@@ -255,7 +255,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - `search_contacts`: find contacts by name, email or phone, by tag, by lifecycle stage (`stages`), or by field conditions. Each result has its `lifecycleStage`.
 - `export_csv` with `kind: "contacts"`: the same CSV as **Export** (every custom field as a column), for a search, a tag, a smart list or ticked `contact_ids`. Needs Export contacts. Big exports come in slices of up to 5,000 rows.
 - `get_contact`: a contact's details, notes and deals, `lifecycle` (their stage and why) and `touches` (first and latest touch: source, campaign, ad, page and date).
-- `import_contacts`: import rows from a spreadsheet (up to 500 per call), skipping or updating contacts with the same email.
+- `import_contacts`: import rows from a spreadsheet (up to 500 per call), skipping or updating contacts with the same email or phone number.
 - `fix_contact_phones`: preview or fix phone numbers saved without a country code (admins).
 - `create_contact`, `update_contact`, `delete_contact`: add, change or delete a contact.
 - `tag_contacts`, `list_tags`: add or remove tags; list tags with counts.
@@ -276,7 +276,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 ## Troubleshooting
 
 - **"Add at least a name, email or phone"**: fill in one of those before saving.
-- **"A contact with this email already exists."**: search for the email and open the existing contact.
+- **"[Name] already has this phone number."** (or email): click **Open contact** to see them, or **Merge** to make them one.
 - **"Only admins can delete contacts."**: ask an admin of the account to delete it, or to change your access.
 - **"Only admins can change custom fields."**: custom fields and tags are for admins.
 - **"Turn the automation on first."**: **Add to automation** only lists active automations. Turn the automation on under Automations.

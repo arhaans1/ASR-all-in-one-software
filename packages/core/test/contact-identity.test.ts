@@ -1,4 +1,4 @@
-import { contactEmails, contacts, withUser, type UserTx } from "@asr/db";
+import { contactEmails, contacts, withService, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -18,6 +18,7 @@ import {
   listContacts,
   makeContactEmailPrimary,
   mergeContacts,
+  mergedInto,
   removeContactEmail,
   setContactEmailSignIn,
   updateContact,
@@ -88,6 +89,10 @@ describe("changing a contact by hand", () => {
     await as((tx) => mergeContacts(tx, learner.id, [old.id]));
     expect(await as((tx) => keptContact(tx, sub, old.id))).toBe(learner.id);
     expect(await as((tx) => keptContact(tx, sub, learner.id))).toBeNull();
+    // A portal session signed for the merged contact goes on as the kept one; people can't ask it themselves.
+    expect(await withService(t.admin, (tx) => mergedInto(tx, old.id))).toBe(learner.id);
+    expect(await withService(t.admin, (tx) => mergedInto(tx, learner.id))).toBe(learner.id);
+    await expect(as((tx) => mergedInto(tx, old.id))).rejects.toMatchObject({ cause: { code: "42501" } });
     expect(await emailsOf(learner.id)).toEqual(["esha@old.com", "esha@third.com"]);
   });
 });

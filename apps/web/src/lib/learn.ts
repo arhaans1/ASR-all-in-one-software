@@ -1,5 +1,5 @@
 import "server-only";
-import { isSampleMember, SESSION_TTL, setPortalScope, signStudentToken, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
+import { isSampleMember, mergedInto, SESSION_TTL, setPortalScope, signStudentToken, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
 import { getDatabase, StandInFailed, withService, withServiceRolledBack, withStandInRolledBack, type UserTx } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import type { NextResponse } from "next/server";
@@ -59,9 +59,28 @@ export async function previewStudent(subAccountId: string): Promise<string | nul
 export async function currentStudent(subAccountId: string): Promise<string | null> {
   if (!validSub(subAccountId)) return null;
   if (await previewStudent(subAccountId)) return null;
-  const contactId = verifyStudentToken((await cookies()).get(LEARN_COOKIE)?.value, await portalIdOf(subAccountId));
+  const signed = verifyStudentToken((await cookies()).get(LEARN_COOKIE)?.value, await portalIdOf(subAccountId));
+  const contactId = signed && (await memberNow(signed));
   return contactId && (await ownSession(subAccountId, contactId)) ? contactId : null;
 }
+
+/** When this server last saw that a contact isn't merged away, so a page doesn't ask every time. */
+const notMerged = new Map<string, number>();
+
+/**
+ * Who a signed session or link is for now: a member whose contact was merged into another (docs/CONTACTS.md "Duplicates")
+ * stays signed in, as the kept one. Asked at most once a minute per member; if that fails, the session stays as it is.
+ */
+export const memberNow = cache(async (contactId: string): Promise<string> => {
+  const now = Date.now();
+  if ((notMerged.get(contactId) ?? 0) > now - 60_000) return contactId;
+  const id = await withService(getDatabase(), (tx) => mergedInto(tx, contactId)).catch(() => contactId);
+  if (id === contactId) {
+    if (notMerged.size >= 5_000) notMerged.clear();
+    notMerged.set(contactId, now);
+  }
+  return id;
+});
 
 /**
  * A team member's own portal profile (docs/COURSES.md "Team in the portal") is a session for them only while they're

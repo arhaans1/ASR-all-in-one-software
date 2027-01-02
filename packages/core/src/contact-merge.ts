@@ -75,6 +75,12 @@ export async function keptContact(tx: UserTx, subAccountId: string, contactId: s
   return row?.id ?? null;
 }
 
+/** The member a portal session or sign-in link is for now: the contact theirs was merged into, else themselves (withService, after the signature was checked). */
+export async function mergedInto(tx: UserTx, contactId: string): Promise<string> {
+  const [row] = await tx.execute<{ id: string }>(sql`select app.merged_into(${contactId}::uuid) as id`);
+  return row!.id;
+}
+
 const mergeInput = z.object({
   keep: z.uuid(),
   merge: z.array(z.uuid()).min(1, "Pick at least two contacts").max(10, "Merge up to 10 contacts at a time"),

@@ -180,7 +180,8 @@ contacts** and **Delete contacts**.
   new automation runs while it is.
 - `contact_merges` keeps what was merged: the duplicate as it was, the kept contact before it, what moved and what both
   had. The team can read it for the contacts they see; only the merge writes it. An old `/contacts/<id>` link to the
-  merged contact opens the kept one.
+  merged contact opens the kept one, and a member signed in to the portal as the merged contact (or opening a sign-in or
+  unsubscribe link sent to it) goes on as the kept one (`app.merged_into`).
 - The tags the kept contact gets from the duplicate don't start "Tag added" automations again (they already ran for
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
