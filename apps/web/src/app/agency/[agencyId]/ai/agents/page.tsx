@@ -1,8 +1,9 @@
-import { getAiAgentAccess, getBrain, isPlatformOwner, listAgentActions, listCallRecordings, listSubAccounts, listVoiceCalls, listVoiceKeys, listVoiceMinds, voiceUsage } from "@asr/core";
+import { getAiAgentAccess, getBrain, isPlatformOwner, listAgencyTeam, listAgentActions, listCallRecordings, listSubAccounts, listVoiceCalls, listVoiceKeys, listVoiceMeetingTypes, listVoiceMinds, voiceUsage } from "@asr/core";
 import { AgentAccountsCard } from "@/components/ai-brain/accounts-card";
 import { AgentActionsCard } from "@/components/ai-brain/actions-card";
 import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
 import { VoiceKeysCard } from "@/components/ai-brain/voice-keys-card";
+import { MeetingTypesCard } from "@/components/voice-agent/outgoing";
 import { TestCallButton, VoiceUsageCard } from "@/components/voice-agent/voice-calls";
 import { PageHeader, SettingsLayout } from "@/components/ui";
 import { asUser, requireAgencySection } from "@/lib/session";
@@ -25,6 +26,8 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
     brain: await getBrain(tx, owner),
     keys: await listVoiceKeys(tx, owner),
     minds: await listVoiceMinds(tx, owner),
+    meetings: await listVoiceMeetingTypes(tx, agencyId),
+    team: await listAgencyTeam(tx, agencyId),
     actions: await listAgentActions(tx, { agencyId }, 30),
     subs: await listSubAccounts(tx, agencyId),
     platformOwner: await isPlatformOwner(tx),
@@ -56,6 +59,7 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
             { id: "training", label: "Training" },
             { id: "faqs", label: "Questions and answers" },
             { id: "documents", label: "Documents" },
+            { id: "meetings", label: "Meetings it can book" },
             { id: "accounts-assistant", label: "Assistant" },
             { id: "calls", label: "Calls and minutes" },
             { id: "actions", label: "Actions taken" },
@@ -67,6 +71,7 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
           <TrainingCard owner={owner} settings={d.brain.settings} voice />
           <FaqCard owner={owner} faqs={d.brain.settings.faqs} />
           <DocumentsCard owner={owner} documents={d.brain.documents} libraryAccountId={library} />
+          <MeetingTypesCard agencyId={agencyId} types={d.meetings} team={d.team.map((m) => ({ id: m.userId, name: m.name || m.email || "Someone" }))} />
           <AgentAccountsCard agencyId={agencyId} product="assistant" on={d.access.agency.assistant} accounts={accounts("assistant")} />
           <VoiceUsageCard usage={d.usage} calls={d.calls} recordings={d.recordings} />
           <AgentActionsCard actions={d.actions} showAccount />

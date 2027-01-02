@@ -1,6 +1,6 @@
 "use client";
 
-import type { VoiceConnect } from "@asr/core/voice-agent-client";
+import type { VoiceConnect, VoiceHandOff } from "@asr/core/voice-agent-client";
 import { PcmPlayer, tapMicrophone, toBase64 } from "./pcm-audio";
 
 /**
@@ -13,8 +13,8 @@ export type AgentEvents = {
   /** Something said; the same key again replaces it. */
   line: (key: string, who: "agent" | "person", text: string) => void;
   tool: (id: string, name: string, args: Record<string, unknown>) => void;
-  /** It said goodbye (mixed mode runs its tools on our server): hang up once it has finished speaking. */
-  bye: () => void;
+  /** It said goodbye (mixed mode runs its tools on our server): hang up once it has finished speaking, and ring `to` if it's handing the call over. */
+  bye: (to?: VoiceHandOff) => void;
   ended: (why: "closed" | "failed", message?: string) => void;
 };
 export interface AgentClient {

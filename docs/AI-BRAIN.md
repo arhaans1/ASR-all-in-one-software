@@ -49,6 +49,12 @@ The Assistant doesn't use these: it runs on the account's AI connection (docs/AI
 unless it's obvious; xAI: don't pass it off as a person). The settings say so next to each key, and the agency writes its own **Call notice**, shown
 before the call and said first. The app itself never labels it "AI" to clients, and the agent is never told to deny being one.
 
+## Actions
+
+Both agents act through the same tools as AI apps do (the MCP tools, `registerTools` in `apps/web/src/lib/mcp/index.ts`), run in the server as the signed-in person: their role and RLS
+apply, and the account is fixed (`accountTools` in `apps/web/src/lib/agents/tools.ts` leaves out anything that takes an agency or another account, and the agents' own settings). Calls have a short list of
+changes and a few tools of their own: docs/VOICE-AGENT.md "Actions".
+
 ## Action log
 
 Every tool an agent runs is one row in `ai_agent_actions`, written by the server only (`app.ai_agent_log`, through `logAgentAction`, which hides
@@ -57,5 +63,6 @@ Assistant did, its other people what they asked for themselves; what the Account
 
 ## MCP
 
-`get_ai_agent_training`, `update_ai_agent_training`, `add_ai_agent_document`, `remove_ai_agent_document`, `list_ai_agent_actions`, `list_voice_agent_calls`
+`get_ai_agent_training`, `update_ai_agent_training`, `add_ai_agent_document`, `remove_ai_agent_document`, `list_ai_agent_actions`, `list_voice_agent_calls`,
+`call_client_with_voice_agent`, `list_voice_agent_schedules`, `save_voice_agent_schedule`, `delete_voice_agent_schedule`
 (`apps/web/src/lib/mcp/tools-ai-brain.ts`). Switches and keys are in the app only.

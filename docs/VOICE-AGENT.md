@@ -67,6 +67,36 @@ person (`packages/core/src/voice-voices.ts`).
 
 `OPENAI_REALTIME_URL`, `XAI_VOICE_URL` and `ELEVENLABS_URL` point the server at other addresses (a provider's own region, for instance).
 
+## Actions
+
+What it can do on a call is `VOICE_TOOLS` in `packages/core/src/voice-tools.ts`, run by `useVoiceTool` behind `runVoiceTool`. Every one is checked again on the
+server: the person's own live client call (`app.voice_call_live`), in that call's account, whatever the model says. Each is a row in `ai_agent_actions`. On a **test
+call** nothing changes: it says what it would have done.
+
+| Tool | What happens |
+|---|---|
+| `find_meeting_times`, `book_meeting` | The agency's **Meetings it can book** (`voice_meeting_types`: who holds them, length, days and hours). Free time is what's left after Client Hub meetings, bookings, blocked time and the person's connected calendars (`personBusy`). The database picks and books under a lock, so two callers can't take the same time (`app.voice_book_meeting`); the meeting is the holder's own, in the client's **# General**, with the usual invites, reminders and notetaker rule |
+| `create_task` | A task on the Account Manager's board, for this client (`app.voice_add_task`) |
+| `add_note` | A note on the call, for the agency only (`app.voice_add_note`) |
+| `request_callback` | The normal callback request, as the client |
+| `block_calendar`, `unblock_calendar` | Whole days off on the client's own booking calendars |
+| `hand_off` | Ends this call and rings a person who is available, from the client's own page |
+| `find_actions`, `run_action` | The app's MCP tools, as the person on the call (RLS, their own role) and only in this account: anything can be looked up, and only what `VOICE_CHANGES` names can change something (`apps/web/src/lib/agents/tools.ts`). Sending, publishing, paying and deleting aren't there: it makes a task instead |
+
+Someone who books a meeting, gets a task or a note is told by a `voice_agent` notification.
+
+## Outgoing calls
+
+It calls a client's person in the app, like a teammate does: the ring on their open pages, push and CallKit on their phones (`comm_call_alert_claim('voice', …)`,
+`comm_call_ring_state`), up to a minute, then a **Missed call** line in the chat. Answering moves the call to `starting` on one device only (`app.voice_call_accept`) and goes on
+like any other call, with the **brief** in its instructions.
+
+- **Now**: Client Hub → the client → Calls → **Have it call now** (`app.voice_call_client`: the agency's team on that client, the account's own people, one call at a time).
+- **Scheduled** (`voice_call_schedules`): every week on chosen days, before each meeting in the client's chat, or once. `next_run_at` is set by a trigger. The minute tick
+  (`runVoiceSchedules` in `/api/voice-agent/run`, `app.voice_schedules_run`) rings what's due; what couldn't ring says why on the schedule (`last_error`). More than an hour late isn't called.
+
+Everything the switch, the provider and the minutes say for incoming calls holds for these too (`app.voice_agent_ready`).
+
 ## Recording, words and summary
 
 Every client call is recorded in the client's own page (both voices mixed) like calls with people (docs/COMM-HUB.md "Call recordings"): same bucket,

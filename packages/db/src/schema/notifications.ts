@@ -28,7 +28,8 @@ export const teamNotifications = pgTable(
      * its alert emails get the email instead, see agencyAlertSettings) and "community_reward" (a member earned a points
      * reward of type 'notify_team', docs/COMMUNITY.md "Points rewards") and "conversation_message" (a contact wrote in
      * Conversations; docs/PUSH.md "Who gets a contact's messages"): one row per person and conversation, updated by each
-     * new message, never emailed or audited.
+     * new message, never emailed or audited. "voice_agent": the voice Account Manager booked a meeting for this person or
+     * gave them a task on a client's call (docs/VOICE-AGENT.md "Actions").
      */
     kind: text("kind").notNull(),
     title: text("title").notNull(),
@@ -50,7 +51,7 @@ export const teamNotifications = pgTable(
     foreignKey({ name: "team_notifications_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
     uniqueIndex("team_notifications_conversation_key").on(t.conversationId, t.userId).where(sql`${t.conversationId} is not null`),
     check("team_notifications_conversation_check", sql`(${t.kind} = 'conversation_message') = (${t.conversationId} is not null)`),
-    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted', 'community_reward', 'conversation_message')`),
+    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted', 'community_reward', 'conversation_message', 'voice_agent')`),
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),

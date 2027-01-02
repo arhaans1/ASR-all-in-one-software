@@ -1,6 +1,6 @@
 import "server-only";
 import { clientOrigins, getSubAccountAccess, isMemberBlocked, MEMBER_BLOCKED_MESSAGE, UserFacingError, type ClientOrigins, type SubAccountAccess } from "@asr/core";
-import { getDatabase, withService, withUser, type UserTx } from "@asr/db";
+import { getDatabase, withService, withUser, type UserClaims, type UserTx } from "@asr/db";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -9,7 +9,7 @@ import { z } from "zod";
  * app reaches exactly what they can: a client user's own account, an agency's client accounts, or
  * everything for a super admin.
  */
-export type McpIdentity = { userId: string; /** Old access keys are tied to one client account. */ fixedSubAccountId?: string };
+export type McpIdentity = { userId: string; /** Old access keys are tied to one client account. */ fixedSubAccountId?: string; /** An AI agent in the app works with the signed-in person's own verified claims. */ claims?: UserClaims };
 
 export type McpCtx = {
   userId: string;
@@ -30,7 +30,7 @@ export function makeCtx(identity: McpIdentity, origin: string): McpCtx {
   const db = getDatabase();
   // The account the tools were last asked about: only makes its reads faster (withUser's `pageAccount`).
   let working = identity.fixedSubAccountId;
-  const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(db, { sub: identity.userId, role: "authenticated" }, fn, working);
+  const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(db, identity.claims ?? { sub: identity.userId, role: "authenticated" }, fn, working);
   return {
     userId: identity.userId,
     origin,

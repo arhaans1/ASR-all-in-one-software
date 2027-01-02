@@ -133,6 +133,95 @@ test("a client calls the Account Manager; the agency gets the recording, the wor
   await expect(client.locator("[data-voice-calls]")).toHaveCount(0);
 });
 
+test("it calls the client: the agency asks, the client declines once, answers, books a meeting and is handed to a person", async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const { agencyId, subAccountId } = await newWorkspace(page, "Vout");
+  const owner = (await db<{ user_id: string }[]>`select user_id from agency_members where agency_id = ${agencyId} and role = 'owner'`)[0]!.user_id;
+  await db`insert into comm_call_settings (agency_id, user_id, enabled, days, from_time, to_time, timezone) values (${agencyId}, ${owner}, true, '{mon,tue,wed,thu,fri,sat,sun}', '00:00', '23:59', 'Asia/Kolkata')`;
+  const email = `${unique("cara")}@e2e.test`;
+  const client = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone"] })).newPage();
+  await signUp(client, "Cara Client", email);
+  await addToTeam(page, subAccountId, email);
+  // It acts with the rights of whoever is on the call: an admin of the account here.
+  await db`update sub_account_members set role = 'admin' where sub_account_id = ${subAccountId} and user_id = (select id from profiles where lower(email) = ${email})`;
+  await db`insert into ai_agent_agency_access (agency_id, voice) values (${agencyId}, true)`;
+  await db`insert into ai_agent_account_access (agency_id, sub_account_id, voice) values (${agencyId}, ${subAccountId}, true)`;
+  await db`insert into ai_brains (agency_id, display_name) values (${agencyId}, 'Asha')`;
+  await db`insert into ai_voice_keys (agency_id, provider, encrypted_key, key_hint, model, voice, in_use) values (${agencyId}, 'openai', ${sealed("sk-e2e")}, 'e2e', '', '', true)`;
+
+  // Which meetings it can book.
+  await page.goto(`/agency/${agencyId}/ai/agents`);
+  await page.getByRole("button", { name: "Add meeting" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Ads review");
+  for (const d of ["Sat", "Sun"]) await page.getByRole("dialog").getByLabel(d, { exact: true }).check();
+  await page.getByLabel("From", { exact: true }).fill("00:00");
+  await page.getByLabel("To", { exact: true }).fill("23:30");
+  await shot(page, "10-meeting-type");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("[data-voice-meeting-types]")).toContainText("Ads review");
+
+  await client.goto(`/s/${subAccountId}/team-chat`);
+  await expect(client.locator("[data-call-manager]")).toBeVisible();
+
+  // A weekly call, then one now.
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=calls`);
+  await page.getByRole("button", { name: "Schedule calls" }).click();
+  await page.getByLabel(/^Brief/).fill("Weekly check-in");
+  await shot(page, "11-schedule");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("[data-voice-schedules]")).toContainText("Mon at 11:00");
+  const callNow = async () => {
+    await page.locator("[data-voice-call-client]").click();
+    await page.getByLabel(/^Brief/).fill("Ask how the first week of leads went");
+    await page.getByRole("dialog").getByRole("button", { name: "Call now" }).click();
+  };
+  await callNow();
+  await expect(inPhase(client, "incoming")).toContainText("Asha", { timeout: 20_000 });
+  await shot(client, "12-it-calls");
+  expect(await client.locator("body").innerText()).not.toMatch(/\bAI\b|\bbot\b|artificial/i);
+  await client.getByRole("button", { name: "Decline", exact: true }).click();
+  await expect(client.locator("[data-call-dock]")).toHaveCount(0);
+  await eventually(async () => (await db`select 1 from voice_agent_calls where sub_account_id = ${subAccountId} and status = 'declined'`).length, "the call declined");
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await callNow();
+  await expect(inPhase(client, "incoming")).toBeVisible({ timeout: 20_000 });
+  await client.getByRole("button", { name: /^(Accept|Answer)$/ }).click();
+  const ai = await openAiPeer(browser);
+  await expect(inPhase(client, "connected")).toBeVisible({ timeout: 30_000 });
+  expect(ai.session.instructions).toContain("Ask how the first week of leads went");
+
+  const use = async (id: string, name: string, args: unknown) => {
+    const before = (await ai.got()).filter((m) => m.item?.type === "function_call_output").length;
+    await ai.say({ type: "response.done", response: { status: "completed", output: [{ type: "function_call", call_id: id, name, arguments: JSON.stringify(args) }] } });
+    return eventually(async () => (await ai.got()).filter((m) => m.item?.type === "function_call_output")[before]?.item?.output, `${name}'s answer`, 20_000);
+  };
+  const times = await use("t1", "find_meeting_times", { meeting: "Ads review" });
+  const [, date, time] = /date (\S+), time (\S+)\)/.exec(times)!;
+  expect(await use("t2", "book_meeting", { meeting: "Ads review", date, time, about: "Lead cost" })).toContain("Booked: Ads review with Vout Clinic");
+  // The app's own actions, as the client.
+  expect(await use("t3", "find_actions", { query: "create contact" })).toContain("create_contact");
+  expect(await use("t4", "run_action", { action: "create_contact", arguments_json: JSON.stringify({ first_name: "Walk-in", email: "walkin@e2e.test" }) })).toContain("/contacts/");
+  expect(await use("t5", "run_action", { action: "send_message", arguments_json: "{}" })).toContain("no such action");
+
+  // To a person: this call ends, and theirs rings the team.
+  await ai.say({ type: "response.done", response: { status: "completed", output: [{ type: "function_call", call_id: "t6", name: "hand_off", arguments: JSON.stringify({ about: "Budget" }) }] } });
+  await expect(inPhase(page, "incoming")).toContainText("Cara Client", { timeout: 30_000 });
+  await expect(inPhase(client, "outgoing")).toBeVisible();
+  await page.getByRole("button", { name: "Decline", exact: true }).click();
+
+  expect((await db<{ email: string }[]>`select email from contacts where sub_account_id = ${subAccountId} and first_name = 'Walk-in'`)).toEqual([{ email: "walkin@e2e.test" }]);
+  await client.goto(`/s/${subAccountId}/team-chat`);
+  await expect(client.getByText("Ads review with Vout Clinic").first()).toBeVisible();
+  await shot(client, "13-booked-in-the-chat");
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=calls`);
+  await expect(page.locator("[data-voice-calls]")).toContainText("Handed over to");
+  await shot(page, "14-agency-calls", true);
+  await page.goto(`/agency/${agencyId}/ai/agents#actions`);
+  await expect(page.locator("#actions")).toContainText("Ran create contact");
+  await expect(page.locator("#actions")).toContainText('Booked "Ads review with Vout Clinic"');
+});
+
 test("the agency's test call, over each WebSocket provider", async ({ page }) => {
   test.setTimeout(180_000);
   const { agencyId } = await newWorkspace(page, "Vtest");

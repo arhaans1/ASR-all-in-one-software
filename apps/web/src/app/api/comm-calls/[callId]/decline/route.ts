@@ -1,4 +1,4 @@
-import { declineInvite, endCall, getCall } from "@asr/core";
+import { declineInvite, endCall, endVoiceCall, getCall, incomingVoiceCall } from "@asr/core";
 import { nativeCallDone } from "@/lib/native-app";
 import { asUser } from "@/lib/session";
 
@@ -22,6 +22,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
     const call = await getCall(tx, callId);
     if (!call) {
       // A ring into a team call or conference (the notification carries the ring's own id).
+      if ((await incomingVoiceCall(tx))?.id === callId) {
+        // The voice Account Manager's own ring (docs/VOICE-AGENT.md "Outgoing calls").
+        await endVoiceCall(tx, callId, "hung_up");
+        await done(tx, callId);
+        return "declined";
+      }
       const state = await declineInvite(tx, callId);
       if (state === "declined") await done(tx, callId);
       return state;

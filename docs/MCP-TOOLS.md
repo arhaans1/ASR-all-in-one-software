@@ -1689,4 +1689,8 @@ The voice Account Manager (`agency_id`) and a client account's Assistant (`sub_a
 | `add_ai_agent_document` | Adds a document as plain text (up to 100,000 characters) |
 | `remove_ai_agent_document` | Takes a document out |
 | `list_ai_agent_actions` | What the agents did, newest first; filter by `product` (`voice`, `assistant`, `autopilot`) |
+| `call_client_with_voice_agent` | Has the Account Manager ring one of a client's people now, with a brief; real people are called |
+| `list_voice_agent_schedules` | Calls it makes by itself, and the people it can call |
+| `save_voice_agent_schedule` | Adds or changes one: `weekly`, `before_meeting` or `once` |
+| `delete_voice_agent_schedule` | Removes one |
 | `list_voice_agent_calls` | Clients' calls with the Account Manager (summary, to-dos, decisions, recording) and this month's minutes per account; the agency's team only (docs/VOICE-AGENT.md) |

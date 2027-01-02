@@ -318,6 +318,12 @@ async function busyIn(tx: UserTx, conn: Conn, from: Date, to: Date, f: typeof fe
   return busy ?? [];
 }
 
+/** A person's own connected calendar: when they're busy. [] without one, null when it couldn't be read (service role). */
+export async function personBusy(tx: UserTx, userId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Busy[] | null> {
+  const conn = await userConnection(tx, userId);
+  return conn ? lookUpBusy(tx, conn, from, to, f) : [];
+}
+
 /** null when the lookup failed (not cached). */
 async function lookUpBusy(tx: UserTx, conn: Conn, from: Date, to: Date, f: typeof fetch): Promise<Busy[] | null> {
   try {

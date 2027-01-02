@@ -1,3 +1,4 @@
+import { VoiceOutgoing } from "@/components/voice-agent/outgoing";
 import { VoiceCallList } from "@/components/voice-agent/voice-calls";
 import {
   agencyChatOff,
@@ -24,6 +25,10 @@ import {
   listCallbacks,
   listCallLog,
   listCallRecordings, listVoiceCalls,
+  aiAgentProducts,
+  getBrain,
+  listVoiceClientPeople,
+  listVoiceSchedules,
   listCallSettings,
   listCommGroups,
   listCommMessages,
@@ -328,13 +333,21 @@ async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string;
       </div>
     );
   }
-  const { entries, recordings, settings, voice, voiceRecordings } = await asUser(async (tx) => {
+  const { entries, recordings, settings, voice, voiceRecordings, agent } = await asUser(async (tx, user) => {
     const entries = await listCallLog(tx, client, all ? 200 : 50);
     const voice = await listVoiceCalls(tx, { agencyId, subAccountId: client, limit: all ? 200 : 20 });
     const ids = voice.flatMap((c) => c.recordingId ?? []);
+    const on = (await aiAgentProducts(tx, client)).voice;
     return {
       entries,
       voice,
+      // The voice Account Manager can call them (docs/VOICE-AGENT.md "Outgoing calls").
+      agent: on ? {
+        name: (await getBrain(tx, { agencyId, subAccountId: null })).settings.displayName || "Account Manager",
+        people: await listVoiceClientPeople(tx, client),
+        schedules: await listVoiceSchedules(tx, client),
+        timeZone: (await getSubAccountAccess(tx, user.sub, client))?.subAccount.timezone || "Asia/Kolkata",
+      } : null,
       voiceRecordings: ids.length ? await listCallRecordings(tx, { agencyId, ids, limit: 500 }) : [],
       recordings: await listCallRecordings(tx, { agencyId, subAccountId: client, callIds: entries.map((c) => c.id), limit: 500 }),
       settings: await getCallRecordingSettings(tx, agencyId),
@@ -343,6 +356,7 @@ async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string;
   return (
     <div className="mx-auto max-w-3xl space-y-3">
       {settings ? <AutoRecord agencyId={agencyId} auto={settings.auto} canChange={settings.canChange} /> : null}
+      {agent ? <VoiceOutgoing agencyId={agencyId} subAccountId={client} {...agent} /> : null}
       {voice.length ? (
         <>
           <h3 className="pt-1 text-sm font-semibold text-ink">Calls with the AI Account Manager</h3>

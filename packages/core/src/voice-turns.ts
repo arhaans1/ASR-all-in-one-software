@@ -7,8 +7,9 @@ import { createChatClient, openAiClient, type AiChatClient, type AiChatMessage }
 import { AI_PROVIDERS, type AiProvider } from "./ai-providers";
 import { call } from "./comm-rpc";
 import { UserFacingError } from "./errors";
-import { myVoiceCall, runVoiceTool, voiceToolSpecs, type SealedVoiceKey } from "./voice-agent";
-import { VOICE_TURN_MAX_SECONDS, type VoiceLine, type VoiceTurnEvent } from "./voice-agent-client";
+import { myVoiceCall, runVoiceTool, type SealedVoiceKey } from "./voice-agent";
+import { voiceToolSpecs, type AgentActions } from "./voice-tools";
+import { VOICE_TURN_MAX_SECONDS, type VoiceHandOff, type VoiceLine, type VoiceTurnEvent } from "./voice-agent-client";
 import { VoiceProviderError } from "./voice/adapter";
 import { SPEECH, type SpeechProvider, type SpeechSession } from "./voice/speech";
 
@@ -32,10 +33,12 @@ const SPOKEN_RULES = `# How your words are spoken
 A voice reads your answer out exactly as you write it, so write only what should be heard: plain sentences, no lists, markdown, emoji, brackets or stage directions.
 - Write Hindi words in Devanagari and English words in English letters, mixed the way people really speak: "आपका campaign अच्छा चल रहा है, CPL भी कम हुआ है."
 - Write numbers, dates and money as spoken words.
-- Start with a short sentence, so they hear you at once. If a tool may take a moment, say a word or two first ("एक second, देखती हूँ").
+- Start with a short sentence, so they hear you at once. If a tool may take a moment, say a word or two first ("एक second, देखते हैं").
 - What they said was written down by a machine. If a word looks wrong, go by what makes sense, and ask when it matters.`;
 
 const AGAIN: Record<BrainLanguage, string> = { hinglish: "Sorry, एक बार फिर से बोलेंगे?", hindi: "माफ़ कीजिए, एक बार फिर से बोलेंगे?", english: "Sorry, could you say that once more?" };
+
+const connecting = (l: BrainLanguage, name: string) => (l === "english" ? `One moment, I'm connecting you to ${name}.` : l === "hindi" ? `एक मिनट, आपकी बात ${name} से करवाते हैं.` : `एक second, आपको ${name} से connect करते हैं.`);
 
 /** Cuts an answer into sentences while it's being written. */
 export function sentenceSplitter(onSentence: (text: string) => void) {
@@ -90,7 +93,7 @@ function thinker(key: SealedVoiceKey): AiChatClient {
   return createChatClient({ provider, model: key.mind_model || key.mind_key.model || AI_PROVIDERS[provider].models[0]!.id, apiKey: decryptSecret(key.mind_key.sealed) });
 }
 
-export type VoiceTurnDeps = { asPerson: Run; service: Run; userId: string; fetch?: typeof fetch; client?: (key: SealedVoiceKey) => AiChatClient };
+export type VoiceTurnDeps = { asPerson: Run; service: Run; userId: string; fetch?: typeof fetch; client?: (key: SealedVoiceKey) => AiChatClient; actions?: (c: { subAccountId: string }) => AgentActions };
 export type VoiceTurnInput = {
   callId: string;
   /** What they said (16 kHz, 16-bit, mono); null: the call just opened, say the first line. */
@@ -108,9 +111,10 @@ export async function runVoiceTurn(deps: VoiceTurnDeps, input: VoiceTurnInput, e
   const signal = AbortSignal.any([hungUp, AbortSignal.timeout(TURN_MS)]);
   let test = false;
   try {
-    const [mine, loaded] = await Promise.all([
+    const [mine, loaded, did] = await Promise.all([
       deps.asPerson((tx) => myVoiceCall(tx, input.callId)),
       deps.service((tx) => call<Loaded | null>(tx, sql`select app.voice_turn_load(${input.callId}::uuid, ${deps.userId}::uuid) as v`)),
+      deps.service((tx) => call<string[]>(tx, sql`select app.voice_call_done(${input.callId}::uuid, ${deps.userId}::uuid) as v`)),
     ]);
     if (!mine || mine.status !== "active" || !loaded) throw new UserFacingError("This call is over. Please call again.");
     test = loaded.direction === "test";
@@ -157,11 +161,14 @@ export async function runVoiceTurn(deps: VoiceTurnDeps, input: VoiceTurnInput, e
     if (!/[\p{L}\p{N}]/u.test(heard) && !input.cut) return;
     const messages = turnMessages(input.lines, [heard || "(A sound, no clear words. Carry on briefly from where you stopped.)", input.hint ? `(Note from the app, not from them: ${input.hint})` : ""].filter(Boolean).join("\n"));
     const client = (deps.client ?? thinker)(key);
-    const tools = voiceToolSpecs();
+    const tools = voiceToolSpecs(!!deps.actions);
+    // Each answer is a new request: what its tools did earlier on this call isn't in the lines.
+    const system = [loaded.session.prompt, SPOKEN_RULES, did.length ? `# Already done on this call\n${did.map((d) => `- ${d}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
     let bye = false;
+    let handOff: VoiceHandOff | null = null;
     for (let round = 0; round < MAX_ROUNDS && !bye; round++) {
       const cut = sentenceSplitter(say);
-      const r = await client.chat({ system: `${loaded.session.prompt}\n\n${SPOKEN_RULES}`, messages, tools, onText: (d) => cut.add(d), signal, maxTokens: 1500, quick: true }).catch((error: unknown) => {
+      const r = await client.chat({ system, messages, tools, onText: (d) => cut.add(d), signal, maxTokens: 1500, quick: true }).catch((error: unknown) => {
         throw signal.aborted || error instanceof UserFacingError ? error : sarvamRefusal(error, key);
       });
       cut.end();
@@ -171,13 +178,18 @@ export async function runVoiceTurn(deps: VoiceTurnDeps, input: VoiceTurnInput, e
       for (const t of r.message.toolCalls) {
         const answer = await runVoiceTool(deps, { callId: input.callId, name: t.name, args: t.args });
         bye ||= !!answer.end;
+        handOff = answer.handOff ?? handOff;
         results.push({ id: t.id, name: t.name, content: answer.text, isError: !answer.ok });
       }
       messages.push({ role: "tool", results });
     }
-    if (!done.length && !bye) say(AGAIN[s.language]);
+    if (!done.length) {
+      if (handOff) say(connecting(s.language, handOff.name));
+      else if (!bye) say(AGAIN[s.language]);
+    }
     await done.at(-1);
-    if (bye) emit({ t: "bye" });
+    if (handOff) emit({ t: "hand_off", to: handOff });
+    else if (bye) emit({ t: "bye" });
   } catch (error) {
     if (hungUp.aborted) return;
     const known = error instanceof UserFacingError;

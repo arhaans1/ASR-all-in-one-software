@@ -434,4 +434,6 @@ export * from "./meetings";
 export * from "./ai-brain";
 export * from "./voice-agent";
 export * from "./voice-turns";
+export * from "./voice-tools";
+export * from "./voice-outgoing";
 export * from "./voice-voices";

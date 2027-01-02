@@ -542,7 +542,7 @@ export function nativeCallPayload(row: { tag: string; title: string; link: strin
 const callerOf = (title: string) => title.replace(/ is (calling( you back)?|inviting you to a (group call|huddle))$/, "").replace(" is adding you to a call with ", " · ");
 
 /**
- * Pushes an incoming call ("<Client> is calling"; `room`: a ring into a team call or conference), a callback request or a voice note to its one person's devices.
+ * Pushes an incoming call ("<Client> is calling"; `room`: a ring into a team call or conference; `voice`: the voice Account Manager), a callback request or a voice note to its one person's devices.
  * `run` is withService; call it only right after the person's own write went through. Never throws (push is a bonus).
  * A call's push goes out again every 2 seconds while it rings (for as long as the caller waits, 45 s), and once it
  * stops ringing a last push replaces it: "Missed call from …" when nobody answered, or quietly "Answered" /
@@ -550,12 +550,12 @@ const callerOf = (title: string) => title.replace(/ is (calling( you back)?|invi
  */
 export async function sendCallAlert(
   run: Run,
-  kind: "call" | "room" | "callback" | "voice_note",
+  kind: "call" | "room" | "voice" | "callback" | "voice_note",
   id: string,
   opts: PushTransports & { sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<{ sent: number }> {
   if (!pushEnabled()) return { sent: 0 };
-  const ring = kind === "call" || kind === "room";
+  const ring = kind === "call" || kind === "room" || kind === "voice";
   try {
     const rows = [...(await run((tx) => tx.execute<AlertRow>(sql`select * from app.comm_call_alert_claim(${kind}, ${id}::uuid)`)))];
     // The agency's own icon, looked up once for the whole ring (the links stay on the same screens).
