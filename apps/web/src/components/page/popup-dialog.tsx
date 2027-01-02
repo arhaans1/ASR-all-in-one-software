@@ -8,8 +8,9 @@ import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GATEWAY_WINDOW_EVENT } from "@/lib/checkout-popup";
+import { popupOpened } from "@/lib/popup-back";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
@@ -125,6 +126,11 @@ export function PopupDialog({
     return () => window.removeEventListener(GATEWAY_WINDOW_EVENT, on);
   }, []);
   const held = open && paying;
+
+  // The phone's Back closes the pop-up instead of leaving the page (docs/FUNNELS.md "Back closes the pop-up").
+  const close = useRef(setOpen);
+  close.current = setOpen;
+  useLayoutEffect(() => (open && !preview ? popupOpened(() => close.current(false)) : undefined), [open, preview]);
 
   return (
     <DialogPrimitive.Root open={open && !paying} onOpenChange={(next) => (held ? undefined : setOpen(next))}>
