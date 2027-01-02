@@ -125,7 +125,18 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                 <a href={info.termsUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
                   Their terms
                 </a>
-                . Use “Call notice” for this.
+                .{" "}
+                {owner.subAccountId ? (
+                  "Your agency writes what callers are told, in its own AI → AI agents → Who it is → Call notice."
+                ) : (
+                  <>
+                    Write it in{" "}
+                    <a href="#persona" className="text-brand hover:underline">
+                      Call notice
+                    </a>{" "}
+                    above.
+                  </>
+                )}
               </p>
             </section>
           );

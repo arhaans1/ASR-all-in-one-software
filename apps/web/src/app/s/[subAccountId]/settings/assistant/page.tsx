@@ -28,7 +28,7 @@ export default async function AssistantSettingsPage({ params }: { params: Promis
   return (
     <>
       <PageHeader title="Assistant" description="Teach your Assistant about your business. It uses your own AI connection, and your agency's when you don't have one." />
-      <AccountSettingsTabs subAccountId={subAccountId} active="assistant" ctx={ctx} assistant />
+      <AccountSettingsTabs subAccountId={subAccountId} active="assistant" ctx={ctx} />
       <div className="max-w-4xl space-y-6">
         {d.products.assistant ? (
           <>

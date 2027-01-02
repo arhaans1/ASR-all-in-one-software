@@ -89,7 +89,7 @@ export function TrainingCard({ owner, settings: s, voice }: { owner: Owner; sett
 }
 
 export function FaqCard({ owner, faqs }: { owner: Owner; faqs: BrainFaq[] }) {
-  const [list, setList] = useState(() => (faqs.length ? faqs : [{ q: "", a: "" }]).map((f, i) => ({ ...f, key: i })));
+  const [list, setList] = useState(() => faqs.map((f, i) => ({ ...f, key: i })));
   const set = (key: number, change: Partial<BrainFaq>) => setList((l) => l.map((f) => (f.key === key ? { ...f, ...change } : f)));
   return (
     <Card id="faqs">
@@ -97,7 +97,8 @@ export function FaqCard({ owner, faqs }: { owner: Owner; faqs: BrainFaq[] }) {
       <CardBody>
         <ActionForm action={saveBrainAction.bind(null, owner)} className="space-y-4" guardUnsaved>
           <input type="hidden" name="faqs" value={JSON.stringify(list.map(({ q, a }) => ({ q, a })))} />
-          <ul className="space-y-3">
+          {list.length ? null : <p className="text-sm text-muted">No questions yet. Add the ones people ask most.</p>}
+          <ul className="space-y-3 empty:hidden">
             {list.map((f, i) => (
               <li key={f.key} className="flex gap-2 rounded-lg border border-line p-3">
                 <div className="min-w-0 flex-1 space-y-2">
@@ -114,7 +115,8 @@ export function FaqCard({ owner, faqs }: { owner: Owner; faqs: BrainFaq[] }) {
             <Button type="button" variant="secondary" disabled={list.length >= BRAIN_MAX_FAQS} onClick={() => setList((l) => [...l, { q: "", a: "", key: Math.max(-1, ...l.map((x) => x.key)) + 1 }])}>
               <Plus /> Add question
             </Button>
-            <SubmitButton>Save questions</SubmitButton>
+            {/* Also after the last one is taken away: that has to be saved too. */}
+            {list.length || faqs.length ? <SubmitButton>Save questions</SubmitButton> : null}
           </div>
         </ActionForm>
       </CardBody>

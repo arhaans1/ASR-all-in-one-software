@@ -59,6 +59,9 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await persona.getByLabel("Language").selectOption("hindi");
   await persona.getByRole("button", { name: "Save" }).click();
   await eventually(async () => (await db`select 1 from ai_brains where agency_id = ${agencyId} and sub_account_id is null and display_name = 'Asha' and language = 'hindi'`).length, "the name");
+  await expect(page.locator("#faqs")).toContainText("No questions yet");
+  await expect(page.locator("#faqs").getByLabel("Question 1", { exact: true })).toHaveCount(0);
+  await page.locator("#faqs").getByRole("button", { name: "Add question" }).click();
   await page.locator("#faqs").getByLabel("Question 1", { exact: true }).fill("When is my review?");
   await page.locator("#faqs").getByLabel("Answer 1", { exact: true }).fill("Every Monday.");
   await page.locator("#faqs").getByRole("button", { name: "Save questions" }).click();
@@ -74,16 +77,21 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await shot(page, "agency");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await wide(page)).toBe(true);
+  // A long hint goes under its label on a phone, not squeezed beside it.
+  const [name, hint] = await Promise.all([0, 1].map((n) => page.locator('#training label[for="brain-culture"] > span').nth(n).boundingBox()));
+  expect(hint!.y).toBeGreaterThanOrEqual(name!.y + name!.height - 1);
   await shot(page, "agency-phone");
 
   // The client account's own.
-  await page.goto(`/s/${subAccountId}/settings/ai`);
+  await page.goto(`/s/${subAccountId}/profile`);
   await page.getByRole("link", { name: "Assistant", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/assistant/);
   await expect(page.getByText("No AI is connected yet")).toBeVisible();
   await page.locator("#training").getByLabel("Offers", { exact: false }).fill("Teeth cleaning at 999");
   await page.locator("#training").getByRole("button", { name: "Save training" }).click();
   await eventually(async () => (await db`select 1 from ai_brains where sub_account_id = ${subAccountId} and offers = 'Teeth cleaning at 999'`).length, "the offers");
   await expect(page.locator("#voice")).toContainText("Calls use your agency's voice AI");
+  await expect(page.locator('[data-voice-terms="openai"]')).toContainText("Your agency writes what callers are told");
   expect(await wide(page)).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await shot(page, "account");

@@ -16,9 +16,10 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   return <select className={cn(inputClass, "h-9 pr-8", className)} {...props} />;
 }
 
+/** A label with its hint beside it; on phones a hint that doesn't fit goes under the label. */
 export function Label({ children, hint, htmlFor }: { children: ReactNode; hint?: ReactNode; htmlFor?: string }) {
   return (
-    <label htmlFor={htmlFor} className="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-medium text-ink">
+    <label htmlFor={htmlFor} className="mb-1.5 flex items-baseline justify-between gap-x-2 gap-y-0.5 text-sm max-sm:flex-wrap font-medium text-ink">
       <span>{children}</span>
       {hint ? <span className="text-xs font-normal text-muted">{hint}</span> : null}
     </label>
