@@ -353,7 +353,7 @@ export function startMocks(port: number) {
     if (req.method !== "POST" || path !== "/v1/messages") return json(res, 404, { type: "error", error: { type: "not_found_error", message: `mock: ${path}` } });
     type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
     const body = JSON.parse(raw) as { model: string; stream?: boolean; messages: { role: string; content: string | Block[] }[] };
-    // A form's AI answer check (spec 357): one JSON answer. "asdf" answers are turned down; it takes a moment.
+    // A form's AI answer check (spec 358): one JSON answer. "asdf" answers are turned down; it takes a moment.
     const check = typeof body.messages[0]?.content === "string" && /\n\nAnswers \(JSON\):\n(\[[\s\S]*\])$/.exec(body.messages[0].content);
     if (!body.stream && check) {
       const bad = (JSON.parse(check[1]!) as { number: number; answer: string }[]).filter((a) => /asdf/i.test(a.answer));
