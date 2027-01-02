@@ -10,7 +10,7 @@ didn't change). Both are one-line results over jobs that run side by side:
 | `check (types and other tests)` | Type check, then every package's unit tests but `packages/core`'s |
 | `check (core tests)` | `packages/core`'s unit tests, two files at a time |
 | `e2e (1/6)` … `e2e (6/6)` | The Playwright tests in six parts, each with its own servers and database |
-| `check`, `e2e` | Pass only when every part above passed. `e2e` uploads one merged Playwright report when a part failed |
+| `check`, `e2e` | Pass only when every part above passed. When a part failed, `e2e` uploads one Playwright report of the failed parts |
 | `passed` | Leaves a marker that this exact code passed |
 
 To see why `check` or `e2e` failed, open the part that failed.
