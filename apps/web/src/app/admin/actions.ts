@@ -1,7 +1,7 @@
 "use server";
 
 import { getDatabase, withService } from "@asr/db";
-import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setAiAgentAgency, setNotetakerAgency, setPlatformAgency, AI_AGENT_PRODUCTS, type AiAgentProduct } from "@asr/core";
+import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setAiAgentAgency, setNotetakerAgency, setPlatformAgency, AI_AGENT_PRODUCT_KEYS, aiAgentAgencies } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -66,13 +66,19 @@ export async function setNotetakerAgencyAction(agencyId: string, on: boolean, _:
   });
 }
 
-/** Super admin: whether an agency can use the voice Account Manager or the Assistant (docs/AI-BRAIN.md "Who may use it"). */
-export async function setAiAgentAgencyAction(agencyId: string, product: AiAgentProduct, on: boolean, _: ActionState): Promise<ActionState> {
+/** Super admin: which AI agents an agency can use (docs/AI-BRAIN.md "Who may use it"). */
+export async function setAiAgentAgencyAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireSuperAdmin();
-    await asUser((tx) => setAiAgentAgency(tx, agencyId, product, on));
+    await asUser(async (tx) => {
+      const now = (await aiAgentAgencies(tx)).get(agencyId);
+      for (const p of AI_AGENT_PRODUCT_KEYS) {
+        const on = form.get(p) != null;
+        if (on !== (now?.[p] ?? false)) await setAiAgentAgency(tx, agencyId, p, on);
+      }
+    });
     revalidatePath("/admin");
-    return { message: `${AI_AGENT_PRODUCTS[product]?.label ?? "It"} turned ${on ? "on. The agency now picks its accounts in AI settings → AI agents." : "off for this agency and its accounts."}` };
+    return { message: "Saved. The agency picks its accounts in AI settings → AI agents." };
   });
 }
 

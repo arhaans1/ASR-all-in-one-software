@@ -25,11 +25,12 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await db`insert into platform_admins (user_id, role) values (${me!.id}, 'admin')`;
   try {
     await page.goto("/admin");
-    for (const product of ["Voice Account Manager", "Assistant"]) {
-      await page.getByRole("button", { name: new RegExp(`^Turn the ${product} on for Brain Agency`) }).first().click();
-      await page.getByRole("dialog").getByRole("button", { name: "Turn on" }).click();
-      await expect(page.getByRole("button", { name: new RegExp(`^Turn the ${product} off for Brain Agency`) }).first()).toBeVisible();
-    }
+    await page.getByRole("button", { name: /^AI agents for Brain Agency/ }).first().click();
+    const dialog = page.getByRole("dialog");
+    for (const product of ["Voice Account Manager", "Assistant"]) await dialog.getByRole("checkbox", { name: new RegExp(`^${product}`) }).check();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("row").filter({ has: page.getByRole("button", { name: /^AI agents for Brain Agency/ }) }).first().getByText("Voice, Assistant")).toBeVisible();
     await shot(page, "admin");
   } finally {
     await cleanUpPlatformAdmin(me!.id);

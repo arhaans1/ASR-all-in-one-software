@@ -292,26 +292,31 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   </div>
                 </td>
                 <td className={table.td} data-label="AI agents">
-                  <div className="space-y-1.5">
-                    {AI_AGENT_PRODUCT_KEYS.map((p) => {
-                      const on = agents.get(a.id)?.[p] ?? false;
-                      const label = AI_AGENT_PRODUCTS[p].label;
-                      return (
-                        <div key={p} className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="text-xs text-muted">{p === "voice" ? "Voice" : "Assistant"}</span>
-                          <Badge tone={on ? "success" : "neutral"}>{on ? "On" : "Off"}</Badge>
-                          <ConfirmDialog
-                            trigger={on ? "Turn off" : "Turn on"}
-                            triggerLabel={`Turn the ${label} ${on ? "off" : "on"} for ${a.name}`}
-                            danger={on}
-                            title={`Turn the ${label} ${on ? "off" : "on"} for ${a.name}?`}
-                            description={on ? "It stops in all its accounts. Training, keys and history stay." : "The agency connects its own AI provider, which bills it directly, and picks which of its accounts can use it; all of them start off."}
-                            action={setAiAgentAgencyAction.bind(null, a.id, p, !on)}
-                            confirmLabel={on ? "Turn off" : "Turn on"}
-                          />
-                        </div>
-                      );
-                    })}
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    {/* One dialog for both: this list holds every agency. */}
+                    <Badge tone={AI_AGENT_PRODUCT_KEYS.some((p) => agents.get(a.id)?.[p]) ? "success" : "neutral"}>
+                      {AI_AGENT_PRODUCT_KEYS.filter((p) => agents.get(a.id)?.[p]).map((p) => (p === "voice" ? "Voice" : "Assistant")).join(", ") || "Off"}
+                    </Badge>
+                    <FormDialog
+                      trigger="Change"
+                      triggerVariant="ghost"
+                      triggerSize="sm"
+                      triggerLabel={`AI agents for ${a.name}`}
+                      title={`AI agents for ${a.name}`}
+                      description="The agency connects its own AI provider, which bills it directly, and picks which of its accounts can use them; all accounts start off. Turning one off stops it in all its accounts; training, keys and history stay."
+                      action={setAiAgentAgencyAction.bind(null, a.id)}
+                      submitLabel="Save"
+                    >
+                      {AI_AGENT_PRODUCT_KEYS.map((p) => (
+                        <label key={p} className="flex items-start gap-2 text-sm">
+                          <input type="checkbox" name={p} defaultChecked={agents.get(a.id)?.[p] ?? false} className="mt-1" />
+                          <span>
+                            <span className="font-medium text-ink">{AI_AGENT_PRODUCTS[p].label}</span>
+                            <span className="block text-muted">{AI_AGENT_PRODUCTS[p].about}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </FormDialog>
                   </div>
                 </td>
                 <td className={`${table.td} text-muted`} data-label="Created">{formatDate(a.createdAt)}</td>
