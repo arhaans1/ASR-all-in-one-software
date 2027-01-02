@@ -272,6 +272,8 @@ pages that use it; elsewhere `<script src="https://crm.asrmediapro.com/booking.j
 Any button or link with `data-asr-popup="FORM_ID"`, or a link to `#popup:FORM_ID`, opens the form in a pop-up. This
 works on HTML pages, on section pages (set a button's link to `#popup:FORM_ID`) and on outside sites with the script.
 An address ending in `#popup:FORM_ID` opens it when the page loads.
+The phone's Back closes only the pop-up and the visitor stays on the page (docs/FUNNELS.md "Back closes the pop-up"). A page
+script that uses `history.state` keeps its own keys.
 
 - A header above the form, in the GHL sales page order (title, image, kicker line, offer line, then the form):
   `data-asr-popup-title="Hair Growth Blueprint"` (`data-asr-popup-heading` still works),
