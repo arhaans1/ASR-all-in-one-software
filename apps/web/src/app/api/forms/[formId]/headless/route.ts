@@ -1,13 +1,15 @@
-import { formMailboxChecker, formPhoneChecker, HeadlessValidationError, knownVisitor, metaFormEvent, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
+import { formMailboxChecker, formPhoneChecker, formReview, HeadlessValidationError, knownVisitor, leadPass, metaFormEvent, runFormAiCheck, submitHeadlessForm, UserFacingError, verifyFormFixToken, withCheckoutHandoff } from "@asr/core";
 import { linkForRequest, requestHost } from "@/lib/hosts";
 import { frameRedirect } from "@/lib/pages-frame";
 import { isPagesHost } from "@/lib/pages-origin";
-import { getDatabase, withAnon, withService } from "@asr/db";
+import { getDatabase, withAnon, withService, type UserTx } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
 import { requestTracking } from "@/lib/tracker";
 import { corsPreflight, PUBLIC_CORS } from "@/lib/cors";
 
 export const dynamic = "force-dynamic";
+// The AI answer check waits up to 8 seconds for its verdict (docs/FORMS.md "AI answer check").
+export const maxDuration = 30;
 
 
 // Basic per-instance flood control: at most 10 submissions per form per IP in 10 minutes.
@@ -49,19 +51,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     if (status === 200 && typeof data.redirectUrl === "string" && data.redirectUrl) return new Response(null, { status: 303, headers: { location: data.redirectUrl } });
     if (status === 200) return page("Thank you!", [String(data.successMessage || "We've got your details.")], 200, pagesHost);
     const errors = data.errors && typeof data.errors === "object" ? Object.entries(data.errors as Record<string, string>).map(([k, v]) => `${k}: ${v}`) : [];
-    return page("Almost there", [String(data.error ?? "Please check the form."), ...errors], status, pagesHost);
+    const final = (data.review as { final?: boolean } | undefined)?.final === true;
+    return page(final ? "Thank you" : "Almost there", [String(data.error ?? "Please check the form."), ...errors], status, pagesHost);
   };
 
   let fields: Record<string, string | string[]> = {};
   let tracking: unknown = {};
   let meta: Record<string, string> = {};
   let hp = "";
+  let reviewToken: unknown = null;
   try {
     if (Number(request.headers.get("content-length") ?? 0) > 100_000) return reply(413, { error: "Too much data." });
     if (json) {
       const text = await request.text();
       if (text.length > 100_000) return reply(413, { error: "Too much data." });
-      const body = JSON.parse(text) as { fields?: unknown; tracking?: unknown; meta?: unknown; hp?: unknown };
+      const body = JSON.parse(text) as { fields?: unknown; tracking?: unknown; meta?: unknown; hp?: unknown; review?: unknown };
+      reviewToken = body.review;
       if (body.fields && typeof body.fields === "object") {
         for (const [k, v] of Object.entries(body.fields as Record<string, unknown>)) {
           if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") fields[k] = String(v);
@@ -99,13 +104,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     ]);
     // The visitor's cookies (same-site only), gaps from what the page sent, IP and browser from the headers.
     const t = requestTracking(request, tracking);
-    const { contactId, subAccountId, ...result } = await withAnon(getDatabase(), (tx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox, phone }, t));
+    // "AI answer check": corrected answers go onto the same response (its signed fix token came back with them).
+    const fix = verifyFormFixToken(reviewToken, formId);
+    const save = (tx: UserTx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox, phone }, t, fix);
+    const { contactId, subAccountId, aiReview, reviewErrors, ...result } = await (fix ? withService(getDatabase(), save) : withAnon(getDatabase(), save));
+    if (aiReview) {
+      const verdict = await runFormAiCheck((fn) => withService(getDatabase(), fn), { ...aiReview, contactId, submissionId: fix });
+      if (verdict?.status === "rejected") {
+        const review = formReview(formId, verdict);
+        return reply(422, { ok: false, error: review.message, ...(review.final ? {} : { errors: reviewErrors(verdict.reasons) }), review });
+      }
+    }
     if (result.redirectUrl) result.redirectUrl = withCheckoutHandoff(await linkForRequest(result.redirectUrl, request.headers), contactId);
     // am / ak: for asrTracking.identify(am, ak), the page's Pixel advanced matching (hashes only; docs/FUNNELS.md "Meta events").
     const known = await knownVisitor((fn) => withService(getDatabase(), fn), contactId, subAccountId).catch(() => null);
     // The Pixel's event, the same as the server's: null for the person's repeat Lead in the same funnel (no Pixel event).
     const event = await metaFormEvent((fn) => withService(getDatabase(), fn), formId, t.event_id).catch(() => undefined);
-    return reply(200, { ok: true, ...result, ...(event !== undefined ? { metaEvent: event } : {}), eventId: t.event_id, ...(known ?? {}) });
+    return reply(200, { ok: true, ...result, ...(aiReview ? { pass: leadPass(contactId, subAccountId) } : {}), ...(event !== undefined ? { metaEvent: event } : {}), eventId: t.event_id, ...(known ?? {}) });
   } catch (error) {
     if (error instanceof HeadlessValidationError) return reply(422, { error: error.message, errors: error.fieldErrors });
     if (error instanceof UserFacingError) return reply(400, { error: error.message });

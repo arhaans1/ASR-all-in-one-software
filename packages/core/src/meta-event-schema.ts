@@ -81,6 +81,8 @@ export type MetaActionSource = keyof typeof META_ACTION_SOURCES;
 const WEBSITE_TRIGGERS = new Set([
   "form_submitted",
   "form_started",
+  "form_ai_approved",
+  "form_ai_rejected",
   "website_form_submitted",
   "appointment_booked",
   "order_paid",

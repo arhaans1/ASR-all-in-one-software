@@ -465,7 +465,7 @@ type AnyTrigger = { type: string; formId?: string | null; formIds?: string[] };
 
 /** A funnel's form automation (started by one of its forms) also starts on the forms added to the funnel later. */
 function withLinkedForms<T extends AnyTrigger>(trigger: T, linked: string[]): T {
-  if ((trigger.type !== "form_submitted" && trigger.type !== "form_started") || !linked.length) return trigger;
+  if (!["form_submitted", "form_started", "form_ai_approved", "form_ai_rejected"].includes(trigger.type) || !linked.length) return trigger;
   const current = [...(trigger.formIds ?? []), ...(trigger.formId ? [trigger.formId] : [])];
   // A trigger on any form already covers them.
   if (!current.length) return trigger;

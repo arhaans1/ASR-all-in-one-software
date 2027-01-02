@@ -70,6 +70,14 @@ After a submission the Pixel event fires with the server event's id, then the vi
 `data-asr-loading` while sending and fires `asr:submitted` / `asr:error` events (with `event.detail`) if your page
 wants to react.
 
+### AI answer check
+
+With the form's **AI answer check** on (docs/FORMS.md) your own form needs no changes: while the answers are read the
+script shows "Your application is being reviewed…" (or your own `<div data-asr-reviewing hidden>`), sets
+`data-asr-loading` and fires `asr:review`; reasons come back by input name in `[data-asr-error="name"]`; the visitor edits
+and sends the same form again; after the last try the form is replaced by the final message. The Lead pixel event fires
+only on a pass. Posting to the endpoint yourself: send the 422 answer's `review.token` back as `review` with the next try.
+
 ### Steps
 
 ```html
@@ -107,7 +115,7 @@ An AI app can build the whole flow (landing page, its own form design, funnel, l
    `custom_field_key`, questions `text`, `textarea`, `select`, `radio`, `checkboxes` (with `options`),
    `date`, `number`, `consent`, `signature`, `hidden` with `param`, `heading`, `page_break` for steps),
    `required`, `show_if`, and settings (`tags`, `redirect_url`, `meta_event`, `layout`, `submit_label`,
-   `success_message`, `answers_group`, `save_first_step`, `validate_leads`, `phone_country` (docs/FORMS.md
+   `success_message`, `answers_group`, `save_first_step`, `validate_leads`, `ai_check`, `phone_country` (docs/FORMS.md
    "Phone country"), assessment `scoring` and
    `disqualify`, docs/FORMS.md "Scored surveys"), and `funnel_id` to add it to a template funnel: the funnel's
    form automations (e.g. W1, which creates the deal) then also start on this form (`add_form_to_funnel`

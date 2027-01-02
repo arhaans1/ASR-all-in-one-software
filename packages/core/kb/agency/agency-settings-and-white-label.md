@@ -183,6 +183,14 @@ At first only your own workspace is on; client subaccounts, new ones too, are of
 run on every form with lead validation on, whatever you pick here. The check itself must also be on in its card above, and
 the form's own switch under **Lead quality** too.
 
+## AI answer check by subaccount
+
+AI can read form answers and let only genuine, qualified leads through (see [Forms](/help/forms)). Under **AI answer check by subaccount**, choose **Selected subaccounts** and switch on the ones that may use it, or **All subaccounts, new ones too**. Clients start switched off.
+
+- ASR has to turn it on for your agency first. If it isn't, the card says so: ask support.
+- It always runs on the subaccount's own AI key, or yours where you share it with them.
+- Each form also has its own switch. While a subaccount is off, its leads go through without a check.
+
 ## Meeting notetaker by account
 
 The notetaker joins Google Meet calls, records them, and writes up a transcript and summary. It's off for every account until

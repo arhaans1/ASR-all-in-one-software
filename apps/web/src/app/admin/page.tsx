@@ -1,5 +1,5 @@
 import { getDatabase, withService } from "@asr/db";
-import { AI_AGENT_PRODUCT_KEYS, aiAgentAgencies, countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
+import { AI_AGENT_PRODUCT_KEYS, aiAgentAgencies, aiLeadCheckAgencies, countOpenInvitations, isPlatformOwner, listAllAgencies, mySupportGrants, notetakerAgencies, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RowLink } from "@/components/row-link";
@@ -12,7 +12,7 @@ import { asSuperAdmin, requireUser } from "@/lib/session";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { activateInvitationsAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction } from "./actions";
 import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
-import { AgentsDialog, DeleteDialog, EditDialog, NotetakerDialog, PlanDialog } from "./row-dialogs";
+import { AgentsDialog, AiCheckDialog, DeleteDialog, EditDialog, NotetakerDialog, PlanDialog } from "./row-dialogs";
 import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Super admin" };
@@ -24,7 +24,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const q = ((await searchParams).q ?? "").trim();
   // The super-admin check and the page's data in one transaction.
   const me = await requireUser();
-  const [all, grants, owner, emailUse, notetaker, agents] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx), await aiAgentAgencies(tx)] as const);
+  const [all, grants, owner, emailUse, notetaker, agents, aiCheck] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx), await notetakerAgencies(tx), await aiAgentAgencies(tx), await aiLeadCheckAgencies(tx)] as const);
   // Only after the super-admin check above.
   const waiting = await countOpenInvitations((fn) => withService(getDatabase(), fn)).catch(() => ({ open: 0, expired: 0 }));
   const agencies = all.filter((a) => !a.deletedAt);
@@ -206,6 +206,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
               <th className={table.th}>Notetaker</th>
               <th className={table.th}>AI agents</th>
+              <th className={table.th} title="AI reads form answers and lets only good leads through, on the agency's or client's own AI key">AI answer check</th>
               <th className={table.th}>Created</th>
               <th className={table.th}>
                 <span className="sr-only">Actions</span>
@@ -270,6 +271,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                       {AI_AGENT_PRODUCT_KEYS.filter((p) => agents.get(a.id)?.[p]).map((p) => (p === "voice" ? "Voice" : "Assistant")).join(", ") || "Off"}
                     </Badge>
                     <AgentsDialog id={a.id} name={a.name} on={AI_AGENT_PRODUCT_KEYS.filter((p) => agents.get(a.id)?.[p])} />
+                  </div>
+                </td>
+                <td className={table.td} data-label="AI answer check">
+                  <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <Badge tone={aiCheck.has(a.id) ? "success" : "neutral"}>{aiCheck.has(a.id) ? "On" : "Off"}</Badge>
+                    <AiCheckDialog id={a.id} name={a.name} on={aiCheck.has(a.id)} />
                   </div>
                 </td>
                 <td className={`${table.td} text-muted`} data-label="Created">{formatDate(a.createdAt)}</td>
