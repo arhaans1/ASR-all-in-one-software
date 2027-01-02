@@ -1,5 +1,5 @@
 import { contactMerges, contacts, type UserTx } from "@asr/db";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { UserFacingError } from "./errors";
@@ -71,7 +71,7 @@ export async function keptContact(tx: UserTx, subAccountId: string, contactId: s
   const [row] = await tx
     .select({ id: contactMerges.keptContactId })
     .from(contactMerges)
-    .where(and(eq(contactMerges.subAccountId, subAccountId), eq(contactMerges.mergedId, contactId)));
+    .where(and(eq(contactMerges.subAccountId, subAccountId), eq(contactMerges.mergedId, contactId), isNull(contactMerges.undoneAt)));
   return row?.id ?? null;
 }
 

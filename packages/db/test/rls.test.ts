@@ -4700,7 +4700,13 @@ describe("contacts' other emails and the merge log", () => {
     expect(await log(ids.ownerB)).toEqual([]);
     expect(await pgError(as(ids.ownerA, (tx) => tx.delete(contactMerges).where(eq(contactMerges.keptContactId, c!.id))))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.update(contactMerges).set({ batch: "x" }).where(eq(contactMerges.keptContactId, c!.id))))).toBe("42501");
-    for (const table of ["contact_emails", "contact_merges"]) expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select 1 from ${sql.identifier(table)}`))), table).toBe("42501");
+    // The copies of every row a merge touched: no one reads them, or undoes a merge, from the app.
+    for (const user of [ids.ownerA, ids.clientAdmin]) {
+      expect(await pgError(as(user, (tx) => tx.execute(sql`select 1 from contact_merge_rows`)))).toBe("42501");
+      expect(await pgError(as(user, (tx) => tx.execute(sql`select app.undo_merge(id) from contact_merges`)))).toBe("42501");
+      expect(await pgError(as(user, (tx) => tx.execute(sql`select * from app.merge_rows(array[${c!.id}::uuid])`)))).toBe("42501");
+    }
+    for (const table of ["contact_emails", "contact_merges", "contact_merge_rows"]) expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select 1 from ${sql.identifier(table)}`))), table).toBe("42501");
     await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
   });
 });

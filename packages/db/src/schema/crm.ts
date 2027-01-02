@@ -402,14 +402,42 @@ export const contactMerges = pgTable(
     /** Names a bulk run ("phone-duplicates-2027-01"); null for a merge made by hand. */
     batch: text("batch"),
     mergedBy: uuid("merged_by").references(() => profiles.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The time of this very merge, not of its transaction: merges are undone newest first. */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+    /** Set by `app.undo_merge`: the merged contact is back. */
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
   },
   (t) => [
     foreignKey({ name: "contact_merges_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "contact_merges_kept_fk", columns: [t.keptContactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
-    uniqueIndex("contact_merges_merged_key").on(t.mergedId),
+    uniqueIndex("contact_merges_merged_key").on(t.mergedId).where(sql`${t.undoneAt} is null`),
     index("contact_merges_kept_idx").on(t.keptContactId),
     index("contact_merges_sub_account_idx").on(t.subAccountId, t.createdAt),
+  ],
+);
+
+/**
+ * Every row a merge changed, moved, added or removed, as it was before and after (`app.merge_contacts_core`), so
+ * `app.undo_merge` can put both contacts back. Copies of all sorts of records: no one but those functions may read it.
+ */
+export const contactMergeRows = pgTable(
+  "contact_merge_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    mergeId: uuid("merge_id").notNull().references(() => contactMerges.id, { onDelete: "cascade" }),
+    tableName: text("table_name").notNull(),
+    /** The row's primary key. */
+    rowKey: jsonb("row_key").$type<Record<string, unknown>>().notNull(),
+    /** Null for a row the merge added. */
+    before: jsonb("before").$type<Record<string, unknown>>(),
+    /** Null for a row the merge removed. */
+    after: jsonb("after").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "contact_merge_rows_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("contact_merge_rows_key").on(t.mergeId, t.tableName, t.rowKey),
   ],
 );
 

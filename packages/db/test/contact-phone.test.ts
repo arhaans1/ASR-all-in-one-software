@@ -37,6 +37,10 @@ const enroll = (c: string, courseId: string, status = "active") =>
   id(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id, status) values (${agencyId}, ${subId}, ${courseId}, ${c}, ${status}) returning id`);
 const merge = (keep: string, gone: string) => withUser(t.admin, { sub: owner }, (tx) => tx.execute(sql`select app.merge_contacts(${keep}, ${gone})`));
 /** Two contacts with one number, as they were before the rule. */
+/** Every row of these contacts, by table and key: what a merge backs up. */
+const everything = async (...contacts: string[]) =>
+  Object.fromEntries((await rows<{ k: string; data: Record<string, unknown> }>(sql`select distinct tab || ' ' || row_key::text as k, data from app.merge_rows(array[${sql.join(contacts.map((c) => sql`${c}::uuid`), sql`, `)}]) where tab <> 'contact_merges' order by 1`)).map((r) => [r.k, r.data]));
+const undo = (merged: string) => t.admin.execute(sql`select app.undo_merge(id) from contact_merges where merged_id = ${merged} and undone_at is null`);
 const shared = async (make: () => Promise<void>) => {
   await t.admin.execute(sql`alter table contacts disable trigger contact_identity`);
   await t.admin.execute(sql`drop index if exists contacts_phone_digits_key`);
@@ -282,6 +286,7 @@ describe("merging contacts", () => {
     for (const c of [a, b]) await t.admin.execute(sql`insert into workflow_enrollments (agency_id, sub_account_id, workflow_id, contact_id) values (${agencyId}, ${subId}, ${live}, ${c})`);
     const count = async () => (await one<{ m: number; w: number; q: number }>(sql`select (select count(*)::int from messages) m, (select count(*)::int from workflow_enrollments) w, (select count(*)::int from meta_event_queue) q`));
     const before = await count();
+    const were = await everything(a, b);
 
     await merge(a, b);
 
@@ -325,6 +330,31 @@ describe("merging contacts", () => {
     expect(await signsIn("gone@example.com")).toBe(a);
     await withService(t.admin, (tx) => tx.execute(sql`select app.unsubscribe_contact(${b})`));
     expect(await one(sql`select unsubscribed_at is not null as off from contacts where id = ${a}`)).toEqual({ off: true });
+
+    // Undone: both contacts and every row of theirs as they were. What happened since stays with the kept one.
+    const later = await id(sql`insert into messages (agency_id, sub_account_id, conversation_id, direction, channel, body) values (${agencyId}, ${subId}, ${ca}, 'inbound', 'email', 'since') returning id`);
+    const counted = await count();
+    await undo(b);
+    expect(await count()).toEqual(counted);
+    const now = await everything(a, b);
+    const key = (table: string, rowId: string) => `${table} {"id": "${rowId}"}`;
+    expect(now[key("messages", later)]).toMatchObject({ conversation_id: ca });
+    const back = Object.entries(now).filter(([k, d]) => k.startsWith("contact_notes") && String(d.body).startsWith("Brought back"));
+    expect(back.map(([, d]) => [d.contact_id, d.body])).toEqual([[b, `Brought back: the merge into Leena was undone. The number ${p} stays with them.`]]);
+    const unsubscribed = Object.entries(now).filter(([k, d]) => k.startsWith("contact_notes") && d.body === "Unsubscribed from marketing email");
+    expect(unsubscribed.map(([, d]) => d.contact_id)).toEqual([a]);
+    for (const k of [back[0]![0], unsubscribed[0]![0], key("messages", later)]) delete now[k];
+    expect(now[key("contacts", b)]).toMatchObject({ phone: null, email: "gone@example.com" });
+    // The number stays with the kept contact; they unsubscribed after the merge, and the new message is theirs.
+    for (const [k, over] of [[key("contacts", b), ["phone"]], [key("contacts", a), ["unsubscribed_at", "updated_at"]], [key("conversations", ca), ["last_message_at", "last_message_preview", "updated_at", "unread_count", "last_inbound_at"]]] as const)
+      for (const c of over) for (const side of [now, were]) delete side[k]![c];
+    expect(now).toEqual(were);
+    expect(await signsIn("gone@example.com")).toBe(b);
+    expect(await one(sql`select app.merged_into(${b}) as id`)).toEqual({ id: b });
+    await expect(undo(b)).resolves.toHaveLength(0);
+    // And merged again.
+    await merge(a, b);
+    expect(await signsIn("gone@example.com")).toBe(a);
   });
 
   it("joins members' direct messages, and a chat between the two is kept in the log", async () => {
@@ -339,11 +369,17 @@ describe("merging contacts", () => {
     const ac = await thread(a, c, "a to c");
     await thread(b, c, "b to c");
     await thread(a, b, "a to b");
+    const were = await everything(a, b);
+    await merge(a, b);
+    await undo(b);
+    const now = await everything(a, b);
+    for (const k of Object.keys(now).filter((k) => k.startsWith("contact_notes"))) delete now[k];
+    expect(now).toEqual(were);
     await merge(a, b);
     expect(await rows(sql`select body, sender_contact_id as s from member_thread_messages where thread_id = ${ac} order by body`)).toEqual([{ body: "a to c", s: a }, { body: "b to c", s: a }]);
     expect(await rows(sql`select 1 from member_message_attachments where thread_id = ${ac}`)).toHaveLength(2);
     expect(await rows(sql`select 1 from member_threads where ${a} in (contact_a, contact_b)`)).toHaveLength(1);
-    const { same } = await one<{ same: { member_threads: { messages: { body: string }[] }[] } }>(sql`select same from contact_merges where merged_id = ${b}`);
+    const { same } = await one<{ same: { member_threads: { messages: { body: string }[] }[] } }>(sql`select same from contact_merges where merged_id = ${b} and undone_at is null`);
     expect(same.member_threads[0]!.messages.map((m) => m.body)).toEqual(["a to b"]);
   });
 
@@ -375,6 +411,13 @@ describe("merging contacts", () => {
     expect((await extras(c.login!)).map((x) => [x.email, x.can_sign_in])).toEqual([["buyer@old.example.com", true], ["old@old.example.com", true]]);
     expect(await rows(sql`select 1 from orders where contact_id = ${c.login}`)).toHaveLength(1);
     expect(await rows(sql`select batch from contact_merges where sub_account_id = ${sub}`)).toEqual([{ batch: "test" }, { batch: "test" }, { batch: "test" }]);
+    // Two merged into one contact: undone newest first.
+    expect(await pgError(undo(c.buyer!))).toMatchObject({ code: "22023" });
+    await undo(c.old!);
+    await undo(c.buyer!);
+    expect((await rows<{ id: string }>(sql`select id from contacts where sub_account_id = ${sub} order by email`)).map((x) => x.id)).toEqual([c.buyer, c.login, c.many, c.old, c.skip1, c.skip2]);
+    expect(await rows(sql`select contact_id from orders where sub_account_id = ${sub}`)).toEqual([{ contact_id: c.buyer }]);
+    expect(await extras(c.login!)).toEqual([]);
     // The skipped number: both contacts can still be edited, and no third one can take it.
     await withUser(t.admin, { sub: owner }, (tx) => tx.execute(sql`update contacts set first_name = 'Edited', phone = ${keepShared} where id = ${c.skip1}`));
     expect(await pgError(contact({ phone: keepShared, sub }))).toMatchObject({ code: "23505" });

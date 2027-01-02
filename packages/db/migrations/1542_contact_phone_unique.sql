@@ -24,6 +24,19 @@ CREATE TABLE "contact_merges" (
 	"same" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"batch" text,
 	"merged_by" uuid,
+	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+	"undone_at" timestamp with time zone
+);
+--> statement-breakpoint
+CREATE TABLE "contact_merge_rows" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agency_id" uuid NOT NULL,
+	"sub_account_id" uuid NOT NULL,
+	"merge_id" uuid NOT NULL,
+	"table_name" text NOT NULL,
+	"row_key" jsonb NOT NULL,
+	"before" jsonb,
+	"after" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -32,13 +45,16 @@ ALTER TABLE "contact_emails" ADD CONSTRAINT "contact_emails_contact_fk" FOREIGN 
 ALTER TABLE "contact_merges" ADD CONSTRAINT "contact_merges_merged_by_profiles_id_fk" FOREIGN KEY ("merged_by") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "contact_merges" ADD CONSTRAINT "contact_merges_sub_account_fk" FOREIGN KEY ("sub_account_id","agency_id") REFERENCES "public"."sub_accounts"("id","agency_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "contact_merges" ADD CONSTRAINT "contact_merges_kept_fk" FOREIGN KEY ("kept_contact_id","sub_account_id") REFERENCES "public"."contacts"("id","sub_account_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "contact_merge_rows" ADD CONSTRAINT "contact_merge_rows_merge_id_contact_merges_id_fk" FOREIGN KEY ("merge_id") REFERENCES "public"."contact_merges"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "contact_merge_rows" ADD CONSTRAINT "contact_merge_rows_sub_account_fk" FOREIGN KEY ("sub_account_id","agency_id") REFERENCES "public"."sub_accounts"("id","agency_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "contact_merge_rows_key" ON "contact_merge_rows" USING btree ("merge_id","table_name","row_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "contact_emails_key" ON "contact_emails" USING btree ("sub_account_id","email");--> statement-breakpoint
 CREATE INDEX "contact_emails_contact_idx" ON "contact_emails" USING btree ("contact_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "contact_merges_merged_key" ON "contact_merges" USING btree ("merged_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "contact_merges_merged_key" ON "contact_merges" USING btree ("merged_id") WHERE "contact_merges"."undone_at" is null;--> statement-breakpoint
 CREATE INDEX "contact_merges_kept_idx" ON "contact_merges" USING btree ("kept_contact_id");--> statement-breakpoint
 CREATE INDEX "contact_merges_sub_account_idx" ON "contact_merges" USING btree ("sub_account_id","created_at");
 --> statement-breakpoint
--- ── Rules for the two tables ──
+-- ── Rules for the tables ──
 ALTER TABLE public.contact_emails ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY contact_emails_select ON public.contact_emails FOR SELECT TO authenticated
@@ -52,6 +68,12 @@ ALTER TABLE public.contact_merges ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY contact_merges_select ON public.contact_merges FOR SELECT TO authenticated
   USING (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, kept_contact_id));
+--> statement-breakpoint
+-- The copies hold rows of every module, so no one reads them: only the merge writes them and app.undo_merge uses them, run by hand.
+-- No audit trigger: each is a copy already, and the merge itself is audited.
+ALTER TABLE public.contact_merge_rows ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+REVOKE ALL ON public.contact_merge_rows FROM anon, authenticated, app_service, public;
 --> statement-breakpoint
 REVOKE ALL ON public.contact_emails, public.contact_merges FROM anon, public;
 --> statement-breakpoint
@@ -183,7 +205,7 @@ $$;
 -- Where a contact is now: the one it was merged into, else itself. Links sent before a merge keep working.
 CREATE FUNCTION app.merged_into(p_contact uuid) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT coalesce((SELECT m.kept_contact_id FROM public.contact_merges m WHERE m.merged_id = p_contact), p_contact);
+  SELECT coalesce((SELECT m.kept_contact_id FROM public.contact_merges m WHERE m.merged_id = p_contact AND m.undone_at IS NULL), p_contact);
 $$;
 --> statement-breakpoint
 -- Who has these numbers and emails in the account (adding, editing and importing contacts): one row per number or email that is
@@ -817,6 +839,63 @@ BEGIN
   USING p_keep, p_merge;
 END; $$;
 --> statement-breakpoint
+-- Every row a merge of these contacts may touch: the contacts, all rows that hold them, and the rows of their enrolments,
+-- conversations, chats and webinar registrations. Without generated columns, so a row can be put back as it is.
+CREATE FUNCTION app.merge_rows(p_contacts uuid[]) RETURNS TABLE (tab text, row_key jsonb, data jsonb)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    WITH own AS (SELECT c.tab, string_agg(format('t.%I = ANY ($1)', c.col), ' OR ' ORDER BY c.col) AS cond FROM app.contact_columns() c GROUP BY c.tab),
+    child AS (
+      SELECT x.relname::text AS tab, format('t.%I IN (SELECT t.id FROM public.%I t WHERE %s)', a.attname, o.tab, o.cond) AS cond
+      FROM own o
+      JOIN pg_catalog.pg_constraint k ON k.contype = 'f' AND k.confrelid = format('public.%I', o.tab)::regclass
+      JOIN pg_catalog.pg_class x ON x.oid = k.conrelid
+      JOIN LATERAL unnest(k.conkey, k.confkey) AS u(ck, fk) ON true
+      JOIN pg_catalog.pg_attribute f ON f.attrelid = k.confrelid AND f.attnum = u.fk AND f.attname = 'id'
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.ck
+      WHERE o.tab IN ('course_enrollments', 'conversations', 'webinar_registrations', 'member_threads', 'member_chats'))
+    SELECT s.tab, s.cond,
+      (SELECT string_agg(format('%L, t.%I', a.attname, a.attname), ', ' ORDER BY a.attnum) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+       WHERE i.indrelid = format('public.%I', s.tab)::regclass AND i.indisprimary) AS pk,
+      (SELECT coalesce(string_agg(format(' - %L', a.attname), ''), '') FROM pg_catalog.pg_attribute a WHERE a.attrelid = format('public.%I', s.tab)::regclass AND a.attgenerated <> '') AS less
+    FROM (SELECT 'contacts' AS tab, 't.id = ANY ($1)' AS cond UNION ALL SELECT * FROM own UNION SELECT * FROM child) s
+  LOOP
+    RETURN QUERY EXECUTE format('SELECT %L::text, jsonb_build_object(%s), to_jsonb(t)%s FROM public.%I t WHERE %s', r.tab, r.pk, r.less, r.tab, r.cond) USING p_contacts;
+  END LOOP;
+END; $$;
+--> statement-breakpoint
+-- Keeps a copy of both contacts' rows before a merge (`p_done` false), then how the merge left each one. Rows it didn't change go.
+CREATE FUNCTION app.merge_backup(p_log uuid, p_keep uuid, p_merge uuid, p_done boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE r record; l public.contact_merges;
+BEGIN
+  SELECT * INTO l FROM public.contact_merges WHERE id = p_log;
+  IF NOT p_done THEN
+    INSERT INTO public.contact_merge_rows (agency_id, sub_account_id, merge_id, table_name, row_key, before)
+    SELECT l.agency_id, l.sub_account_id, l.id, x.tab, x.row_key, x.data FROM app.merge_rows(ARRAY[p_keep, p_merge]) x
+    WHERE NOT (x.tab = 'contact_merges' AND x.row_key ->> 'id' = p_log::text) ON CONFLICT DO NOTHING;
+    RETURN;
+  END IF;
+  INSERT INTO public.contact_merge_rows (agency_id, sub_account_id, merge_id, table_name, row_key, after)
+  SELECT DISTINCT ON (x.tab, x.row_key) l.agency_id, l.sub_account_id, l.id, x.tab, x.row_key, x.data FROM app.merge_rows(ARRAY[p_keep]) x
+  WHERE NOT (x.tab = 'contact_merges' AND x.row_key ->> 'id' = p_log::text)
+  ON CONFLICT (merge_id, table_name, row_key) DO UPDATE SET after = excluded.after;
+  DELETE FROM public.contact_merge_rows b WHERE b.merge_id = p_log AND b.before = b.after;
+  -- Rows that stay without a contact (a note of a click, say) aren't the kept one's: read them by their key.
+  FOR r IN
+    SELECT t.table_name, (SELECT string_agg(format('t.%I = k.%I', a.attname, a.attname), ' AND ') FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+      WHERE i.indrelid = format('public.%I', t.table_name)::regclass AND i.indisprimary) AS pk
+    FROM (SELECT DISTINCT b.table_name FROM public.contact_merge_rows b WHERE b.merge_id = p_log AND b.after IS NULL AND b.table_name <> 'contacts') t
+  LOOP
+    EXECUTE format('UPDATE public.contact_merge_rows b SET after = n.data FROM (SELECT x.id, to_jsonb(t) AS data FROM public.contact_merge_rows x
+      CROSS JOIN LATERAL jsonb_populate_record(NULL::public.%I, x.row_key) k JOIN public.%I t ON %s WHERE x.merge_id = $1 AND x.table_name = $2 AND x.after IS NULL) n WHERE b.id = n.id', r.table_name, r.table_name, r.pk)
+    USING p_log, r.table_name;
+  END LOOP;
+  DELETE FROM public.contact_merge_rows b WHERE b.merge_id = p_log AND b.before = b.after;
+END; $$;
+--> statement-breakpoint
 -- Merges contact `p_merge` into `p_keep` and deletes it. Everything linked to it moves; where both have the same course,
 -- community, conversation or chat, the two are combined. The kept contact's own details win and its blanks are filled; the
 -- other's emails become extra ones that still sign in. Recorded in contact_merges, with both contacts as they were.
@@ -845,6 +924,9 @@ BEGIN
   IF k.wa_group_jid IS NOT NULL OR m.wa_group_jid IS NOT NULL THEN RAISE EXCEPTION 'a group is not a person' USING ERRCODE = '22023'; END IF;
   IF k.team_user_id IS NOT NULL AND m.team_user_id IS NOT NULL THEN RAISE EXCEPTION 'two team members' USING ERRCODE = '22023'; END IF;
   PERFORM set_config('app.merging', 'on', true);
+  INSERT INTO public.contact_merges (agency_id, sub_account_id, kept_contact_id, merged_id, merged, kept_before, batch, merged_by)
+  VALUES (k.agency_id, k.sub_account_id, k.id, m.id, to_jsonb(m) - 'search', to_jsonb(k) - 'search', p_batch, auth.uid()) RETURNING id INTO v_log;
+  PERFORM app.merge_backup(v_log, k.id, m.id, false);
 
   -- A number held back from WhatsApp sign-in stays held, unless the other contact had it and could sign in with it.
   v_digits := app.phone_digits(coalesce(nullif(btrim(k.phone), ''), m.phone));
@@ -1038,8 +1120,8 @@ BEGIN
   VALUES (k.agency_id, k.sub_account_id, k.id,
     'Merged with ' || v_label || coalesce(' (' || nullif(concat_ws(', ', CASE WHEN m.email IS NOT NULL AND lower(m.email) IS DISTINCT FROM lower(k.email) THEN m.email END, CASE WHEN m.phone IS NOT NULL AND m.phone IS DISTINCT FROM k.phone THEN m.phone END), '') || ')', '') || '.',
     auth.uid());
-  INSERT INTO public.contact_merges (agency_id, sub_account_id, kept_contact_id, merged_id, merged, kept_before, moved, same, batch, merged_by)
-  VALUES (k.agency_id, k.sub_account_id, k.id, m.id, to_jsonb(m) - 'search', to_jsonb(k) - 'search', v_moved, v_same, p_batch, auth.uid()) RETURNING id INTO v_log;
+  UPDATE public.contact_merges SET moved = v_moved, same = v_same WHERE id = v_log;
+  PERFORM app.merge_backup(v_log, k.id, m.id, true);
   PERFORM set_config('app.merging', '', true);
   RETURN v_log;
 END; $$;
@@ -1057,6 +1139,84 @@ BEGIN
   END IF;
   PERFORM app.merge_contacts_core(k.id, m.id, NULL);
   RETURN k.id;
+END; $$;
+--> statement-breakpoint
+-- Takes a merge back from the copies: every row it moved, changed or removed is as before, and the merged contact exists again.
+-- What happened since stays with the kept contact. A number belongs to one contact, so the one that comes back has none when the
+-- kept one has it (a note says so). Of several merges into one contact, the newest goes first. Sends nothing, starts nothing. Run by hand.
+CREATE FUNCTION app.undo_merge(p_merge uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  l public.contact_merges;
+  r record;
+  b record;
+  v_role text := current_setting('session_replication_role');
+  v_now jsonb;
+  v_new jsonb;
+  v_old jsonb;
+  c text;
+  v_n int;
+BEGIN
+  SELECT * INTO l FROM public.contact_merges WHERE id = p_merge FOR UPDATE;
+  IF l.id IS NULL OR l.undone_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM public.contact_merge_rows x WHERE x.merge_id = l.id) THEN RAISE EXCEPTION 'nothing to undo' USING ERRCODE = '22023'; END IF;
+  IF EXISTS (SELECT 1 FROM public.contact_merges n WHERE n.kept_contact_id = l.kept_contact_id AND n.undone_at IS NULL AND n.created_at > l.created_at) THEN
+    RAISE EXCEPTION 'undo the newer merge into this contact first' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.contacts x WHERE x.id = l.kept_contact_id FOR UPDATE;
+  -- No triggers: nothing is counted, sent or started again.
+  PERFORM set_config('session_replication_role', 'replica', true);
+  FOR r IN
+    SELECT p.step, t.table_name AS tab,
+      (SELECT string_agg(format('t.%I = k.%I', a.attname, a.attname), ' AND ') FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+       WHERE i.indrelid = format('public.%I', t.table_name)::regclass AND i.indisprimary) AS pk,
+      (SELECT coalesce(string_agg(format(' - %L', a.attname), ''), '') FROM pg_catalog.pg_attribute a WHERE a.attrelid = format('public.%I', t.table_name)::regclass AND a.attgenerated <> '') AS less,
+      (SELECT string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid = format('public.%I', t.table_name)::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '') AS cols,
+      (SELECT string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid = format('public.%I', t.table_name)::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity = '') AS sets
+    FROM (VALUES ('changed'), ('added'), ('removed')) p(step)
+    CROSS JOIN (SELECT DISTINCT x.table_name FROM public.contact_merge_rows x WHERE x.merge_id = l.id) t
+    ORDER BY array_position(ARRAY['changed', 'added', 'removed'], p.step), t.table_name
+  LOOP
+    FOR b IN SELECT x.row_key, x.before, x.after FROM public.contact_merge_rows x WHERE x.merge_id = l.id AND x.table_name = r.tab
+      AND CASE r.step WHEN 'changed' THEN x.before IS NOT NULL AND x.after IS NOT NULL WHEN 'added' THEN x.before IS NULL ELSE x.after IS NULL END
+    LOOP
+      IF r.step = 'removed' THEN
+        v_old := b.before;
+        IF r.tab = 'contacts' AND EXISTS (SELECT 1 FROM public.contacts x WHERE x.sub_account_id = l.sub_account_id AND x.phone IS NOT NULL AND x.wa_group_jid IS NULL AND app.phone_digits(x.phone) = app.phone_digits(v_old ->> 'phone')) THEN
+          v_old := v_old || '{"phone": null}';
+        END IF;
+        EXECUTE format('INSERT INTO public.%I (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM jsonb_populate_record(NULL::public.%I, $1) ON CONFLICT DO NOTHING', r.tab, r.cols, r.cols, r.tab) USING v_old;
+        GET DIAGNOSTICS v_n = ROW_COUNT;
+        IF r.tab = 'contacts' AND v_n = 0 THEN RAISE EXCEPTION 'another contact has this email now' USING ERRCODE = '23505', DETAIL = v_old ->> 'email'; END IF;
+        CONTINUE;
+      END IF;
+      EXECUTE format('SELECT to_jsonb(t)%s FROM public.%I t JOIN jsonb_populate_record(NULL::public.%I, $1) k ON %s', r.less, r.tab, r.tab, r.pk) INTO v_now USING b.row_key;
+      CONTINUE WHEN v_now IS NULL;
+      IF r.step = 'added' AND (v_now = b.after OR r.tab = 'contact_emails') THEN
+        EXECUTE format('DELETE FROM public.%I t USING jsonb_populate_record(NULL::public.%I, $1) k WHERE %s', r.tab, r.tab, r.pk) USING b.row_key;
+        CONTINUE;
+      END IF;
+      -- Only what the merge changed goes back. A count that grew since keeps what was added to it.
+      v_new := v_now;
+      FOR c IN SELECT key FROM jsonb_each(b.after) LOOP
+        IF r.step = 'added' THEN
+          IF r.tab LIKE 'community_points%' AND c = 'points' THEN v_new := jsonb_set(v_new, ARRAY[c], to_jsonb((v_now ->> c)::numeric - (b.after ->> c)::numeric)); END IF;
+        ELSIF b.before -> c IS DISTINCT FROM b.after -> c THEN
+          IF v_now -> c IS NOT DISTINCT FROM b.after -> c THEN v_new := jsonb_set(v_new, ARRAY[c], b.before -> c);
+          ELSIF jsonb_typeof(b.before -> c) = 'number' AND jsonb_typeof(b.after -> c) = 'number' AND jsonb_typeof(v_now -> c) = 'number' THEN
+            v_new := jsonb_set(v_new, ARRAY[c], to_jsonb(greatest(0, (v_now ->> c)::numeric - (b.after ->> c)::numeric + (b.before ->> c)::numeric)));
+          END IF;
+        END IF;
+      END LOOP;
+      EXECUTE format('UPDATE public.%I t SET (%s) = (SELECT %s FROM jsonb_populate_record(NULL::public.%I, $2)) FROM jsonb_populate_record(NULL::public.%I, $1) k WHERE %s', r.tab, r.sets, r.sets, r.tab, r.tab, r.pk) USING b.row_key, v_new;
+    END LOOP;
+  END LOOP;
+  INSERT INTO public.contact_notes (agency_id, sub_account_id, contact_id, body)
+  SELECT x.agency_id, x.sub_account_id, x.id, 'Brought back: the merge into ' || coalesce(nullif(btrim(concat_ws(' ', y.first_name, y.last_name)), ''), y.email, 'another contact') || ' was undone.'
+    || CASE WHEN x.phone IS NULL AND l.merged ->> 'phone' IS NOT NULL THEN ' The number ' || coalesce(y.phone, l.merged ->> 'phone') || ' stays with them.' ELSE '' END
+  FROM public.contacts x JOIN public.contacts y ON y.id = l.kept_contact_id WHERE x.id = l.merged_id;
+  PERFORM set_config('session_replication_role', v_role, true);
+  UPDATE public.contact_merges SET undone_at = now() WHERE id = l.id;
+  RETURN l.merged_id;
 END; $$;
 --> statement-breakpoint
 -- Which of two contacts a merge should keep: the one the person signs in with, else the one who bought, else the one with more
@@ -1112,7 +1272,7 @@ END; $$;
 REVOKE ALL ON FUNCTION app.zone_dial(text), app.phone_e164(text, text), app.contact_standing(uuid), app.contact_protected(uuid), app.contact_by_email(uuid, text, boolean), app.merged_into(uuid), app.contact_owners(uuid, text[], text[]),
   app.contact_identity(), app.contact_email_swap(), app.contact_emails_guard(), app.portal_held_email(uuid, text), app.merge_quiet(), app.contact_columns(),
   app.merge_move(text, text, uuid, uuid, boolean), app.merge_fill(text, text, text[], text, uuid, uuid), app.merge_contacts_core(uuid, uuid, text), app.merge_order(uuid[]),
-  app.phone_duplicates(uuid, text[]), app.merge_phone_duplicates(uuid, text[], text, int), app.match_contact(uuid, text, text) FROM PUBLIC, anon, authenticated, app_service;
+  app.merge_rows(uuid[]), app.merge_backup(uuid, uuid, uuid, boolean), app.undo_merge(uuid), app.phone_duplicates(uuid, text[]), app.merge_phone_duplicates(uuid, text[], text, int), app.match_contact(uuid, text, text) FROM PUBLIC, anon, authenticated, app_service;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.contact_owners(uuid, text[], text[]), app.merge_order(uuid[]) TO authenticated;
 --> statement-breakpoint

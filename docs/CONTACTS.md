@@ -182,6 +182,11 @@ contacts** and **Delete contacts**.
   had. The team can read it for the contacts they see; only the merge writes it. An old `/contacts/<id>` link to the
   merged contact opens the kept one, and a member signed in to the portal as the merged contact (or opening a sign-in or
   unsubscribe link sent to it) goes on as the kept one (`app.merged_into`).
+- **Every merge can be taken back.** `contact_merge_rows` keeps each row a merge moved, changed, added or removed, as it was
+  before and after. `select app.undo_merge('<contact_merges.id>')` (run by hand) puts both contacts back from it: courses and
+  progress, tiers, points, orders, deals, messages and the rest. What happened since stays with the kept contact, and so does
+  the number (one number, one contact): the one that comes back has a note about it. Of several merges into one contact, the
+  newest goes first. Nobody can read the copies in the app; they go when the kept contact or the account is deleted
 - The tags the kept contact gets from the duplicate don't start "Tag added" automations again (they already ran for
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
