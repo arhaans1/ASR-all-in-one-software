@@ -202,7 +202,7 @@ export async function saveLeadCheckAccountsAction(agencyId: string, _: ActionSta
 /** Which subaccounts can use the forms' AI answer check (docs/FORMS.md "Who may use it"). Agency owners and admins. */
 export async function saveAiLeadCheckAccountsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    await assertAgencySection(agencyId, "settings");
+    await assertAgencySection(agencyId, "ai_lead_check");
     const scope = (formText(form, "scope") || undefined) as "selected" | "all" | undefined;
     await asUser((tx) => saveAiLeadCheckAccounts(tx, agencyId, { scope, accounts: JSON.parse(formText(form, "changes") || "[]") }));
     revalidatePath(`/agency/${agencyId}/settings`);

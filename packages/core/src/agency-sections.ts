@@ -7,7 +7,7 @@ import type { AgencySection } from "./permissions-catalog";
  * The sidebar, each page, its server actions and the MCP tools behind it all use {@link canSeeAgencySection}.
  * Platform staff on a support visit see every section (their access is the visit, not a role). Browser-safe.
  */
-export type AgencySectionId = AgencySection | "client_delivery" | "ai_settings" | "ai_skills" | "settings" | "email" | "whatsapp_otp";
+export type AgencySectionId = AgencySection | "client_delivery" | "ai_settings" | "ai_skills" | "settings" | "email" | "whatsapp_otp" | "ai_lead_check";
 
 export type AgencySectionAccess = {
   role: "owner" | "staff" | "platform_admin";
@@ -28,6 +28,9 @@ export function agencySectionKey(section: AgencySectionId): string | "owner" {
       return "ai_settings.manage";
     case "ai_skills":
       return "ai_skills.manage";
+    // Agency settings' "AI answer check by subaccount" card (docs/FORMS.md "Who may use it"); team managers have it too.
+    case "ai_lead_check":
+      return "ai_settings.manage";
     // The WhatsApp OTP card of Agency settings (all that owners' page shows an agency admin; app.can_agency 'team.manage').
     case "whatsapp_otp":
       return "team.manage";
@@ -46,6 +49,7 @@ export function canSeeAgencySection(access: AgencySectionAccess, section: Agency
   if (key === "owner") return access.role === "owner";
   // AI skills sit under AI settings: whoever manages AI settings sees them too.
   if (section === "ai_skills" && access.permissions.includes("ai_settings.manage")) return true;
+  if (section === "ai_lead_check" && access.permissions.includes("team.manage")) return true;
   return access.permissions.includes(key);
 }
 

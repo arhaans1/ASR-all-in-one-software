@@ -8,6 +8,7 @@ import { Suspense, useEffect, useRef, useState, type ReactNode, type Ref } from 
 import { IntentLink } from "../intent-link";
 import { useNavPending } from "../nav-feedback";
 import { useRouteWarmup } from "../route-warm";
+import { takeBack } from "@/lib/back-event";
 import { cn } from "../ui/cn";
 import { HELP_CHAT_EVENT } from "../support/help-chat-event";
 import { BottomTabs } from "./bottom-tabs";
@@ -116,6 +117,17 @@ export function Sidebar({ sections, top, bottom, tabs }: { sections: NavSection[
     const close = () => setOpen(false);
     window.addEventListener(HELP_CHAT_EVENT, close);
     return () => window.removeEventListener(HELP_CHAT_EVENT, close);
+  }, []);
+  // Back closes the phone menu and stays on the page.
+  useEffect(() => (open ? takeBack(() => setOpen(false)) : undefined), [open]);
+  // So does any move to another page, and a window that grows to the desktop layout: there the menu is hidden, and left
+  // open it would keep the page behind it blocked.
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 64rem)"); // Tailwind's lg
+    const close = () => desktop.matches && setOpen(false);
+    desktop.addEventListener("change", close);
+    return () => desktop.removeEventListener("change", close);
   }, []);
   // On a phone the menu's close button sits top right, so the switcher there stops short of it.
   const content = (onNavigate?: () => void, navRef?: Ref<HTMLDivElement>, phone = false) => (
