@@ -12,7 +12,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # About 15 minutes on a normal runner; a slow one took over 25.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
