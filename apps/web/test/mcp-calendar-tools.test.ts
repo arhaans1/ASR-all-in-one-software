@@ -134,6 +134,21 @@ describe("MCP calendar tools", () => {
     expect(calls).toEqual([]);
   });
 
+  it("invite_booker and extra_invitees: read with get_calendar, changed on their own, [] clears the list", async () => {
+    cals = [{ ...row(), inviteBooker: true, extraInvitees: ["boss@example.test"] } as ReturnType<typeof row>];
+    expect(await setup("admin")("get_calendar")({ calendar_id: CAL })).toMatchObject({ inviteBooker: true, extraInvitees: ["boss@example.test"] });
+    const update = setup("owner")("update_calendar");
+    await update({ calendar_id: CAL, invite_booker: false });
+    expect(calls).toEqual([["update", CAL, expect.objectContaining({ inviteBooker: false, name: "Strategy call" })]]);
+    expect(calls[0]![2]).not.toHaveProperty("extraInvitees"); // left out = unchanged
+    calls.length = 0;
+    await update({ calendar_id: CAL, extra_invitees: ["boss@example.test", "ops@example.test"] });
+    await update({ calendar_id: CAL, extra_invitees: [] });
+    expect(calls.map((c) => (c[2] as { extraInvitees: string[] }).extraInvitees)).toEqual([["boss@example.test", "ops@example.test"], []]);
+    expect(calls[0]![2]).not.toHaveProperty("inviteBooker");
+    await expect(setup("user")("update_calendar")({ calendar_id: CAL, invite_booker: false })).rejects.toThrow();
+  });
+
   it("update_calendar: look_busy_percent sets the share of times the booking page hides (0 to 50)", async () => {
     const update = setup("owner")("update_calendar");
     await update({ calendar_id: CAL, look_busy_percent: 30 });

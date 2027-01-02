@@ -83,6 +83,8 @@ const settings = {
   host_photo_url: z.string().max(1000).nullable().optional().describe("https link to the host's photo on the booking page (e.g. from upload_media); null removes it"),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("The calendar's colour in the Calendar view, like \"#4f46e5\"; null = the next colour in the palette"),
   event_title: z.string().max(200).nullable().optional().describe("Title of the event made in the host's connected Google or Outlook calendar and of the Zoom meeting, with fields {{contact.name}}, {{contact.first_name}}, {{contact.last_name}}, {{contact.email}}, {{contact.phone}}, {{calendar.name}}; null or \"\" = \"<calendar name>: <contact name>\""),
+  invite_booker: z.boolean().optional().describe("Send calendar invite to the person who booked (on by default): they're a guest of the event in the host's connected Google or Outlook calendar, so they get the invite with the time and meeting link, and every move, change of host and cancellation. Needs a connected calendar and an email; for bookings made from then on"),
+  extra_invitees: z.array(z.string().max(320)).max(20).optional().describe("Extra emails (e.g. the business owner) that get a copy of every booking on this calendar in their own calendar, moved and cancelled with it. Their copies are marked free, so they never block anyone's availability. Replaces the list ([] = nobody); for bookings made from then on"),
   status: z.enum(["active", "paused"]).optional(),
   team: z
     .object({
@@ -172,6 +174,8 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       hostPhotoUrl: c.hostPhotoUrl,
       color: c.color,
       eventTitle: c.eventTitle,
+      inviteBooker: c.inviteBooker,
+      extraInvitees: c.extraInvitees,
       kind: c.kind,
       distribution: c.distribution,
       visitorsPickHost: c.visitorPicksHost,
@@ -234,6 +238,8 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       hostPhotoUrl: s.host_photo_url,
       color: s.color,
       eventTitle: s.event_title,
+      inviteBooker: s.invite_booker,
+      extraInvitees: s.extra_invitees,
     });
     if (Object.keys(main).length) {
       // The app always saves the whole form: start from what's stored, then the changes.
@@ -300,7 +306,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_calendar",
-    "A calendar's full settings, team and messages, with its booking link and embed code. `connections` says which hosts have their own calendar connected and how (google_direct: ASR's Google app; composio_google: a Google Calendar connected earlier through Composio, still used until the host reconnects (new connections use ASR's Google app) or disconnects; microsoft), whether each has Zoom, and whether bookings get a Meet / Zoom link.",
+    "A calendar's full settings (including inviteBooker, the calendar invite to the person who booked, and extraInvitees, the emails that get a copy of every booking), team and messages, with its booking link and embed code. `connections` says which hosts have their own calendar connected and how (google_direct: ASR's Google app; composio_google: a Google Calendar connected earlier through Composio, still used until the host reconnects (new connections use ASR's Google app) or disconnects; microsoft), whether each has Zoom, and whether bookings get a Meet / Zoom link.",
     { ...subArg, calendar_id: z.uuid() },
     async ({ sub_account_id, calendar_id }) => {
       const a = await ctx.account(sub_account_id);

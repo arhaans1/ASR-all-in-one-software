@@ -59,8 +59,8 @@ function fake(opts: { busy?: { start: string; end: string }[]; eventStart?: stri
     if (endpoint === `${GCAL}/freeBusy`) return { status: 200, data: { calendars: { primary: { busy: opts.busy ?? [] } } } };
     if (endpoint.startsWith(`${GCAL}/calendars/primary/events`) && method === "POST")
       return opts.createStatus ? { status: opts.createStatus, data: { error: { message: "nope" } } } : { status: 200, data: { id: "ev_1", hangoutLink: MEET, conferenceData: { entryPoints: [{ entryPointType: "video", uri: MEET }] } } };
-    if (endpoint === `${GCAL}/calendars/primary/events/ev_1` && method === "PATCH") return { status: 200, data: { id: "ev_1" } };
-    if (endpoint === `${GCAL}/calendars/primary/events/ev_1` && method === "DELETE") return { status: 204, data: null };
+    if (endpoint === `${GCAL}/calendars/primary/events/ev_1?sendUpdates=all` && method === "PATCH") return { status: 200, data: { id: "ev_1" } };
+    if (endpoint === `${GCAL}/calendars/primary/events/ev_1?sendUpdates=all` && method === "DELETE") return { status: 204, data: null };
     if (endpoint === `${GCAL}/calendars/primary/events/ev_1` && method === "GET")
       return { status: 200, data: { id: "ev_1", status: "confirmed", start: { dateTime: opts.eventStart }, end: { dateTime: opts.eventEnd } } };
     return { status: 404, data: { error: "not found" } };
@@ -186,7 +186,7 @@ describe("bookings with Google Meet through Composio", () => {
     const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: slots[10]!.toISOString(), name: "Test Contact", email: "test@example.com", phone: "+919833778712", notes: "" }));
     expect(await server((tx) => pushAppointment(tx, appointmentId, c.f))).toBe("created");
     const create = c.proxied().find((p) => p.method === "POST" && p.endpoint.includes("/events"))!;
-    expect(create.endpoint).toBe(`${GCAL}/calendars/primary/events?conferenceDataVersion=1`);
+    expect(create.endpoint).toBe(`${GCAL}/calendars/primary/events?sendUpdates=all&conferenceDataVersion=1`);
     expect(create.body).toMatchObject({
       summary: "Strategy Call: Test Contact",
       start: { dateTime: slots[10]!.toISOString() },
@@ -208,11 +208,11 @@ describe("bookings with Google Meet through Composio", () => {
     // Rescheduled here: the event moves.
     await t.admin.update(appointments).set({ startsAt: movedTo, endsAt: new Date(movedTo.getTime() + 30 * 60_000) }).where(eq(appointments.id, appointmentId));
     await server((tx) => pushAppointment(tx, appointmentId, c.f, { moved: true }));
-    expect(c.proxied().find((p) => p.method === "PATCH")).toMatchObject({ endpoint: `${GCAL}/calendars/primary/events/ev_1`, body: { start: { dateTime: movedTo.toISOString() } } });
+    expect(c.proxied().find((p) => p.method === "PATCH")).toMatchObject({ endpoint: `${GCAL}/calendars/primary/events/ev_1?sendUpdates=all`, body: { start: { dateTime: movedTo.toISOString() } } });
 
     await as(owner, (tx) => setAppointmentStatus(tx, subAccountId, appointmentId, "cancelled"));
     expect(await server((tx) => pushAppointment(tx, appointmentId, c.f))).toBe("removed");
-    expect(c.proxied().find((p) => p.method === "DELETE")).toMatchObject({ endpoint: `${GCAL}/calendars/primary/events/ev_1` });
+    expect(c.proxied().find((p) => p.method === "DELETE")).toMatchObject({ endpoint: `${GCAL}/calendars/primary/events/ev_1?sendUpdates=all` });
     const [after] = await t.admin.select().from(appointments).where(eq(appointments.id, appointmentId));
     expect(after).toMatchObject({ externalEventId: null, meetingUrl: null });
   });
