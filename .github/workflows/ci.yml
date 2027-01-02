@@ -35,11 +35,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
+      # The type checks of packages/core and apps/web need about 3 GB each (the web build runs the latter too), more than
+      # Node's 2 GB default on an 8 GB runner. One at a time, so they don't fill the runner together.
+      - run: pnpm typecheck --concurrency=1
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: pnpm test
       - name: Build web app
         run: pnpm --filter @asr/web build
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
 
@@ -94,6 +99,8 @@ jobs:
         run: pnpm --filter @asr/e2e exec playwright install --with-deps chromium
       - name: Build web app for the end-to-end tests
         run: pnpm --filter @asr/e2e e2e:build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Run end-to-end tests
         run: pnpm --filter @asr/e2e e2e
       - name: Upload the Playwright report

@@ -151,7 +151,7 @@
     "./r2-public": "./src/r2-public.ts"
   },
   "scripts": {
-    "typecheck": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
     "kb:build": "node scripts/build-kb.mjs",
     "test": "vitest run"
   },
