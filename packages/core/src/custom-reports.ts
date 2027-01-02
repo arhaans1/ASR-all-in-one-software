@@ -1,6 +1,7 @@
 import { customReports, type UserTx } from "@asr/db";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { appointmentHost } from "./appointment-host";
 import { DATE_PRESETS, datePreset, daysBetween, daysLabel, isDay, isReportPreset, MAX_REPORT_DAYS, REPORT_PRESETS, resolveDateFilter } from "./date-range";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { DASHBOARD_REPORTS_MAX, getPreferences, savePreferences } from "./preferences";
@@ -164,7 +165,9 @@ function parts(d: CustomReportDefinition, subAccountId: string): Parts {
                 : ownerLabel(sql`r.owner_user_id`),
       };
     }
-    case "appointments":
+    case "appointments": {
+      const host = ownerLabel(appointmentHost("r", "c"));
+      const byHost = { ...host, join: sql`left join calendars c on c.id = r.calendar_id ${host.join}` };
       return {
         from: sql`appointments r`,
         at: sql`r.starts_at`,
@@ -179,8 +182,9 @@ function parts(d: CustomReportDefinition, subAccountId: string): Parts {
             ? { key: sql`r.calendar_id::text`, label: sql`coalesce(c.name, 'Calendar')`, join: sql`left join calendars c on c.id = r.calendar_id` }
             : g === "status"
               ? { key: sql`r.status::text`, label: statusLabel }
-              : ownerLabel(sql`r.assigned_user_id`),
+              : byHost,
       };
+    }
     case "payments":
       return {
         from: sql`orders r`,

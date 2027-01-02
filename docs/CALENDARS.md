@@ -22,6 +22,9 @@ The Calendars page has three tabs: **Calendar view** (the default once a calenda
   rescheduled message, a connected Google / Outlook event and a Zoom meeting move too). Nothing changes without the
   confirm (`dropMinute` in `packages/core/src/appointment-view.ts`). In the month view, drop it on another day to move
   it there at the same time.
+- **Who a booking is with.** "Assigned to" in the grid, list, details, CSV, filters, dashboard and reports is the
+  calendar's host (`owner_user_id`), or on round robin the person who got it (`appointments.assigned_user_id`, saved only
+  there): `appointmentHost` in `packages/core/src/appointment-host.ts`.
 - **Appointment list.** Date and time, contact (opens the contact), calendar, assigned person, meeting link, status
   and created date. Filters: upcoming (soonest first), past, custom dates or all; calendar; assigned person; status;
   search by contact name, email or phone (4+ digits match the number however it's written). Sort by clicking a column

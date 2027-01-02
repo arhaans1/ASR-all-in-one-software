@@ -1,5 +1,6 @@
 import { appointments, calendarMembers, calendars, contactNotes, contacts, profiles, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { appointmentHost } from "./appointment-host";
 import { APPOINTMENT_STATUS_LABELS, type AnyAppointmentStatus, type ListSort } from "./appointment-view";
 import { UserFacingError } from "./errors";
 
@@ -23,6 +24,7 @@ export type AppointmentSearch = {
   offset?: number;
 };
 
+const hostId = appointmentHost("appointments", "calendars");
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const contactName = sql<string | null>`nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), '')`;
 
@@ -32,8 +34,8 @@ export async function searchAppointments(tx: UserTx, subAccountId: string, s: Ap
   if (s.from) where.push(gte(appointments.startsAt, s.from));
   if (s.to) where.push(lt(appointments.startsAt, s.to));
   if (s.calendarIds?.length) where.push(inArray(appointments.calendarId, s.calendarIds));
-  if (s.user === "none") where.push(isNull(appointments.assignedUserId));
-  else if (s.user) where.push(eq(appointments.assignedUserId, s.user));
+  if (s.user === "none") where.push(sql`${hostId} is null`);
+  else if (s.user) where.push(sql`${hostId} = ${s.user}::uuid`);
   const statuses = (s.statuses ?? []).filter((x) => x in APPOINTMENT_STATUS_LABELS);
   if (statuses.length) where.push(inArray(appointments.status, statuses));
   const q = s.q?.trim();
@@ -78,8 +80,9 @@ export async function searchAppointments(tx: UserTx, subAccountId: string, s: Ap
       contactName,
       contactEmail: contacts.email,
       contactPhone: contacts.phone,
-      assignedUserId: appointments.assignedUserId,
-      assignedName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = appointments.assigned_user_id)`,
+      /** Who it's with: the person assigned, or the calendar's host. */
+      assignedUserId: hostId,
+      assignedName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${hostId})`,
       meetingUrl: appointments.meetingUrl,
       meetingProvider: appointments.meetingProvider,
       meetingHostUserId: appointments.meetingHostUserId,

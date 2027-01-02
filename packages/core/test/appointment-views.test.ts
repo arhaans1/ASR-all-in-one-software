@@ -1,22 +1,27 @@
-import { appointments, contactNotes, contacts, memberships, profiles, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { appointments, calendars, contactNotes, contacts, memberships, profiles, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { and, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  appointmentReport,
   appointmentsCsvRows,
   createAgency,
   createCalendar,
   createSubAccount,
+  dashboardAppointments,
   gridBounds,
   gridDays,
+  listAppointments,
   listRangeBounds,
   minutesInZone,
   parseCalendarViewParams,
   parseListParams,
   rescheduleAppointment,
+  runCustomReport,
   searchAppointments,
   setAppointmentStatus,
   shiftDate,
+  teamReport,
 } from "../src";
 
 let t: TestDb;
@@ -110,7 +115,7 @@ describe("appointment views: search", () => {
     const demoOnly = await as(owner, (tx) => searchAppointments(tx, subAccountId, { calendarIds: [demo] }));
     expect(demoOnly.rows.map((r) => r.calendarName)).toEqual(["Demo", "Demo"]);
     expect((await as(owner, (tx) => searchAppointments(tx, subAccountId, { user: asha }))).rows.map((r) => r.id)).toEqual([ids.ravi]);
-    expect((await as(owner, (tx) => searchAppointments(tx, subAccountId, { user: "none" }))).total).toBe(4);
+    expect((await as(owner, (tx) => searchAppointments(tx, subAccountId, { user: "none" }))).total).toBe(0); // the calendar's host has those with no person saved
     expect((await as(owner, (tx) => searchAppointments(tx, subAccountId, { statuses: ["cancelled", "no_show"] }))).total).toBe(2);
 
     expect((await as(owner, (tx) => searchAppointments(tx, subAccountId, { q: "MEERA" }))).rows.map((r) => r.id)).toEqual([ids.meera]);
@@ -131,6 +136,34 @@ describe("appointment views: search", () => {
     expect(meera).toMatchObject({ meetingUrl: "https://meet.google.com/abc-defg-hij", contactPhone: "+91 98100 00001", calendarName: "Consultation" });
     expect(all.rows.find((r) => r.id === ids.zara)!.meetingUrl).toBeNull(); // only https links are shown
     expect(all.rows.find((r) => r.id === ids.ravi)!.assignedName).toBe("Asha Rao");
+  });
+
+  it("is with the calendar's host, unless a person is assigned; a round robin booking nobody has is with no one", async () => {
+    const list = (user?: string) => as(owner, (tx) => searchAppointments(tx, subAccountId, { user }));
+    const all = (await list()).rows;
+    expect(all.find((r) => r.id === ids.meera)).toMatchObject({ assignedUserId: owner, assignedName: "owner" });
+    expect((await list(asha)).rows.map((r) => r.id)).toEqual([ids.ravi]);
+    expect((await list(owner)).total).toBe(all.length - 1);
+    expect((await list("none")).total).toBe(0);
+
+    const range = { from: new Date(Date.now() - 9 * 86_400_000), to: new Date(Date.now() + 9 * 86_400_000) };
+    const listed = await as(owner, (tx) => listAppointments(tx, subAccountId, range));
+    expect(listed.find((r) => r.id === ids.meera)).toMatchObject({ assignedUserId: owner, assignedName: "owner" });
+    expect((await as(owner, (tx) => dashboardAppointments(tx, subAccountId))).next.map((a) => a.assignedName)).toEqual(["owner", "Asha Rao", "owner"]);
+
+    const byUser = () => as(owner, (tx) => appointmentReport(tx, subAccountId, 30, { date: "booked", group: "user" })).then((r) => Object.fromEntries(r.rows.map((x) => [x.label, x.total])));
+    expect(await byUser()).toEqual({ owner: 4, "Asha Rao": 1 });
+    const custom = await as(owner, (tx) => runCustomReport(tx, subAccountId, { source: "appointments", measure: "count", groupBy: "assigned", range: "90d" }));
+    expect(custom.rows.map((r) => r.label)).toContain("owner");
+    expect(custom.rows.map((r) => r.label)).not.toContain("No owner");
+    const team = await as(owner, (tx) => teamReport(tx, { agencyId, subAccountId }, 30));
+    expect(team.rows.find((r) => r.userId === owner)).toMatchObject({ appointments: 1, noShow: 1 });
+
+    await t.admin.update(calendars).set({ kind: "round_robin" }).where(eq(calendars.id, demo));
+    expect((await list("none")).rows.map((r) => r.id)).toEqual([ids.walkin]);
+    expect((await list(asha)).total).toBe(1);
+    expect(await byUser()).toEqual({ owner: 3, "Asha Rao": 1, "(not assigned)": 1 });
+    await t.admin.update(calendars).set({ kind: "single" }).where(eq(calendars.id, demo));
   });
 
   it("someone who sees only what's assigned to them gets only their appointments", async () => {

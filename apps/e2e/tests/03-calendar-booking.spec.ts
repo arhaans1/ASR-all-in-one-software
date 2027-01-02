@@ -56,11 +56,14 @@ test("a visitor books; the appointment shows in the Calendar view and Appointmen
   const row = page.getByRole("row", { name: /Meera Iyer/ });
   await expect(row).toBeVisible();
   await expect(row).toContainText("Free consultation");
+  // It's with the calendar's host.
+  await expect(row).toContainText("Booking Owner");
 
   // Reschedule from the details panel: next day, 30 minutes later, in the account's time zone.
   await row.click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("Meera Iyer");
+  await expect(sheet).toContainText("Booking Owner");
   await sheet.getByRole("button", { name: "Reschedule" }).click();
   const target = inZone(new Date(+appt!.starts_at + 24 * 3_600_000 + 30 * 60_000), tz);
   await sheet.getByLabel("New date").fill(target.date);

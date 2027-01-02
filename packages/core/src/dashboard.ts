@@ -7,6 +7,7 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { appointmentHost } from "./appointment-host";
 import { contactDisplayName } from "./contacts";
 import { listTasks, taskCounts, type TaskRow } from "./contact-tasks";
 import type { ModuleKey } from "./modules";
@@ -203,7 +204,7 @@ export async function dashboardAppointments(
     total: number;
   }>(sql`
     select a.id, a.starts_at, c.name as calendar_name, a.contact_id, ct.first_name, ct.last_name, ct.email, ct.phone, a.status,
-      (select coalesce(nullif(p.full_name, ''), p.email) from public.profiles p where p.id = a.assigned_user_id) as assigned_name,
+      (select coalesce(nullif(p.full_name, ''), p.email) from public.profiles p where p.id = ${appointmentHost("a", "c")}) as assigned_name,
       count(*) over ()::int as total
     from public.appointments a
     join public.calendars c on c.id = a.calendar_id
