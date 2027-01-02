@@ -339,7 +339,32 @@ function close(){
   else{frames=frames.filter(function(f){return f.el!==o.frame});if(o.wrap.parentNode)o.wrap.parentNode.removeChild(o.wrap);if(o.form&&pre[o.form]===o)delete pre[o.form]}
   d.documentElement.style.overflow=o.overflow;d.removeEventListener('keydown',o.key,true);
   try{if(o.back&&o.back.focus)o.back.focus()}catch(e){}
+  bkOff();
 }
+// ── Back closes the pop-up, not the page (docs/FUNNELS.md "Back closes the pop-up"; lib/popup-back.ts does the same for the
+// page builder's pop-ups). Opening adds a history entry at the same address, with the page's own state and asrForm:1;
+// closed any other way, we step back off it. Safari ignores an entry added without a recent tap, so there it waits for one. ──
+var bkStep=0;
+function bkOn(s){return !!(s&&s.asrForm)}
+// Razorpay opened by the page's own script over the pop-up: Back is its own.
+function bkPay(){var r=d.querySelector('.razorpay-container');return !!r&&w.getComputedStyle(r).display!=='none'}
+function bkAdd(){
+  // The editor's preview (about:srcdoc) is left alone; a code section's own frame isn't.
+  if(!open||(location.protocol==='about:'&&!F))return;
+  try{var h=w.history,c=h.state,n=w.navigator,a=n.userActivation,s={},k;
+    if(bkOn(c)||bkPay()||(a&&!a.isActive&&!/Chrom(e|ium)/.test(n.userAgent)))return;
+    for(k in c)s[k]=c[k];s.asrForm=1;h.pushState(s,'')}catch(e){}
+}
+function bkOff(){setTimeout(function(){try{
+  if(open||bkStep||!bkOn(w.history.state))return;
+  bkStep=1;setTimeout(function(){bkStep=0},1000);w.history.back()}catch(e){}},0)}
+w.addEventListener('popstate',function(e){
+  var on=bkOn(e.state);
+  if(bkStep&&!on){bkStep=0;e.stopImmediatePropagation();bkAdd()}
+  else if(open&&!on){if(!bkPay()){e.stopImmediatePropagation();close()}}
+  else if(!open&&on){e.stopImmediatePropagation();bkOff()}
+},true);
+['pointerup','touchend','click','keydown'].forEach(function(n){w.addEventListener(n,bkAdd,true)});
 // ── Pop-up forms open instantly: each one on the page loads in the background (hidden) once the page has loaded, and a
 // closed one stays loaded, so a click only shows it. ──
 var pre={};
@@ -402,7 +427,7 @@ function popup(target,from,opt){
   var g=gap();o.wrap.style.padding=g+'px';o.box.style.maxWidth=width;o.box.style.maxHeight='calc(100vh - '+2*g+'px)';if(o.fr)fit(o.fr);
   o.overflow=d.documentElement.style.overflow;
   o.key=function(e){if(e.key==='Escape'){e.preventDefault();close()}};d.addEventListener('keydown',o.key,true);
-  d.documentElement.style.overflow='hidden';open=o;
+  d.documentElement.style.overflow='hidden';open=o;bkAdd();
   setTimeout(function(){try{(o.frame||o.box.querySelector('input,select,textarea,button:not([aria-label=Close])')||o.x).focus()}catch(e){}},50);
   emit(from||d,'asr:popup',{target:target});
 }
@@ -420,7 +445,8 @@ function scan(root){
 function embed(el){if(el._asr)return;var id=el.getAttribute('data-asr-embed');if(!U.test(id||''))return;el._asr=1;el.appendChild(frame(id,false,el))}
 function node(n){if(n.matches&&n.matches('form[data-asr-form]'))wire(n);if(n.matches&&n.matches('[data-asr-embed]'))embed(n);scan(n)}
 function start(){scan(d);try{new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++){var n=ms[i].addedNodes[j];if(n.nodeType===1&&!(n.closest&&n.closest('[data-asr-overlay]')))node(n)}}).observe(d.documentElement,{childList:true,subtree:true})}catch(e){}
-  try{var h=location.hash.match(/^#popup:([0-9a-f-]{36})$/i);if(h)popup(h[1],null)}catch(e){}}
+  try{var h=location.hash.match(/^#popup:([0-9a-f-]{36})$/i);if(h)popup(h[1],null)}catch(e){}
+  bkOff()}
 w.asrForms={open:function(t){popup(String(t),null)},close:close,tracking:tracking,scan:function(){scan(d)}};
 if(!w.asrTracking)own();
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',start);else start();
