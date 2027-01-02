@@ -44,14 +44,20 @@ test("Your calendar: two-column layout with brand logos; Connect Zoom reaches th
   expect(linkCalls.at(-1)!.body).toMatchObject({ auth_config_id: "ac_zoom_e2e", user_id: expect.stringMatching(/^asr-/), callback_url: expect.stringMatching(/\/api\/zoom\/callback$/) });
 
   // In the browser: the click shows "Opening Zoom…" at once and the app sends it on to the approval screen. Composio's
-  // own pages are never loaded (they redirect between their hosts), so the navigation is stopped there.
+  // own pages are never loaded (they redirect between their hosts), so the navigation is stopped there. Playwright doesn't
+  // route a request the server redirected, so the stand-in for the app's answer sends the browser on itself.
   await page.route(/^https:\/\/([a-z0-9-]+\.)?composio\.dev\//, (r) => r.fulfill({ contentType: "text/html", body: "<title>Zoom approval (stand-in)</title><h1>Allow ASR to use Zoom?</h1>" }));
-  const sent = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/zoom/connect");
+  let hop: { status: number; to: string } | null = null;
+  await page.route("**/api/zoom/connect", async (r) => {
+    const res = await r.fetch({ maxRedirects: 0 });
+    hop = { status: res.status(), to: res.headers().location ?? "" };
+    await r.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(hop.to)})</script>` });
+  });
   await connectZoom.click();
-  const hop = await sent;
-  expect(hop.status()).toBe(307);
-  expect(hop.headers().location).toMatch(/^https:\/\/connect\.composio\.dev\/link\/ca_e2e_\d+$/);
-  await page.waitForURL(/composio\.dev\//, { waitUntil: "commit" });
+  await page.waitForURL(/composio\.dev\//);
+  await expect(page.getByRole("heading", { name: "Allow ASR to use Zoom?" })).toBeVisible();
+  expect(hop).toEqual({ status: 307, to: expect.stringMatching(/^https:\/\/connect\.composio\.dev\/link\/ca_e2e_\d+$/) });
+  await page.unroute("**/api/zoom/connect");
 
   // Composio rejects the key: the page says it's on our side (and nothing else breaks).
   await mock("/__mock/composio", { badKey: true });

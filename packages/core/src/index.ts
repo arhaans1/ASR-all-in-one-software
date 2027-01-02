@@ -432,3 +432,6 @@ export * from "./comm-calls";
 export * from "./comm-recordings";
 export * from "./meetings";
 export * from "./ai-brain";
+export * from "./voice-agent";
+export * from "./voice-turns";
+export * from "./voice-voices";

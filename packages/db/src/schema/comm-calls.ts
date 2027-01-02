@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { commAttachments, commConversations, commMessages } from "./comm-hub";
 import { agencies, profiles, subAccounts } from "./tenancy";
+import { voiceAgentCalls } from "./voice-agent";
 
 /**
  * Communication Hub Phase C (docs/COMM-HUB.md "Calls, callbacks and voice notes"): in-app voice calls between a client
@@ -338,6 +339,8 @@ export const commCallRecordings = pgTable(
     agencyId: uuid("agency_id").notNull(),
     subAccountId: uuid("sub_account_id").notNull(),
     callId: uuid("call_id").references(() => commCalls.id, { onDelete: "set null" }),
+    /** A call with the voice Account Manager instead (docs/VOICE-AGENT.md), recorded by the client's own page. */
+    voiceCallId: uuid("voice_call_id").references(() => voiceAgentCalls.id, { onDelete: "set null" }),
     /** Whose page records, and which page (a random id). */
     recorderUserId: uuid("recorder_user_id").references(() => profiles.id, { onDelete: "set null" }),
     session: uuid("session").notNull(),
@@ -374,6 +377,7 @@ export const commCallRecordings = pgTable(
     // One page records a call at a time.
     uniqueIndex("comm_call_recordings_live_key").on(t.callId).where(sql`status = 'recording' and stop_reason is null`),
     index("comm_call_recordings_call_idx").on(t.callId),
+    uniqueIndex("comm_call_recordings_voice_call_key").on(t.voiceCallId),
     index("comm_call_recordings_sub_account_idx").on(t.subAccountId, t.startedAt.desc()),
     index("comm_call_recordings_agency_idx").on(t.agencyId, t.startedAt.desc()),
     index("comm_call_recordings_open_idx").on(t.lastPartAt).where(sql`status = 'recording'`),

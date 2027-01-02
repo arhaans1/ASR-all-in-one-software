@@ -260,6 +260,8 @@ export type CommCallEvent = {
   callee: string;
   callee_name: string;
   duration_s: number | null;
+  /** With the voice Account Manager (docs/VOICE-AGENT.md): its side's id is the call's own. */
+  agent?: boolean;
 };
 export type CommSystemEvent = CommMovedEvent | CommCallEvent;
 /** The start of a quoted message, as the bubble shows it. */

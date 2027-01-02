@@ -1,7 +1,7 @@
-import { aiAgentAccountAccess, aiAgentActions, aiAgentAgencyAccess, aiBrainDocuments, aiBrains, aiVoiceKeys, profiles, subAccounts, type UserTx } from "@asr/db";
+import { agencyAiKeys, aiAgentAccountAccess, aiAgentActions, aiAgentAgencyAccess, aiBrainDocuments, aiBrains, aiVoiceKeys, profiles, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { encryptSecret } from "./ai";
+import { encryptSecret, listAiCredentials } from "./ai";
 import {
   BRAIN_DOCUMENT_MAX_CHARS,
   BRAIN_LANGUAGES,
@@ -9,6 +9,7 @@ import {
   BRAIN_MAX_FAQS,
   BRAIN_TEXTS,
   VOICE_PROVIDER_KEYS,
+  VOICE_PROVIDERS,
   type AiAgentAction,
   type AiAgentProduct,
   type BrainDocument,
@@ -176,22 +177,34 @@ export async function documentText(file: { name: string; mime: string }, data: U
 
 export async function listVoiceKeys(tx: UserTx, owner: BrainOwner): Promise<VoiceKeyInfo[]> {
   const rows = await tx
-    .select({ provider: aiVoiceKeys.provider, keyHint: aiVoiceKeys.keyHint, model: aiVoiceKeys.model, voice: aiVoiceKeys.voice, inUse: aiVoiceKeys.inUse })
+    .select({ provider: aiVoiceKeys.provider, keyHint: aiVoiceKeys.keyHint, model: aiVoiceKeys.model, voice: aiVoiceKeys.voice, mind: aiVoiceKeys.mind, mindModel: aiVoiceKeys.mindModel, inUse: aiVoiceKeys.inUse })
     .from(aiVoiceKeys)
     .where(and(eq(aiVoiceKeys.agencyId, owner.agencyId), owner.subAccountId ? eq(aiVoiceKeys.subAccountId, owner.subAccountId) : isNull(aiVoiceKeys.subAccountId)))
     .orderBy(asc(aiVoiceKeys.provider));
-  return rows as VoiceKeyInfo[];
+  // A provider that's no longer offered doesn't break the page.
+  return (rows as VoiceKeyInfo[]).filter((r) => r.provider in VOICE_PROVIDERS);
+}
+/** Which AI connections can do the thinking in mixed mode: the agency's keys, or the account's own. */
+export async function listVoiceMinds(tx: UserTx, owner: BrainOwner): Promise<string[]> {
+  if (owner.subAccountId) return (await listAiCredentials(tx, owner.subAccountId)).map((k) => k.provider);
+  return (await tx.select({ provider: agencyAiKeys.provider }).from(agencyAiKeys).where(eq(agencyAiKeys.agencyId, owner.agencyId))).map((k) => k.provider);
 }
 export const voiceKeyInput = z.object({
   provider: z.enum(VOICE_PROVIDER_KEYS as [VoiceProvider, ...VoiceProvider[]]),
-  /** Empty: keep the saved key and change only its model and voice. */
+  /** Empty: keep the saved key and change only the rest. A model or voice left out stays too. */
   apiKey: z.union([z.literal(""), z.string().trim().min(20, "That doesn't look like an API key").max(400)]).default(""),
-  model: z.string().trim().max(100).regex(/^[\w.:/-]*$/, "Model names use letters, numbers, dots and dashes").default(""),
-  voice: z.string().trim().max(100).regex(/^[\w.-]*$/, "That doesn't look like a voice id").default(""),
+  model: z.string().trim().max(100).regex(/^[\w.:/-]*$/, "Model names use letters, numbers, dots and dashes").optional(),
+  voice: z.string().trim().max(100).regex(/^[\w.-]*$/, "That doesn't look like a voice id").optional(),
+  /** Who thinks: "" the voice provider itself, else "<AI connection>:<model>" (no model: the one set on that key). Left out: unchanged. */
+  mind: z.string().trim().max(130).regex(/^$|^(anthropic|openai|xai|openrouter):[\w.:/-]*$/, "Pick who does the thinking").optional(),
 });
 export async function saveVoiceKey(tx: UserTx, owner: BrainOwner, input: z.input<typeof voiceKeyInput>): Promise<void> {
   const d = voiceKeyInput.parse(input);
-  await call(tx, sql`select app.ai_voice_key_save(${owner.agencyId}::uuid, ${owner.subAccountId}::uuid, ${d.provider}, ${d.apiKey ? encryptSecret(d.apiKey) : null}, ${d.apiKey.slice(-4)}, ${d.model}, ${d.voice}) as v`);
+  await call(tx, sql`select app.ai_voice_key_save(${owner.agencyId}::uuid, ${owner.subAccountId}::uuid, ${d.provider}, ${d.apiKey ? encryptSecret(d.apiKey) : null}, ${d.apiKey.slice(-4)}, ${d.model ?? null}, ${d.voice ?? null}) as v`);
+  if (d.mind === undefined) return;
+  const at = d.mind.indexOf(":");
+  const mind = VOICE_PROVIDERS[d.provider].ownMind && at > 0 ? { provider: d.mind.slice(0, at), model: d.mind.slice(at + 1) } : { provider: "", model: "" };
+  await call(tx, sql`select app.ai_voice_key_mind(${owner.agencyId}::uuid, ${owner.subAccountId}::uuid, ${d.provider}, ${mind.provider}, ${mind.model}) as v`);
 }
 export const useVoiceKey = async (tx: UserTx, owner: BrainOwner, provider: string): Promise<void> =>
   void (await call(tx, sql`select app.ai_voice_key_use(${owner.agencyId}::uuid, ${owner.subAccountId}::uuid, ${provider}) as v`));

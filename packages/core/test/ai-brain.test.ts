@@ -44,7 +44,7 @@ describe("the brain", () => {
     const who = { agencyId, subAccountId: null };
     await as((tx) => saveVoiceKey(tx, who, { provider: "openai", apiKey: "sk-test-0123456789abcdefWXYZ", model: "gpt-realtime-2.1", voice: "marin" }));
     await as((tx) => saveVoiceKey(tx, who, { provider: "openai", model: "gpt-realtime-2.1-mini", voice: "cedar" }));
-    expect(await as((tx) => listVoiceKeys(tx, who))).toEqual([{ provider: "openai", keyHint: "WXYZ", model: "gpt-realtime-2.1-mini", voice: "cedar", inUse: true }]);
+    expect(await as((tx) => listVoiceKeys(tx, who))).toEqual([{ provider: "openai", keyHint: "WXYZ", model: "gpt-realtime-2.1-mini", voice: "cedar", mind: "", mindModel: "", inUse: true }]);
     const [raw] = await t.admin.execute<{ encrypted_key: string }>(sql`select encrypted_key from ai_voice_keys`);
     expect(raw!.encrypted_key).toMatch(/^v1\./);
   });

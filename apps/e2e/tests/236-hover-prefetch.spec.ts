@@ -31,8 +31,9 @@ test("menu items: resting the pointer fetches the page ahead, so the click shows
   await page.setViewportSize({ width: 1280, height: 860 });
   const { subAccountId } = await newWorkspace(page, "HoverPf");
   const base = `/s/${subAccountId}`;
-  // Count from a blank page, so the sign-up's last page (and its own warm-up) adds nothing.
-  await page.goto("about:blank");
+  // Count from a plain file of the app's, so the sign-up's last page (and its own warm-up) adds nothing. Not about:blank:
+  // from there the browser starts the next page afresh with the pointer in the top left corner, over the menu.
+  await page.goto("/robots.txt");
   await page.mouse.move(640, 500);
   const fetches: string[] = [];
   /** Requests for a page's data (no prefetch header): what a click or a hover's fetch ahead sends. */

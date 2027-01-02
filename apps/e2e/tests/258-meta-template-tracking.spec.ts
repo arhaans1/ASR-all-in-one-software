@@ -61,8 +61,11 @@ test("a lead from a Meta ad with the full URL template: contact, Pixel matching 
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const visitor = await ctx.newPage();
   const replies: Record<string, unknown>[] = [];
-  visitor.on("response", async (r) => {
-    if (/\/api\/forms\/[0-9a-f-]{36}\/submit$/.test(r.url())) replies.push(await r.json().catch(() => ({})));
+  // Read on its way to the page: the thank-you page opens right after, and the browser drops the last page's answers.
+  await visitor.route(/\/api\/forms\/[0-9a-f-]{36}\/submit$/, async (route) => {
+    const response = await route.fetch();
+    replies.push(await response.json());
+    await route.fulfill({ response });
   });
   const email = `${unique("adlead")}@gmail.com`;
   await visitor.goto(url.toString());

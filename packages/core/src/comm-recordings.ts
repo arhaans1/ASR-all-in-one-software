@@ -26,7 +26,7 @@ export { CALL_RECORDINGS_BUCKET };
 
 const RECORDING_MIMES = ["audio/webm", "audio/mp4", "audio/ogg"] as const;
 export const callRecordingInput = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("start"), callId: z.uuid(), session: z.uuid(), mime: z.enum(RECORDING_MIMES), auto: z.boolean() }),
+  z.object({ op: z.literal("start"), callId: z.uuid(), session: z.uuid(), mime: z.enum(RECORDING_MIMES), auto: z.boolean(), /** A call with the voice Account Manager, recorded by the client's own page. */ voice: z.boolean().optional() }),
   /** The part just stored (null: none yet), and the number of the one to send next (null: none left). */
   z.object({
     op: z.literal("part"),
@@ -46,8 +46,10 @@ const EXT: Record<string, string> = { "audio/webm": "webm", "audio/mp4": "m4a", 
 export const recordingExt = (mime: string) => EXT[mime] ?? "webm";
 
 /** This page records the call. Null when another page already does (or, for `auto`, when it shouldn't start on its own). */
-export const startCallRecording = (tx: UserTx, i: { callId: string; session: string; mime: string; auto: boolean }) =>
-  call<string | null>(tx, sql`select app.comm_recording_start(${i.callId}::uuid, ${i.session}::uuid, ${i.mime}, ${i.auto}) as v`);
+export const startCallRecording = (tx: UserTx, i: { callId: string; session: string; mime: string; auto: boolean; voice?: boolean }) =>
+  i.voice
+    ? call<string | null>(tx, sql`select app.voice_recording_start(${i.callId}::uuid, ${i.session}::uuid, ${i.mime}) as v`)
+    : call<string | null>(tx, sql`select app.comm_recording_start(${i.callId}::uuid, ${i.session}::uuid, ${i.mime}, ${i.auto}) as v`);
 
 /** A part is stored (in order; a repeat changes nothing). `stop`: someone pressed Stop, or it's over. */
 export const addCallRecordingPart = (tx: UserTx, id: string, session: string, p: { part: number; bytes: number; durationMs: number }) =>
@@ -105,6 +107,8 @@ export type CallRecordingFilter = {
   subAccountId?: string | null;
   /** Only these calls'. */
   callIds?: string[] | null;
+  /** Only these recordings. */
+  ids?: string[] | null;
   /** Started at or after / before these times. */
   from?: Date | null;
   before?: Date | null;
@@ -119,6 +123,7 @@ export async function listCallRecordings(tx: UserTx, f: CallRecordingFilter): Pr
   if (f.agencyId) where.push(sql`r.agency_id = ${f.agencyId}::uuid`);
   if (f.subAccountId) where.push(sql`r.sub_account_id = ${f.subAccountId}::uuid`);
   if (f.callIds) where.push(sql`r.call_id = any(${`{${f.callIds.join(",")}}`}::uuid[])`);
+  if (f.ids) where.push(sql`r.id = any(${`{${f.ids.join(",")}}`}::uuid[])`);
   if (f.from) where.push(sql`r.started_at >= ${f.from.toISOString()}::timestamptz`);
   if (f.before) where.push(sql`r.started_at < ${f.before.toISOString()}::timestamptz`);
   const words = f.search?.trim().slice(0, 200);
@@ -281,7 +286,10 @@ export function recordingStore(env: Record<string, string | undefined> = process
   };
 }
 
-type Claimed = { id: string; agency_id: string; sub_account_id: string; mime: string; parts: number; path: string | null; keys: Record<string, string> };
+type Claimed = { id: string; agency_id: string; sub_account_id: string; mime: string; parts: number; path: string | null; keys: Record<string, string>;
+  /** A call with the voice Account Manager: its words, written down as they were said. */
+  live: Record<string, { who: "agent" | "person"; text: string; at: number }> | null; person: string | null; agent: string | null;
+};
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 async function joinParts(store: RecordingStore, r: Claimed): Promise<Uint8Array> {
@@ -332,6 +340,13 @@ export async function runCallTranscripts(
           // Leftovers are swept by the tick after a day.
           await store.remove(Array.from({ length: r.parts }, (_, i) => recordingPartPath(r.sub_account_id, r.id, i))).catch(() => undefined);
         }
+      }
+      if (r.live) {
+        const segments = Object.keys(r.live).sort().map((k) => r.live![k]!).filter((l) => l.text).map((l) => ({ start: l.at, end: l.at, speaker: l.who === "agent" ? r.agent : r.person, text: l.text }));
+        const text = segments.map((l) => `${l.speaker ?? "Someone"}: ${l.text}`).join("\n");
+        await run((tx) => call(tx, sql`select app.comm_recording_transcribed(${r.id}::uuid, ${claim}::uuid, ${text}, ${JSON.stringify(segments)}::jsonb, null, 'live', 'live') as v`));
+        result.done++;
+        continue;
       }
       const keys = speechKeys(r.agency_id, r.keys, deps.env);
       if (!keys.length) throw new TranscribeError("Add a Grok (xAI) or OpenAI key in Agency → AI settings to get transcripts, then press Retry.", false);

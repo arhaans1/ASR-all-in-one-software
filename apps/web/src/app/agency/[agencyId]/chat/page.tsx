@@ -1,3 +1,4 @@
+import { VoiceCallList } from "@/components/voice-agent/voice-calls";
 import {
   agencyChatOff,
   canSeeAgencySection,
@@ -22,7 +23,7 @@ import {
   listCommCards,
   listCallbacks,
   listCallLog,
-  listCallRecordings,
+  listCallRecordings, listVoiceCalls,
   listCallSettings,
   listCommGroups,
   listCommMessages,
@@ -327,10 +328,14 @@ async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string;
       </div>
     );
   }
-  const { entries, recordings, settings } = await asUser(async (tx) => {
+  const { entries, recordings, settings, voice, voiceRecordings } = await asUser(async (tx) => {
     const entries = await listCallLog(tx, client, all ? 200 : 50);
+    const voice = await listVoiceCalls(tx, { agencyId, subAccountId: client, limit: all ? 200 : 20 });
+    const ids = voice.flatMap((c) => c.recordingId ?? []);
     return {
       entries,
+      voice,
+      voiceRecordings: ids.length ? await listCallRecordings(tx, { agencyId, ids, limit: 500 }) : [],
       recordings: await listCallRecordings(tx, { agencyId, subAccountId: client, callIds: entries.map((c) => c.id), limit: 500 }),
       settings: await getCallRecordingSettings(tx, agencyId),
     };
@@ -338,6 +343,13 @@ async function CallsTab({ agencyId, client, me, all, base }: { agencyId: string;
   return (
     <div className="mx-auto max-w-3xl space-y-3">
       {settings ? <AutoRecord agencyId={agencyId} auto={settings.auto} canChange={settings.canChange} /> : null}
+      {voice.length ? (
+        <>
+          <h3 className="pt-1 text-sm font-semibold text-ink">Calls with the AI Account Manager</h3>
+          <VoiceCallList calls={voice} recordings={voiceRecordings} />
+          <h3 className="pt-3 text-sm font-semibold text-ink">Calls with your team</h3>
+        </>
+      ) : null}
       <CallLog entries={entries} me={me} subAccountId={client} side="agency" recordings={recordings} />
       {!all && entries.length >= 50 ? <Link href={`${base}&calls=all`} className="block text-center text-sm font-medium text-brand hover:underline">Show older calls</Link> : null}
     </div>

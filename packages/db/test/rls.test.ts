@@ -9798,6 +9798,28 @@ describe("the AI brain (1542)", () => {
     expect(await key()).toMatchObject({ source: "agency", provider: "openai" });
   });
 
+  it("voice calls: started only as the client on them; the agency's team reads them, the client never", async () => {
+    await t.admin.execute(sql`update ai_agent_agency_access set voice = true where agency_id = ${ids.agencyA}`);
+    await t.admin.execute(sql`update ai_agent_account_access set voice = true where sub_account_id = ${ids.subA1}`);
+    const start = (user: string, agency: string | null, sub: string | null) => pgError(as(user, (tx) => tx.execute(sql`select app.voice_call_start(${agency}::uuid, ${sub}::uuid)`)));
+    expect(await start(ids.ownerB, null, ids.subA1)).toBeDefined();
+    expect(await start(ids.ownerB, ids.agencyA, null)).toBe("42501");
+    expect(await start(ids.clientAdmin, ids.agencyA, null)).toBe("42501");
+    const id = (await as(ids.clientAdmin, (tx) => tx.execute<{ v: string }>(sql`select app.voice_call_start(null, ${ids.subA1}::uuid) as v`)))[0]!.v;
+    expect(await count(ids.ownerA, "voice_agent_calls")).toBe(1);
+    for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await count(user, "voice_agent_calls")).toBe(0);
+    const mine = (user: string) => as(user, (tx) => tx.execute<{ v: unknown }>(sql`select app.voice_call_mine(${id}::uuid) as v`)).then((r) => r[0]!.v);
+    expect(await mine(ids.clientAdmin)).toMatchObject({ id });
+    for (const user of [ids.clientUser, ids.ownerA, ids.ownerB]) expect(await mine(user)).toBeNull();
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select session from voice_agent_calls`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.ai_voice_key_mind(${ids.agencyA}::uuid, null, 'sarvam', 'openai', '')`)))).toBe("42501");
+    for (const q of ["update public.voice_agent_calls set summary = 'x'", "delete from public.voice_agent_calls"]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(q))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select 1 from voice_agent_calls`)))).toBe("42501");
+    for (const q of [sql`select app.voice_call_open(${id}::uuid, 'openai', 'm', 'agency', null, null)`, sql`select app.voice_call_history(${ids.subA1}::uuid, ${ids.clientAdmin}::uuid)`, sql`select app.voice_client_billing(${ids.subA1}::uuid, ${ids.clientAdmin}::uuid)`, sql`select app.voice_calls_settle()`, sql`select app.voice_turn_load(${id}::uuid, ${ids.clientAdmin}::uuid)`, sql`select app.ai_voice_key_sealed(${ids.agencyA}::uuid, null, 'sarvam')`, sql`select app.voice_summary_claim(gen_random_uuid())`])
+      expect(await fn(ids.ownerA, q)).toBe("42501");
+    await t.admin.execute(sql`delete from voice_agent_calls`);
+  });
+
   it("action log: written by the server only; voice for the agency, the Assistant's for the client too", async () => {
     const log = (product: string, user: string) => withService(t.admin, (tx) => tx.execute(sql`select app.ai_agent_log(${ids.subA1}::uuid, ${product}, null, ${user}::uuid, 'create_task', 'Made a task', '{}'::jsonb, true, null)`));
     await log("voice", ids.clientAdmin);

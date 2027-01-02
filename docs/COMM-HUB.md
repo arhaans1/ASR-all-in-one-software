@@ -863,6 +863,8 @@ a lock). The same ICE servers, call screen, sounds, push and phone ringing as cl
 
 ## Call recordings
 
+Calls with the agency's voice Account Manager are recorded the same way, by the client's own page: docs/VOICE-AGENT.md.
+
 Client calls (one to one, and with teammates added) are recorded on the agency's side and transcribed (migration 1514).
 Only the agency's team on that client can open a recording or its transcript.
 

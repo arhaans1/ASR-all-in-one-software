@@ -2,7 +2,7 @@
 
 One brain, two products:
 
-- **Voice Account Manager** (`voice`): answers and makes the agency's in-app calls with its clients. Trained by the agency.
+- **Voice Account Manager** (`voice`): answers and makes the agency's in-app calls with its clients (docs/VOICE-AGENT.md). Trained by the agency.
 - **Assistant** (`assistant`): does what a client account's people ask in a chat, and answers its contacts when Autopilot is on. Trained by each client account.
 
 Both share the same training store, document search, tools and action log (`packages/core/src/ai-brain.ts`, `ai-brain-client.ts` for the browser;
@@ -38,8 +38,9 @@ mustn't see. Each client's own context is added per call, read as the caller (RL
 
 ## Voice providers
 
-Calls run on the owner's own account with the provider, which bills them, never us: **OpenAI Realtime**, **xAI Grok Voice** or **ElevenLabs Agents**
-(`VOICE_PROVIDERS`). Keys are sealed with `APP_ENCRYPTION_KEY` in `ai_voice_keys`; nobody can select the sealed value, and only the server gets it
+Calls run on the owner's own account with the provider, which bills them, never us: **Sarvam AI** or **ElevenLabs** (the most natural
+Indian voices), **Google Gemini Live**, **OpenAI Realtime** or **xAI Grok Voice** (`VOICE_PROVIDERS`). With the first two, another AI can do the thinking
+on the owner's own AI key (docs/VOICE-AGENT.md "Mixed mode"). Keys are sealed with `APP_ENCRYPTION_KEY` in `ai_voice_keys`; nobody can select the sealed value, and only the server gets it
 (`app.ai_voice_key_for`, `app_service`), with the account's own key before its agency's. One key is in use at a time.
 
 The Assistant doesn't use these: it runs on the account's AI connection (docs/AI-CONNECTION.md).
@@ -56,5 +57,5 @@ Assistant did, its other people what they asked for themselves; what the Account
 
 ## MCP
 
-`get_ai_agent_training`, `update_ai_agent_training`, `add_ai_agent_document`, `remove_ai_agent_document`, `list_ai_agent_actions`
+`get_ai_agent_training`, `update_ai_agent_training`, `add_ai_agent_document`, `remove_ai_agent_document`, `list_ai_agent_actions`, `list_voice_agent_calls`
 (`apps/web/src/lib/mcp/tools-ai-brain.ts`). Switches and keys are in the app only.

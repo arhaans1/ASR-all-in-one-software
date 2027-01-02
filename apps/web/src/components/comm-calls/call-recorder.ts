@@ -21,11 +21,11 @@ async function ask<T>(body: unknown, keepalive = false): Promise<T | null> {
 }
 type Next = { on: boolean; stop: boolean; url: string | null };
 
-const recordingType = () => (typeof MediaRecorder === "undefined" ? null : (CALL_RECORDING_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null));
+export const recordingType = () => (typeof MediaRecorder === "undefined" ? null : (CALL_RECORDING_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null));
 /** Parts that can't be sent are tried again for this long; the server has closed the recording by then. */
 const GIVE_UP_MS = 4 * 60_000;
 
-class CallRecorder {
+export class CallRecorder {
   id: string | null = null;
   /** The server has told this page about its own recording at least once. */
   seen = false;
@@ -69,8 +69,8 @@ class CallRecorder {
   }
 
   /** False when it shouldn't be recorded here (another page already does). */
-  async start(callId: string, auto: boolean): Promise<boolean> {
-    const r = await ask<{ id: string | null; url: string | null }>({ op: "start", callId, session: this.session, mime: this.type.split(";")[0], auto });
+  async start(callId: string, auto: boolean, voice = false): Promise<boolean> {
+    const r = await ask<{ id: string | null; url: string | null }>({ op: "start", callId, session: this.session, mime: this.type.split(";")[0], auto, ...(voice ? { voice } : {}) });
     if (!r?.id) return false;
     this.id = r.id;
     this.url = r.url;
