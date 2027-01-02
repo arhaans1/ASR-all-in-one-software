@@ -181,6 +181,8 @@ export const NOT_IN_MCP: Record<string, string> = {
     updateSubAccountMember: "set_team_member_access",
   }),
   // Who may run up recording and transcription costs is a person's decision, made in the app (docs/NOTETAKER.md "Who may use it").
+  setAiAgentAgency: "a spending switch: super admins turn it on or off in the app (docs/AI-BRAIN.md \"Who may use it\")",
+  aiAgentAgencies: "read only to see which of those switches changed",
   setNotetakerAgency: "a spending switch: super admins turn it on or off in the app",
   setNotetakerAccounts: "a spending switch: agency owners and team managers turn it on or off in the app",
 };
