@@ -409,7 +409,49 @@ type SyncAppt = {
   meeting_external_id: string | null;
   meeting_host_user_id: string | null;
   timezone: string;
+  /** "booking page" or "team" (whose notes are the team's own). */
+  source: string;
+  host_name: string | null;
+  calendar_kind: string;
+  invite_booker: boolean;
+  extra_invitees: string[];
+  booker_email: string | null;
+  booker_name: string | null;
+  copy_event_id: string | null;
 };
+
+const INVITE_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const sameEmail = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Who booked, for the invite: the email typed on the booking page, else the contact's. Null: no valid one, or the setting is off. */
+function bookerGuest(a: SyncAppt): { email: string; name: string | null } | null {
+  const email = (a.booker_email ?? a.contact_email ?? "").trim();
+  if (!a.invite_booker || email.length > 320 || !INVITE_EMAIL.test(email)) return null;
+  return { email, name: a.booker_name ?? a.contact_name };
+}
+
+/**
+ * The booking as its booker may see it. Someone can be matched to a contact by phone and book with another email: then
+ * the event shows what they typed, not what the contact has on file.
+ */
+function asBookerSees(a: SyncAppt): SyncAppt {
+  if (!a.booker_email || sameEmail(a.booker_email, a.contact_email)) return a;
+  return { ...a, contact_email: a.booker_email, contact_phone: null, contact_name: a.booker_name, contact_first_name: a.booker_name?.split(" ")[0] ?? null, contact_last_name: null };
+}
+
+/** The event's text. `forBooker`: the person who booked reads it too, so the team's own notes stay out of it. */
+function eventDescription(a: SyncAppt, joinUrl: string | null, forBooker: boolean): string {
+  return [
+    `Booked through ${a.calendar_name}.`,
+    a.host_name && `With: ${a.host_name}`,
+    joinUrl && `Join ${a.meeting_link === "zoom" || a.meeting_provider === "zoom" ? "Zoom" : "the call"}: ${joinUrl}`,
+    a.contact_email && `Email: ${a.contact_email}`,
+    a.contact_phone && `Phone: ${a.contact_phone}`,
+    a.notes && !(forBooker && a.source === "team") && `Notes: ${a.notes}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 /** Google's Meet link from an event (hangoutLink, or the video entry point). */
 export function meetLinkOf(event: { hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } }): string | null {
@@ -421,8 +463,10 @@ export function meetLinkOf(event: { hangoutLink?: string; conferenceData?: { ent
  * Brings the external calendar in line with one appointment: creates the event when it's booked
  * (in the booking calendar's connected calendar, else the host's own; with a Google Meet link when
  * the calendar asks for one), moves it when the booking moves, and removes it when cancelled
- * (completed / no-show keep the event as a record; `removing`: it's about to be deleted). Never throws; problems are noted on the
- * connection.
+ * (completed / no-show keep the event as a record; `removing`: it's about to be deleted). The person who booked is a guest
+ * of the event (the calendar's "Send calendar invite to the person who booked"), so Google (`sendUpdates=all`) or Outlook
+ * sends them the invite, every change and the cancellation; the calendar's extra invitees get a copy of their own
+ * (`syncCopy`). Never throws; problems are noted on the connection.
  */
 export async function pushAppointment(
   tx: UserTx,
@@ -430,6 +474,8 @@ export async function pushAppointment(
   f: typeof fetch = fetch,
   opts: { moved?: boolean; removing?: boolean; rehost?: boolean } = {},
 ): Promise<"created" | "moved" | "removed" | "unchanged"> {
+  // One push per booking at a time: two at once would make two events, and invite the guest twice.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`appointment-sync:${appointmentId}`}, 0))`);
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a) return "unchanged";
   // Now with someone else (the team changed it, or a round robin move picked another person): an event in the previous
@@ -441,7 +487,8 @@ export async function pushAppointment(
       await pushAppointment(tx, appointmentId, f, { removing: true });
       return pushAppointment(tx, appointmentId, f);
     }
-    if (opts.rehost) return pushAppointment(tx, appointmentId, f);
+    // In the calendar's own connected calendar the event stays where it is and says who it's with now.
+    if (opts.rehost && (!a.external_event_id || a.external_owner_user_id)) return pushAppointment(tx, appointmentId, f);
   }
   // About to be deleted: take its event (and Zoom meeting) away as for a cancellation.
   if (opts.removing) a.status = "cancelled";
@@ -459,70 +506,88 @@ export async function pushAppointment(
   try {
     const start = new Date(a.starts_at).toISOString();
     const end = new Date(a.ends_at).toISOString();
+    // Google emails the guests about a change only when asked to (Outlook always does); never about a past booking.
+    const notify = new Date(a.ends_at).getTime() > Date.now() ? "?sendUpdates=all" : "";
     const eventUrl = (id: string) =>
       conn.provider === "google"
-        ? `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`
+        ? `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}${notify}`
         : `https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(id)}`;
 
     if (a.status === "booked" && !a.external_event_id) {
-      const description = [`Booked through ${a.calendar_name}.`, keepUrl && `Join Zoom: ${keepUrl}`, a.contact_email && `Email: ${a.contact_email}`, a.contact_phone && `Phone: ${a.contact_phone}`, a.notes && `Notes: ${a.notes}`]
-        .filter(Boolean)
-        .join("\n");
-      let id: string | undefined;
       let meet: string | null = null;
-      if (conn.provider === "google") {
-        const wantMeet = a.meeting_link === "google_meet";
-        const res = await calendarApi(
-          tx,
-          conn,
-          "POST",
-          `https://www.googleapis.com/calendar/v3/calendars/primary/events${wantMeet ? "?conferenceDataVersion=1" : ""}`,
-          {
-            summary: eventTitle(a),
-            description,
-            location: keepUrl ?? a.location ?? undefined,
-            start: { dateTime: start },
-            end: { dateTime: end },
-            ...(wantMeet ? { conferenceData: { createRequest: { requestId: a.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
-          },
-          f,
-        );
-        if (!res.ok) throw new Error(`Google returned ${res.status}`);
-        const event = (res.data ?? {}) as { id?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } };
-        id = event.id;
-        meet = wantMeet ? meetLinkOf(event) : null;
-      } else {
-        const res = await calendarApi(
+      const create = async (guest: ReturnType<typeof bookerGuest>): Promise<ApiResult> => {
+        const shown = guest ? asBookerSees(a) : a;
+        const description = eventDescription(shown, keepUrl, !!guest);
+        if (conn.provider === "google") {
+          const wantMeet = a.meeting_link === "google_meet";
+          const query = [guest && "sendUpdates=all", wantMeet && "conferenceDataVersion=1"].filter(Boolean).join("&");
+          const res = await calendarApi(
+            tx,
+            conn,
+            "POST",
+            `https://www.googleapis.com/calendar/v3/calendars/primary/events${query ? `?${query}` : ""}`,
+            {
+              summary: eventTitle(shown),
+              description,
+              location: keepUrl ?? a.location ?? undefined,
+              start: { dateTime: start },
+              end: { dateTime: end },
+              ...(guest
+                ? { attendees: [{ email: guest.email, ...(guest.name ? { displayName: guest.name } : {}) }], guestsCanInviteOthers: false, guestsCanSeeOtherGuests: false }
+                : {}),
+              ...(wantMeet ? { conferenceData: { createRequest: { requestId: a.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
+            },
+            f,
+          );
+          if (res.ok && wantMeet) meet = meetLinkOf((res.data ?? {}) as Parameters<typeof meetLinkOf>[0]);
+          return res;
+        }
+        return calendarApi(
           tx,
           conn,
           "POST",
           "https://graph.microsoft.com/v1.0/me/events",
           {
-            subject: eventTitle(a),
+            subject: eventTitle(shown),
             body: { contentType: "text", content: description },
             start: { dateTime: start.replace("Z", ""), timeZone: "UTC" },
             end: { dateTime: end.replace("Z", ""), timeZone: "UTC" },
             ...(keepUrl ?? a.location ? { location: { displayName: keepUrl ?? a.location } } : {}),
+            ...(guest
+              ? { attendees: [{ emailAddress: { address: guest.email, ...(guest.name ? { name: guest.name } : {}) }, type: "required" }], hideAttendees: true }
+              : {}),
           },
           f,
         );
-        if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
-        id = ((res.data ?? {}) as { id?: string }).id;
+      };
+      const guest = bookerGuest(a);
+      let res = await create(guest);
+      let problem: string | null = null;
+      if (guest && (res.status === 400 || res.status === 403)) {
+        // Refused with the guest (an address it won't take, or its limit on invites): the host still gets the event.
+        problem = `Couldn't send the calendar invite to the person who booked (${SYNC_PROVIDERS[conn.provider]} returned ${res.status}).`;
+        res = await create(null);
       }
+      if (!res.ok) throw new Error(`${conn.provider === "google" ? "Google" : "Microsoft"} returned ${res.status}`);
+      const id = ((res.data ?? {}) as { id?: string }).id;
       if (id) await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${id}, ${conn.userId}::uuid, ${meet ?? keepUrl})`);
-      await noteResult(tx, conn, null);
+      await noteResult(tx, conn, problem);
+      if (id) await syncCopy(tx, conn, { ...a, meeting_url: meet ?? keepUrl }, f);
       return "created";
     }
 
-    if (a.status === "booked" && a.external_event_id && opts.moved) {
+    if (a.status === "booked" && a.external_event_id && (opts.moved || opts.rehost)) {
+      // Another person may take a booking that lives in the calendar's own connected calendar: its text says who.
+      const guest = bookerGuest(a);
+      const text = !a.external_owner_user_id && (opts.rehost || a.calendar_kind === "round_robin") ? eventDescription(guest ? asBookerSees(a) : a, keepUrl, !!guest) : null;
       const res = await calendarApi(
         tx,
         conn,
         "PATCH",
         eventUrl(a.external_event_id),
         conn.provider === "google"
-          ? { start: { dateTime: start }, end: { dateTime: end } }
-          : { start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" } },
+          ? { start: { dateTime: start }, end: { dateTime: end }, ...(text ? { description: text } : {}) }
+          : { start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" }, ...(text ? { body: { contentType: "text", content: text } } : {}) },
         f,
       );
       if (res.status === 404 || res.status === 410) {
@@ -532,6 +597,7 @@ export async function pushAppointment(
       }
       if (!res.ok) throw new Error(`Calendar returned ${res.status}`);
       await noteResult(tx, conn, null);
+      await syncCopy(tx, conn, a, f);
       return "moved";
     }
 
@@ -540,6 +606,7 @@ export async function pushAppointment(
       if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error(`Calendar returned ${res.status}`);
       await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${null})`);
       await noteResult(tx, conn, null);
+      await syncCopy(tx, conn, a, f);
       return "removed";
     }
     return "unchanged";
@@ -547,6 +614,88 @@ export async function pushAppointment(
     console.error("calendar push failed", error);
     await noteResult(tx, conn, errorText(error)).catch(() => {});
     return "unchanged";
+  }
+}
+
+/** The address of a connected calendar (its events' organizer), when it's known. */
+async function connectionEmail(tx: UserTx, conn: Conn): Promise<string | null> {
+  const [row] = await tx.execute<{ email: string | null }>(sql`select app.calendar_connection_email(${conn.id}::uuid) as email`).catch(() => []);
+  return row?.email ?? null;
+}
+
+/**
+ * The calendar's extra invitees (docs/CALENDARS.md "Extra invitees"): a second event next to the booking's, with them as
+ * guests and marked free (`transparency: transparent` / `showAs: free`). It's an event of its own because "free" belongs
+ * to the whole event: on the booking's it would free the host's time too. Free events are in nobody's busy times
+ * (`lookUpBusy`), so a copy never blocks a slot, whoever gets it. Brings it in line with the booking: made, moved or
+ * taken away. Never throws: a copy that fails doesn't undo the booking's own event.
+ */
+async function syncCopy(tx: UserTx, conn: Conn, a: SyncAppt, f: typeof fetch): Promise<void> {
+  const google = conn.provider === "google";
+  const base = google ? "https://www.googleapis.com/calendar/v3/calendars/primary/events" : "https://graph.microsoft.com/v1.0/me/events";
+  const notify = google && new Date(a.ends_at).getTime() > Date.now() ? "?sendUpdates=all" : "";
+  const gone = (r: ApiResult) => r.status === 404 || r.status === 410;
+  const save = (id: string | null) => tx.execute(sql`select app.set_appointment_copy_event(${a.id}::uuid, ${id})`);
+  try {
+    if (a.status !== "booked") {
+      if (!a.copy_event_id) return;
+      const res = await calendarApi(tx, conn, "DELETE", `${base}/${encodeURIComponent(a.copy_event_id)}${notify}`, undefined, f);
+      if (!res.ok && !gone(res)) throw new Error(`Calendar returned ${res.status}`);
+      await save(null);
+      return;
+    }
+    const at = (d: string | Date) => new Date(d).toISOString();
+    const times = google
+      ? { start: { dateTime: at(a.starts_at) }, end: { dateTime: at(a.ends_at) } }
+      : { start: { dateTime: at(a.starts_at).replace("Z", ""), timeZone: "UTC" }, end: { dateTime: at(a.ends_at).replace("Z", ""), timeZone: "UTC" } };
+    const description = eventDescription(a, a.meeting_url, false);
+    if (a.copy_event_id) {
+      const res = await calendarApi(tx, conn, "PATCH", `${base}/${encodeURIComponent(a.copy_event_id)}${notify}`, { ...times, ...(google ? { description } : { body: { contentType: "text", content: description } }) }, f);
+      if (res.ok) return;
+      if (!gone(res)) throw new Error(`Calendar returned ${res.status}`);
+      await save(null);
+    }
+    if (!a.extra_invitees?.length) return;
+    // Not the one whose calendar this is, nor the booker: they have the booking itself.
+    const own = await connectionEmail(tx, conn);
+    const booker = bookerGuest(a);
+    const emails = a.extra_invitees.filter((e) => INVITE_EMAIL.test(e) && !sameEmail(e, own) && !sameEmail(e, booker?.email)).slice(0, 20);
+    if (!emails.length) return;
+    const location = a.meeting_url ?? a.location;
+    const res = await calendarApi(
+      tx,
+      conn,
+      "POST",
+      `${base}${notify}`,
+      google
+        ? {
+            summary: eventTitle(a),
+            description,
+            ...(location ? { location } : {}),
+            ...times,
+            transparency: "transparent",
+            attendees: emails.map((email) => ({ email })),
+            guestsCanInviteOthers: false,
+            reminders: { useDefault: false },
+          }
+        : {
+            subject: eventTitle(a),
+            body: { contentType: "text", content: description },
+            ...(location ? { location: { displayName: location } } : {}),
+            ...times,
+            showAs: "free",
+            isReminderOn: false,
+            responseRequested: false,
+            attendees: emails.map((address) => ({ emailAddress: { address }, type: "optional" })),
+          },
+      f,
+    );
+    if (!res.ok) throw new Error(`Calendar returned ${res.status}`);
+    const id = ((res.data ?? {}) as { id?: string }).id;
+    if (id) await save(id);
+  } catch (error) {
+    console.error("extra invitees' copy failed", error);
+    await noteResult(tx, conn, `Extra invitees: ${errorText(error)}`.slice(0, 300)).catch(() => {});
   }
 }
 
@@ -726,8 +875,10 @@ export async function pullExternalMove(tx: UserTx, appointmentId: string, f: typ
     );
     if (r?.result === "taken") return "conflict";
     if (r?.result !== "ok") return "unchanged";
-    // A Zoom meeting follows the new time (the calendar event already has it).
+    // A Zoom meeting and the extra invitees' copy follow the new time (the calendar event already has it, and its guests
+    // heard from Google or Outlook when the host moved it).
     if (a.meeting_provider === "zoom") await pushAppointment(tx, a.id, f, { moved: true });
+    else if (a.copy_event_id) await syncCopy(tx, conn, { ...a, starts_at: ev.start, ends_at: ev.end }, f);
     return "moved";
   } catch (error) {
     console.error("calendar move check failed", error);

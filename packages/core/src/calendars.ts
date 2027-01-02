@@ -144,6 +144,20 @@ export const calendarInput = z.object({
   eventTitle: z
     .preprocess((v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() || null : v), z.string().max(200, "Keep the event title under 200 characters").nullable())
     .optional(),
+  /** "Send calendar invite to the person who booked" (docs/CALENDARS.md "Calendar invites"). Left out = unchanged. */
+  inviteBooker: z.boolean().optional(),
+  /** Extra invitees: addresses that get a copy of every booking, as free time; a list, or typed with commas. Left out = unchanged. */
+  extraInvitees: z
+    .preprocess(
+      (v) => {
+        const list = typeof v === "string" ? v.split(/[\s,;]+/) : v;
+        return Array.isArray(list) ? [...new Set(list.map((x) => (typeof x === "string" ? x.trim().toLowerCase() : x)).filter((x) => x !== ""))] : list;
+      },
+      z
+        .array(z.string().max(320, "Extra invitees: an address is too long").regex(/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/, { error: (i) => `Extra invitees: "${String(i.input).slice(0, 80)}" isn't an email address` }))
+        .max(20, "Up to 20 extra invitees"),
+    )
+    .optional(),
   /** "Look busy": the share of each day's open times (0 to 50 %) the booking page hides. Left out = unchanged. */
   lookBusyPercent: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int("Use a whole number").min(0, "From 0 %").max(50, "Hide at most 50 % of the times")).optional(),
   /**
