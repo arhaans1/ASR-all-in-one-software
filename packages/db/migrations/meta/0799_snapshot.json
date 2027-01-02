@@ -1,5 +1,5 @@
 {
-  "id": "b1ae4ab5-6c50-4565-a201-6780bf11c694",
+  "id": "807f2d45-569c-4d13-a536-42ee3b31d57f",
   "prevId": "da3ce699-58ca-42c5-b9f1-709279c3b24b",
   "version": "7",
   "dialect": "postgresql",
@@ -2161,155 +2161,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.contact_emails": {
-      "name": "contact_emails",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'team'"
-        },
-        "can_sign_in": {
-          "name": "can_sign_in",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "contact_emails_key": {
-          "name": "contact_emails_key",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contact_emails_contact_idx": {
-          "name": "contact_emails_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contact_emails_sub_account_fk": {
-          "name": "contact_emails_sub_account_fk",
-          "tableFrom": "contact_emails",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contact_emails_contact_fk": {
-          "name": "contact_emails_contact_fk",
-          "tableFrom": "contact_emails",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "contact_emails_email_check": {
-          "name": "contact_emails_email_check",
-          "value": "\"contact_emails\".\"email\" = lower(btrim(\"contact_emails\".\"email\")) and length(\"contact_emails\".\"email\") between 3 and 320 and \"contact_emails\".\"email\" ~ '^[^@[:space:]]+@[^@[:space:]]+$'"
-        },
-        "contact_emails_source_check": {
-          "name": "contact_emails_source_check",
-          "value": "\"contact_emails\".\"source\" in ('form', 'merge', 'team', 'import')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.contact_files": {
       "name": "contact_files",
       "schema": "",
@@ -2507,324 +2358,6 @@
           "value": "length(\"contact_files\".\"mime_type\") between 1 and 120"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.contact_merge_rows": {
-      "name": "contact_merge_rows",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "merge_id": {
-          "name": "merge_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "table_name": {
-          "name": "table_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "row_key": {
-          "name": "row_key",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "before": {
-          "name": "before",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "after": {
-          "name": "after",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "contact_merge_rows_key": {
-          "name": "contact_merge_rows_key",
-          "columns": [
-            {
-              "expression": "merge_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "table_name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "row_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contact_merge_rows_merge_id_contact_merges_id_fk": {
-          "name": "contact_merge_rows_merge_id_contact_merges_id_fk",
-          "tableFrom": "contact_merge_rows",
-          "tableTo": "contact_merges",
-          "columnsFrom": [
-            "merge_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contact_merge_rows_sub_account_fk": {
-          "name": "contact_merge_rows_sub_account_fk",
-          "tableFrom": "contact_merge_rows",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.contact_merges": {
-      "name": "contact_merges",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kept_contact_id": {
-          "name": "kept_contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "merged_id": {
-          "name": "merged_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "merged": {
-          "name": "merged",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kept_before": {
-          "name": "kept_before",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "moved": {
-          "name": "moved",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "same": {
-          "name": "same",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "batch": {
-          "name": "batch",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "merged_by": {
-          "name": "merged_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "undone_at": {
-          "name": "undone_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "contact_merges_merged_key": {
-          "name": "contact_merges_merged_key",
-          "columns": [
-            {
-              "expression": "merged_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"contact_merges\".\"undone_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contact_merges_kept_idx": {
-          "name": "contact_merges_kept_idx",
-          "columns": [
-            {
-              "expression": "kept_contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contact_merges_sub_account_idx": {
-          "name": "contact_merges_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contact_merges_merged_by_profiles_id_fk": {
-          "name": "contact_merges_merged_by_profiles_id_fk",
-          "tableFrom": "contact_merges",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "merged_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "contact_merges_sub_account_fk": {
-          "name": "contact_merges_sub_account_fk",
-          "tableFrom": "contact_merges",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contact_merges_kept_fk": {
-          "name": "contact_merges_kept_fk",
-          "tableFrom": "contact_merges",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "kept_contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.contact_notes": {
@@ -5916,6 +5449,91 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.agency_ai_lead_checks": {
+      "name": "agency_ai_lead_checks",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'selected'"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agency_ai_lead_checks_agency_id_agencies_id_fk": {
+          "name": "agency_ai_lead_checks_agency_id_agencies_id_fk",
+          "tableFrom": "agency_ai_lead_checks",
+          "tableTo": "agencies",
+          "columnsFrom": [
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agency_ai_lead_checks_updated_by_profiles_id_fk": {
+          "name": "agency_ai_lead_checks_updated_by_profiles_id_fk",
+          "tableFrom": "agency_ai_lead_checks",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agency_ai_lead_checks_scope_check": {
+          "name": "agency_ai_lead_checks_scope_check",
+          "value": "\"agency_ai_lead_checks\".\"scope\" in ('selected', 'all')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.agency_mailbox_checkers": {
       "name": "agency_mailbox_checkers",
       "schema": "",
@@ -6881,6 +6499,196 @@
       },
       "isRLSEnabled": false
     },
+    "public.form_ai_corrections": {
+      "name": "form_ai_corrections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "form_id": {
+          "name": "form_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submission_id": {
+          "name": "submission_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answers": {
+          "name": "answers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "ai_verdict": {
+          "name": "ai_verdict",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "should_be": {
+          "name": "should_be",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "form_ai_corrections_form_idx": {
+          "name": "form_ai_corrections_form_idx",
+          "columns": [
+            {
+              "expression": "form_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "form_ai_corrections_submission_id_form_submissions_id_fk": {
+          "name": "form_ai_corrections_submission_id_form_submissions_id_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "form_submissions",
+          "columnsFrom": [
+            "submission_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "form_ai_corrections_created_by_profiles_id_fk": {
+          "name": "form_ai_corrections_created_by_profiles_id_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "form_ai_corrections_sub_account_fk": {
+          "name": "form_ai_corrections_sub_account_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "form_ai_corrections_form_fk": {
+          "name": "form_ai_corrections_form_fk",
+          "tableFrom": "form_ai_corrections",
+          "tableTo": "forms",
+          "columnsFrom": [
+            "form_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "form_ai_corrections_submission_key": {
+          "name": "form_ai_corrections_submission_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "submission_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "form_ai_corrections_verdict_check": {
+          "name": "form_ai_corrections_verdict_check",
+          "value": "\"form_ai_corrections\".\"ai_verdict\" in ('approved', 'rejected', 'skipped')"
+        },
+        "form_ai_corrections_should_check": {
+          "name": "form_ai_corrections_should_check",
+          "value": "\"form_ai_corrections\".\"should_be\" in ('approved', 'rejected')"
+        },
+        "form_ai_corrections_reason_check": {
+          "name": "form_ai_corrections_reason_check",
+          "value": "length(\"form_ai_corrections\".\"reason\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.form_submissions": {
       "name": "form_submissions",
       "schema": "",
@@ -6956,6 +6764,50 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ai_check": {
+          "name": "ai_check",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_reasons": {
+          "name": "ai_reasons",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "ai_attempts": {
+          "name": "ai_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ai_note": {
+          "name": "ai_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_checked_at": {
+          "name": "ai_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_approved_by": {
+          "name": "ai_approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_approved_at": {
+          "name": "ai_approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6965,6 +6817,22 @@
         }
       },
       "indexes": {
+        "form_submissions_ai_pending_idx": {
+          "name": "form_submissions_ai_pending_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"form_submissions\".\"ai_check\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "form_submissions_form_idx": {
           "name": "form_submissions_form_idx",
           "columns": [
@@ -7024,6 +6892,19 @@
         }
       },
       "foreignKeys": {
+        "form_submissions_ai_approved_by_profiles_id_fk": {
+          "name": "form_submissions_ai_approved_by_profiles_id_fk",
+          "tableFrom": "form_submissions",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "ai_approved_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "form_submissions_sub_account_fk": {
           "name": "form_submissions_sub_account_fk",
           "tableFrom": "form_submissions",
@@ -7058,7 +6939,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "form_submissions_ai_check_check": {
+          "name": "form_submissions_ai_check_check",
+          "value": "\"form_submissions\".\"ai_check\" in ('pending', 'approved', 'rejected', 'skipped')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.form_visits": {
@@ -8730,6 +8616,12 @@
         },
         "phone": {
           "name": "phone",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai": {
+          "name": "ai",
           "type": "boolean",
           "primaryKey": false,
           "notNull": false

@@ -21,6 +21,8 @@ export type SubmissionFilter = {
   to?: string | null;
   /** Only responses an answer disqualified. */
   disqualified?: boolean | null;
+  /** Only responses the AI answer check turned down. */
+  aiRejected?: boolean | null;
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,7 +42,7 @@ function zone(tz: string | null | undefined): string {
 }
 
 /** The filter as the page's address keeps it: blank and invalid parts dropped, the search trimmed and cut at 100. */
-export function cleanSubmissionFilter(f: { q?: unknown; range?: unknown; from?: unknown; to?: unknown; disqualified?: unknown }): SubmissionFilter {
+export function cleanSubmissionFilter(f: { q?: unknown; range?: unknown; from?: unknown; to?: unknown; disqualified?: unknown; aiRejected?: unknown }): SubmissionFilter {
   const q = typeof f.q === "string" ? f.q.trim().slice(0, 100) : "";
   const date = (v: unknown) => (typeof v === "string" && DATE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ? v : null);
   const preset = datePreset(f.range);
@@ -48,7 +50,7 @@ export function cleanSubmissionFilter(f: { q?: unknown; range?: unknown; from?: 
   let to = preset ? null : date(f.to);
   if (from && to && from > to) [from, to] = [to, from];
   const dq = f.disqualified === true || f.disqualified === "1" || f.disqualified === "true";
-  return { q: q || null, ...(preset && preset !== "all" ? { range: preset } : {}), from, to, disqualified: dq || null };
+  return { q: q || null, ...(preset && preset !== "all" ? { range: preset } : {}), from, to, disqualified: dq || null, ...(f.aiRejected === true || f.aiRejected === "1" || f.aiRejected === "true" ? { aiRejected: true } : {}) };
 }
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -61,6 +63,7 @@ export function submissionConditions(subAccountId: string, formId: string, f: Su
   if (dates.from) parts.push(sql`${formSubmissions.createdAt} >= (${dates.from}::date)::timestamp at time zone ${tz}`);
   if (dates.to) parts.push(sql`${formSubmissions.createdAt} < ((${dates.to}::date + 1)::timestamp at time zone ${tz})`);
   if (f.disqualified) parts.push(eq(formSubmissions.disqualified, true));
+  if (f.aiRejected) parts.push(eq(formSubmissions.aiCheck, "rejected"));
   if (f.q) {
     const digits = f.q.replace(/\D/g, "");
     const text = sql`exists (select 1 from jsonb_array_elements(${formSubmissions.answers}) a where a->>'value' ilike ${like(f.q)} or a->'file'->>'name' ilike ${like(f.q)})`;

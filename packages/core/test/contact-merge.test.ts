@@ -42,7 +42,7 @@ beforeAll(async () => {
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Clinic" }));
   await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: member, role: "user", modules: ["contacts"] });
-  // As saved before one number meant one contact (migration 1543): two contacts share a number, one without a country code.
+  // As saved before one number meant one contact (migration 1544): two contacts share a number, one without a country code.
   await t.admin.execute(sql`drop index public.contacts_phone_digits_key`);
   await t.admin.execute(sql`alter table public.contacts disable trigger contact_identity`);
   const rows = await t.admin

@@ -6,7 +6,7 @@ import { subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * One number, one contact (1543/1544, docs/CONTACTS.md): numbers in one format, refused when another contact has them,
+ * One number, one contact (1544/1545, docs/CONTACTS.md): numbers in one format, refused when another contact has them,
  * public sign-ups that find the contact by number and keep a new email as an extra one, and merging contacts without losing
  * anything or setting anything off.
  */
@@ -170,6 +170,18 @@ describe("signing up, booking or paying with a known number", () => {
     await enroll(byEmail, await course());
     expect(await signUp({ phone: p, email: "two@example.com" })).toBe(byEmail);
     expect((await get(byEmail)).phone).toBe(q);
+  });
+
+  it("lets someone correct a form's answers with a number another contact has: nobody's number moves", async () => {
+    const [p, q] = [phone(), phone()];
+    const c = await contact({ phone: p, email: "correct@example.com", first: "Nila" });
+    const other = await contact({ phone: q, first: "Other" });
+    const form = await id(sql`insert into forms (agency_id, sub_account_id, name, status) values (${agencyId}, ${subId}, 'Apply', 'active') returning id`);
+    const sent = await id(sql`insert into form_submissions (agency_id, sub_account_id, form_id, contact_id, ai_check) values (${agencyId}, ${subId}, ${form}, ${c}, 'rejected') returning id`);
+    const who = { first_name: "Nila", email: "correct@example.com", phone: q.slice(3) };
+    expect(await withService(t.admin, async (tx) => [...(await tx.execute(sql`select app.form_ai_resubmit(${sent}, ${JSON.stringify(who)}::jsonb, '{}', '[]', '{}', false, '{}') as id`))])).toEqual([{ id: c }]);
+    expect(await get(c)).toMatchObject({ phone: p, first_name: "Nila" });
+    expect((await get(other)).phone).toBe(q);
   });
 
   it("two sign-ups at the same moment with one new number make one contact", async () => {
@@ -423,7 +435,7 @@ describe("merging contacts", () => {
     expect(await rows(sql`select contact_id from orders where sub_account_id = ${sub}`)).toEqual([{ contact_id: c.buyer }]);
     expect(await extras(c.login!)).toEqual([]);
     // The unique index, made while the skipped number is still shared: only those contacts are left out of it.
-    const file = await readFile(new URL("../migrations/1544_contact_phone_key.sql", import.meta.url), "utf8");
+    const file = await readFile(new URL("../migrations/1545_contact_phone_key.sql", import.meta.url), "utf8");
     await t.admin.execute(sql.raw(file));
     const { def } = await one<{ def: string }>(sql`select pg_get_indexdef('contacts_phone_digits_key'::regclass) as def`);
     for (const k of ["skip1", "skip2"]) expect(def).toContain(c[k]);

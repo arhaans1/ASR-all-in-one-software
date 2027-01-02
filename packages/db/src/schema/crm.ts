@@ -158,7 +158,7 @@ export const contacts = pgTable(
       .on(t.subAccountId, sql`lower(${t.email})`)
       .where(sql`${t.email} is not null`),
     // And one contact per phone number (docs/CONTACTS.md "One number, one contact"), compared with its country code. Where the
-    // index was made, contacts that still shared a number on purpose are left out by id (migration 1544); new ones are refused
+    // index was made, contacts that still shared a number on purpose are left out by id (migration 1545); new ones are refused
     // there too (app.contact_identity). Groups have no number.
     uniqueIndex("contacts_phone_digits_key")
       .on(t.subAccountId, sql`app.phone_digits(${t.phone})`)

@@ -20,7 +20,7 @@ import {
   type FormSettings,
   type ScoringOutcome,
 } from "@asr/core/form-schema";
-import type { LeadCheckStatus } from "@asr/core";
+import type { AiCorrection, AiLeadCheckStatus, LeadCheckStatus } from "@asr/core";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -31,6 +31,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { AiTraining } from "./ai-training";
 import { PaidChecksNote } from "./paid-checks-note";
 import { FormTabs } from "./form-tabs";
 import { createScoreFieldAction, deleteFormAction, duplicateFormAction, saveFormAction, setFormStatusAction } from "../actions";
@@ -65,8 +66,14 @@ export function FormBuilder({
   team,
   paidChecks,
   agencyId,
+  aiStatus,
+  aiExamples,
 }: {
   subAccountId: string;
+  /** Whether the AI answer check may be used here, and whose AI key is connected. */
+  aiStatus: AiLeadCheckStatus | null;
+  /** The team's corrections the AI learns from, newest first. */
+  aiExamples: AiCorrection[];
   form: { id: string; name: string; status: string; fields: FormField[]; settings: FormSettings };
   customDefs: Def[];
   shareUrl: string;
@@ -131,7 +138,7 @@ export function FormBuilder({
 
   const usedKeys = new Set(fields.map((f) => f.customFieldKey).filter(Boolean));
   const embed = `<iframe src="${origin}/f/${form.id}?embed=1" style="width:100%;min-height:560px;border:0" title="${name.replace(/"/g, "&quot;")}"></iframe>`;
-  const preview: PublicFormData = { id: form.id, fields, settings, customDefs, status: "active" };
+  const preview: PublicFormData = { id: form.id, fields, settings: { ...settings, aiCheck: settings.aiCheck.enabled }, customDefs, status: "active" };
   // The preview sits on the form's own background (as in a pop-up), never the app's light or dark colours.
   const previewLook = hasFormTheme(settings.theme) ? resolveFormTheme(settings.theme, settings.primaryColor ?? brandColor) : null;
   const previewShell = previewLook
@@ -354,6 +361,7 @@ export function FormBuilder({
                 </span>
               </label>
               {settings.validateLeads && paidChecks ? <PaidChecksNote status={paidChecks} agencyId={agencyId} /> : null}
+              <AiTraining subAccountId={subAccountId} formId={form.id} agencyId={agencyId} value={settings.aiCheck} onChange={(aiCheck) => setS({ ...settings, aiCheck })} status={aiStatus} examples={aiExamples} />
               <label className="mt-3 flex items-start gap-2 text-sm text-ink">
                 <input type="checkbox" className="mt-0.5" checked={settings.saveFirstStep} onChange={(e) => setS({ ...settings, saveFirstStep: e.target.checked })} />
                 <span>

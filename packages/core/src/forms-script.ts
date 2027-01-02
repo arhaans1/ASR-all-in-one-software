@@ -113,6 +113,14 @@ function general(f,msg){
   if(!s){s=d.createElement('div');s.setAttribute('data-asr-error','');s.setAttribute('role','alert');s.style.cssText='color:#dc2626;font-size:14px;margin:8px 0';f.insertBefore(s,f.firstChild)}
   s.textContent=msg||'';s.hidden=!msg;
 }
+// "AI answer check" (docs/FORMS.md): while it runs, [data-asr-reviewing] in the form (or a line of ours by the button).
+function reviewing(f,on){
+  var s=f.querySelector('[data-asr-reviewing]');
+  if(!s){if(!on)return;s=d.createElement('div');s.setAttribute('data-asr-reviewing','');s.setAttribute('role','status');s.style.cssText='margin:12px 0;text-align:center;font-size:15px';s.textContent='Your application is being reviewed\u2026';f.appendChild(s)}
+  s.hidden=!on;
+}
+// Their pass to the booking page: kept for the tab, and calendars on this page open with it.
+function pass(t){if(typeof t!=='string'||!/^[0-9A-Za-z._-]{40,200}$/.test(t))return;ss('asr_c',t);try{w.dispatchEvent(new CustomEvent('asr:pass',{detail:t}))}catch(e){}}
 function clear(f){q(f,'[data-asr-error]').forEach(function(s){s.textContent='';s.hidden=true});q(f,'[aria-invalid]').forEach(function(i){i.removeAttribute('aria-invalid')})}
 function steps(f){return q(f,'[data-asr-step]')}
 function show(f,i){
@@ -181,11 +189,16 @@ function wire(f){
     var btns=q(f,'[type=submit],button:not([type])');
     f._asrBusy=1;f.setAttribute('data-asr-loading','');btns.forEach(function(b){b.disabled=true});
     var meta={page:cut(here(),300)};if(d.referrer)meta.referrer=d.referrer.slice(0,300);
-    fetch(O+'/api/forms/'+id+'/headless',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fields:c.fields,tracking:tr,meta:meta,hp:c.hp})})
+    // With the AI answer check on, the answer takes a few seconds: say so meanwhile (the form is asked once whether it is).
+    var sent=1;
+    if(f._asrAi===undefined)fetch(O+'/api/forms/'+id+'/check',{method:'POST',headers:{'content-type':'application/json'},body:'{"name":"","value":""}'}).then(function(r){return r.ok?r.json():{}}).then(function(v){f._asrAi=!!v.review;if(sent)reviewing(f,f._asrAi)}).catch(function(){});
+    else reviewing(f,f._asrAi);
+    fetch(O+'/api/forms/'+id+'/headless',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fields:c.fields,tracking:tr,meta:meta,hp:c.hp,review:f._asrReview||undefined})})
     .then(function(r){return r.json().catch(function(){return {}}).then(function(j){return {ok:r.ok,j:j}})})
     .then(function(x){
-      var j=x.j||{};
+      var j=x.j||{};sent=0;reviewing(f,false);
       if(x.ok&&j.ok){
+        pass(j.pass);
         pixel(j.metaEvent,j.eventId||tr.event_id);
         emit(f,'asr:submitted',{formId:id,eventId:j.eventId,redirectUrl:j.redirectUrl||null});
         if(j.redirectUrl&&go(j.redirectUrl))return;
@@ -194,7 +207,13 @@ function wire(f){
         else{var m=d.createElement('div');m.setAttribute('role','status');m.className='asr-success';m.style.cssText='padding:24px;text-align:center;font-size:18px';m.textContent=j.successMessage||'Thank you!';f.parentNode.replaceChild(m,f)}
         return;
       }
-      var errs=j.errors||{},names=Object.keys(errs);
+      var errs=j.errors||{},names=Object.keys(errs),rv=j.review;
+      if(rv){
+        f._asrReview=rv.token||'';
+        if(rv.metaEvent)pixel(rv.metaEvent,rv.eventId);
+        emit(f,'asr:review',{formId:id,final:!!rv.final,message:rv.message,errors:errs,fixesLeft:rv.fixesLeft});
+        if(rv.final){var no=d.createElement('div');no.setAttribute('role','status');no.className='asr-final';no.style.cssText='padding:24px;text-align:center;font-size:18px';no.textContent=rv.message;f.parentNode.replaceChild(no,f);return}
+      }
       names.forEach(function(n){showErr(f,n,errs[n])});
       if(names.length){
         var at=all.map(function(s,n){return names.some(function(nm){return s.querySelector('[name="'+nm.replace(/["\\\\]/g,'')+'"]')})?n:-1}).filter(function(n){return n>=0})[0];
@@ -205,7 +224,7 @@ function wire(f){
       emit(f,'asr:error',{formId:id,error:j.error,errors:errs});
     })
     .catch(function(){general(f,"Couldn't send. Check your connection and try again.")})
-    .then(function(){f._asrBusy=0;f.removeAttribute('data-asr-loading');btns.forEach(function(b){b.disabled=false})});
+    .then(function(){sent=0;reviewing(f,false);f._asrBusy=0;f.removeAttribute('data-asr-loading');btns.forEach(function(b){b.disabled=false})});
   });
 }
 // ── Pop-ups and embeds (our hosted form in an iframe) ──
@@ -278,7 +297,10 @@ w.addEventListener('message',function(e){
       if(fr.hd){var hf=typeof m.headingFont==='string'&&/^[\\w ,"'-]{1,200}$/.test(m.headingFont)?fswap(m.headingFont,ha):'',hk=JSON.stringify(fr.h||{});if(hf!==(fr.hf||'')||hk!==fr.hp){fr.hf=hf;fr.hp=hk;paint(fr)}}
       if(fr.box)fit(fr);}
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
+    // A lead the AI answer check turned down: its own event, and the form stays open to fix the answers.
+    if(m.type==='asr:form:rejected')pixel(m.metaEvent,m.eventId);
     if(m.type==='asr:form:submitted'){
+      pass(m.pass);
       if(fr.pre)fr.pre.done=1;
       // The person for the page's Pixel (hashes only), before its Lead: the page tracker checks and keeps them.
       try{var at=w.asrTracking;if(m.am&&at&&typeof at.identify==='function')at.identify(m.am,m.ak)}catch(e){}

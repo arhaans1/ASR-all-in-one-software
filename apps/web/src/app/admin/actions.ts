@@ -1,7 +1,7 @@
 "use server";
 
 import { getDatabase, withService } from "@asr/db";
-import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setAiAgentAgency, setNotetakerAgency, setPlatformAgency, AI_AGENT_PRODUCT_KEYS, aiAgentAgencies } from "@asr/core";
+import { acceptSuperAdminInvite, activateAllOpenInvitations, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, restoreAgency, updateAgency, UserFacingError, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setAiAgentAgency, setAiLeadCheckAgency, setNotetakerAgency, setPlatformAgency, AI_AGENT_PRODUCT_KEYS, aiAgentAgencies } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -63,6 +63,16 @@ export async function setNotetakerAgencyAction(agencyId: string, on: boolean, _:
     await asUser((tx) => setNotetakerAgency(tx, agencyId, on));
     revalidatePath("/admin");
     return { message: on ? "Notetaker turned on. The agency now picks its accounts in Agency settings." : "Notetaker turned off for this agency and its accounts." };
+  });
+}
+
+/** Super admin: whether an agency can use the forms' AI answer check (docs/FORMS.md "Who may use it"). */
+export async function setAiLeadCheckAgencyAction(agencyId: string, on: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => setAiLeadCheckAgency(tx, agencyId, on));
+    revalidatePath("/admin");
+    return { message: on ? "AI answer check turned on. The agency now picks its subaccounts in Agency settings." : "AI answer check turned off for this agency and its subaccounts." };
   });
 }
 

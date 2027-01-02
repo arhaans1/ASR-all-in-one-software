@@ -34,6 +34,9 @@ bash scripts/test-db.sh start && export TEST_DATABASE_URL=postgres://postgres@lo
 pnpm --filter @asr/e2e e2e:build
 ```
 
+Build right before the browser tests: `pnpm typecheck` and the web tests write the public pages' scripts
+(`apps/web/public/_asr`) again, and a build made before them then asks for files that are gone.
+
 ```bash
 pnpm --filter @asr/e2e e2e
 ```
