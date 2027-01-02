@@ -5608,6 +5608,13 @@
       "when": 1798898288608,
       "tag": "1546_voice_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 803,
+      "version": "7",
+      "when": 1798899735229,
+      "tag": "1547_notification_settings",
+      "breakpoints": true
     }
   ]
 }

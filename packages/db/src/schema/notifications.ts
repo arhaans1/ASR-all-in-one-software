@@ -1,7 +1,18 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { conversations } from "./conversations";
 import { agencies, profiles, subAccounts } from "./tenancy";
+
+/**
+ * The notification types people can switch on or off, with what each does until someone chooses. Seeded from
+ * packages/core/src/notification-types.ts (the one list; a test checks they match); nobody writes it from the app.
+ */
+export const notificationTypes = pgTable("notification_types", {
+  key: text("key").primaryKey(),
+  push: boolean("push").notNull().default(true),
+  email: boolean("email").notNull().default(true),
+  inApp: boolean("in_app").notNull().default(true),
+});
 
 /**
  * In-app alerts for the team (one row per person), e.g. "Your WhatsApp (QR) number was unlinked". Each is shown in the
@@ -31,6 +42,14 @@ export const teamNotifications = pgTable(
      * new message, never emailed or audited.
      */
     kind: text("kind").notNull(),
+    /**
+     * The notification type (notification_types) whose settings decided how this one is sent: the kind, or for messages
+     * "message_whatsapp" and the like. Set by app.team_notification_settings, which also turns `email` off or on, marks
+     * it `pushed_at` when push is off, and drops the row when everything is off.
+     */
+    type: text("type").references(() => notificationTypes.key),
+    /** Shown in the app (off: only pushed or emailed, as the person chose). */
+    inApp: boolean("in_app").notNull().default(true),
     title: text("title").notNull(),
     body: text("body").notNull(),
     /** A path in the app ("/s/<account>/conversations/channels"): the button in the alert and the email. */
@@ -50,12 +69,56 @@ export const teamNotifications = pgTable(
     foreignKey({ name: "team_notifications_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
     uniqueIndex("team_notifications_conversation_key").on(t.conversationId, t.userId).where(sql`${t.conversationId} is not null`),
     check("team_notifications_conversation_check", sql`(${t.kind} = 'conversation_message') = (${t.conversationId} is not null)`),
-    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted', 'community_reward', 'conversation_message')`),
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),
     index("team_notifications_push_idx").on(t.createdAt).where(sql`${t.pushedAt} is null`),
   ],
+);
+
+/**
+ * An account's default notification settings (docs/PUSH.md "Notification settings"): what the agency set for it
+ * (`level` agency) and what the account changed for its own team (`account`, which wins). Null follows the next level.
+ */
+export const notificationDefaults = pgTable(
+  "notification_defaults",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    level: text("level").notNull(),
+    type: text("type")
+      .notNull()
+      .references(() => notificationTypes.key, { onDelete: "cascade" }),
+    push: boolean("push"),
+    email: boolean("email"),
+    inApp: boolean("in_app"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "notification_defaults_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("notification_defaults_key").on(t.subAccountId, t.level, t.type),
+    check("notification_defaults_level_check", sql`${t.level} in ('agency', 'account')`),
+  ],
+);
+
+/** A person's own notification settings, in every account they're on. Personal: each person sees and changes only theirs. */
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    type: text("type")
+      .notNull()
+      .references(() => notificationTypes.key, { onDelete: "cascade" }),
+    push: boolean("push"),
+    email: boolean("email"),
+    inApp: boolean("in_app"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.type] })],
 );
 
 /**

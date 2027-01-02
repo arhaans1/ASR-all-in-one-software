@@ -1,11 +1,12 @@
-import { listPushDevices, nativePushReady, pushPublicKey } from "@asr/core";
+import { getMyNotificationSettings, listPushDevices, nativePushReady, pushPublicKey } from "@asr/core";
 import { BellRing, Smartphone } from "lucide-react";
+import { NotificationMatrix } from "@/components/notification-matrix";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, formatDate } from "@/components/ui";
 import { nativeApp } from "@/lib/native-app";
 import { asUser, requireUser } from "@/lib/session";
 import { SectionHeader } from "../section-header";
-import { removePushDeviceAction, sendTestPushAction } from "./actions";
+import { removePushDeviceAction, resetMyNotificationSettingsAction, saveMyNotificationSettingsAction, sendTestPushAction } from "./actions";
 import { NativePushSettings } from "./native-push-settings";
 import { PushSettings } from "./push-settings";
 
@@ -13,13 +14,13 @@ export const metadata = { title: "Notifications" };
 
 /** Phone and desktop notifications (Web Push, and the ASR CRM phone app) for contacts' new messages and team alerts. */
 export default async function NotificationsPage() {
-  await requireUser();
-  const devices = await asUser((tx) => listPushDevices(tx));
+  const user = await requireUser();
+  const [devices, settings] = await asUser(async (tx) => [await listPushDevices(tx), await getMyNotificationSettings(tx, user.sub)] as const);
   const publicKey = pushPublicKey();
   const phoneApp = await nativeApp();
   return (
     <>
-      <SectionHeader title="Notifications" description="Get a notification on your phone or computer when a contact assigned to you writes (or any contact, in an account you own), and for team alerts." />
+      <SectionHeader title="Notifications" description="Choose which devices get your notifications, and what you hear about." />
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-6">
           <Card data-testid="push-card">
@@ -70,10 +71,29 @@ export default async function NotificationsPage() {
             <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> New messages from contacts assigned to you, or from any contact in an account you own (one notification per conversation, grouped if several arrive together).</p>
             <p className="flex gap-2"><BellRing className="mt-0.5 size-4 shrink-0 text-brand" /> Team alerts, such as a WhatsApp number that stopped working.</p>
             {phoneApp ? null : <p>On iPhone and iPad, add the app to your Home Screen first (Share, then Add to Home Screen), open it from there and turn notifications on inside it.</p>}
-            <p>Tapping a notification opens the conversation.</p>
+            <p>Tapping a notification opens what it&apos;s about.</p>
           </CardBody>
         </Card>
       </div>
+      <section id="types" className="mt-10" aria-labelledby="types-heading" data-testid="notification-settings">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-72">
+            <h2 id="types-heading" className="text-lg font-semibold text-ink">What to notify you about</h2>
+            <p className="mt-1 text-sm text-muted">Push goes to your devices above, email to your sign-in email, and In app shows at the top of the account&apos;s pages. Team Chat and calls have their own settings.</p>
+          </div>
+          {settings.some((s) => s.own) ? (
+            <ActionForm action={resetMyNotificationSettingsAction}>
+              <SubmitButton variant="secondary" size="sm" confirm="Forget your choices and follow your account's defaults?">Use defaults</SubmitButton>
+            </ActionForm>
+          ) : null}
+        </div>
+        <ActionForm action={saveMyNotificationSettingsAction} guardUnsaved className="max-w-3xl space-y-4">
+          <NotificationMatrix settings={settings} />
+          <div className="flex justify-end">
+            <SubmitButton>Save notifications</SubmitButton>
+          </div>
+        </ActionForm>
+      </section>
     </>
   );
 }

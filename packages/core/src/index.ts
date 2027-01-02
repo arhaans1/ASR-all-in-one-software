@@ -274,6 +274,8 @@ export * from "./youtube";
 export * from "./whatsapp-qr";
 export * from "./team-whatsapp";
 export * from "./whatsapp-groups";
+export * from "./notification-types";
+export * from "./notification-settings";
 export * from "./push";
 export * from "./push-native";
 export * from "./whatsapp-templates";

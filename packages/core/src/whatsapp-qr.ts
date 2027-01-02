@@ -324,7 +324,7 @@ export async function listTeamNotifications(tx: UserTx, subAccountId: string, us
     tx
       .select({ id: teamNotifications.id, kind: teamNotifications.kind, title: teamNotifications.title, body: teamNotifications.body, link: teamNotifications.link, createdAt: teamNotifications.createdAt })
       .from(teamNotifications)
-      .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt), messages ? isNotNull(teamNotifications.conversationId) : isNull(teamNotifications.conversationId)))
+      .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt), eq(teamNotifications.inApp, true), messages ? isNotNull(teamNotifications.conversationId) : isNull(teamNotifications.conversationId)))
       .orderBy(descNullsLast(teamNotifications.createdAt))
       .limit(messages ? 5 : 10);
   const rows = await unionAll(part(false), part(true));

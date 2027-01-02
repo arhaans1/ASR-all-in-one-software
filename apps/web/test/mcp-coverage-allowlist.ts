@@ -15,6 +15,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "parseContactSort",
     "blockRangeFromLocal",
     "canSeeAppointment",
+    "changedSwitches",
     "checkDriveVideo",
     "checkUpload",
     "cleanFilter",

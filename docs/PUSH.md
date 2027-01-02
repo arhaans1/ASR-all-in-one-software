@@ -60,7 +60,7 @@ website chat, Facebook, Instagram) adds to one `team_notifications` row per pers
 minutes (a sync) make none. A failure there never stops the message from being saved.
 
 - **In the app**: under "New messages" at the top of the account's pages (up to 5, not in Conversations itself), read
-  through RLS, which also needs the conversation to be visible to the person. Never emailed, and left out of the activity
+  through RLS, which also needs the conversation to be visible to the person. Emailed only when someone turned that on, and left out of the activity
   log. Opening the conversation, marking it read or blocking the contact clears everyone's (unread is the team's);
   dismissing one is only the person's own.
 - **Push**: right after the webhook that saved the message (`kickConversationPush` in `after()`: WhatsApp API, website
@@ -68,7 +68,31 @@ minutes (a sync) make none. A failure there never stops the message from being s
   arrive outside the web app, so the tick sends those within a minute. `app.conversation_push_claim` marks each one sent
   in the same statement, and leaves out what was read meanwhile and anyone who isn't a recipient any more.
 
-There is no per-person mute for Conversations (Team Chat's mute is for its own chats). A person's switch is their devices.
+## Notification settings
+
+Each type of notification has three switches: **Push** (the person's devices), **Email** (their sign-in email) and **In
+app** (the top of the account's pages). The first level with a choice wins:
+
+1. the person's own, for every account they're on (**My profile → Notifications**, `notification_preferences`);
+2. the account's, for its own team (**Settings → Notifications**, `notification_defaults` with `level` `account`; needs
+   "Edit settings");
+3. the agency's, for that one account (**Agency settings → Client notifications**, `level` `agency`; agency owners);
+4. the type's default, which is how each alert worked before there were settings.
+
+Saving a page stores only the switches that were changed; the rest keep following the next level, so a default changed
+later still reaches everyone who didn't choose. "Use defaults" / "Undo changes" forgets that level's choices.
+
+**The list of types is one place**: `packages/core/src/notification-types.ts` (key, group, label, description, defaults).
+The screens and MCP tools draw it and `notification_types` in the database holds the same keys and defaults. To add a
+type: add the entry, print the seed (`packages/core/scripts/notification-types-seed.ts`) into a migration (a test checks
+they match), and insert `team_notifications` rows with that `kind`. Nothing else needs to know about it.
+
+The trigger `app.team_notification_settings` applies the switches to every new `team_notifications` row, whoever makes it:
+it sets `email` and `in_app`, marks the row pushed when push is off, and makes no row when all three are off. Who is told
+is decided before that and isn't changed by settings. Contacts' messages use the type of their channel (`message_whatsapp`,
+`message_email`, `message_social`, `message_other`; column `type`, the `kind` stays `conversation_message`). With email on
+for them, a conversation is emailed once until the person has read it. Team Chat, Client Hub and calls aren't on the list;
+Team Chat's mute is for its own chats.
 
 The jobs tick sends alerts and anything left over every minute (`runPushNotifications` in `packages/core/src/push.ts`,
 after the team alert emails). `app.push_due` hands out what's due and marks it sent in the same statement, so two ticks
@@ -117,5 +141,8 @@ people turn notifications on again and the page replaces the old subscription.
 
 `list_my_push_devices`, `remove_my_push_device`, `send_test_push_notification` (docs/MCP-TOOLS.md "Your notifications").
 Turning notifications on needs the browser itself, so it stays in the app.
+
+`get_my_notification_settings` and `set_my_notification_settings` are the person's own switches by type;
+`get_notification_defaults` and `set_notification_defaults` an account's defaults (`level` `account` or `agency`).
 
 `list_my_push_devices` also lists phones with the app (`type` `phone_app`), and the other two work for them too.
