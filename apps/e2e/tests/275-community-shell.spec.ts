@@ -195,6 +195,14 @@ test("Community shell: desktop three columns and phone drawer, channels, locked 
     await expect(drawer.getByText("Thursday Studio")).toBeVisible();
     await expect(drawer.locator("[data-locked-group]")).toHaveCount(1);
     await m.screenshot({ path: `${SHOTS}/390-${preset}-drawer.png`, animations: "disabled" });
+    // Back closes the drawer and stays on the page.
+    const at = m.url();
+    await m.goBack();
+    await expect(drawer).toBeHidden();
+    await m.waitForTimeout(500); // a page change would have begun by now
+    expect(m.url()).toBe(at);
+    await m.locator("[data-portal-header]").getByRole("button", { name: "Open menu" }).click();
+    await expect(drawer).toBeVisible();
     await m.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
   }

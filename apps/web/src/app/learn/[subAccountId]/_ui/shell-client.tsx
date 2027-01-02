@@ -3,6 +3,7 @@
 import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { takeBack } from "@/lib/back-event";
 
 /**
  * The portal shell's moving parts (docs/PORTAL-THEME.md "The portal shell"): the phone's left drawer (groups, channels,
@@ -47,6 +48,8 @@ export function Drawer({ children, label }: { children: ReactNode; label: string
   const { open, setOpen } = useContext(DrawerContext);
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
+  // Back closes it and stays on the page.
+  useEffect(() => (open ? takeBack(close) : undefined), [open, close]);
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
