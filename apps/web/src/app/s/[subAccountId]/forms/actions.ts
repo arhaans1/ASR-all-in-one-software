@@ -117,7 +117,7 @@ export async function approveSubmissionAction(subAccountId: string, formId: stri
       if (!(await approveFormSubmission(tx, row.id))) throw new UserFacingError("This response was already approved. Reload the page to see it.");
       return { form, row, contact: row.contactId ? await getContact(tx, subAccountId, row.contactId) : null };
     });
-    revalidatePath(`${base(subAccountId)}/${formId}/submissions`);
+    // No revalidatePath: it would redraw the page at once and take away the link to copy. The button refreshes when done.
     if (!contact) return { email: "no_email" as const, link: null };
     // Approved already: a problem with the link or the email never undoes it.
     const db = getDatabase();
