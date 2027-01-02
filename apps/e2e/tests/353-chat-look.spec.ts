@@ -102,6 +102,8 @@ test("chats look like WhatsApp: bubbles, groups, dates, unread messages and the 
   if (!(await words.isVisible())) await priya.getByRole("link", { name: /General/ }).first().click();
   const divider = priya.getByRole("separator", { name: "2 unread messages" });
   await expect(divider).toBeVisible();
+  // The chat opens at its newest messages: measure once it has scrolled there.
+  await expect(divider).toBeInViewport();
   expect((await at(divider)).y).toBeLessThan((await at(bubble(priya, "Fresh from the studio"))).y);
   expect((await at(divider)).y).toBeGreaterThan((await at(list(priya).locator('[data-kind="picture"]'))).y);
 
