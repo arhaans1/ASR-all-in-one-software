@@ -1674,3 +1674,15 @@ Courses edit).
 | `list_content_locks` / `set_channel_read_lock` / `set_lesson_reward_lock` | Channels readable by everyone, by tiers or by a reward; lessons closed until their reward is earned. |
 | `list_journey_steps` / `create_journey_step` / `update_journey_step` / `delete_journey_step` / `reorder_journey_steps` | The journey's phases and steps (automatic by a step rule, or ticked). With effort-only mode on, steps can only track effort. |
 | `get_journey_progress` / `sync_journey_progress` / `mark_journey_step` / `unmark_journey_step` | Members' progress, recording newly met automatic steps, and ticking or unticking steps for a member. |
+
+## AI agents' training
+
+The voice Account Manager (`agency_id`) and a client account's Assistant (`sub_account_id`); docs/AI-BRAIN.md. Voice keys and who may use them are in the app only.
+
+| Tool | What it does |
+|---|---|
+| `get_ai_agent_training` | What the agent is trained on, its documents, and whether it's turned on |
+| `update_ai_agent_training` | Changes the fields given; `faqs` replaces the whole list |
+| `add_ai_agent_document` | Adds a document as plain text (up to 100,000 characters) |
+| `remove_ai_agent_document` | Takes a document out |
+| `list_ai_agent_actions` | What the agents did, newest first; filter by `product` (`voice`, `assistant`, `autopilot`) |

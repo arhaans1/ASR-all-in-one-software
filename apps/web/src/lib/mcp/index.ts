@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
 import { assertToolSection } from "./agency-sections";
 import { aiBuildTools } from "./tools-ai-build";
+import { aiBrainTools } from "./tools-ai-brain";
 import { customPageTools } from "./tools-custom-pages";
 import { bulkTools } from "./tools-bulk";
 import { exportTools } from "./tools-exports";
@@ -145,6 +146,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   teamTools(tool, ctx);
   templateTools(tool, ctx);
   onboardingLockTools(tool, ctx);
+  aiBrainTools(tool, ctx);
   planTools(tool, ctx);
   contactExtraTools(tool, ctx);
   contactFileTools(tool, ctx);
