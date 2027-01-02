@@ -1229,7 +1229,7 @@ at `/account/notifications`.
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
 | `get_my_notification_settings` | What you're notified about, by `type`: `push`, `email`, `in_app`, whether you `changed` it, and `depends_on_account` when your accounts differ. Read-only. |
-| `set_my_notification_settings` | `changes` (`type` plus any of `push`, `email`, `in_app`) and / or `reset: true` to follow your account's defaults again. Your choices win everywhere. |
+| `set_my_notification_settings` | `changes` (`type` plus any of `push`, `email`, `in_app`) and / or `reset: true` to follow your account's defaults again. Your choices win everywhere. For `sale`, `sound` switches the phone app's cha-ching off or on. |
 | `get_notification_defaults` | A client account's defaults by type at `level` `account` (its own) or `agency` (what the agency set). Read-only. |
 | `set_notification_defaults` | Changes or resets them: `account` needs "Edit settings" there, `agency` is for agency owners. |
 

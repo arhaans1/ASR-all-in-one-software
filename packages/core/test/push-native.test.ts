@@ -13,6 +13,8 @@ import {
   fcmRequest,
   ensureCommClientConversation,
   getCommConversation,
+  getMyNotificationSettings,
+  setMyNotificationSettings,
   issueLoginCode,
   checkLoginCode,
   appReviewDemo,
@@ -108,6 +110,14 @@ describe("what a phone is sent", () => {
     // "Answered" replaces the ring without a sound.
     expect(apnsRequest(ios, { ...ring, kind: "call-ended" }, "x").body.aps).not.toHaveProperty("sound");
     expect(fcmRequest(android, { ...ring, kind: "call-ended" }).message.android.notification.channel_id).toBe("quiet");
+  });
+
+  it("a sale plays its own sound in its own channel", () => {
+    const sale = { ...message, category: "announcement" as const, sound: "sale" as const };
+    expect(apnsRequest(ios, sale, "x").body.aps).toMatchObject({ sound: "sale.wav", "interruption-level": "active" });
+    const n = fcmRequest(android, sale).message.android.notification;
+    expect(n).toMatchObject({ channel_id: ANDROID_CHANNELS.sales, sound: "sale" });
+    expect(n).not.toHaveProperty("default_sound");
   });
 
   it("a call to an app that rings by itself: PushKit on iPhones, a data-only message on Android", () => {
@@ -247,6 +257,23 @@ describe("phones in the database", () => {
     expect((await row(iosToken("a")))!.badgeCount).toBe(2);
     await iphone(sam, "a");
     expect((await row(iosToken("a")))!.badgeCount).toBe(0);
+  });
+
+  it("a sale alert plays the sale sound, until the person switches it off", async () => {
+    await iphone(sam, "a");
+    await pixel(sam, "b");
+    const sale = () => t.admin.execute(sql`insert into team_notifications (agency_id, sub_account_id, user_id, kind, title, body, link, email) select agency_id, id, ${sam}, 'sale', 'New sale: ₹1,999', 'Course', '/s/' || id || '/payments', false from sub_accounts where id = ${subAccountId}`);
+    const sent = async () => {
+      apple.length = google.length = 0;
+      await sale();
+      await runPushNotifications(run, opts);
+      return [apple[0]!.body.aps.sound, google[0]!.android.notification.channel_id];
+    };
+    expect(await sent()).toEqual(["sale.wav", "sales"]);
+    await as(sam, (tx) => setMyNotificationSettings(tx, sam, [{ type: "sale", sound: false }]));
+    expect((await as(sam, (tx) => getMyNotificationSettings(tx, sam))).find((s) => s.type === "sale")).toMatchObject({ sound: false, own: true, channels: { push: true, email: false, inApp: true } });
+    expect(await sent()).toEqual(["default", "announcements"]);
+    await expect(as(sam, (tx) => setMyNotificationSettings(tx, sam, [{ type: "note_mention", sound: false }]))).rejects.toThrow(/no sound/);
   });
 
   it("a token Apple or Google says is gone is turned off, and works again once the phone sends it again", async () => {

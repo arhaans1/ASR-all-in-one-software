@@ -80,6 +80,9 @@ describe("MCP push notification tools", () => {
     });
     await t.run("set_my_notification_settings", { changes: [{ type: "note_mention", in_app: false }], reset: true });
     expect(calls).toEqual([["reset mine"], ["mine", "u", [{ type: "note_mention", inApp: false }]]]);
+    calls.length = 0;
+    await t.run("set_my_notification_settings", { changes: [{ type: "sale", sound: false }] });
+    expect(calls).toEqual([["mine", "u", [{ type: "sale", sound: false }]]]);
     await expect(t.run("set_my_notification_settings", {})).rejects.toThrow(/Pass changes/);
   });
 

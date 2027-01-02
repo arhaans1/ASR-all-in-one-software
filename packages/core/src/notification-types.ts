@@ -25,6 +25,8 @@ export const NOTIFICATION_GROUPS = [
 ] as const;
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number]["key"];
 
+/** Sounds of their own in the phone app, bundled with it (docs/MOBILE-APP.md). */
+export type PushSound = "sale";
 export type NotificationType = {
   key: string;
   group: NotificationGroup;
@@ -36,6 +38,8 @@ export type NotificationType = {
   linkLabel?: string;
   /** Good to know rather than something to fix: shown in app in the short "updates" list, not as a warning. */
   update?: boolean;
+  /** A push on the phone app plays this sound of its own (push-native.ts); each person can switch it off. */
+  sound?: PushSound;
 };
 
 const ALL: ChannelSwitches = { push: true, email: true, inApp: true };
@@ -51,7 +55,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   { key: "appointment_cancelled", group: "leads", label: "Appointment cancelled", description: "A booking is cancelled.", defaults: NO_EMAIL, update: true },
   { key: "appointment_no_show", group: "leads", label: "No-show", description: "Someone is marked as not having come.", defaults: NO_EMAIL, update: true },
   { key: "form_submitted", group: "leads", label: "New form submission", description: "Someone fills in one of your forms.", defaults: NO_EMAIL, update: true },
-  { key: "sale", group: "sales", label: "New sale", description: "Someone buys: a checkout, an upsell or a new subscription.", defaults: NO_EMAIL, update: true },
+  { key: "sale", group: "sales", label: "New sale", description: "Someone buys: a checkout, an upsell or a new subscription.", defaults: NO_EMAIL, update: true, sound: "sale" },
   { key: "payment_received", group: "sales", label: "Payment received", description: "An invoice, renewal or instalment is paid.", defaults: NO_EMAIL, update: true },
   { key: "payment_failed", group: "sales", label: "Payment failed", description: "A renewal or instalment didn't go through.", defaults: NO_EMAIL, update: true },
   { key: "payment_refunded", group: "sales", label: "Refund made", description: "Money went back to a customer.", defaults: NO_EMAIL, update: true },

@@ -14,7 +14,7 @@
 | Cost | Apple Developer Program 99 USD a year, Google Play 25 USD once; APNs and Firebase Cloud Messaging are free |
 
 **Version 1.0**: notifications as below; an incoming call shows a time-sensitive notification with a 28-second ring. **Version 1.1**: calls
-ring on the lock screen like a phone call (see "Calls").
+ring on the lock screen like a phone call (see "Calls"). **Version 1.2**: new sales have their own sound.
 
 ## What still has to be set up
 
@@ -129,7 +129,7 @@ committed. That logo is a 512 px picture, so the 1024 px App Store icon is sligh
 
 `.github/workflows/ios-testflight.yml` builds, signs and uploads the iPhone app on a GitHub Mac. It runs only by hand:
 
-- `marketing_version`: the version people see, `1.1` unless changed.
+- `marketing_version`: the version people see, `1.2` unless changed.
 - `build_number`: empty takes the workflow's run number. Apple takes each build number once per version, and it must be higher than the
   last one of that version. "Re-run jobs" keeps the run number, so after an upload start a new run instead.
 
@@ -236,6 +236,7 @@ account is best done on a computer. White-label agencies' people can use this ap
 | Team Chat and client chat messages, DMs, contacts' messages in assigned conversations | Messages | default sound |
 | Messages in a topic named "Announcements"; team alerts (mentions, warnings, approvals) | Announcements | default sound |
 | Incoming calls, to phones that don't ring by themselves ("Calls") | Calls (28 s ring) | time-sensitive, `ring.wav` |
+| New sales, unless the person switched the sound off (then Announcements) | Sales ("cha-ching", 1.3 s) | `sale.wav` |
 | "Answered" / "Declined", replacing the ring | Answered and ended calls (silent) | passive, silent |
 
 - Each carries `title`, `body`, `badge`, `sound` and, as data, `url` (a path in the app), `kind`, `tag` and `topic`.
@@ -244,6 +245,8 @@ account is best done on a computer. White-label agencies' people can use this ap
   registers it again. Rows off for 90 days are deleted.
 - Android fixes a channel's sound and importance when it's first made. To change one, give it a new id in both
   `MainActivity.java` and `ANDROID_CHANNELS`.
+- **The sale sound** (docs/PUSH.md "Sales and payments") is made by `scripts/make-assets.mjs`, so it needs no licence, and came with
+  version 1.2. Older iPhone apps play the ordinary sound; older Android ones, without the Sales channel, show sales under Messages.
 - **Not covered**: members of a client's community or courses. They aren't users of the CRM, can't sign in to this app and have no push
   today, so community announcements to members still go by email and the portal's bell.
 
@@ -345,6 +348,11 @@ then the call is a banner that rings.
 6. TestFlight and Play closed testing first, with the checks below on real phones.
 
 `.github/workflows/mobile.yml` builds both apps, unsigned, on pull requests that change `apps/mobile`. It can't try a call.
+
+### Releasing version 1.2
+
+Apply migration `1550_sale_sound` before the web deploy, then build and upload both apps (no new permissions or review notes). On a real
+phone with the sound on, a sale plays the cha-ching; with "Play the cha-ching sound in the phone app" off, the ordinary sound.
 
 ### Check on real phones
 

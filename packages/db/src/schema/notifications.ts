@@ -116,6 +116,8 @@ export const notificationPreferences = pgTable(
     push: boolean("push"),
     email: boolean("email"),
     inApp: boolean("in_app"),
+    /** Off: a type with a sound of its own in the phone app (a sale) arrives with the ordinary one. Null is on. */
+    sound: boolean("sound"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.type] })],
