@@ -7,6 +7,7 @@ import { isLifecycleStage, type ContactLifecycle, type LifecycleStage } from "./
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
+import { typedPhoneError } from "./phone-typed";
 import { dateFilterWhere } from "./report-window";
 import { descNullsLast } from "./sql-order";
 
@@ -309,6 +310,12 @@ const mergeCustom = (changes?: CustomFieldChanges) =>
     ? sql`(${contacts.customFields} - ${textArray(changes.clear)}) || ${JSON.stringify(changes.set)}::jsonb`
     : undefined;
 
+/** Refuses a typed phone number that can't be one ("xyzphone"). Imports aren't checked: a bad cell shouldn't drop the row. */
+function checkTypedPhone(phone: string | null | undefined) {
+  const wrong = typedPhoneError(phone);
+  if (wrong) throw new UserFacingError(wrong);
+}
+
 export async function createContact(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
@@ -317,6 +324,7 @@ export async function createContact(
   opts: { allowDuplicatePhone?: boolean } = {},
 ) {
   const data = contactInput.parse(input);
+  checkTypedPhone(input.phone);
   await assertWithinLimit(tx, scope.agencyId, "contacts");
   if (data.phone && !opts.allowDuplicatePhone) {
     // Same number in another format (+91 98337 78712, 098337 78712…): matched like forms and bookings do (app.phone_key).
@@ -355,6 +363,11 @@ export async function updateContact(
   custom?: CustomFieldChanges,
 ) {
   const data = contactInput.parse(input);
+  if (typedPhoneError(input.phone)) {
+    // One saved before this check stays as it is while other details change.
+    const current = await getContact(tx, subAccountId, contactId);
+    if (current && current.phone !== data.phone) checkTypedPhone(input.phone);
+  }
   try {
     const [row] = await tx
       .update(contacts)
@@ -386,6 +399,7 @@ export async function updateContactField(
   if (!(CONTACT_EDIT_FIELDS as readonly string[]).includes(field)) throw new UserFacingError("That field can't be changed here.");
   const current = await getContact(tx, subAccountId, contactId);
   if (!current) return null;
+  if (field === "phone" && value.trim() !== current.phone) checkTypedPhone(value);
   const data = contactInput.parse({
     firstName: current.firstName,
     lastName: current.lastName,

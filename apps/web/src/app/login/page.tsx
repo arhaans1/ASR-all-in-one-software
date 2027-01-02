@@ -19,6 +19,7 @@ import { authErrorKind } from "@/lib/auth-error";
 import { invitationFor, usedInvitationFor } from "@/lib/login-codes";
 import { agencySignupAllowed } from "@/lib/session";
 import { CodeSignIn } from "./code-sign-in";
+import { PasswordField } from "./password-field";
 
 export const viewport = appViewport;
 
@@ -276,7 +277,7 @@ export default async function LoginPage({
               <ActionForm action={signIn} className="mt-6 space-y-4">
                 <input type="hidden" name="next" value={next} />
                 <Field label="Email" name="email" type="email" autoComplete="email" required {...lockedEmail} />
-                <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+                <PasswordField />
                 <SubmitButton className="w-full">Sign in</SubmitButton>
                 <p className="text-center text-sm">
                   <Link href="/login?mode=forgot" className="text-muted hover:text-ink hover:underline">

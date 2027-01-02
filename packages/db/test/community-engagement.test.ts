@@ -191,8 +191,8 @@ describe("leaderboard", () => {
     const y = await member("y@example.com");
     const d = await today();
     await ledger(x, "post", 50, d);
-    // y's points are from before this month: in All time only.
-    await ledger(y, "post", 80, (await one<{ d: string }>(sql`select (date_trunc('month', ${d}::date) - interval '1 day')::date::text as d`))!.d);
+    // y's points are from before this month and this week (a week can start in the month before): in All time only.
+    await ledger(y, "post", 80, (await one<{ d: string }>(sql`select (least(date_trunc('month', ${d}::date), date_trunc('week', ${d}::date)) - interval '7 days')::date::text as d`))!.d);
     type Board = { rows: { name: string; points: number; contact_id: string | null; hidden: boolean }[]; me: { rank: number | null } };
     const month = await call<Board>(sql`app.student_board(${subId}, ${x}, 'month', null, null, 50)`);
     expect(month.rows.find((r) => r.points === 80)).toBeUndefined();
