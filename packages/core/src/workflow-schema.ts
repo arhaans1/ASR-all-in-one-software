@@ -1,5 +1,6 @@
 import { WEEKDAYS, type Weekday } from "./availability";
 import { emailDesignSchema } from "./email-design";
+import { fixedWaitDay } from "./wait-day";
 import { DATE_FORMATS, FORMATTER_ACTIONS, type FormatterAction } from "./formatter";
 
 /** Who "Notify team" can tell (any mix). */
@@ -563,11 +564,11 @@ const simpleSteps = [
     type: z.literal("wait_event"),
     amount: z.coerce.number().int().min(0).max(365).default(0),
     unit: z.enum(["minutes", "hours", "days"]).default("hours"),
-    /** "day_of": at `time` (in `timezone`) on the day of the event, e.g. a morning-of reminder. */
+    /** "day_of": at `time` (in `timezone`) on the day of the event, e.g. a morning-of reminder, or on a fixed date (wait-day.ts). */
     when: z.enum(["before", "after", "day_of"]).default("before"),
     /** funnel: the event start in the settings of the funnel this workflow belongs to. */
     source: z.enum(["webinar", "appointment", "custom_value", "date", "funnel"]).default("webinar"),
-    /** webinar / appointment: optional webinar or calendar id (empty = latest); custom_value: its key; date: an ISO date-time. */
+    /** webinar / appointment: optional webinar or calendar id (empty = latest); custom_value: its key; date: an ISO date-time (for "day_of", a date alone is enough). */
     ref: z.string().trim().max(200).default(""),
     ifPassed: z.enum(["skip", "skip_messages"]).default("skip_messages"),
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00").default("09:00"),
@@ -1207,6 +1208,8 @@ export function describeStep(s: WorkflowStep): string {
       return `Create deal “${s.title}”`;
     case "wait_event": {
       const what = s.source === "webinar" ? "the webinar" : s.source === "appointment" ? "the appointment" : s.source === "funnel" ? "the funnel's event" : s.source === "custom_value" ? `{{custom_values.${s.ref || "…"}}}` : s.ref || "the date";
+      const day = s.when === "day_of" && s.source === "date" ? fixedWaitDay(s.ref, s.timezone) : null;
+      if (day) return `Wait until ${s.time} on ${new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`))}`;
       if (s.when === "day_of") return `Wait until ${s.time} on the day of ${what}`;
       const span = s.amount ? `${s.amount} ${s.amount === 1 ? s.unit.replace(/s$/, "") : s.unit} ${s.when} ` : "";
       return `Wait until ${span}${s.amount ? "" : "the start of "}${what}`;

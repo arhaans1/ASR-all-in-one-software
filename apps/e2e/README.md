@@ -39,6 +39,6 @@ pnpm --filter @asr/e2e e2e
 ```
 
 Rebuild after changing app code (the Supabase URL is inlined at build time). Locally, a server already running
-on port 3100 is reused; CI (`.github/workflows/ci.yml`, job `e2e`) always starts a new one and uploads the
+on port 3100 is reused; CI (`.github/workflows/ci.yml`, in six shards: docs/CI.md) always starts a new one and uploads the
 Playwright report when something fails. Chromium comes from `playwright install chromium` (CI) or
 `PLAYWRIGHT_BROWSERS_PATH`; `PW_CHROMIUM_PATH` points at another Chromium binary if needed.

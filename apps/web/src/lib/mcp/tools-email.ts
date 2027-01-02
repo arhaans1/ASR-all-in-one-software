@@ -110,7 +110,7 @@ function mergeEmailStep(step: Extract<WorkflowStep, { type: "send_email" }>, cha
  * preheader; If / else branches the same) into stored steps, then checks every step (checkWorkflowSteps):
  * an error names the step, its type and the field.
  */
-async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
+async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[], timezone?: string | null) {
   let n = 0;
   const build = async (s: StepIn): Promise<Record<string, unknown>> => {
     n += 1;
@@ -155,6 +155,8 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
       for (const x of r.no ?? []) no.push(await build(x));
       return { ...rest, id, yes, branches, no };
     }
+    // "On the day of": on the account's clock unless the step says otherwise, as in the builder.
+    if (s.type === "wait_event" && timezone) return { timezone, ...rest, id };
     // Any other step: as the app stores it (checked below).
     return { ...rest, id };
   };
@@ -306,7 +308,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
   const createRun = async ({ sub_account_id, name, trigger, steps, exit_on, allow_reentry, send_window }: SeqArgs & { name: string }) => {
     const a = await editor(sub_account_id);
     const sub = a.scope.subAccountId;
-    const stored = await toSteps(ctx, sub, steps ?? []);
+    const stored = await toSteps(ctx, sub, steps ?? [], a.subAccount?.timezone);
     const t = checkTrigger(await resolveEmailTrigger(ctx, sub, trigger ?? { type: "form_submitted" }));
     const goals = checkExitGoals(exit_on ?? []);
     const id = await ctx.as(async (tx) => {
@@ -321,7 +323,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     const sub = a.scope.subAccountId;
     const wf = await ctx.as((tx) => getWorkflow(tx, sub, workflow_id));
     if (!wf) throw new UserFacingError("No workflow with that id.");
-    const stored = steps ? await toSteps(ctx, sub, steps) : wf.steps;
+    const stored = steps ? await toSteps(ctx, sub, steps, a.subAccount?.timezone) : wf.steps;
     const t = trigger ? checkTrigger(await resolveEmailTrigger(ctx, sub, trigger, { id: workflow_id, steps: stored })) : wf.trigger;
     const goals = exit_on ? checkExitGoals(exit_on) : wf.exitOn;
     await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: t, steps: stored, exitOn: goals, allowReentry: allow_reentry, sendWindow: send_window }));
@@ -345,7 +347,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     // New steps for an If / else branch come in the same simple shape as create_workflow's.
     const lists = ["yes", "no", "branches"].filter((k) => given[k] !== undefined);
     if (lists.length) {
-      const [built] = await toSteps(ctx, sub, [{ condition: "booked", ...Object.fromEntries(lists.map((k) => [k, given[k]])), id: step_id, type: "if_else" } as StepIn]);
+      const [built] = await toSteps(ctx, sub, [{ condition: "booked", ...Object.fromEntries(lists.map((k) => [k, given[k]])), id: step_id, type: "if_else" } as StepIn], a.subAccount?.timezone);
       for (const k of lists) given[k] = (built as unknown as Record<string, unknown>)[k];
     }
     const saved = await ctx.as((tx) =>

@@ -54,7 +54,7 @@ function setup(level = "admin") {
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level, modules: ["automations"], scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level, modules: ["automations"], subAccount: { timezone: "America/New_York" }, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   emailTools(tool, ctx as never);
   whatsappTools(tool, ctx as never);
@@ -66,6 +66,15 @@ describe("MCP create_workflow / update_workflow", () => {
   beforeEach(() => {
     calls.length = 0;
     submitFails = false;
+  });
+
+  it("\"on the day of\" a date waits on the account's clock unless the step names a time zone", async () => {
+    const wait = { type: "wait_event", when: "day_of", source: "date", ref: "2027-03-15", time: "10:00" };
+    await setup()("create_workflow")({ sub_account_id: SUB, name: "Launch", steps: [wait, { ...wait, timezone: "Asia/Kolkata" }, { type: "if_else", condition: "booked", yes: [wait], no: [] }] });
+    const s = saved().steps as { timezone?: string; ref?: string; yes?: { timezone: string }[] }[];
+    expect(s[0]).toMatchObject({ timezone: "America/New_York", ref: "2027-03-15" });
+    expect(s[1]!.timezone).toBe("Asia/Kolkata");
+    expect(s[2]!.yes![0]!.timezone).toBe("America/New_York");
   });
 
   it("builds every kind of step, with a preheader on a plain-text email and emails inside If / else", async () => {
