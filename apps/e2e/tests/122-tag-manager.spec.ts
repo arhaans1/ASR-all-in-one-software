@@ -16,7 +16,9 @@ test("tags: see where a tag is used, rename it into another tag, delete one", as
   await page.getByRole("menuitem", { name: "Tags", exact: true }).click();
   await page.waitForURL(/contacts\/tags/);
   const list = page.locator("[data-tag-list]");
-  await expect(list.getByRole("link")).toHaveText([/Customer\s*1/, /lead\s*2/, /Old webinar\s*1/, /vip\s*1/]);
+  // In any order: where "Old webinar" goes next to "lead" depends on the database's own sort rules.
+  await expect(list.getByRole("link")).toHaveCount(4);
+  for (const tag of [/Customer\s*1/, /lead\s*2/, /Old webinar\s*1/, /vip\s*1/]) await expect(list.getByRole("link").filter({ hasText: tag })).toHaveCount(1);
 
   // Pick "lead": its automation is listed.
   await list.getByRole("link", { name: /^lead/ }).click();

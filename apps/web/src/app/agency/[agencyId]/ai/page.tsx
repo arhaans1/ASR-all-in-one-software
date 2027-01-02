@@ -29,6 +29,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <a href={`/agency/${agencyId}/ai/agents`} className="inline-flex h-9 items-center rounded-lg border border-control-border px-3 text-sm font-medium text-ink hover:border-brand">AI agents</a>
+            {ctx.permissions.includes("ai_settings.manage") ? <a href={`/agency/${agencyId}/settings#ai-lead-check`} className="inline-flex h-9 items-center rounded-lg border border-control-border px-3 text-sm font-medium text-ink hover:border-brand">AI answer check</a> : null}
             <a href={`/agency/${agencyId}/ai/spend`} className="inline-flex h-9 items-center rounded-lg border border-control-border px-3 text-sm font-medium text-ink hover:border-brand">AI spend</a>
             <a href={`/agency/${agencyId}/ai/skills`} className="inline-flex h-9 items-center rounded-lg border border-control-border px-3 text-sm font-medium text-ink hover:border-brand">AI skills</a>
           </div>

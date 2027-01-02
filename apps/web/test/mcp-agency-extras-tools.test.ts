@@ -260,7 +260,8 @@ describe("MCP agency extra tools", () => {
     expect(await t("get_ai_lead_check_accounts")({ agency_id: AG })).toMatchObject({ agency_enabled: true, scope: "selected", accounts: [{ sub_account_id: OWN, runs: true }, { sub_account_id: SUB, selected: false, runs: false }] });
     await t("set_ai_lead_check_accounts")({ agency_id: AG, accounts: [{ sub_account_id: SUB, on: true }] });
     expect(calls).toContainEqual(["aiLeadCheckAccounts", AG, { scope: undefined, accounts: [{ id: SUB, ai: true }] }]);
-    for (const name of ["get_ai_lead_check_accounts", "set_ai_lead_check_accounts"]) await expect(setup("staff", [])(name)({ agency_id: AG })).rejects.toThrow("Only agency owners and admins");
+    expect(await setup("staff", ["ai_settings.manage"])("get_ai_lead_check_accounts")({ agency_id: AG })).toMatchObject({ agency_enabled: true });
+    for (const name of ["get_ai_lead_check_accounts", "set_ai_lead_check_accounts"]) await expect(setup("staff", [])(name)({ agency_id: AG })).rejects.toThrow("people with the AI settings permission");
   });
 
   it("switches the phone checker keeping the rules left out, without ever taking or showing the Twilio account", async () => {

@@ -423,7 +423,9 @@ Like the paid checks, three switches must all be on (`app.form_ai_state`: `on`, 
 1. The super admin's, per agency: Super admin → agencies → **AI answer check** (`agency_ai_lead_checks.enabled`, off by
    default; `app.set_agency_ai_lead_check`; MCP `get_ai_lead_check_agencies`, `set_agency_ai_lead_check`).
 2. The agency's, per subaccount: **Agency settings → AI answer check by subaccount** (`scope` `selected` or `all`, and
-   `sub_account_lead_checks.ai`; the agency's own workspace starts on, clients off; `team.manage`;
+   `sub_account_lead_checks.ai`; the agency's own workspace starts on, clients off; `ai_settings.manage` or
+   `team.manage`, section `ai_lead_check`: owners, agency admins and roles with "AI settings and keys", also linked from
+   Agency → AI settings;
    `app.save_ai_lead_check_accounts`; MCP `get_ai_lead_check_accounts`, `set_ai_lead_check_accounts`).
 3. The form's own.
 

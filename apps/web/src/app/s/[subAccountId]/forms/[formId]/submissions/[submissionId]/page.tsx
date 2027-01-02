@@ -66,9 +66,9 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
           ) : null}
           {row.aiCheck ? (
             <div className="border-b border-line px-4 py-3 text-sm" data-testid="ai-check">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
                 <AiCheckBadge status={row.aiCheck} />
-                <span className="min-w-0 flex-1 text-muted">
+                <span className="min-w-0 text-muted sm:flex-1 sm:basis-60">
                   {row.aiApprovedAt
                     ? `Approved by the team on ${zoneTime(row.aiApprovedAt, ctx.subAccount.timezone)}.`
                     : row.aiCheck === "approved"
@@ -83,9 +83,11 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
                   {row.aiAttempts ? ` They changed their answers ${row.aiAttempts === 1 ? "once" : `${row.aiAttempts} times`}.` : ""}
                 </span>
                 {row.aiCheck === "pending" ? null : (
-                  <WrongCallButton key={`${row.aiCheck}:${correction?.shouldBe}:${correction?.reason}`} subAccountId={subAccountId} formId={formId} submissionId={row.id} aiCheck={row.aiCheck} saved={correction} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <WrongCallButton key={`${row.aiCheck}:${correction?.shouldBe}:${correction?.reason}`} subAccountId={subAccountId} formId={formId} submissionId={row.id} aiCheck={row.aiCheck} saved={correction} />
+                    {row.aiCheck === "rejected" ? <ApproveAnywayButton subAccountId={subAccountId} formId={formId} submissionId={row.id} /> : null}
+                  </div>
                 )}
-                {row.aiCheck === "rejected" ? <ApproveAnywayButton subAccountId={subAccountId} formId={formId} submissionId={row.id} /> : null}
               </div>
               {row.aiCheck === "rejected" && row.aiReasons.length ? (
                 <ul className="mt-2 list-disc space-y-1 pl-5">

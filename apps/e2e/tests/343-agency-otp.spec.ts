@@ -162,7 +162,7 @@ test("an agency connects its own WhatsApp number for codes: template, test, its 
   expect(await firstSend(last)).toMatchObject({ from: "555000111" });
 });
 
-test("an agency admin opens Agency settings for the WhatsApp OTP card only; other agency staff can't", async ({ page, browser }) => {
+test("an agency admin opens Agency settings for the WhatsApp OTP and AI answer check cards, not the owners' ones; other agency staff can't", async ({ page, browser }) => {
   const { agencyId } = await newWorkspace(page, "OtpAdmin");
   const person = async (role: string) => {
     const p = await (await browser.newContext()).newPage();
@@ -177,6 +177,7 @@ test("an agency admin opens Agency settings for the WhatsApp OTP card only; othe
   await admin.goto(`/agency/${agencyId}/settings`);
   await expect(admin.getByTestId("whatsapp-otp")).toBeVisible();
   await expect(admin.getByLabel("Access token")).toBeVisible();
+  await expect(admin.locator("#ai-lead-check")).toBeVisible();
   await expect(admin.locator("#menu-links")).toHaveCount(0);
   await expect(admin.getByRole("link", { name: "Agency settings" }).first()).toBeAttached();
   await shot(admin, "otp-admin");

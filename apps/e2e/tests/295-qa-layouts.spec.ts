@@ -18,7 +18,8 @@ async function phoneAs(browser: Browser, email: string, width: number) {
 
 async function expectFits(page: Page, url: string, shot: string) {
   await page.goto(url);
-  await page.waitForLoadState("networkidle").catch(() => {});
+  // With a limit: without one a page that keeps asking for something would hold the whole test until it times out.
+  await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
   const { scroll, width, widest } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     let widest = "";
