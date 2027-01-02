@@ -9698,3 +9698,88 @@ describe("Notify team on WhatsApp (team_whatsapp_sends, team phone numbers; 1522
     expect(JSON.stringify(log[0]!.metadata)).not.toContain("9811117777");
   });
 });
+
+describe("the AI brain (1542)", () => {
+  const count = (user: string, table: string, cols = "1") => as(user, async (tx) => (await tx.execute(sql.raw(`select ${cols} from public.${table}`))).length);
+  const fn = (user: string, q: ReturnType<typeof sql>) => pgError(as(user, (tx) => tx.execute(q)));
+
+  it("switches: super admins for the agency, the agency for its accounts, nobody directly", async () => {
+    expect(await fn(ids.ownerA, sql`select app.ai_agent_set_agency_access(${ids.agencyA}::uuid, 'voice', true)`)).toBe("42501");
+    expect(await fn(ids.ownerA, sql`select app.ai_agent_set_account_access(${ids.agencyA}::uuid, 'voice', ${JSON.stringify([{ id: ids.subA1, enabled: true }])}::jsonb)`)).toBe("22023");
+    await t.admin.execute(sql`insert into ai_agent_agency_access (agency_id, voice, assistant) values (${ids.agencyA}, true, true)`);
+    expect(await fn(ids.ownerA, sql`select app.ai_agent_set_account_access(${ids.agencyA}::uuid, 'assistant', ${JSON.stringify([{ id: ids.subA1, enabled: true }])}::jsonb)`)).toBeUndefined();
+    expect(await fn(ids.ownerB, sql`select app.ai_agent_set_account_access(${ids.agencyA}::uuid, 'voice', '[]'::jsonb)`)).toBe("42501");
+    expect(await fn(ids.clientAdmin, sql`select app.ai_agent_set_account_access(${ids.agencyA}::uuid, 'voice', '[]'::jsonb)`)).toBe("42501");
+    const products = async (user: string) => (await as(user, (tx) => tx.execute<{ v: unknown }>(sql`select app.ai_agent_products(${ids.subA1}::uuid) as v`)))[0]!.v;
+    expect(await products(ids.clientUser)).toEqual({ voice: false, assistant: true });
+    expect(await products(ids.ownerB)).toBeNull();
+    for (const table of ["ai_agent_agency_access", "ai_agent_account_access"]) {
+      expect(await count(ids.ownerA, table)).toBe(1);
+      for (const user of [ids.clientAdmin, ids.ownerB]) expect(await count(user, table)).toBe(0);
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(`update public.${table} set voice = true`))))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql.raw(`select 1 from public.${table}`))))).toBe("42501");
+    }
+  });
+
+  it("training: the agency's is the agency's, an account's is for its admins; documents stay with their brain", async () => {
+    const add = (user: string, agency: string, sub: string | null) => as(user, async (tx) => (await tx.execute<{ id: string }>(sql`insert into ai_brains (agency_id, sub_account_id) values (${agency}, ${sub}) returning id`))[0]!.id);
+    const agencyBrain = await add(ids.ownerA, ids.agencyA, null);
+    const subBrain = await add(ids.clientAdmin, ids.agencyA, ids.subA1);
+    expect(await pgError(add(ids.clientAdmin, ids.agencyA, null))).toBe("42501");
+    expect(await pgError(add(ids.clientUser, ids.agencyA, ids.subA1))).toBe("42501");
+    expect(await pgError(add(ids.ownerB, ids.agencyA, ids.subA1))).toBe("42501");
+    // Not turned on for that account.
+    expect(await pgError(add(ids.ownerA, ids.agencyA, ids.subA2))).toBe("42501");
+    expect(await count(ids.ownerA, "ai_brains")).toBe(2);
+    expect(await count(ids.clientAdmin, "ai_brains")).toBe(1);
+    for (const user of [ids.clientUser, ids.ownerB]) expect(await count(user, "ai_brains")).toBe(0);
+    const doc = (user: string, brain: string, sub: string | null) => as(user, (tx) => tx.execute(sql`insert into ai_brain_documents (brain_id, agency_id, sub_account_id, title, content) values (${brain}, ${ids.agencyA}, ${sub}, 'T', 'words')`));
+    await doc(ids.clientAdmin, subBrain, ids.subA1);
+    expect(await pgError(doc(ids.clientAdmin, agencyBrain, ids.subA1))).toBe("42501");
+    await doc(ids.ownerA, agencyBrain, null);
+    expect(await count(ids.clientAdmin, "ai_brain_documents")).toBe(1);
+    expect(await count(ids.ownerB, "ai_brain_documents")).toBe(0);
+  });
+
+  it("voice keys: sealed, never readable, the account's own before its agency's", async () => {
+    const save = (user: string, sub: string | null, provider: string, key: string | null) => fn(user, sql`select app.ai_voice_key_save(${ids.agencyA}::uuid, ${sub}::uuid, ${provider}, ${key}, 'abcd', 'm', 'v')`);
+    expect(await save(ids.ownerA, null, "openai", null)).toBe("22023");
+    expect(await save(ids.ownerA, null, "openai", "plain text key")).toBe("23514");
+    expect(await save(ids.ownerA, null, "openai", "v1.a.b.c")).toBeUndefined();
+    expect(await save(ids.ownerA, null, "xai", "v1.x.y.z")).toBeUndefined();
+    expect(await save(ids.clientAdmin, null, "openai", "v1.a.b.c")).toBe("42501");
+    // Voice isn't on for the account yet.
+    expect(await save(ids.clientAdmin, ids.subA1, "openai", "v1.own.b.c")).toBe("42501");
+    await t.admin.execute(sql`update ai_agent_account_access set voice = true where sub_account_id = ${ids.subA1}`);
+    const key = async () => (await withService(t.admin, (tx) => tx.execute<{ v: { source: string; provider: string; sealed: string } }>(sql`select app.ai_voice_key_for(${ids.agencyA}::uuid, ${ids.subA1}::uuid) as v`)))[0]!.v;
+    expect(await key()).toMatchObject({ source: "agency", provider: "openai" });
+    expect(await fn(ids.ownerA, sql`select app.ai_voice_key_use(${ids.agencyA}::uuid, null, 'xai')`)).toBeUndefined();
+    expect(await key()).toMatchObject({ source: "agency", provider: "xai" });
+    expect(await save(ids.clientAdmin, ids.subA1, "openai", "v1.own.b.c")).toBeUndefined();
+    expect(await key()).toMatchObject({ source: "account", provider: "openai", sealed: "v1.own.b.c" });
+    expect(await count(ids.ownerA, "ai_voice_keys", "provider")).toBe(3);
+    expect(await count(ids.clientAdmin, "ai_voice_keys", "provider")).toBe(1);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select encrypted_key from ai_voice_keys`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`update ai_voice_keys set model = 'x'`)))).toBe("42501");
+    expect(await fn(ids.ownerA, sql`select app.ai_voice_key_for(${ids.agencyA}::uuid, null)`)).toBe("42501");
+    expect(await fn(ids.ownerA, sql`select app.ai_brain_load(${ids.agencyA}::uuid, null)`)).toBe("42501");
+    // Removing the one in use puts the other to work.
+    expect(await fn(ids.ownerA, sql`select app.ai_voice_key_remove(${ids.agencyA}::uuid, null, 'xai')`)).toBeUndefined();
+    expect(await fn(ids.clientAdmin, sql`select app.ai_voice_key_remove(${ids.agencyA}::uuid, ${ids.subA1}::uuid, 'openai')`)).toBeUndefined();
+    expect(await key()).toMatchObject({ source: "agency", provider: "openai" });
+  });
+
+  it("action log: written by the server only; voice for the agency, the Assistant's for the client too", async () => {
+    const log = (product: string, user: string) => withService(t.admin, (tx) => tx.execute(sql`select app.ai_agent_log(${ids.subA1}::uuid, ${product}, null, ${user}::uuid, 'create_task', 'Made a task', '{}'::jsonb, true, null)`));
+    await log("voice", ids.clientAdmin);
+    await log("assistant", ids.clientUser);
+    await log("assistant", ids.clientAdmin);
+    expect(await count(ids.ownerA, "ai_agent_actions")).toBe(3);
+    expect(await count(ids.clientAdmin, "ai_agent_actions")).toBe(2);
+    expect(await count(ids.clientUser, "ai_agent_actions")).toBe(1);
+    expect(await count(ids.ownerB, "ai_agent_actions")).toBe(0);
+    for (const q of ["update public.ai_agent_actions set ok = false", "delete from public.ai_agent_actions"]) expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(q))))).toBe("42501");
+    expect(await fn(ids.ownerA, sql`select app.ai_agent_log(${ids.subA1}::uuid, 'voice', null, null, 'x', '', '{}'::jsonb, true, null)`)).toBe("42501");
+    await t.admin.execute(sql`delete from ai_agent_actions; delete from ai_voice_keys; delete from ai_brains; delete from ai_agent_account_access; delete from ai_agent_agency_access`);
+  });
+});

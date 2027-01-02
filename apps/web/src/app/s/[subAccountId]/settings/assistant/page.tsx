@@ -1,0 +1,54 @@
+import { aiAgentProducts, canManage, getAiConnection, getBrain, listAgentActions, listVoiceKeys } from "@asr/core";
+import { notFound } from "next/navigation";
+import { AgentActionsCard } from "@/components/ai-brain/actions-card";
+import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
+import { VoiceKeysCard } from "@/components/ai-brain/voice-keys-card";
+import { IntentLink as Link } from "@/components/intent-link";
+import { PageHeader } from "@/components/ui";
+import { asUser, requireSubAccount } from "@/lib/session";
+import { AccountSettingsTabs } from "../../account-settings-tabs";
+
+export const metadata = { title: "Assistant" };
+
+/** Settings → Assistant: what this business's Assistant is trained on, and what it did (docs/AI-BRAIN.md). */
+export default async function AssistantSettingsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const ctx = await requireSubAccount(subAccountId);
+  if (!canManage(ctx.level)) notFound();
+  const owner = { agencyId: ctx.agency.id, subAccountId };
+  const d = await asUser(async (tx) => ({
+    products: await aiAgentProducts(tx, subAccountId),
+    brain: await getBrain(tx, owner),
+    keys: await listVoiceKeys(tx, owner),
+    ai: await getAiConnection(tx, subAccountId),
+    actions: await listAgentActions(tx, { subAccountId }, 50),
+  }));
+  if (!d.products.assistant && !d.products.voice) notFound();
+  return (
+    <>
+      <PageHeader title="Assistant" description="Teach your Assistant about your business. It uses your own AI connection, and your agency's when you don't have one." />
+      <AccountSettingsTabs subAccountId={subAccountId} active="assistant" ctx={ctx} assistant />
+      <div className="max-w-4xl space-y-6">
+        {d.products.assistant ? (
+          <>
+            {d.ai.inUse ? null : (
+              <p className="rounded-lg bg-warning/10 p-3 text-sm text-warning">
+                No AI is connected yet.{" "}
+                <Link href={`/s/${subAccountId}/settings/ai`} className="font-medium underline">
+                  Connect one
+                </Link>{" "}
+                so the Assistant can work.
+              </p>
+            )}
+            <PersonaCard owner={owner} settings={d.brain.settings} voice={false} libraryAccountId={subAccountId} />
+            <TrainingCard owner={owner} settings={d.brain.settings} voice={false} />
+            <FaqCard owner={owner} faqs={d.brain.settings.faqs} />
+            <DocumentsCard owner={owner} documents={d.brain.documents} libraryAccountId={subAccountId} />
+          </>
+        ) : null}
+        {d.products.voice ? <VoiceKeysCard owner={owner} keys={d.keys} /> : null}
+        {d.products.assistant ? <AgentActionsCard actions={d.actions} showAccount={false} /> : null}
+      </div>
+    </>
+  );
+}

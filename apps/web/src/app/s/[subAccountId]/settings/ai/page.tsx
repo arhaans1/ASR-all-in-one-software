@@ -1,4 +1,4 @@
-import { AI_PROVIDER_KEYS, AI_PROVIDERS, canManage, getAiConnection, listApiTokens } from "@asr/core";
+import { aiAgentProducts, AI_PROVIDER_KEYS, AI_PROVIDERS, canManage, getAiConnection, listApiTokens } from "@asr/core";
 import { KeyRound } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -25,9 +25,10 @@ export default async function AiConnectionPage({ params, searchParams }: { param
   const { openrouter } = await searchParams;
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) notFound();
-  const { connection, connections } = await asUser(async (tx) => ({
+  const { connection, connections, products } = await asUser(async (tx) => ({
     connection: await getAiConnection(tx, subAccountId),
     connections: await listApiTokens(tx, subAccountId),
+    products: await aiAgentProducts(tx, subAccountId),
   }));
   const byProvider = new Map(connection.own.map((k) => [k.provider, k]));
   const inUse = connection.inUse;
@@ -38,7 +39,7 @@ export default async function AiConnectionPage({ params, searchParams }: { param
         title="AI"
         description="One AI connection for this client account. Every AI feature uses it, and usage is billed by the AI provider to whoever owns the key. Keys are encrypted and never shown again."
       />
-      <AccountSettingsTabs subAccountId={subAccountId} active="ai" ctx={ctx} />
+      <AccountSettingsTabs subAccountId={subAccountId} active="ai" ctx={ctx} assistant={products.assistant || products.voice} />
       {openrouter ? (
         <p className={`mb-4 rounded-lg p-3 text-sm ${openrouter === "connected" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
           {openrouter === "connected" ? "OpenRouter connected. AI features now use your OpenRouter account." : openrouter === "expired" ? "The OpenRouter connection timed out. Try again." : "OpenRouter didn't connect. Try again, or paste a key instead."}

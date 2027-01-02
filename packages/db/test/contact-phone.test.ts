@@ -5,7 +5,7 @@ import { subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * One number, one contact (1542/1543, docs/CONTACTS.md): numbers in one format, refused when another contact has them,
+ * One number, one contact (1543/1544, docs/CONTACTS.md): numbers in one format, refused when another contact has them,
  * public sign-ups that find the contact by number and keep a new email as an extra one, and merging contacts without losing
  * anything or setting anything off.
  */

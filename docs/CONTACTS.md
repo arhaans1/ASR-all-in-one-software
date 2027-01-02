@@ -114,7 +114,7 @@ same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/t
 
 ## One number, one contact
 
-In a client account a phone number belongs to one contact, like an email (migrations 1542 and 1543).
+In a client account a phone number belongs to one contact, like an email (migrations 1543 and 1544).
 
 - **Saved one way.** Whatever is typed (`98100 00001`, `098100-00001`, `+91 (98100) 00001`, `0091…`) is saved as
   `+919810000001` by the database (`app.phone_e164`, trigger `contact_identity`). A number without a country code gets the

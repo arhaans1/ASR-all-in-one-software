@@ -61,4 +61,16 @@ test("scheduling in the account's time zone: a broadcast for 9 am and a workflow
   await page.reload();
   await page.getByText("Wait until event time").first().click();
   await expect(page.getByLabel(/^Event date and time/)).toHaveValue("2027-01-15T19:00");
+
+  // "On the day of" it: only the date is asked for (the same day in Los Angeles), at the step's own time.
+  await page.getByLabel("Before or after").selectOption("day_of");
+  await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2027-01-15");
+  await page.getByLabel("Date", { exact: true }).fill("2027-06-20");
+  await expect(page.getByText("Wait until 09:00 on 20 Jun 2027").first()).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Workflow saved.")).toBeVisible();
+  await expect.poll(async () => (await db<{ steps: { ref: string }[] }[]>`select steps from workflows where id = ${workflowId}`)[0]!.steps[0]!.ref).toBe("2027-06-20");
+  // Back to "before": a date and time again, on the account's clock.
+  await page.getByLabel("Before or after").selectOption("before");
+  await expect(page.getByLabel(/^Event date and time/)).toHaveValue("2027-06-20T09:00");
 });
