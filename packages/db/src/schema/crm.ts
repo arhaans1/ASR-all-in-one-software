@@ -157,12 +157,12 @@ export const contacts = pgTable(
     uniqueIndex("contacts_sub_account_email_key")
       .on(t.subAccountId, sql`lower(${t.email})`)
       .where(sql`${t.email} is not null`),
-    // And one contact per phone number (docs/CONTACTS.md "One number, one contact"), compared with its country code. Left out: one client
-    // account and one test number (kept as a fingerprint) whose older duplicates stay as they are; new ones are refused there too
-    // (app.contact_identity). Groups have no number.
+    // And one contact per phone number (docs/CONTACTS.md "One number, one contact"), compared with its country code. Where the
+    // index was made, contacts that still shared a number on purpose are left out by id (migration 1544); new ones are refused
+    // there too (app.contact_identity). Groups have no number.
     uniqueIndex("contacts_phone_digits_key")
       .on(t.subAccountId, sql`app.phone_digits(${t.phone})`)
-      .where(sql`${t.phone} is not null and ${t.waGroupJid} is null and ${t.subAccountId} <> '9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9' and md5(app.phone_digits(${t.phone})) <> 'f92247a98b3566ee81d924ee2fbe0974'`),
+      .where(sql`${t.phone} is not null and ${t.waGroupJid} is null`),
   ],
 );
 

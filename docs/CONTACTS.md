@@ -121,8 +121,8 @@ In a client account a phone number belongs to one contact, like an email (migrat
   account's: the country of its time zone (`app.zone_dial`), India when that isn't clear. Text that isn't a number is kept as typed.
 - **The rule is the database's**, so it holds for every way in: the trigger looks for another contact with the number
   (`app.phone_digits`, with the country code), and the unique index `contacts_phone_digits_key` settles two saves at the same
-  moment. WhatsApp groups aren't people and are left out, as are one shared number and one account chosen to stay as they
-  were (both in the index).
+  moment. WhatsApp groups aren't people and are left out, as are contacts that still shared a number on purpose when the
+  index was made: migration 1544 leaves those out by id, so nothing about them is in the code.
 - **Signing up, booking, buying, writing in** never fails on it. `app.match_contact` uses the contact who has the number; a new
   email typed with it is saved as another email and never replaces the main one, and the contact keeps its name (one of the
   family may have bought). When the number is one contact's and the email

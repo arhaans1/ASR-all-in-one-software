@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
@@ -36,11 +37,11 @@ const course = (title = "Course") => id(sql`insert into courses (agency_id, sub_
 const enroll = (c: string, courseId: string, status = "active") =>
   id(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id, status) values (${agencyId}, ${subId}, ${courseId}, ${c}, ${status}) returning id`);
 const merge = (keep: string, gone: string) => withUser(t.admin, { sub: owner }, (tx) => tx.execute(sql`select app.merge_contacts(${keep}, ${gone})`));
-/** Two contacts with one number, as they were before the rule. */
 /** Every row of these contacts, by table and key: what a merge backs up. */
 const everything = async (...contacts: string[]) =>
   Object.fromEntries((await rows<{ k: string; data: Record<string, unknown> }>(sql`select distinct tab || ' ' || row_key::text as k, data from app.merge_rows(array[${sql.join(contacts.map((c) => sql`${c}::uuid`), sql`, `)}]) where tab <> 'contact_merges' order by 1`)).map((r) => [r.k, r.data]));
 const undo = (merged: string) => t.admin.execute(sql`select app.undo_merge(id) from contact_merges where merged_id = ${merged} and undone_at is null`);
+/** Contacts with one number, as they were before the rule. */
 const shared = async (make: () => Promise<void>) => {
   await t.admin.execute(sql`alter table contacts disable trigger contact_identity`);
   await t.admin.execute(sql`drop index if exists contacts_phone_digits_key`);
@@ -254,8 +255,8 @@ describe("merging contacts", () => {
     const [l1, l2] = [await lesson("One"), await lesson("Two")];
     let [a, b] = ["", ""];
     await shared(async () => {
-      a = await contact({ phone: p, email: "keep@example.com", first: "Leena" });
-      b = await contact({ phone: p.slice(3), email: "gone@example.com", first: "Leena" });
+      a = await contact({ phone: p, email: "keep@example.com", first: "Kavita" });
+      b = await contact({ phone: p.slice(3), email: "gone@example.com", first: "Kavita" });
     });
     await t.admin.execute(sql`update contacts set tags = '{Hot,Buyer}', custom_fields = '{"city":"Pune","age":"40"}', last_name = 'Rao', created_at = now() - interval '2 years' where id = ${b}`);
     await t.admin.execute(sql`update contacts set tags = '{Buyer}', custom_fields = '{"city":"","plan":"gold"}' where id = ${a}`);
@@ -295,7 +296,7 @@ describe("merging contacts", () => {
 
     expect(await count()).toEqual(before);
     expect(await one(sql`select first_name, last_name, email, phone, tags, custom_fields, created_at < now() - interval '1 year' as old from contacts where id = ${a}`)).toEqual({
-      first_name: "Leena", last_name: "Rao", email: "keep@example.com", phone: p, tags: ["Buyer", "Hot"], custom_fields: { city: "Pune", age: "40", plan: "gold" }, old: true,
+      first_name: "Kavita", last_name: "Rao", email: "keep@example.com", phone: p, tags: ["Buyer", "Hot"], custom_fields: { city: "Pune", age: "40", plan: "gold" }, old: true,
     });
     expect(await rows(sql`select id from contacts where id = ${b}`)).toEqual([]);
     const mine = await rows<{ title: string; status: string; id: string }>(sql`select co.title, e.status, e.id from course_enrollments e join courses co on co.id = e.course_id where e.contact_id = ${a} order by 1`);
@@ -305,7 +306,7 @@ describe("merging contacts", () => {
     expect(await one(sql`select unread_count from conversations where contact_id = ${a}`)).toEqual({ unread_count: 2 });
     for (const table of ["contact_tasks", "orders"]) expect(await rows(sql`select 1 from ${sql.identifier(table)} where contact_id = ${a}`), table).toHaveLength(1);
     expect(await rows(sql`select status from community_members where contact_id = ${a} and community_id = ${communityId}`)).toEqual([{ status: "active" }]);
-    expect((await rows<{ body: string }>(sql`select body from contact_notes where contact_id = ${a}`)).map((x) => x.body)).toEqual(expect.arrayContaining(["Likes mornings", expect.stringMatching(/^Merged with Leena Rao \(gone@example\.com, \d+\)\.$/)]));
+    expect((await rows<{ body: string }>(sql`select body from contact_notes where contact_id = ${a}`)).map((x) => x.body)).toEqual(expect.arrayContaining(["Likes mornings", expect.stringMatching(/^Merged with Kavita Rao \(gone@example\.com, \d+\)\.$/)]));
     expect(await one(sql`select page_views from portal_visits where contact_id = ${a}`)).toEqual({ page_views: 5 });
     expect(await total(a)).toBe(allPoints);
     expect(await one(sql`select (select sum(points)::int from community_points_ledger where contact_id = ${a}) as ledger, (select sum(points)::int from community_points_daily where contact_id = ${a}) as daily`)).toEqual({ ledger: allPoints, daily: allPoints });
@@ -343,7 +344,7 @@ describe("merging contacts", () => {
     const key = (table: string, rowId: string) => `${table} {"id": "${rowId}"}`;
     expect(now[key("messages", later)]).toMatchObject({ conversation_id: ca });
     const back = Object.entries(now).filter(([k, d]) => k.startsWith("contact_notes") && String(d.body).startsWith("Brought back"));
-    expect(back.map(([, d]) => [d.contact_id, d.body])).toEqual([[b, `Brought back: the merge into Leena was undone. The number ${p} stays with them.`]]);
+    expect(back.map(([, d]) => [d.contact_id, d.body])).toEqual([[b, `Brought back: the merge into Kavita was undone. The number ${p} stays with them.`]]);
     const unsubscribed = Object.entries(now).filter(([k, d]) => k.startsWith("contact_notes") && d.body === "Unsubscribed from marketing email");
     expect(unsubscribed.map(([, d]) => d.contact_id)).toEqual([a]);
     for (const k of [back[0]![0], unsubscribed[0]![0], key("messages", later)]) delete now[k];
@@ -421,6 +422,16 @@ describe("merging contacts", () => {
     expect((await rows<{ id: string }>(sql`select id from contacts where sub_account_id = ${sub} order by email`)).map((x) => x.id)).toEqual([c.buyer, c.login, c.many, c.old, c.skip1, c.skip2]);
     expect(await rows(sql`select contact_id from orders where sub_account_id = ${sub}`)).toEqual([{ contact_id: c.buyer }]);
     expect(await extras(c.login!)).toEqual([]);
+    // The unique index, made while the skipped number is still shared: only those contacts are left out of it.
+    const file = await readFile(new URL("../migrations/1544_contact_phone_key.sql", import.meta.url), "utf8");
+    await t.admin.execute(sql.raw(file));
+    const { def } = await one<{ def: string }>(sql`select pg_get_indexdef('contacts_phone_digits_key'::regclass) as def`);
+    for (const k of ["skip1", "skip2"]) expect(def).toContain(c[k]);
+    for (const k of ["login", "many"]) expect(def).not.toContain(c[k]);
+    // It holds by itself, for two saves at the same moment.
+    await t.admin.execute(sql`alter table contacts disable trigger contact_identity`);
+    expect(await pgError(contact({ phone: q, sub }))).toMatchObject({ code: "23505" });
+    await t.admin.execute(sql`alter table contacts enable trigger contact_identity`);
     // The skipped number: both contacts can still be edited, and no third one can take it.
     await withUser(t.admin, { sub: owner }, (tx) => tx.execute(sql`update contacts set first_name = 'Edited', phone = ${keepShared} where id = ${c.skip1}`));
     expect(await pgError(contact({ phone: keepShared, sub }))).toMatchObject({ code: "23505" });

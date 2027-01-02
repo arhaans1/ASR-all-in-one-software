@@ -3931,7 +3931,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"contacts\".\"phone\" is not null and \"contacts\".\"wa_group_jid\" is null and \"contacts\".\"sub_account_id\" <> '9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9' and md5(app.phone_digits(\"contacts\".\"phone\")) <> 'f92247a98b3566ee81d924ee2fbe0974'",
+          "where": "\"contacts\".\"phone\" is not null and \"contacts\".\"wa_group_jid\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
