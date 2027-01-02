@@ -53,7 +53,7 @@ doubt, a file builds.
   is on by default in Next 16, so unchanged modules aren't compiled again.
 - **No second type check.** `next build` on Vercel skips the TypeScript check, about 70 seconds of a roughly
   2.5-minute build (`typescript.ignoreBuildErrors` when `VERCEL=1`, in `apps/web/next.config.ts`). CI checks types
-  on every pull request and every push to `main`: `pnpm typecheck`, and `next build` without `VERCEL`. Pull
+  on every pull request (docs/CI.md). Pull
   requests are merged only when CI is green.
   To turn the check back on for Vercel, set `VERCEL_TYPECHECK=1` in the project's environment variables.
 

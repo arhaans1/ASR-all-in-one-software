@@ -1,3 +1,5 @@
+# What runs, and why it is split this way: docs/CI.md. The results to wait for before merging are `check` and `e2e`
+# (and `wa-worker`, which is skipped unless the WhatsApp worker changed).
 name: CI
 
 on:
@@ -9,48 +11,211 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  # plan looks up whether this exact code already passed.
+  actions: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    # About 15 minutes on a normal runner; a slow one took over 25.
-    timeout-minutes: 45
+  # Decides what this run needs.
+  plan:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ steps.plan.outputs.tree }}
+      passed: ${{ steps.plan.outputs.passed }}
+      wa: ${{ steps.plan.outputs.wa }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+          # A merge to main of a pull request that was up to date is, file for file, what the pull request's run tested
+          # (it tests the merge, not the branch). `passed` below left a marker for it: no need to test it again. Any doubt
+          # (no marker, a failed lookup, a manual re-run) tests everything.
+          passed=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+            from=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-passed-$tree&per_page=1" --jq '.artifacts[0] | select(.expired == false and .workflow_run.repository_id == .workflow_run.head_repository_id) | .workflow_run.id' || true)
+            if [ -n "$from" ]; then
+              passed=true
+              echo "This exact code already passed in [run $from](https://github.com/$GITHUB_REPOSITORY/actions/runs/$from), so its tests are not repeated." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+          # The WhatsApp worker's job only when its code (or this workflow) changed. HEAD^1 is the base of a pull request's merge commit.
+          base=HEAD^1
+          if [ "$GITHUB_EVENT_NAME" = push ]; then git fetch -q --depth=1 origin "$BEFORE" && base=$BEFORE || base=none; fi
+          if git diff --quiet "$base" HEAD -- apps/wa-worker .github/workflows/ci.yml; then wa=false; else wa=true; fi
+          echo "wa=$wa" >> "$GITHUB_OUTPUT"
+
+          # The web build's cache key: everything the build reads (as in turbo.json: no tests, migrations or READMEs).
+          build=$( { git ls-tree -r HEAD -- apps/web packages patches package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json apps/e2e/servers/build.ts apps/e2e/servers/env.ts .github/workflows/ci.yml \
+            | grep -vE $'\t(apps/web/test/|packages/[^/]+/(test|migrations)/)|/(README|AGENTS)\\.md$'; } | sha256sum | cut -c1-32)
+          echo "build=web-build-$build" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  # The one production build of the web app, used by every e2e shard. Skipped when the same code was already built.
+  build:
+    needs: plan
+    # Also on main when the tests aren't repeated: pull requests start from the build cache main saves.
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/web/.next
+            apps/web/public/_asr
+          key: ${{ needs.plan.outputs.build }}
+          lookup-only: true
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup
+      # Next's own build cache: unchanged modules aren't compiled again (about 1 GB, so only main saves it).
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: apps/web/.next/cache
+          key: next-cache-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-cache-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: Build web app
+        run: pnpm --filter @asr/e2e e2e:build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          # As on Vercel: no type check inside the build (`check` runs it).
+          VERCEL: "1"
+      - if: steps.built.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: apps/web/.next/cache
+          key: next-cache-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+      # What `next start` doesn't need: 1.6 GB becomes about 35 MB compressed.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rm -rf apps/web/.next/cache && find apps/web/.next -name '*.map' -delete && du -sh apps/web/.next
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            apps/web/.next
+            apps/web/public/_asr
+          key: ${{ needs.plan.outputs.build }}
+
+  check-parts:
+    name: check (${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.passed != 'true'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [types and other tests, core tests]
     services:
-      postgres:
+      postgres: &postgres
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
+        # A throwaway database: no waiting for the disk.
+        command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         options: >-
           --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
+          --health-interval 2s
           --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
-      NEXT_TELEMETRY_DISABLED: "1"
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
+      # Turbo skips the type check of packages that haven't changed (nor anything they depend on).
+      - if: matrix.part == 'types and other tests'
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # The type checks of packages/core and apps/web need about 3 GB each (the web build runs the latter too), more than
-      # Node's 2 GB default on an 8 GB runner. One at a time, so they don't fill the runner together.
-      - run: pnpm typecheck --concurrency=1
+          path: .turbo/cache
+          key: turbo-types-${{ runner.arch }}-${{ needs.plan.outputs.tree }}
+          restore-keys: turbo-types-${{ runner.arch }}-
+      # The type checks of packages/core and apps/web need about 3 GB each, more than Node's 2 GB default on an 8 GB runner.
+      # One at a time, so they don't fill the runner together. apps/e2e is always checked: it imports other packages' files
+      # without declaring them, so Turbo wouldn't see them change.
+      - if: matrix.part == 'types and other tests'
+        name: Type check
+        run: pnpm exec turbo run typecheck --concurrency=1 --filter='!@asr/e2e' && pnpm --filter @asr/e2e typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-      - run: pnpm test
-      - name: Build web app
-        run: pnpm --filter @asr/web build
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
+      - if: matrix.part == 'types and other tests'
+        name: Tests (everything but packages/core)
+        run: pnpm exec turbo run test --filter='!@asr/core'
+      # Two files at a time, one for each of the runner's cores; every file has its own database.
+      - if: matrix.part == 'core tests'
+        name: Tests (packages/core)
+        run: pnpm --filter @asr/core exec vitest run --fileParallelism --maxWorkers=2
+
+  # End-to-end tests (apps/e2e): the production build against a fresh local database, a fake Supabase Auth and mocks
+  # for every outside service. No paid services are called. Each shard has its own servers and database.
+  e2e-shards:
+    name: e2e (${{ matrix.shard }}/6)
+    needs: [plan, build]
+    if: needs.plan.outputs.passed != 'true'
+    runs-on: ubuntu-26.04-arm
+    # About 13 minutes each.
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    services:
+      postgres: *postgres
+    env:
+      # Each shard's share of the tests, so they take about as long as each other: Playwright alone gives each the same
+      # number of tests, and the slowest would take a third longer. Specs keep their order, and 06 needs 02-05 before it in
+      # the same shard. How to rebalance: docs/CI.md.
+      PWTEST_SHARD_WEIGHTS: "143:136:107:79:61:74"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/web/.next
+            apps/web/public/_asr
+          key: ${{ needs.plan.outputs.build }}
+          fail-on-cache-miss: true
+      # Only the headless shell the tests use: a 4-second download, as fast as a cache would be. The runner has the
+      # libraries it needs; --with-deps only added fonts, and took from 15 seconds to over 2 minutes.
+      - name: Install Chromium
+        run: pnpm --filter @asr/e2e exec playwright install --only-shell chromium
+      - name: Run end-to-end tests
+        run: pnpm --filter @asr/e2e e2e --shard=${{ matrix.shard }}/6 --reporter=list,blob
+      - name: Upload this shard's report
+        # Only from a shard that failed or was stopped at the time limit: retried tests' traces make these up to 25 MB each, and
+        # the account has 500 MB for all artifacts.
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: apps/e2e/blob-report
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
 
   # The WhatsApp (QR) worker (apps/wa-worker, Go + whatsmeow): vet, tests with the race detector, a static build.
   wa-worker:
+    needs: plan
+    if: needs.plan.outputs.passed != 'true' && needs.plan.outputs.wa == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -67,49 +232,72 @@ jobs:
       - run: go test -race ./...
       - run: CGO_ENABLED=0 go build -trimpath -o /dev/null .
 
-  # End-to-end tests of the money flows (apps/e2e): a production build against a fresh local database,
-  # a fake Supabase Auth and mocks for Razorpay, Amazon SES/SNS and Resend. No paid services are called.
-  e2e:
-    runs-on: ubuntu-latest
-    # The suite (599 tests, Jan 2027) takes about 45 minutes on a normal runner, 50 with setup and the build; on a slow
-    # one (about 1.5x) it hit a 60-minute limit with 90 tests to go.
-    timeout-minutes: 90
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
-      NEXT_TELEMETRY_DISABLED: "1"
+  # One result for all of check's parts.
+  check:
+    needs: [plan, build, check-parts]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install Chromium
-        run: pnpm --filter @asr/e2e exec playwright install --with-deps chromium
-      - name: Build web app for the end-to-end tests
-        run: pnpm --filter @asr/e2e e2e:build
+      - name: Every part passed
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
-      - name: Run end-to-end tests
-        run: pnpm --filter @asr/e2e e2e
+          PASSED_BEFORE: ${{ needs.plan.outputs.passed }}
+          BUILD: ${{ needs.build.result }}
+          PARTS: ${{ needs.check-parts.result }}
+        run: |
+          echo "build: $BUILD, parts: $PARTS, same code passed before: $PASSED_BEFORE"
+          [ "$BUILD" = success ] && { [ "$PARTS" = success ] || [ "$PASSED_BEFORE" = true ]; }
+
+  # One result for all e2e shards, and their merged report when something failed.
+  e2e:
+    needs: [plan, build, e2e-shards]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Every shard passed
+        env:
+          PASSED_BEFORE: ${{ needs.plan.outputs.passed }}
+          BUILD: ${{ needs.build.result }}
+          SHARDS: ${{ needs.e2e-shards.result }}
+        run: |
+          echo "build: $BUILD, shards: $SHARDS, same code passed before: $PASSED_BEFORE"
+          [ "$BUILD" = success ] && { [ "$SHARDS" = success ] || [ "$PASSED_BEFORE" = true ]; }
+      - if: failure() && needs.e2e-shards.result == 'failure'
+        uses: actions/checkout@v4
+      - if: failure() && needs.e2e-shards.result == 'failure'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: blob-report-*
+          path: blobs
+          merge-multiple: true
+      - name: Merge the shards' reports
+        if: failure() && needs.e2e-shards.result == 'failure'
+        run: |
+          npm install --silent --prefix "$RUNNER_TEMP/pw" "@playwright/test@$(jq -r '.devDependencies["@playwright/test"]' apps/e2e/package.json)"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" merge-reports --reporter=html blobs
       - name: Upload the Playwright report
-        if: failure()
+        if: failure() && needs.e2e-shards.result == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: |
-            apps/e2e/playwright-report
-            apps/e2e/test-results
+          path: playwright-report
           retention-days: 7
+          overwrite: true
+
+  # Marks this exact code as tested, for plan on main.
+  passed:
+    needs: [plan, check, e2e, wa-worker]
+    if: >-
+      always() && github.event_name == 'pull_request' && needs.check.result == 'success' && needs.e2e.result == 'success'
+      && (needs.wa-worker.result == 'success' || needs.wa-worker.result == 'skipped')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - run: echo "$GITHUB_SHA" > passed.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-${{ needs.plan.outputs.tree }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
