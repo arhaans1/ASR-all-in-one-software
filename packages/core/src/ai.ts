@@ -125,7 +125,8 @@ export type AiResult<T> = { data: T; inputTokens: number; outputTokens: number }
 export type AiClient = {
   provider: AiProvider;
   model: string;
-  generate<T>(request: { system: string; prompt: string; schema: z.ZodType<T>; name: string }): Promise<AiResult<T>>;
+  /** `quick`: answer with as little thinking as the model allows (forms' AI answer check has seconds). */
+  generate<T>(request: { system: string; prompt: string; schema: z.ZodType<T>; name: string; quick?: boolean }): Promise<AiResult<T>>;
 };
 
 /** Claude models with server-side refusal fallback ("default" routing). */
@@ -153,7 +154,7 @@ export function createAiClient(credential: AiCredential): AiClient {
     return {
       provider,
       model,
-      async generate({ system, prompt, schema }) {
+      async generate({ system, prompt, schema, quick }) {
         try {
           const [{ default: Anthropic }, { betaZodOutputFormat }] = await Promise.all([import("@anthropic-ai/sdk"), import("@anthropic-ai/sdk/helpers/beta/zod")]);
           const client = new Anthropic({ apiKey, timeout: 240_000, maxRetries: 1 });
@@ -162,7 +163,7 @@ export function createAiClient(credential: AiCredential): AiClient {
             model,
             max_tokens: 16000,
             ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-            output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
+            output_config: { effort: quick ? "low" : "medium", format: betaZodOutputFormat(schema) },
             system,
             messages: [{ role: "user", content: prompt }],
           });
@@ -185,7 +186,7 @@ export function createAiClient(credential: AiCredential): AiClient {
   return {
     provider,
     model,
-    async generate({ system, prompt, schema, name }) {
+    async generate({ system, prompt, schema, name, quick }) {
       try {
         const [{ default: OpenAI }, { zodResponseFormat }] = await Promise.all([import("openai"), import("openai/helpers/zod")]);
         const client = new OpenAI({
@@ -203,6 +204,7 @@ export function createAiClient(credential: AiCredential): AiClient {
             { role: "user", content: prompt },
           ],
           response_format: zodResponseFormat(schema, name),
+          ...(quick && provider === "openai" ? { reasoning_effort: "minimal" as const } : {}),
         });
         const message = completion.choices[0]?.message;
         if (message?.refusal) throw new UserFacingError(`${providerName(provider)} declined this request. Try rephrasing it.`);

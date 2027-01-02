@@ -5,7 +5,7 @@ import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { Field, SelectField } from "@/components/ui";
-import { archiveAgencyAction, setAgencyPlanAction, setAiAgentAgencyAction, setNotetakerAgencyAction, updateAgencyAction } from "./actions";
+import { archiveAgencyAction, setAgencyPlanAction, setAiAgentAgencyAction, setAiLeadCheckAgencyAction, setNotetakerAgencyAction, updateAgencyAction } from "./actions";
 
 /**
  * The dialogs of one row in Super admin → All agencies. They're put together in the browser: the list holds every agency, and
@@ -50,6 +50,24 @@ export function NotetakerDialog({ id, name, on }: Row & { on: boolean }) {
           : "Recording and transcribing Google Meet calls costs ASR money. The agency then picks which of its accounts can use it; all of them start off."
       }
       action={setNotetakerAgencyAction.bind(null, id, !on)}
+      confirmLabel={on ? "Turn off" : "Turn on"}
+    />
+  );
+}
+
+export function AiCheckDialog({ id, name, on }: Row & { on: boolean }) {
+  return (
+    <ConfirmDialog
+      trigger={on ? "Turn off" : "Turn on"}
+      triggerLabel={`Turn the AI answer check ${on ? "off" : "on"} for ${name}`}
+      danger={on}
+      title={`Turn the AI answer check ${on ? "off" : "on"} for ${name}?`}
+      description={
+        on
+          ? "Forms in all its subaccounts let every lead through without a check, and their booking pages open to everyone. Verdicts and training stay."
+          : "The agency then picks which subaccounts can use it on their forms. It only runs on the agency's or the subaccount's own AI key, so it costs ASR nothing."
+      }
+      action={setAiLeadCheckAgencyAction.bind(null, id, !on)}
       confirmLabel={on ? "Turn off" : "Turn on"}
     />
   );

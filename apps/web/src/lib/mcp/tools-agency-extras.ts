@@ -21,6 +21,8 @@ import {
   getAgencyBillingProfile,
   getAgencySubscription,
   getAgencySupportSettings,
+  AI_LEAD_CHECK_SCOPES,
+  getAiLeadCheckAccounts,
   getLeadCheckAccounts,
   getMailboxChecker,
   getPhoneChecker,
@@ -63,6 +65,7 @@ import {
   saasOverview,
   saveAgencyBillingProfile,
   saveAgencySupportSettings,
+  saveAiLeadCheckAccounts,
   saveLeadCheckAccounts,
   saveMailboxChecker,
   savePhoneChecker,
@@ -649,6 +652,33 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
         }),
       );
       return leadCheckAccounts(agency_id);
+    },
+  );
+
+  const aiLeadCheck = async (agencyId: string) => {
+    const d = await ctx.as((tx) => getAiLeadCheckAccounts(tx, agencyId));
+    return { agency_enabled: d.agencyEnabled, scope: d.scope, accounts: d.accounts.map((a) => ({ sub_account_id: a.id, name: a.name, kind: a.kind, selected: a.ai, runs: d.agencyEnabled && (d.scope === "all" || a.ai) })) };
+  };
+
+  tool(
+    "get_ai_lead_check_accounts",
+    "Which subaccounts may use the AI answer check on their forms. agency_enabled: whether the super admin turned it on for the agency. scope: selected subaccounts or all. For each subaccount: selected (its own switch, used while the scope is selected) and runs (whether its forms with the check on are checked now). It runs on the subaccount's own AI key, or the agency's. Agency owners and admins.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await teamManager(agency_id);
+      return { ...(await aiLeadCheck(agency_id)), url: `${page(agency_id, "settings")}#ai-lead-check` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_ai_lead_check_accounts",
+    "Choose which subaccounts may use the AI answer check on their forms. accounts switches single subaccounts on or off (they count while the scope is selected); scope: selected, or all (every subaccount, new ones too). Anything left out stays as it is. Needs the super admin to have turned it on for the agency. Each form still has its own switch (update_form ai_check). Agency owners and admins.",
+    { agency_id: z.uuid(), scope: z.enum(AI_LEAD_CHECK_SCOPES).optional(), accounts: z.array(z.object({ sub_account_id: z.uuid(), on: z.boolean() })).max(500).optional() },
+    async ({ agency_id, scope, accounts }) => {
+      await teamManager(agency_id);
+      await ctx.as((tx) => saveAiLeadCheckAccounts(tx, agency_id, { scope, accounts: (accounts ?? []).map((a) => ({ id: a.sub_account_id, ai: a.on })) }));
+      return aiLeadCheck(agency_id);
     },
   );
 

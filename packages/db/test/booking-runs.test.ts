@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agencies, contacts, subAccounts, workflowEnrollments, workflows } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
-/** One automation run per contact and booking (migration 1543): docs/AUTOMATIONS.md "Appointments". */
+/** One automation run per contact and booking (migration 1544): docs/AUTOMATIONS.md "Appointments". */
 let t: TestDb;
 beforeAll(async () => {
   t = await createTestDb();

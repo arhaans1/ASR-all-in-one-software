@@ -1,5 +1,5 @@
 import "server-only";
-import { accountPhoneCountry, popupCalendarIds, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, pickableHosts, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { accountPhoneCountry, bookingGate, popupCalendarIds, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, pickableHosts, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -18,16 +18,16 @@ export async function loadPageForms(subAccountId: string, content: PageContent, 
   return Object.fromEntries(forms.filter((f) => f.subAccountId === subAccountId).map((f) => [f.id, toClientForm(f, country)]));
 }
 
-/** What the visitor's browser gets: no disqualify rules (those are applied on the server). */
+/** What the visitor's browser gets: no disqualify rules or AI check instructions (those are applied on the server). */
 export function toClientForm(f: PublicForm, accountCountry: string | null = null): PublicFormData {
-  const { submitLabel, successMessage, primaryColor, validateLeads, saveFirstStep, metaEvent, layout, customCss, theme, popup } = f.settings;
+  const { submitLabel, successMessage, primaryColor, validateLeads, saveFirstStep, metaEvent, layout, customCss, theme, popup, aiCheck } = f.settings;
   // The country phone fields start on: the form's own, else the account's (null: the visitor's, from /api/geo).
   const phoneCountry = f.settings.phoneCountry ?? accountCountry;
-  return { id: f.id, fields: f.fields, settings: { submitLabel, successMessage, primaryColor, validateLeads, saveFirstStep, metaEvent, layout, customCss, theme, popup, phoneCountry }, customDefs: f.customDefs, status: f.status };
+  return { id: f.id, fields: f.fields, settings: { submitLabel, successMessage, primaryColor, validateLeads, saveFirstStep, metaEvent, layout, customCss, theme, popup, phoneCountry, aiCheck: aiCheck.enabled }, customDefs: f.customDefs, status: f.status };
 }
 
 /** A calendar with its busy times, ready for the booking widget (no visitor details included). */
-export async function loadBookingCalendar(calendarId: string): Promise<(PublicCalendar & { busy: [string, string][]; team: NonNullable<BookingCalendarData["team"]>; price: string | null }) | null> {
+export async function loadBookingCalendar(calendarId: string): Promise<(PublicCalendar & { busy: [string, string][]; team: NonNullable<BookingCalendarData["team"]>; price: string | null; gated: boolean }) | null> {
   const until = (days: number) => new Date(Date.now() + (days + 2) * 86_400_000);
   const loaded = await withAnon(getDatabase(), async (tx) => {
     const cal = await getPublicCalendar(tx, calendarId);
@@ -43,11 +43,13 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
   // Busy times in connected Google / Outlook calendars (the calendar's own and the hosts'; empty
   // when not connected or on error).
   const end = until(loaded.cal.maxDaysAhead);
-  const [external, members, price] = await Promise.all([
+  const [external, members, price, gate] = await Promise.all([
     withService(getDatabase(), (tx) => externalBusy(tx, calendarId, new Date(), end)),
     loaded.team.length ? withService(getDatabase(), (tx) => memberExternalBusy(tx, calendarId, new Date(), end)) : new Map<string, Busy[]>(),
     // Paid bookings: the price (null for free calendars, or when it can't be paid right now).
     withService(getDatabase(), (tx) => bookingPrice(tx, calendarId)).catch(() => null),
+    // Only for people who passed an AI-checked form: the widget asks for the visitor's pass (docs/CALENDARS.md).
+    withService(getDatabase(), (tx) => bookingGate(tx, calendarId, null)),
   ]);
   const iso = (list: Busy[]) => list.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]);
   return {
@@ -56,6 +58,7 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
     taken: countSeats(loaded.cal, loaded.busy),
     busy: iso([...loaded.busy, ...external]),
     price: price ? formatMoney(price.amount, price.currency) : null,
+    gated: gate.gated,
     // Round robin with "Visitors pick who they meet": each member's name, so the visitor can choose (pickableHosts).
     team: loaded.team.map((m) => {
       const name = pickableHosts(loaded.cal).find((h) => h.id === m.id)?.name;

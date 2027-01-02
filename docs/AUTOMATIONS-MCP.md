@@ -212,6 +212,7 @@ GHL's Manual Actions: a step that asks the team to do something by hand and wait
 ### Triggers
 
 - `{"type":"form_submitted","formIds":["<form id>"]}`
+- `{"type":"form_ai_rejected","formIds":["<form id>"]}` / `{"type":"form_ai_approved","formIds":["<form id>"]}`: "Form lead rejected by AI" (once per response) and "Form lead approved by AI" (docs/FORMS.md "AI answer check"). Steps can use {{form.name}}, {{form.answers}}, {{form.ai_result}} and {{form.ai_reasons}}.
 - `{"type":"tag_added","tag":"lead"}`
 - `{"type":"tag_removed","tag":"lead"}`
 - `{"type":"opportunity_stage_changed","pipelineId":"<pipeline id>","stageId":"<stage id>"}`: a deal created in the stage or moved to it (null pipeline / stage = any; a stage needs its pipeline)

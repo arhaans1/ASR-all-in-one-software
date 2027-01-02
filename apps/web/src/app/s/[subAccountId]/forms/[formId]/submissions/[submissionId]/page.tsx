@@ -1,13 +1,16 @@
-import { canManage, formAnswerFiles, formFileSize, getContact, getForm, getSubmission, isSignatureValue, oneByOne } from "@asr/core";
+import { AI_CHECK_NOTES, canManage, formAnswerFiles, formFileSize, getContact, getForm, getSubmission, isSignatureValue, oneByOne, submissionCorrection } from "@asr/core";
 import { ArrowLeft, Paperclip, UserRound } from "lucide-react";
 import { notFound } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
+import { WrongCallButton } from "@/components/forms/wrong-call";
+import { AiCheckBadge } from "@/components/forms/ai-check-badge";
 import { SignatureImage } from "@/components/forms/signature-image";
 import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
 import { Badge, PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
+import { ApproveAnywayButton } from "./approve-anyway";
 import { DeleteSubmissionButton } from "../delete-submissions";
 
 export const metadata = { title: "Submission" };
@@ -23,7 +26,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
           const [form, row] = await oneByOne(() => getForm(tx, subAccountId, formId), () => getSubmission(tx, subAccountId, formId, submissionId));
           if (!form || !row) return null;
           const contact = row.contactId ? await getContact(tx, subAccountId, row.contactId) : null;
-          return { form, row, contact };
+          return { form, row, contact, correction: row.aiCheck ? await submissionCorrection(tx, row.id) : null };
         })
       : Promise.resolve(null),
   );
@@ -31,7 +34,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
   if (!valid) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { form, row, contact } = data;
+  const { form, row, contact, correction } = data;
   const name = contact ? [contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email || contact.phone || "Contact" : null;
   const source = trackingSource(row.tracking, row.meta);
 
@@ -60,6 +63,38 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
             <p className="border-b border-line px-4 py-2.5 text-sm">
               <Badge tone="warning">Disqualified</Badge> <span className="ml-1 text-muted">An answer matched one of the form's disqualify rules.</span>
             </p>
+          ) : null}
+          {row.aiCheck ? (
+            <div className="border-b border-line px-4 py-3 text-sm" data-testid="ai-check">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <AiCheckBadge status={row.aiCheck} />
+                <span className="min-w-0 flex-1 text-muted">
+                  {row.aiApprovedAt
+                    ? `Approved by the team on ${zoneTime(row.aiApprovedAt, ctx.subAccount.timezone)}.`
+                    : row.aiCheck === "approved"
+                      ? "The answers look real and fit what you asked for."
+                      : row.aiCheck === "rejected"
+                        ? row.aiNote === "team"
+                          ? "Rejected by the team. They weren't told, and can't book a call."
+                          : "They saw the reasons below and can't book a call."
+                        : row.aiCheck === "skipped"
+                          ? `The lead was let through without a check. ${AI_CHECK_NOTES[row.aiNote ?? ""] ?? ""}`
+                          : "The answers are being checked now."}
+                  {row.aiAttempts ? ` They changed their answers ${row.aiAttempts === 1 ? "once" : `${row.aiAttempts} times`}.` : ""}
+                </span>
+                {row.aiCheck === "pending" ? null : (
+                  <WrongCallButton key={`${row.aiCheck}:${correction?.shouldBe}:${correction?.reason}`} subAccountId={subAccountId} formId={formId} submissionId={row.id} aiCheck={row.aiCheck} saved={correction} />
+                )}
+                {row.aiCheck === "rejected" ? <ApproveAnywayButton subAccountId={subAccountId} formId={formId} submissionId={row.id} /> : null}
+              </div>
+              {row.aiCheck === "rejected" && row.aiReasons.length ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {row.aiReasons.map((r, i) => (
+                    <li key={i} className="break-words">{r.label ? <span className="text-muted">{r.label}: </span> : null}{r.reason}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           ) : null}
           {row.answers.length ? (
             <dl className="divide-y divide-line" data-testid="submission-answers">

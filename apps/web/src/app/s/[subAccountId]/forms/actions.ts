@@ -1,6 +1,7 @@
 "use server";
 
-import { buildFormWithAi, canManage, createForm, getAccountBrandKit, deleteForm, deleteSubmissions, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { correctFormVerdict, deleteAiCorrection, updateAiCorrection, approvedNextStep, approveFormSubmission, buildFormWithAi, canManage, createForm, getAccountBrandKit, getContact, getForm, getSubmission, sendApprovedEmail, deleteForm, deleteSubmissions, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -99,5 +100,79 @@ export async function deleteSubmissionsAction(subAccountId: string, formId: stri
     const deleted = await asUser((tx) => deleteSubmissions(tx, subAccountId, formId, Array.isArray(ids) ? ids.map(String) : []));
     revalidatePath(`${base(subAccountId)}/${formId}/submissions`);
     return { deleted };
+  });
+}
+
+type NextStepSent = { email: "sent" | "failed" | "no_email"; link: string | null };
+
+/** Emails someone the team just approved their next step with their signed pass; the link comes back when that didn't work. */
+async function sendNextStep(subAccountId: string, business: string, p: { form: NonNullable<Awaited<ReturnType<typeof getForm>>>; meta: Record<string, string>; contact: Awaited<ReturnType<typeof getContact>> }): Promise<NextStepSent> {
+  const { form, contact, meta } = p;
+  if (!contact) return { email: "no_email", link: null };
+  // Approved already: a problem with the link or the email never undoes it.
+  const db = getDatabase();
+  const link = await withService(db, (tx) => approvedNextStep(tx, form, { contactId: contact.id, subAccountId, meta })).catch(() => null);
+  const email = await withService(db, (tx) => sendApprovedEmail(tx, { contactId: contact.id, subAccountId, email: contact.email, firstName: contact.firstName, business, link })).catch(
+    (error) => (console.error("approval email failed", error instanceof Error ? error.message : "error"), "failed" as const),
+  );
+  return { email, link };
+}
+
+/** The form, response and contact a verdict is about, as the person (RLS). */
+async function verdictParts(tx: UserTx, subAccountId: string, formId: string, submissionId: string) {
+  const [form, row] = [await getForm(tx, subAccountId, formId), await getSubmission(tx, subAccountId, formId, submissionId)];
+  if (!form || !row) throw new UserFacingError("That response no longer exists.");
+  return { form, row, contact: async () => (row.contactId ? getContact(tx, subAccountId, row.contactId) : null) };
+}
+
+/**
+ * "Approve anyway" (docs/FORMS.md "AI answer check"): lets a lead the AI turned down through, as the person (the
+ * database checks they may), then emails the contact their next step with their signed pass. `link` comes back when the
+ * email didn't go, for the team to send. Also an example the AI learns from.
+ */
+export async function approveSubmissionAction(subAccountId: string, formId: string, submissionId: string): Promise<DataResult<NextStepSent>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const p = await asUser(async (tx) => {
+      const { form, row, contact } = await verdictParts(tx, subAccountId, formId, submissionId);
+      if (!(await approveFormSubmission(tx, row.id))) throw new UserFacingError("This response was already approved. Reload the page to see it.");
+      return { form, meta: row.meta, contact: await contact() };
+    });
+    // No revalidatePath: it would redraw the page at once and take away the link to copy. The button refreshes when done.
+    return sendNextStep(subAccountId, ctx.subAccount.name, p);
+  });
+}
+
+/** "Wrong call" (docs/FORMS.md "AI qualification training"): an example for the form's next checks; `apply` also changes this lead. */
+export async function correctVerdictAction(
+  subAccountId: string,
+  formId: string,
+  submissionId: string,
+  input: { shouldBe: "approved" | "rejected"; reason: string; apply: boolean },
+): Promise<DataResult<{ approved: NextStepSent | null }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const p = await asUser(async (tx) => {
+      const { form, row, contact } = await verdictParts(tx, subAccountId, formId, submissionId);
+      const did = await correctFormVerdict(tx, row.id, input);
+      return did === "approved" ? { form, meta: row.meta, contact: await contact() } : null;
+    });
+    return { approved: p ? await sendNextStep(subAccountId, ctx.subAccount.name, p) : null };
+  });
+}
+
+export async function updateAiExampleAction(subAccountId: string, formId: string, id: string, input: { shouldBe: "approved" | "rejected"; reason: string }): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    await asUser((tx) => updateAiCorrection(tx, subAccountId, formId, id, input));
+    return null;
+  });
+}
+
+export async function deleteAiExampleAction(subAccountId: string, formId: string, id: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    await asUser((tx) => deleteAiCorrection(tx, subAccountId, formId, id));
+    return { message: "Example deleted." };
   });
 }

@@ -374,11 +374,11 @@ BEGIN
     LIMIT 1;
   END IF;
 
-  SELECT jsonb_build_object('form', f.name, 'answers', s.answers) INTO v_form
+  SELECT jsonb_build_object('form', f.name, 'answers', s.answers, 'ai_check', s.ai_check, 'ai_reasons', s.ai_reasons) INTO v_form
   FROM public.form_submissions s JOIN public.forms f ON f.id = s.form_id
   WHERE s.sub_account_id = e.sub_account_id AND s.contact_id = e.contact_id
-    AND (v_type <> 'form_submitted' OR app.trigger_ref_ok(e.trigger, 'formId', s.form_id::text))
-    AND s.created_at BETWEEN e.enrolled_at - interval '1 day' AND e.enrolled_at + interval '1 minute'
+    AND (v_type NOT IN ('form_submitted', 'form_ai_approved', 'form_ai_rejected') OR app.trigger_ref_ok(e.trigger, 'formId', s.form_id::text))
+    AND s.created_at BETWEEN e.enrolled_at - CASE WHEN v_type LIKE 'form_ai_%' THEN interval '1 year' ELSE interval '1 day' END AND e.enrolled_at + interval '1 minute'
   ORDER BY s.created_at DESC
   LIMIT 1;
 

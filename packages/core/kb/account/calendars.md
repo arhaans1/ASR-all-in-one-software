@@ -165,6 +165,10 @@ When the booking calendar is on a funnel's page, people who book go straight to 
 - Paid bookings open the payment window first, then go to the funnel's next step once paid.
 - The next step shows the booked time at the top ("Your booking", with the date and time in their own time zone) and **Add to calendar** buttons (Google, Outlook, Apple). The same happens on your **Page after booking** if it's one of your pages. The confirmation email or WhatsApp has the link to change the booking.
 
+### "Please fill in our application form first"
+
+If a form with the **AI answer check** on sends people to this calendar, only people who passed can book (see [Forms](/help/forms)). Anyone else sees this message. To let someone in, open their response in the form's **Submissions** and click **Approve anyway**, or book for them yourself.
+
 ## Block off time
 
 To stop bookings at times you or a teammate can't take them (a day off, lunch, a training), open **Calendars** › the **Calendar** tab › **Block off time**. Choose a team member (every calendar they're on) or one calendar, add an optional title, and pick the date and times, or tick **All day** and choose the first and last day. Click **Block time**.
