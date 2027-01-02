@@ -11,7 +11,7 @@ const LABEL = { booked: "Booked", pending_payment: "Awaiting payment", completed
 
 /** Appointments grouped by day (in each calendar's time zone). */
 /** `viewerId`: the signed-in person; the Zoom "Start" button shows only on bookings they host. */
-export function AppointmentList({ rows, subAccountId, showContact = true, viewerId, compact = false }: { rows: Row[]; subAccountId: string; showContact?: boolean; viewerId?: string; /** The contact page's card: one flat list, each with a date block. */ compact?: boolean }) {
+export function AppointmentList({ rows, subAccountId, showContact = true, viewerId, compact = false, answersOpen = false }: { rows: Row[]; subAccountId: string; showContact?: boolean; viewerId?: string; /** The contact page's card: one flat list, each with a date block. */ compact?: boolean; answersOpen?: boolean }) {
   if (compact) {
     return (
       <ul className="divide-y divide-line">
@@ -31,6 +31,8 @@ export function AppointmentList({ rows, subAccountId, showContact = true, viewer
                   {a.assignedName ? ` · with ${a.assignedName}` : ""}
                 </p>
                 {a.notes ? <p className="truncate text-xs text-muted">{a.notes}</p> : null}
+                {a.status === "cancelled" && a.cancelReason ? <p className="text-xs text-muted">Cancel reason: {a.cancelReason}</p> : null}
+                <AppointmentAnswers answers={a.answers} open={answersOpen} />
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <Badge tone={TONE[status] ?? "neutral"}>{LABEL[status] ?? a.status}</Badge>
                   {a.meetingProvider === "zoom" && viewerId && a.meetingHostUserId === viewerId && a.status === "booked" ? (
@@ -82,19 +84,7 @@ export function AppointmentList({ rows, subAccountId, showContact = true, viewer
                       {a.notes ? ` · ${a.notes}` : ""}
                     </p>
                     {a.status === "cancelled" && a.cancelReason ? <p className="text-xs text-muted">Cancel reason: {a.cancelReason}</p> : null}
-                    {a.answers.length ? (
-                      <details className="mt-0.5 text-xs text-muted">
-                        <summary className="cursor-pointer select-none hover:text-ink">Answers ({a.answers.length})</summary>
-                        <dl className="mt-1 space-y-0.5">
-                          {a.answers.map((x) => (
-                            <div key={x.id}>
-                              <dt className="inline font-medium text-ink">{x.label}: </dt>
-                              <dd className="inline whitespace-pre-wrap">{x.value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </details>
-                    ) : null}
+                    <AppointmentAnswers answers={a.answers} />
                   </div>
                   {a.meetingProvider === "zoom" && viewerId && a.meetingHostUserId === viewerId && a.status === "booked" ? (
                     <form action={startZoomAction.bind(null, subAccountId, a.id)} target="_blank">
@@ -112,5 +102,22 @@ export function AppointmentList({ rows, subAccountId, showContact = true, viewer
         </div>
       ))}
     </div>
+  );
+}
+
+function AppointmentAnswers({ answers, open }: { answers: Row["answers"]; open?: boolean }) {
+  if (!answers.length) return null;
+  return (
+    <details open={open} className="mt-0.5 text-xs text-muted">
+      <summary className="cursor-pointer select-none hover:text-ink">Answers ({answers.length})</summary>
+      <dl className="mt-1 space-y-0.5">
+        {answers.map((x) => (
+          <div key={x.id}>
+            <dt className="inline font-medium text-ink">{x.label}: </dt>
+            <dd className="inline break-words whitespace-pre-wrap">{x.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }

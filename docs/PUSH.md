@@ -99,6 +99,27 @@ after the team alert emails). `app.push_due` hands out what's due and marks it s
 never send the same thing; nothing older than an hour is pushed. After each send `app.push_sent` records the result: a device the push service says is gone
 (404 / 410) is removed, as is one that failed ten times in a row.
 
+## Appointments and forms
+
+Bookings and form submissions make `team_notifications` rows by database trigger (`app.appointment_alert`,
+`app.form_submission_alert`), so it doesn't matter where they came from: a booking page, the team, an automation, an AI
+app or a connected calendar. A trigger that fails only logs a warning; the booking or submission is always saved.
+
+| Type | When | Who |
+| --- | --- | --- |
+| `appointment_booked` | Booked, or a paid booking's payment went through | The host (assigned person, else the calendar's owner; everyone on a collective calendar) and the contact's owner and assignees |
+| `appointment_rescheduled`, `appointment_cancelled`, `appointment_no_show` | The booking moves, is cancelled or is marked as a no-show | The same people |
+| `form_submitted` | A form is sent (with its AI answer check on: once the lead is let through, never for a turned-down one) | The contact's owner and assignees, and the account's owners |
+
+`app.account_alert_recipients` picks them by the account's usual rules ("Who gets an account's alerts"): on that account,
+with the permission, not while it's paused or locked for onboarding. A host who works there only through the agency hears
+too. When nobody is named, the account's owners are told. Nobody is told about what they did themselves, and bookings
+already over when they're added aren't news. By default they push and show in app; emails are off.
+
+Tapping one opens the contact with `?appointment=<id>` or `?submission=<id>`: a card at the top shows the booking, its
+answers and everything they sent in forms. Types marked `update` in the list show in app as one quiet "updates" line
+instead of a warning each.
+
 ## How it works
 
 - `push_subscriptions`: one row per device (the browser's push address and keys, a label such as "Chrome on Android"),

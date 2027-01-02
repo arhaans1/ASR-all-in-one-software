@@ -60,6 +60,7 @@ import { zoneTime } from "@/lib/zone-time";
 import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
 import { createOpportunityAction } from "../../opportunities/actions";
 import { deleteContactAction, updateContactCustomFieldsAction } from "../actions";
+import { FromAlert } from "./from-alert";
 import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField, ViewTrackingLink } from "./about-column";
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { AiSummaryCard } from "./ai-summary-card";
@@ -102,10 +103,10 @@ export default async function ContactPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string; contactId: string }>;
-  searchParams: Promise<{ activity?: string; tab?: string }>;
+  searchParams: Promise<{ activity?: string; tab?: string; appointment?: string; submission?: string }>;
 }) {
   const { subAccountId, contactId } = await params;
-  const { activity: activityParam, tab: tabParam } = await searchParams;
+  const { activity: activityParam, tab: tabParam, appointment, submission } = await searchParams;
   // "Changes" has no item kinds of its own, so the first page doesn't depend on who looks; who may see it is checked below.
   const asked = parseTimelineFilter(activityParam, true);
   const validId = /^[0-9a-f-]{36}$/i.test(contactId);
@@ -429,6 +430,18 @@ export default async function ContactPage({
   return (
     <div data-wide className="mx-auto w-full max-w-[1600px] pb-28 lg:pb-0">
       <RecordNav subAccountId={subAccountId} contactId={contactId} name={name} messageTab={whatsappGroup || (whatsapp && c.phone) ? "whatsapp" : "email"} />
+      {appointment || submission ? (
+        <Suspense fallback={null}>
+          <FromAlert
+            subAccountId={subAccountId}
+            contactId={contactId}
+            appointmentId={has.calendars ? appointment : undefined}
+            submissionId={submission}
+            viewerId={ctx.userId}
+            tz={tz}
+          />
+        </Suspense>
+      ) : null}
       <RecordHeader
         name={name}
         subline={

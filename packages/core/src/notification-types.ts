@@ -15,6 +15,7 @@ export const CHANNEL_LABELS: Record<NotificationChannel, string> = { push: "Push
 
 export const NOTIFICATION_GROUPS = [
   { key: "messages", label: "Messages" },
+  { key: "leads", label: "Appointments and forms" },
   { key: "team", label: "Team and comments" },
   { key: "social", label: "Social posts" },
   { key: "learning", label: "Courses and community" },
@@ -29,6 +30,10 @@ export type NotificationType = {
   description: string;
   /** What happens until the agency, the account or the person chooses otherwise. */
   defaults: ChannelSwitches;
+  /** In app: what its link says. */
+  linkLabel?: string;
+  /** Good to know rather than something to fix: shown in app in the short "updates" list, not as a warning. */
+  update?: boolean;
 };
 
 const ALL: ChannelSwitches = { push: true, email: true, inApp: true };
@@ -39,17 +44,22 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   { key: "message_email", group: "messages", label: "Emails from contacts", description: "A contact sends or replies to an email.", defaults: NO_EMAIL },
   { key: "message_social", group: "messages", label: "Facebook and Instagram messages", description: "A contact writes on Facebook or Instagram.", defaults: NO_EMAIL },
   { key: "message_other", group: "messages", label: "Website chat and SMS", description: "A contact writes in your website chat or by SMS.", defaults: NO_EMAIL },
-  { key: "note_mention", group: "team", label: "Mentions in notes", description: "A teammate mentions you in a note.", defaults: ALL },
-  { key: "doc_mention", group: "team", label: "Mentions in docs and sheets", description: "A teammate mentions you in a comment.", defaults: ALL },
-  { key: "doc_comment", group: "team", label: "Comments on your docs and sheets", description: "A new comment on your file, or a reply in your thread.", defaults: ALL },
-  { key: "social_approval_requested", group: "social", label: "Post waiting for approval", description: "A social post needs your approval.", defaults: ALL },
-  { key: "social_approval_decided", group: "social", label: "Post approved or sent back", description: "Someone decided on your social post.", defaults: ALL },
-  { key: "social_post_failed", group: "social", label: "Post didn't go out", description: "A social post failed to publish.", defaults: ALL },
-  { key: "assignment_submitted", group: "learning", label: "Assignments handed in", description: "A student's assignment is waiting for review.", defaults: ALL },
-  { key: "community_reward", group: "learning", label: "Community rewards", description: "A member earned a reward your team gives.", defaults: ALL },
-  { key: "whatsapp_qr_unlinked", group: "account", label: "WhatsApp number stopped working", description: "A linked number was unlinked or lost its connection.", defaults: ALL },
-  { key: "intake_submitted", group: "account", label: "Onboarding form submitted", description: "A client sent their onboarding form. The agency's alert emails get it too.", defaults: NO_EMAIL },
-  { key: "onboarding_complete", group: "account", label: "Onboarding finished", description: "A client finished all onboarding steps.", defaults: ALL },
+  { key: "appointment_booked", group: "leads", label: "Appointment booked", description: "Someone books with you or your contact.", defaults: NO_EMAIL, update: true },
+  { key: "appointment_rescheduled", group: "leads", label: "Appointment moved", description: "A booking moves to a new time.", defaults: NO_EMAIL, update: true },
+  { key: "appointment_cancelled", group: "leads", label: "Appointment cancelled", description: "A booking is cancelled.", defaults: NO_EMAIL, update: true },
+  { key: "appointment_no_show", group: "leads", label: "No-show", description: "Someone is marked as not having come.", defaults: NO_EMAIL, update: true },
+  { key: "form_submitted", group: "leads", label: "New form submission", description: "Someone fills in one of your forms.", defaults: NO_EMAIL, update: true },
+  { key: "note_mention", group: "team", label: "Mentions in notes", description: "A teammate mentions you in a note.", defaults: ALL, linkLabel: "Open the note" },
+  { key: "doc_mention", group: "team", label: "Mentions in docs and sheets", description: "A teammate mentions you in a comment.", defaults: ALL, linkLabel: "Open the comment" },
+  { key: "doc_comment", group: "team", label: "Comments on your docs and sheets", description: "A new comment on your file, or a reply in your thread.", defaults: ALL, linkLabel: "Open the comment" },
+  { key: "social_approval_requested", group: "social", label: "Post waiting for approval", description: "A social post needs your approval.", defaults: ALL, linkLabel: "Open the post" },
+  { key: "social_approval_decided", group: "social", label: "Post approved or sent back", description: "Someone decided on your social post.", defaults: ALL, linkLabel: "Open the post" },
+  { key: "social_post_failed", group: "social", label: "Post didn't go out", description: "A social post failed to publish.", defaults: ALL, linkLabel: "Open the post" },
+  { key: "assignment_submitted", group: "learning", label: "Assignments handed in", description: "A student's assignment is waiting for review.", defaults: ALL, linkLabel: "Review it" },
+  { key: "community_reward", group: "learning", label: "Community rewards", description: "A member earned a reward your team gives.", defaults: ALL, linkLabel: "Open it" },
+  { key: "whatsapp_qr_unlinked", group: "account", label: "WhatsApp number stopped working", description: "A linked number was unlinked or lost its connection.", defaults: ALL, linkLabel: "Reconnect" },
+  { key: "intake_submitted", group: "account", label: "Onboarding form submitted", description: "A client sent their onboarding form. The agency's alert emails get it too.", defaults: NO_EMAIL, linkLabel: "See their responses" },
+  { key: "onboarding_complete", group: "account", label: "Onboarding finished", description: "A client finished all onboarding steps.", defaults: ALL, linkLabel: "See their responses" },
 ];
 
 const BY_KEY = new Map(NOTIFICATION_TYPES.map((t) => [t.key, t]));

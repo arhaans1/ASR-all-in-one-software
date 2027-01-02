@@ -5615,6 +5615,13 @@
       "when": 1798899735229,
       "tag": "1547_notification_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 804,
+      "version": "7",
+      "when": 1798899760160,
+      "tag": "1548_notify_appointments_forms",
+      "breakpoints": true
     }
   ]
 }

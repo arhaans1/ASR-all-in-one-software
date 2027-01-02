@@ -1,6 +1,7 @@
 "use client";
 
-import { MessageCircle, TriangleAlert, X } from "lucide-react";
+import { notificationType } from "@asr/core/notification-types";
+import { Bell, ChevronDown, MessageCircle, TriangleAlert, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
@@ -21,9 +22,11 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
   useEffect(() => resumeAlertReads(subAccountId, keys.split(",")), [subAccountId, keys]);
   const inConversations = usePathname().startsWith(`/s/${subAccountId}/conversations`);
   const open = alerts.filter((a) => !hidden.has(alertKey(a)));
-  const shown = open.filter((a) => a.kind !== "conversation_message");
+  const isUpdate = (a: TeamAlert) => Boolean(a.kind && notificationType(a.kind)?.update);
+  const shown = open.filter((a) => a.kind !== "conversation_message" && !isUpdate(a));
+  const updates = open.filter(isUpdate);
   const messages = inConversations ? [] : open.filter((a) => a.kind === "conversation_message");
-  if (!shown.length && !messages.length) return null;
+  if (!shown.length && !updates.length && !messages.length) return null;
   const dismiss = (a: TeamAlert) => void readAlerts(subAccountId, [alertKey(a)]);
   return (
     <div className="mb-6 space-y-2">
@@ -35,15 +38,7 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
             <p className="mt-0.5 text-muted">{a.body}</p>
             {a.link ? (
               <Link href={a.link} onClick={aboutOnboarding(a) ? () => dismiss(a) : undefined} className="mt-1 inline-block font-medium text-brand hover:underline">
-                {a.kind === "note_mention"
-                  ? "Open the note"
-                  : a.kind?.startsWith("doc_")
-                    ? "Open the comment"
-                    : a.kind?.startsWith("social_")
-                      ? "Open the post"
-                      : aboutOnboarding(a)
-                        ? "See their responses"
-                        : "Reconnect"}
+                {notificationType(a.kind ?? "")?.linkLabel ?? "Open it"}
               </Link>
             ) : null}
             {failed.has(alertKey(a)) ? <p className="mt-1 text-danger">{failed.get(alertKey(a))}</p> : null}
@@ -58,6 +53,7 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
           </button>
         </div>
       ))}
+      {updates.length ? <Updates key={updates.length > 1 ? "many" : "one"} subAccountId={subAccountId} updates={updates} dismiss={dismiss} failed={failed} /> : null}
       {messages.length ? (
         <ul aria-label="New messages" className="divide-y divide-line rounded-xl border border-line bg-surface text-sm text-ink">
           {messages.map((a) => (
@@ -76,5 +72,39 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/** Bookings, form submissions and other good-to-know updates: one quiet line, which opens to the list. */
+function Updates({ subAccountId, updates, dismiss, failed }: { subAccountId: string; updates: TeamAlert[]; dismiss: (a: TeamAlert) => void; failed: ReadonlyMap<string, string> }) {
+  const row = (a: TeamAlert) => (
+    <li key={a.id} className="flex items-center gap-3 px-4 py-2.5">
+      <Bell className="size-4 shrink-0 text-brand" aria-hidden />
+      <Link href={a.link ?? `/s/${subAccountId}`} onClick={() => dismiss(a)} className="min-w-0 flex-1 hover:underline">
+        <span className="block truncate font-medium">{a.title}</span>
+        <span className="block truncate text-muted">{a.body}</span>
+        {failed.has(alertKey(a)) ? <span className="block text-danger">{failed.get(alertKey(a))}</span> : null}
+      </Link>
+      <button type="button" aria-label="Dismiss" className="rounded p-1 text-muted hover:bg-surface-muted hover:text-ink" onClick={() => dismiss(a)}>
+        <X className="size-4" />
+      </button>
+    </li>
+  );
+  const box = "rounded-xl border border-line bg-surface text-sm text-ink";
+  if (updates.length === 1) return <ul aria-label="Updates" className={box}>{row(updates[0]!)}</ul>;
+  return (
+    <details className={`group ${box}`}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-2.5 select-none [&::-webkit-details-marker]:hidden">
+        <Bell className="size-4 shrink-0 text-brand" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-medium">{updates.length} new updates</span>
+          <span className="text-muted"> · {updates[0]!.title}</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul aria-label="Updates" className="divide-y divide-line border-t border-line">
+        {updates.map(row)}
+      </ul>
+    </details>
   );
 }
