@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextStepOf } from "../src/contact-automations";
+import { nextStepOf, shownNextRun } from "../src/contact-automations";
 import type { WorkflowStep } from "../src/workflow-schema";
 
 // The contact page's Automations card: which step an active run does next, past the jumps at the end of a branch.
@@ -26,5 +26,21 @@ describe("nextStepOf", () => {
   it("is null past the last step", () => {
     expect(nextStepOf(steps, 7)).toBeNull();
     expect(nextStepOf([], 0)).toBeNull();
+  });
+});
+
+describe("shownNextRun", () => {
+  const at = (before: string, due: string) => shownNextRun([{ id: "w", type: before, amount: 1, unit: "hours" }, { id: "t", type: "add_tag", tag: "x" }] as unknown as WorkflowStep[], 1, new Date(due)).toISOString();
+
+  it("gives the set moment, not the runner's 5 seconds before it", () => {
+    expect(at("wait_event", "2027-01-05T03:29:55.000Z")).toBe("2027-01-05T03:30:00.000Z");
+    expect(at("wait_window", "2027-01-05T03:29:55.000Z")).toBe("2027-01-05T03:30:00.000Z");
+    expect(at("drip", "2027-01-05T03:29:57.120Z")).toBe("2027-01-05T03:30:02.120Z");
+    expect(at("add_tag", "2027-01-05T03:29:55.000Z")).toBe("2027-01-05T03:30:00.000Z"); // held for the time window
+  });
+
+  it("leaves a plain Wait and a step that's due as they are", () => {
+    expect(at("wait", "2027-01-05T03:29:57.120Z")).toBe("2027-01-05T03:29:57.120Z");
+    expect(at("add_tag", "2027-01-05T03:29:57.120Z")).toBe("2027-01-05T03:29:57.120Z");
   });
 });
