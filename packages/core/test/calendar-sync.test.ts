@@ -61,7 +61,7 @@ function fakeGoogle(busy: { start: string; end: string }[]) {
     if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "fresh_access", expires_in: 3600, refresh_token: "refresh_1" });
     if (url.includes("userinfo")) return Response.json({ email: "dr.mehta@gmail.com" });
     if (url.includes("freeBusy")) return Response.json({ calendars: { primary: { busy } } });
-    if (url.endsWith("/events") && init?.method === "POST") return Response.json({ id: "gevt_1" });
+    if (/\/events(\?|$)/.test(url) && init?.method === "POST") return Response.json({ id: "gevt_1" });
     if (url.includes("/events/gevt_1") && init?.method === "DELETE") return new Response(null, { status: 204 });
     if (url.includes("/events/gevt_1") && init?.method === "PATCH") return Response.json({ id: "gevt_1" });
     return new Response("not found", { status: 404 });
@@ -116,7 +116,7 @@ describe("calendar sync", () => {
 
     const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: freeSlot.toISOString(), name: "Meera Iyer", email: "meera@example.com", phone: "", notes: "First visit" }, busy));
     expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("created");
-    const created = g.calls.find((c) => c.url.endsWith("/events") && c.method === "POST")!;
+    const created = g.calls.find((c) => /\/events\?sendUpdates=all$/.test(c.url) && c.method === "POST")!;
     expect(JSON.parse(created.body)).toMatchObject({ summary: "Consult: Meera Iyer", start: { dateTime: freeSlot.toISOString() } });
     expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("unchanged"); // no duplicate event
     // Moved (the visitor rescheduled): the event's times are updated in place.
@@ -159,7 +159,7 @@ describe("calendar sync", () => {
     expect((await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!.eventTitle).toBe("{{contact.first_name}} <> Dr Mehta - {{contact.phone}}");
     const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: bookingPageSlots(cal, [], [])[16]!.toISOString(), name: "Kiran Rao", email: "kiran@example.com", phone: "", notes: "" }));
     expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("created");
-    expect(JSON.parse(g.calls.find((c) => c.url.endsWith("/events") && c.method === "POST")!.body)).toMatchObject({ summary: "Kiran <> Dr Mehta" });
+    expect(JSON.parse(g.calls.find((c) => /\/events\?sendUpdates=all$/.test(c.url) && c.method === "POST")!.body)).toMatchObject({ summary: "Kiran <> Dr Mehta" });
     expect(await as(owner, (tx) => deleteAppointment(tx, subAccountId, appointmentId))).toBe(true); // not left for the tests below
     // Too long is refused; empty goes back to the default.
     await expect(as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...stored, eventTitle: "x".repeat(201) }))).rejects.toThrow("under 200 characters");
@@ -187,7 +187,7 @@ describe("your own calendar and Google Meet links", () => {
       calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
       if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "fresh", expires_in: 3600 });
       if (url.includes("freeBusy")) return Response.json({ calendars: { primary: { busy } } });
-      if (url.includes("/events?conferenceDataVersion=1") && init?.method === "POST") return Response.json({ id: "gevt_meet", hangoutLink: MEET });
+      if (url.includes("/events?sendUpdates=all&conferenceDataVersion=1") && init?.method === "POST") return Response.json({ id: "gevt_meet", hangoutLink: MEET });
       if (url.includes("/events/gevt_meet") && init?.method === "DELETE") return new Response(null, { status: 204 });
       return new Response("not found", { status: 404 });
     }) as unknown as typeof fetch;

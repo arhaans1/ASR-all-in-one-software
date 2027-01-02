@@ -129,6 +129,12 @@ export const workflowEnrollments = pgTable(
     lastError: text("last_error"),
     /** What started this run, for steps that act on it (e.g. the Facebook / Instagram comment: { social: { account, comment, identity } }). */
     context: jsonb("context").$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * The appointment whose trigger started this run (docs/AUTOMATIONS.md "Appointments"): its messages, waits and steps
+     * are about that one, never another booking of the same contact. Null for other triggers. No foreign key: a run keeps
+     * the id of a deleted appointment, so it doesn't turn to another one.
+     */
+    appointmentId: uuid("appointment_id"),
     enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -136,8 +142,8 @@ export const workflowEnrollments = pgTable(
     foreignKey({ name: "workflow_enrollments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "workflow_enrollments_workflow_fk", columns: [t.workflowId, t.subAccountId], foreignColumns: [workflows.id, workflows.subAccountId] }).onDelete("cascade"),
     check("workflow_enrollments_status_check", sql`${t.status} in ('active', 'completed', 'failed', 'cancelled')`),
-    // One live enrollment per contact per workflow.
-    uniqueIndex("workflow_enrollments_live_key").on(t.workflowId, t.contactId).where(sql`${t.status} = 'active'`),
+    // One live enrollment per contact per workflow; for appointment triggers, one per appointment.
+    uniqueIndex("workflow_enrollments_live_key").on(t.workflowId, t.contactId, sql`coalesce(${t.appointmentId}, '00000000-0000-0000-0000-000000000000'::uuid)`).where(sql`${t.status} = 'active'`),
     index("workflow_enrollments_due_idx").on(t.nextRunAt).where(sql`${t.status} = 'active'`),
     index("workflow_enrollments_workflow_idx").on(t.workflowId, t.status),
     index("workflow_enrollments_contact_idx").on(t.workflowId, t.contactId),

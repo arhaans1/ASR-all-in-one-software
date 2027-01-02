@@ -58,6 +58,10 @@ type Settings = {
   /** Its colour in the Calendar view, "#rrggbb" (null = the next one in the palette). */
   color: string | null;
   eventTitle: string | null;
+  /** "Send calendar invite to the person who booked". */
+  inviteBooker: boolean;
+  /** Emails that get a copy of every booking as free time, as typed ("a@x.com, b@x.com"). */
+  extraInvitees: string;
 };
 
 export function CalendarSettings({
@@ -479,6 +483,22 @@ export function CalendarSettings({
                 </div>
                 <p className="mt-1 text-xs text-muted">
                   The title of the event in the host&apos;s Google or Outlook calendar, and of the Zoom meeting. Empty gives &quot;{s.name || "Calendar"}: contact&apos;s name&quot;.
+                </p>
+              </div>
+              <div>
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input type="checkbox" role="switch" aria-describedby="invite-booker-hint" checked={s.inviteBooker} onChange={(e) => set("inviteBooker", e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+                  <span className="text-sm font-medium text-ink">Send calendar invite to the person who booked</span>
+                </label>
+                <p id="invite-booker-hint" className="mt-1 pl-6.5 text-xs text-muted">
+                  Google or Outlook emails them an invite with the time and meeting link, and updates it when the booking moves, changes host or is cancelled. Needs the host&apos;s calendar connected. They see the event&apos;s title and location.
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="extra-invitees" hint="optional">Extra invitees</Label>
+                <Input id="extra-invitees" value={s.extraInvitees} onChange={(e) => set("extraInvitees", e.target.value)} placeholder="owner@business.com, manager@business.com" aria-describedby="extra-invitees-hint" />
+                <p id="extra-invitees-hint" className="mt-1 text-xs text-muted">
+                  Up to 20 emails, separated by commas. They get every booking on this calendar in their own calendar, marked as free, so it never blocks their availability.
                 </p>
               </div>
               <div>

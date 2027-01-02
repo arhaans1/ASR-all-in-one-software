@@ -134,7 +134,7 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 
 **Waiting**
 - **Wait**: 1 to 365 minutes, hours or days.
-- **Wait until event time**: before, after or on the day of their webinar session, their next appointment, the funnel's event time, a date in a custom value or a fixed date. **If that time has already passed**: skip just this wait, or skip this wait and the messages after it.
+- **Wait until event time**: before, after or on the day of their webinar session, their appointment, the funnel's event time, a date in a custom value or a fixed date. **If that time has already passed**: skip just this wait, or skip this wait and the messages after it. In a workflow started by a booking, it waits for that booking: if the booking moves, the wait moves with it; if it's cancelled, the run ends.
 - **Wait until they reply, book, pay… (or time runs out)**: carries on as soon as they reply, book, pay, get a tag, or open / click an email from this workflow, or when the time runs out.
 - **Wait for a time window**: only carries on inside chosen days and hours (for example weekdays 9:00 to 18:00).
 - **Drip (let contacts through in batches)**: at most a number of contacts every few minutes, hours or days.
@@ -163,7 +163,7 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 
 **Deals and appointments**
 - **Create deal**, **Move deal to stage**, **Set deal status** (open, won, lost, abandoned), **Update deal (name, value, owner)**, **Remove deal**. **Create deal** won't give a contact a second open deal in a pipeline unless the pipeline allows duplicate deals (**Edit pipeline**): it moves the contact's open deal forward to the step's stage instead, and fills in its value if it has none
-- **Update appointment status (showed, no-show, cancelled)**: marks their latest started appointment showed or no-show, or cancels their next one (no message is sent for the cancel).
+- **Update appointment status (showed, no-show, cancelled)**: marks the appointment that started the run (otherwise their latest started one) showed or no-show, or cancels it (otherwise their next one) (no message is sent for the cancel).
 
 **Courses, communities and webinars**
 - **Give course access**, **Remove course access**, **Give community access**, **Remove community access**
@@ -185,7 +185,7 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 
 ### Merge fields
 
-Use merge fields in messages and step fields, for example `{{contact.first_name | there}}` (with a fallback), `{{location.name}}`, `{{custom_values.phone}}`, `{{appointment.start_time}}` and `{{appointment.meeting_location}}` (the contact's next booked appointment; in "Appointment cancelled", "no-show" and "completed" workflows, the appointment that started the run, with `{{appointment.cancel_reason}}`) and `{{trigger_link.<name>}}`. Depending on the trigger you can also use `{{order.*}}`, `{{invoice.*}}`, `{{task.*}}`, `{{quiz.*}}`, `{{record.*}}`, `{{webhook.*}}` and, for funnel workflows, `{{funnel.*}}`.
+Use merge fields in messages and step fields, for example `{{contact.first_name | there}}` (with a fallback), `{{location.name}}`, `{{custom_values.phone}}`, `{{appointment.start_time}}` and `{{appointment.meeting_location}}` (in workflows started by an appointment, always that appointment, even when the contact has others, with `{{appointment.cancel_reason}}` once cancelled; in other workflows, the contact's next booked one) and `{{trigger_link.<name>}}`. Depending on the trigger you can also use `{{order.*}}`, `{{invoice.*}}`, `{{task.*}}`, `{{quiz.*}}`, `{{record.*}}`, `{{webhook.*}}` and, for funnel workflows, `{{funnel.*}}`.
 
 ## Notify your team on WhatsApp
 

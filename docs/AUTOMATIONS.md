@@ -44,3 +44,20 @@ for those.
 `app.team_member_phones` lists who has a number (Team pages, the step's picker, MCP); `app.set_team_member_phone` changes it.
 A person has one number for the whole app, so an admin sees and changes it only when that person works nowhere outside their
 reach (`app.can_edit_member_phone`); for others only whether there is one. Changes are in the activity log without the number.
+
+## Appointments
+
+A run started by an appointment trigger is about **that** appointment: `workflow_enrollments.appointment_id`, set when the
+run starts and passed on by "Start another automation". `{{appointment.*}}`, "Wait until event time", "Notify team",
+"Update appointment status", deals and Meta events all ask `app.workflow_run_appointment(run)`, never "the contact's next
+appointment". So a contact with two bookings has a run for each (one active run per workflow, contact and appointment;
+`workflow_enrollments_live_key`), each with its own time, host and link.
+
+- Runs that didn't start from an appointment use the contact's next booked one. Once such a run waits for an appointment,
+  it stays with that one.
+- A run waiting for its appointment follows it: moved, it waits for the new time; cancelled, the run ends there and no
+  reminder goes out. Messages about a cancellation belong in a workflow with the "Appointment cancelled" trigger.
+- With "Allow re-entry" off a contact still goes through a workflow once, whatever they book.
+- Functions that start runs must use `ON CONFLICT DO NOTHING` without naming columns (`packages/db/test/booking-runs.test.ts`).
+
+The calendar's own confirmations and reminders (docs/CALENDARS.md "Booking messages") go by appointment id too.
