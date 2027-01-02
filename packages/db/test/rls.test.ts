@@ -9819,6 +9819,36 @@ describe("the AI brain (1542)", () => {
       expect(await fn(ids.ownerA, q)).toBe("42501");
     await t.admin.execute(sql`delete from voice_agent_calls`);
   });
+  it("voice meeting types and scheduled calls: the agency's side only, and never from outside", async () => {
+    await t.admin.execute(sql`insert into ai_agent_agency_access (agency_id, voice) values (${ids.agencyA}, true) on conflict (agency_id) do update set voice = true`);
+    await t.admin.execute(sql`insert into ai_agent_account_access (agency_id, sub_account_id, voice) values (${ids.agencyA}, ${ids.subA1}, true) on conflict (sub_account_id) do update set voice = true`);
+    const type = sql`insert into voice_meeting_types (agency_id, name, minutes, days, from_time, to_time) values (${ids.agencyA}, 'Review', 30, array['mon'], '10:00', '18:00')`;
+    const schedule = (agency: string, sub: string) => sql`insert into voice_call_schedules (agency_id, sub_account_id, kind, purpose, days, at_time) values (${agency}, ${sub}, 'weekly', 'Check in', array['mon'], '11:00')`;
+    for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) {
+      expect(await pgError(as(user, (tx) => tx.execute(type)))).toBe("42501");
+      expect(await pgError(as(user, (tx) => tx.execute(schedule(ids.agencyA, ids.subA1))))).toBe("42501");
+    }
+    await as(ids.ownerA, (tx) => tx.execute(type));
+    await as(ids.ownerA, (tx) => tx.execute(schedule(ids.agencyA, ids.subA1)));
+    // Not for an account where it's off, nor in another agency's.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(schedule(ids.agencyA, ids.subA2))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(schedule(ids.agencyB, ids.subB1))))).toBe("42501");
+    for (const table of ["voice_meeting_types", "voice_call_schedules"]) {
+      expect(await count(ids.ownerA, table)).toBe(1);
+      for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) {
+        expect(await count(user, table)).toBe(0);
+        await as(user, (tx) => tx.execute(sql.raw(`delete from public.${table}`)));
+      }
+      expect(await count(ids.ownerA, table)).toBe(1);
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql.raw(`select 1 from public.${table}`))))).toBe("42501");
+      expect((await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = ${table}`))[0]!.n).toBeGreaterThan(0);
+    }
+    // The server's own steps aren't anyone's to call.
+    for (const f of ["voice_schedules_run()", "voice_ring(null, null, '', null, null, null)", "voice_add_task(null, null, '', '', null)", "voice_book_meeting(null, null, null, null, now(), '')", "voice_add_note(null, null, '')", "voice_meeting_options(null, null)", "voice_agent_ready(null)"])
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql.raw(`select app.${f}`)))), f).toBe("42501");
+    for (const q of ["voice_call_schedules", "voice_meeting_types"]) await t.admin.execute(sql.raw(`delete from ${q}`));
+  });
+
 
   it("action log: written by the server only; voice for the agency, the Assistant's for the client too", async () => {
     const log = (product: string, user: string) => withService(t.admin, (tx) => tx.execute(sql`select app.ai_agent_log(${ids.subA1}::uuid, ${product}, null, ${user}::uuid, 'create_task', 'Made a task', '{}'::jsonb, true, null)`));

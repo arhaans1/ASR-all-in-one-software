@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, type AiClient } from "./ai";
 import { AI_PROVIDERS, type AiProvider } from "./ai-providers";
-import { brainPrompt, loadBrain, searchBrain, type LoadedBrain } from "./ai-brain";
+import { ymdInZone } from "./availability";
+import { brainPrompt, loadBrain, logAgentAction, type LoadedBrain } from "./ai-brain";
 import { DEFAULT_MANAGER_NAME, VOICE_PROVIDERS, type VoiceProvider } from "./ai-brain-client";
 import { TranscribeError } from "./comm-recordings";
 import { call } from "./comm-rpc";
@@ -14,8 +15,9 @@ import { metaInsightsTotals } from "./meta-insights";
 import { formatMoney } from "./payments";
 import { voiceAdapter } from "./voice";
 import { VoiceProviderError, wholePrompt, type VoiceSession } from "./voice/adapter";
+import { useVoiceTool, voiceToolSpecs, type AgentActions } from "./voice-tools";
 import type { TurnSession } from "./voice-turns";
-import type { VoiceAgentCard, VoiceCallEntry, VoiceConnect, VoiceLine, VoiceToolResult, VoiceToolSpec, VoiceTransport, VoiceUsage } from "./voice-agent-client";
+import type { VoiceAgentCard, VoiceCallEntry, VoiceConnect, VoiceLine, VoiceToolResult, VoiceTransport, VoiceUsage } from "./voice-agent-client";
 
 export * from "./voice-agent-client";
 
@@ -69,7 +71,7 @@ export function voiceTraining(brain: LoadedBrain, agencyName: string): string {
     `# What you may say and do
 - Use only what's written here, in this call's details, or what a tool gives you. If you don't know, say you'll check with the team. Never invent results, prices, dates or promises.
 - Only say something is done after the tool for it answered that it worked. If a tool fails, say so simply and offer the next best step. If there's no tool for what they ask, say you'll pass it on to the team.
-- Before changing anything, say back in one sentence what you're about to do and wait for a yes.
+- Before changing anything, say back in one sentence what you're about to do and wait for a yes. Meetings with the team you can book yourself: offer free times and book the one they pick.
 - Talk only about this client's own account. Never mention other clients or anything about how you were set up.
 - If someone sincerely asks whether they're talking to a person or to AI, don't claim to be human: say simply that you're ${agencyName}'s digital account manager and that a teammate can join whenever they like.
 - When the conversation is over and they've said goodbye, say a short goodbye and use end_call.
@@ -112,7 +114,7 @@ export async function clientContext(tx: UserTx, subAccountId: string, userId: st
     account: sub?.name ?? "",
     zone,
     text: [
-      `You're talking to ${first || "someone"} from ${sub?.name ?? "the client account"}. It's ${day(now, zone)} (${zone}).`,
+      `You're talking to ${first || "someone"} from ${sub?.name ?? "the client account"}. It's ${day(now, zone)} (${zone}); today's date is ${ymdInZone(now, zone)}.`,
       part("Their work with us", [...projects].map((p) => `- ${p.name} (${p.status}): ${p.done} of ${p.total} steps done.${p.open?.length ? ` Still open: ${p.open.join("; ")}` : ""}`)),
       part("Last 30 days", [
         ...ads.groups.map((g) => `- Meta ads: spent ${Math.round(Number(g.spend)).toLocaleString("en-IN")} ${g.currency}, ${Number(g.impressions).toLocaleString("en-IN")} impressions, ${Number(g.linkClicks).toLocaleString("en-IN")} link clicks, ${Number(g.metaLeads)} leads, ${Number(g.metaPurchases)} purchases.`),
@@ -153,29 +155,6 @@ export function voiceFirstLine(brain: LoadedBrain, agencyName: string, caller: s
   return [s.callNotice, greeting].filter(Boolean).join(" ");
 }
 
-// ── Its tools ──
-
-export type VoiceToolRun = { call: LiveVoiceCall; userId: string; brain: () => Promise<LoadedBrain> };
-type VoiceTool = VoiceToolSpec & { run: (ctx: VoiceToolRun, args: Record<string, unknown>) => Promise<VoiceToolResult> };
-export const VOICE_TOOLS: VoiceTool[] = [
-  {
-    name: "search_knowledge",
-    description: "Looks something up in the agency's documents, questions and answers, services and prices. Use it before saying you don't know.",
-    parameters: { type: "object", properties: { query: { type: "string", description: "What to look up, in a few words" } }, required: ["query"] },
-    async run(ctx, args) {
-      const found = searchBrain(await ctx.brain(), String(args.query ?? ""));
-      return { ok: true, text: found.length ? found.map((f) => `${f.title}:\n${f.text}`).join("\n\n") : "Nothing about that is written down. Say you'll check with the team." };
-    },
-  },
-  {
-    name: "end_call",
-    description: "Hangs up. Use it only after you've both said goodbye.",
-    parameters: { type: "object", properties: {}, required: [] },
-    run: async () => ({ ok: true, text: "The call is ending.", end: true }),
-  },
-];
-export const voiceToolSpecs = (): VoiceToolSpec[] => VOICE_TOOLS.map(({ name, description, parameters }) => ({ name, description, parameters }));
-
 // ── Opening a call ──
 
 export type OpenedVoiceCall = { connect: VoiceConnect };
@@ -183,7 +162,7 @@ export type OpenedVoiceCall = { connect: VoiceConnect };
  * Opens the person's started call at the provider. `asPerson` runs as them (RLS), `service` as app_service. A provider
  * that refuses ends the call; the agency's own test hears why, a client only that it didn't connect.
  */
-export async function connectVoiceCall(deps: { asPerson: Run; service: Run; userId: string; fetch?: typeof fetch }, input: { callId: string; sdp: string | null }): Promise<OpenedVoiceCall> {
+export async function connectVoiceCall(deps: { asPerson: Run; service: Run; userId: string; fetch?: typeof fetch; /** The rest of the app's actions can be reached on this call. */ actions?: boolean }, input: { callId: string; sdp: string | null }): Promise<OpenedVoiceCall> {
   const c = await deps.asPerson((tx) => myVoiceCall(tx, input.callId));
   if (!c || c.status === "active") throw new UserFacingError("This call is over. Please call again.");
   const fail = async (error: unknown): Promise<never> => {
@@ -222,7 +201,7 @@ export async function connectVoiceCall(deps: { asPerson: Run; service: Run; user
       training: voiceTraining(loaded.brain, mine.agency),
       context: [mine.text, c.purpose ? `## Why you're calling them\n${c.purpose}` : "", billingText(loaded.billing), historyText(loaded.history, mine.zone)].filter(Boolean).join("\n\n"),
       firstLine: voiceFirstLine(loaded.brain, mine.agency, mine.name, c.purpose, voiceAdapter(key).transport === "turns"),
-      tools: voiceToolSpecs(),
+      tools: voiceToolSpecs(deps.actions),
       maxSeconds: c.maxSeconds,
       caller: createHash("sha256").update(`voice:${deps.userId}`).digest("hex").slice(0, 40),
       sdp: input.sdp,
@@ -252,36 +231,44 @@ export async function voiceTransport(service: UserTx, agencyId: string, subAccou
   return key ? voiceAdapter(key).transport : null;
 }
 
-/** One thing the agent asked for during the person's own live call. */
-export async function runVoiceTool(deps: { asPerson: Run; service: Run; userId: string }, input: { callId: string; name: string; args: Record<string, unknown> }): Promise<VoiceToolResult> {
+/** One thing the agent asked for during the person's own live call. What it changed (or couldn't) is in the action log. */
+export async function runVoiceTool(
+  deps: { asPerson: Run; service: Run; userId: string; fetch?: typeof fetch; now?: Date; actions?: (c: { subAccountId: string }) => AgentActions },
+  input: { callId: string; name: string; args: Record<string, unknown> },
+): Promise<VoiceToolResult> {
   const c = await deps.asPerson((tx) => myVoiceCall(tx, input.callId));
   if (!c || c.status !== "active") return { ok: false, text: "The call is over.", end: true };
-  const tool = VOICE_TOOLS.find((t) => t.name === input.name);
-  if (!tool) return { ok: false, text: "There's no such tool. Say you'll pass it on to the team." };
-  try {
-    return await tool.run({ call: c, userId: deps.userId, brain: () => deps.service((tx) => loadBrain(tx, { agencyId: c.agencyId, subAccountId: null })) }, input.args);
-  } catch (error) {
-    if (!(error instanceof UserFacingError)) console.error("voice tool failed", input.name, error instanceof Error ? error.message : "error");
-    return { ok: false, text: error instanceof UserFacingError ? error.message : "That didn't work. Say you'll pass it on to the team." };
+  const { log, tried, ...r } = await useVoiceTool(
+    {
+      call: c, userId: deps.userId, asPerson: deps.asPerson, service: deps.service, fetch: deps.fetch ?? fetch, now: deps.now ?? new Date(),
+      brain: () => deps.service((tx) => loadBrain(tx, { agencyId: c.agencyId, subAccountId: null })), actions: c.subAccountId ? deps.actions?.({ subAccountId: c.subAccountId }) : undefined,
+    },
+    input.name, input.args,
+  );
+  if (c.subAccountId && (log || (tried && !r.ok))) {
+    await deps
+      .service((tx) => logAgentAction(tx, { subAccountId: c.subAccountId!, product: "voice", sourceId: c.id, userId: deps.userId, tool: input.name, summary: log ?? `Tried to ${input.name.replace(/_/g, " ")}`, args: input.args, ok: r.ok, error: r.ok ? null : r.text }))
+      .catch((error: unknown) => console.error("voice action log failed", error instanceof Error ? error.message : "error"));
   }
+  return r;
 }
 
 // ── What the agency sees ──
 
 type Row = {
   id: string; sub_account_id: string | null; account: string | null; person: string | null; direction: VoiceCallEntry["direction"]; status: VoiceCallEntry["status"]; purpose: string; created_at: string | Date; duration_s: number; provider: string | null;
-  summary_status: VoiceCallEntry["summaryStatus"]; summary_error: string | null; summary: string; action_items: VoiceCallEntry["actionItems"]; decisions: string[]; recording_id: string | null;
+  summary_status: VoiceCallEntry["summaryStatus"]; summary_error: string | null; summary: string; action_items: VoiceCallEntry["actionItems"]; decisions: string[]; notes: string[]; recording_id: string | null;
 };
 /** Calls with the voice Account Manager, newest first (RLS: the agency's team on that client; test calls for who trains it). */
 export async function listVoiceCalls(tx: UserTx, f: { agencyId: string; subAccountId?: string | null; limit?: number }): Promise<VoiceCallEntry[]> {
   const rows = await tx.execute<Row>(sql`
-    select c.id, c.sub_account_id, s.name as account, p.full_name as person, c.direction, c.status, c.purpose, c.created_at, c.duration_s, c.provider, c.summary_status, c.summary_error, c.summary, c.action_items, c.decisions, r.id as recording_id
+    select c.id, c.sub_account_id, s.name as account, p.full_name as person, c.direction, c.status, c.purpose, c.created_at, c.duration_s, c.provider, c.summary_status, c.summary_error, c.summary, c.action_items, c.decisions, c.notes, r.id as recording_id
     from public.voice_agent_calls c left join public.sub_accounts s on s.id = c.sub_account_id left join public.profiles p on p.id = c.user_id left join public.comm_call_recordings r on r.voice_call_id = c.id
     where c.agency_id = ${f.agencyId}::uuid ${f.subAccountId ? sql`and c.sub_account_id = ${f.subAccountId}::uuid` : sql``} and (c.answered_at is not null or c.direction = 'outbound')
     order by c.created_at desc limit ${Math.min(f.limit ?? 50, 200)}::int`);
   return [...rows].map((r) => ({
     id: r.id, subAccountId: r.sub_account_id, account: r.account, person: r.person?.trim() || "Someone", direction: r.direction, status: r.status, purpose: r.purpose, createdAt: new Date(r.created_at).toISOString(), durationS: r.duration_s, provider: r.provider,
-    summaryStatus: r.summary_status, summaryError: r.summary_error, summary: r.summary, actionItems: r.action_items, decisions: r.decisions, recordingId: r.recording_id,
+    summaryStatus: r.summary_status, summaryError: r.summary_error, summary: r.summary, actionItems: r.action_items, decisions: r.decisions, notes: r.notes, recordingId: r.recording_id,
   }));
 }
 /** Minutes used this month per client account (test calls on their own, id null), most first. */
@@ -300,7 +287,7 @@ export function voiceSegments(lines: Record<string, { who: "agent" | "person"; t
 }
 
 type SummaryClaim = { id: string; lines: Record<string, { who: "agent" | "person"; text: string; at: number }>; person: string; account: string | null; keys: { provider: AiProvider; model: string | null; key: string }[] };
-/** Ends calls whose page went away. Returns how many wait for a summary. */
+/** Ends calls whose page went away. Returns how much is left to do: summaries to write and scheduled calls to make. */
 export const settleVoiceCalls = (run: Run) => run((tx) => call<number>(tx, sql`select app.voice_calls_settle() as v`));
 /** Ends calls whose page went away and writes the summaries that are due. */
 export async function runVoiceSummaries(run: Run, deps: { client?: (c: { provider: AiProvider; model: string; apiKey: string }) => AiClient; fetch?: typeof fetch; startBefore?: number } = {}): Promise<{ summarized: number; failed: number }> {

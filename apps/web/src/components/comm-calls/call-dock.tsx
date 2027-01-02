@@ -1,5 +1,6 @@
 "use client";
 
+import type { VoiceRing } from "@asr/core/voice-agent-client";
 import {
   CALL_CANDIDATES_BATCH,
   CALL_RECONNECT_MS,
@@ -156,7 +157,7 @@ function useWakeLock(on: boolean) {
 }
 
 /** "📞 <name> is calling" in the tab's title while a call rings (alternating with the page's own title). */
-function useRingTitle(text: string | null) {
+export function useRingTitle(text: string | null) {
   useEffect(() => {
     if (!text) return;
     const original = document.title;
@@ -203,13 +204,17 @@ function useCallChannel(me: string, onPing: (callId: string) => void) {
   return connected;
 }
 
+/** The voice Account Manager is calling: its own dock (voice-agent/voice-dock.tsx) shows and takes it. `accept`: they answered on a notification. */
+export const VOICE_RING_EVENT = "asr-voice-ring";
+const voiceRing = (ring: VoiceRing, accept: boolean): void => void window.dispatchEvent(new CustomEvent(VOICE_RING_EVENT, { detail: { ring, accept } }));
+
 /** What rings for me, by GET (not a server action, which would queue the page's own saves behind each poll). */
-async function fetchIncoming(): Promise<{ calls: CallView[]; invites: CallInvite[] } | null> {
+export async function fetchIncoming(): Promise<{ calls: CallView[]; invites: CallInvite[]; voice: VoiceRing | null } | null> {
   try {
     const res = await fetch("/api/comm-calls/incoming?rooms=1", { cache: "no-store", headers: { accept: "application/json" } });
     if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
-    const r = (await res.json()) as { calls?: unknown; invites?: unknown } | null;
-    return Array.isArray(r?.calls) && Array.isArray(r?.invites) ? { calls: r.calls as CallView[], invites: r.invites as CallInvite[] } : null;
+    const r = (await res.json()) as { calls?: unknown; invites?: unknown; voice?: VoiceRing | null } | null;
+    return Array.isArray(r?.calls) && Array.isArray(r?.invites) ? { calls: r.calls as CallView[], invites: r.invites as CallInvite[], voice: r.voice ?? null } : null;
   } catch {
     return null;
   }
@@ -743,7 +748,8 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
     const c = now.calls.find((x) => !ignored.current.has(x.id) && x.status === "ringing" && x.offer);
     if (c) return ringCall(c);
     const i = now.invites.find((x) => !ignored.current.has(x.id));
-    if (i) ringInvite(i);
+    if (i) return ringInvite(i);
+    if (now.voice && !ignored.current.has(now.voice.id)) voiceRing(now.voice, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
   }, []);
 
@@ -1009,7 +1015,9 @@ export function CallDock({ me, myTeam = false, children }: { me: string; myTeam?
     const r = await getCallAction(id);
     if (r.ok && !r.data) {
       // Not a client call: a ring into a room.
-      const ring = (await fetchIncoming())?.invites.find((i) => i.id === id);
+      const now = await fetchIncoming();
+      if (now?.voice?.id === id && phaseRef.current === "idle") return voiceRing(now.voice, true);
+      const ring = now?.invites.find((i) => i.id === id);
       if (phoneId.current === id) return openCallRef.current(id);
       if (!ring || phaseRef.current !== "idle") {
         nativeCall.update(id, "ended");

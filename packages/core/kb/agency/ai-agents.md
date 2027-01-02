@@ -37,6 +37,21 @@ Providers ask you to tell callers they're talking to an AI. Each card says what 
 - **Questions and answers**: the questions clients ask most.
 - **Documents**: add files from your Library (PDF, Word, text) or paste text. After changing a file, add it again.
 
+## Let it book meetings
+
+Under **Meetings it can book**, press **Add meeting**: a name (Ads review), when to use it, how long, who holds it, and the days and hours. On a call it offers
+times when that person is really free, books one without asking you, and posts the meeting in the client's chat. Ask your team to connect their calendars so their other meetings count.
+
+## What it does on a call
+
+It can book and look up meetings, make tasks for your team, add notes, ask for a callback, close or open the client's booking calendar for some days, update contacts and deals, and put the
+client through to one of your team. It works with the rights of the person on the call. It never sends messages, publishes, refunds or deletes: for those it makes a task.
+
+## Have it call a client
+
+Open **Client Hub** → the client → **Calls** and press **Have it call now**. Choose the person and write the brief: what the call is about. It rings in their app, like a call from
+your team. **Schedule calls** makes it call every week, before each meeting, or once at a time you pick.
+
 ## Try it, then follow the calls
 
 **Test call** at the top lets you talk to it yourself. Clients with it on find it in **Team Chat** → **Call Account Manager**, next to your team.

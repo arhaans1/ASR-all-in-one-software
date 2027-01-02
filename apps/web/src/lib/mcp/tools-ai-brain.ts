@@ -1,5 +1,6 @@
 import "server-only";
-import { addBrainDocument, aiAgentProducts, brainInput, canManage, getAgencyAccess, getAiAgentAccess, getBrain, listAgentActions, listVoiceCalls, removeBrainDocument, saveBrain, UserFacingError, voiceUsage, type BrainOwner } from "@asr/core";
+import { addBrainDocument, aiAgentProducts, brainInput, callClientByVoice, canManage, deleteVoiceSchedule, getAgencyAccess, getAiAgentAccess, getBrain, listAgentActions, listVoiceCalls, listVoiceClientPeople, listVoiceSchedules, removeBrainDocument, saveBrain, saveVoiceSchedule, sendCallAlert, UserFacingError, voiceUsage, type BrainOwner } from "@asr/core";
+import { after } from "next/server";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "./context";
 
@@ -111,5 +112,67 @@ export function aiBrainTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => ({ calls: await listVoiceCalls(tx, { agencyId: agency_id, subAccountId: sub_account_id ?? null, limit: limit ?? 30 }), usedThisMonth: await voiceUsage(tx, agency_id) }));
     },
     { readOnly: true },
+  );
+
+  // ── Calls it makes (docs/VOICE-AGENT.md "Outgoing calls"); the agency's team on that client ──
+  const client = { sub_account_id: z.uuid().describe("The client account") };
+  tool(
+    "call_client_with_voice_agent",
+    "Have the voice Account Manager call one of a client's people now: it rings in their app. Real people are called, so ask the user first. person_id comes from list_voice_agent_schedules; left out, whoever talks to the agency most.",
+    { ...client, person_id: z.uuid().optional(), purpose: z.string().min(1).max(1000).describe("What the call is about and what it should achieve") },
+    async ({ sub_account_id, person_id, purpose }) => {
+      const acc = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => callClientByVoice(tx, { subAccountId: acc.scope.subAccountId, userId: person_id ?? null, purpose }));
+      after(() => sendCallAlert(ctx.service, "voice", id).then(() => undefined));
+      return { call_id: id, status: "ringing", url: `${ctx.origin}/agency/${acc.scope.agencyId}/chat?c=${acc.scope.subAccountId}` };
+    },
+  );
+  tool(
+    "list_voice_agent_schedules",
+    "The calls the voice Account Manager makes to a client by itself, and the client's people it can call (rings: a device of theirs takes notifications). The agency's team only.",
+    client,
+    async ({ sub_account_id }) => {
+      const { subAccountId } = (await ctx.account(sub_account_id)).scope;
+      return ctx.as(async (tx) => ({ schedules: await listVoiceSchedules(tx, subAccountId), people: await listVoiceClientPeople(tx, subAccountId) }));
+    },
+    { readOnly: true },
+  );
+  tool(
+    "save_voice_agent_schedule",
+    "Add or change (schedule_id) a call the voice Account Manager makes by itself: weekly (days, time), before_meeting (minutes_before each meeting in the client's chat) or once (at). Every field is replaced. Ask the user first: it will call real people.",
+    {
+      ...client,
+      schedule_id: z.uuid().optional(),
+      kind: z.enum(["weekly", "before_meeting", "once"]),
+      purpose: z.string().min(1).max(1000),
+      person_id: z.uuid().optional().describe("Left out: whoever is invited (before_meeting) or talks to the agency most"),
+      days: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).optional(),
+      time: z.string().optional().describe("HH:MM, 24-hour, in timezone"),
+      minutes_before: z.number().int().min(5).max(2880).optional(),
+      at: z.iso.datetime({ offset: true }).optional().describe("once: when, with its offset"),
+      timezone: z.string().optional().describe("Left out: the client account's own"),
+      enabled: z.boolean().optional(),
+    },
+    async (a) => {
+      const acc = await ctx.account(a.sub_account_id);
+      const id = await ctx.as((tx) =>
+        saveVoiceSchedule(tx, acc.scope, {
+          kind: a.kind, purpose: a.purpose, userId: a.person_id ?? null, days: a.days ?? [], atTime: a.time ?? null, minutesBefore: a.minutes_before ?? null, at: a.at ?? null,
+          timezone: a.timezone ?? (acc.subAccount.timezone || "Asia/Kolkata"), enabled: a.enabled ?? true,
+        }, a.schedule_id ?? null),
+      );
+      return { schedule_id: id };
+    },
+  );
+  tool(
+    "delete_voice_agent_schedule",
+    "Remove a call the voice Account Manager makes by itself. Ask the user first.",
+    { ...client, schedule_id: z.uuid() },
+    async ({ sub_account_id, schedule_id }) => {
+      const { subAccountId } = (await ctx.account(sub_account_id)).scope;
+      await ctx.as((tx) => deleteVoiceSchedule(tx, subAccountId, schedule_id));
+      return { removed: schedule_id };
+    },
+    { destructive: true },
   );
 }

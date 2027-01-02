@@ -1,6 +1,8 @@
 import { runVoiceTurn, VOICE_TURN_MAX_BYTES, type VoiceTurnEvent } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { z } from "zod";
+import { voiceActions } from "@/lib/agents/tools";
+import { appUrl } from "@/lib/app-url";
 import { busyAs503 } from "@/lib/database-busy";
 import { asUser, requireUser } from "@/lib/session";
 
@@ -34,6 +36,7 @@ export const POST = busyAs503(async (request: Request) => {
   if (!body.success || (sound && (!(sound instanceof Blob) || sound.size > VOICE_TURN_MAX_BYTES))) return new Response("Bad request", { status: 400 });
   const audio = sound instanceof Blob ? new Uint8Array(await sound.arrayBuffer()) : null;
 
+  const origin = await appUrl();
   const stop = new AbortController();
   request.signal.addEventListener("abort", () => stop.abort());
   const text = new TextEncoder();
@@ -42,7 +45,7 @@ export const POST = busyAs503(async (request: Request) => {
       const emit = (e: VoiceTurnEvent) => {
         if (!stop.signal.aborted) out.enqueue(text.encode(`${JSON.stringify(e)}\n`));
       };
-      await runVoiceTurn({ asPerson: asUser, service: <T,>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), userId: user.sub }, { ...body.data, audio }, emit, stop.signal);
+      await runVoiceTurn({ asPerson: asUser, service: <T,>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), userId: user.sub, actions: voiceActions(user, origin) }, { ...body.data, audio }, emit, stop.signal);
       if (!stop.signal.aborted) out.close();
     },
     cancel: () => stop.abort(),

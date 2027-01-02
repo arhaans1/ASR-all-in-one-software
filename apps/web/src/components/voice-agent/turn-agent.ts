@@ -175,6 +175,9 @@ export class TurnAgent implements AgentClient {
       case "bye":
         this.on.bye();
         break;
+      case "hand_off":
+        this.on.bye(e.to);
+        break;
       case "error":
         return e.message;
     }

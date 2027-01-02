@@ -1,6 +1,6 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
+import { makeCtx, toolRegistrar, type McpCtx, type McpIdentity, type ToolFn } from "./context";
 import { assertToolSection } from "./agency-sections";
 import { aiBuildTools } from "./tools-ai-build";
 import { aiBrainTools } from "./tools-ai-brain";
@@ -113,6 +113,12 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
       return run(args);
     }, opts);
   };
+  registerTools(tool, ctx);
+  return server;
+}
+
+/** Every tool there is, handed to `tool` (the MCP server, and the app's own AI agents: src/lib/agents/tools.ts). */
+export function registerTools(tool: ToolFn, ctx: McpCtx) {
   workspaceTools(tool, ctx);
   crmTools(tool, ctx);
   pipelineTools(tool, ctx);
@@ -195,5 +201,4 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   platformAdminTools(tool, ctx);
   supportAccessTools(tool, ctx);
   readExtraTools(tool, ctx);
-  return server;
 }
