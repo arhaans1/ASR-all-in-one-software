@@ -1,8 +1,9 @@
-import { getAiAgentAccess, getBrain, isPlatformOwner, listAgentActions, listSubAccounts, listVoiceKeys } from "@asr/core";
+import { getAiAgentAccess, getBrain, isPlatformOwner, listAgentActions, listCallRecordings, listSubAccounts, listVoiceCalls, listVoiceKeys, listVoiceMinds, voiceUsage } from "@asr/core";
 import { AgentAccountsCard } from "@/components/ai-brain/accounts-card";
 import { AgentActionsCard } from "@/components/ai-brain/actions-card";
 import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
 import { VoiceKeysCard } from "@/components/ai-brain/voice-keys-card";
+import { TestCallButton, VoiceUsageCard } from "@/components/voice-agent/voice-calls";
 import { PageHeader, SettingsLayout } from "@/components/ui";
 import { asUser, requireAgencySection } from "@/lib/session";
 
@@ -13,14 +14,22 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
   const { agencyId } = await params;
   const ctx = await requireAgencySection(agencyId, "ai_settings");
   const owner = { agencyId, subAccountId: null };
-  const d = await asUser(async (tx) => ({
+  const d = await asUser(async (tx) => {
+    const calls = await listVoiceCalls(tx, { agencyId, limit: 15 });
+    const ids = calls.flatMap((c) => c.recordingId ?? []);
+    return {
+    calls,
+    recordings: ids.length ? await listCallRecordings(tx, { agencyId, ids }) : [],
+    usage: await voiceUsage(tx, agencyId),
     access: await getAiAgentAccess(tx, agencyId),
     brain: await getBrain(tx, owner),
     keys: await listVoiceKeys(tx, owner),
+    minds: await listVoiceMinds(tx, owner),
     actions: await listAgentActions(tx, { agencyId }, 30),
     subs: await listSubAccounts(tx, agencyId),
     platformOwner: await isPlatformOwner(tx),
-  }));
+    };
+  });
   const canEdit = ctx.permissions.includes("ai_settings.manage") || (ctx.role === "platform_admin" && d.platformOwner);
   // The agency's own workspace: where its Library files are.
   const library = d.subs.find((s) => s.kind === "internal")?.id ?? null;
@@ -31,6 +40,7 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
         back={{ href: `/agency/${agencyId}/ai`, label: "AI settings" }}
         title="AI agents"
         description="Train the Account Manager that answers your clients' calls, connect its voice, and pick which client accounts have it and the Assistant. Each client trains their own Assistant in their Settings."
+        actions={canEdit && d.access.agency.voice ? <TestCallButton agencyId={agencyId} name={d.brain.settings.displayName || "Account Manager"} ready={d.keys.some((k) => k.inUse)} /> : undefined}
       />
       {canEdit ? null : (
         <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted px-3 py-2 text-sm text-muted">
@@ -47,16 +57,18 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
             { id: "faqs", label: "Questions and answers" },
             { id: "documents", label: "Documents" },
             { id: "accounts-assistant", label: "Assistant" },
+            { id: "calls", label: "Calls and minutes" },
             { id: "actions", label: "Actions taken" },
           ]}
         >
           <AgentAccountsCard agencyId={agencyId} product="voice" on={d.access.agency.voice} accounts={accounts("voice")} />
-          <VoiceKeysCard owner={owner} keys={d.keys} />
+          <VoiceKeysCard owner={owner} keys={d.keys} minds={d.minds} />
           <PersonaCard owner={owner} settings={d.brain.settings} voice libraryAccountId={library} />
           <TrainingCard owner={owner} settings={d.brain.settings} voice />
           <FaqCard owner={owner} faqs={d.brain.settings.faqs} />
           <DocumentsCard owner={owner} documents={d.brain.documents} libraryAccountId={library} />
           <AgentAccountsCard agencyId={agencyId} product="assistant" on={d.access.agency.assistant} accounts={accounts("assistant")} />
+          <VoiceUsageCard usage={d.usage} calls={d.calls} recordings={d.recordings} />
           <AgentActionsCard actions={d.actions} showAccount />
         </SettingsLayout>
       </fieldset>

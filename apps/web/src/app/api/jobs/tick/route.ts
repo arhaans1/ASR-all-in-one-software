@@ -1,11 +1,12 @@
 import { claimDeployWarm, claimPublicCacheTags, pruneMetaEventLog, runCommunityEventReminders, runGroupCourseSchedule, runModuleUnlockEmails, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, prunePopupVisits, purgeArchived, purgeOrphanFiles, purgeOrphanR2Files,
   emptyStorageTrash, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDomainSslAlerts, runDateTriggers, runStaleDealTriggers, runMemberInactiveTriggers, runLevelReachedTriggers, runPaymentChecks, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runPaymentFailureEmails, endPayPalCancelled, runSignReminders, runRecurringInvoices, runSupportEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialFeeds, runSocialInsights, runSocialOutbox, runMetaInsightsSync, runGaSync, runClaritySync, runGoogleAdsInsightsSync, runTeamAlerts, runIntakeAlerts, runPushNotifications, runCommPush, runCommWebhooks, settleCallRecordings,
-  settleMeetings, syncNotetakerGuests, runWebinarReminders, runAgencyOtpChecks, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
+  settleMeetings, settleVoiceCalls, syncNotetakerGuests, runWebinarReminders, runAgencyOtpChecks, runWhatsAppRegistrations, imageVariantStore, runImageVariants, tickJobDue, warmPoolerConnections, type TickJob } from "@asr/core";
 import { getDatabase, isDatabaseBusy, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
 import { kickMeetings } from "@/lib/meetings";
 import { kickCallTranscripts } from "@/lib/call-transcripts";
+import { kickVoiceRun } from "@/lib/voice-run";
 import { busyAs503 } from "@/lib/database-busy";
 import { deploymentId, kickDeployWarm, purgePublicCache, warmAccountPages } from "@/lib/public-cache";
 import { appUrl } from "@/lib/app-url";
@@ -72,6 +73,9 @@ async function tick(request: Request) {
   // Meetings the notetaker never got to are closed, and finished ones are transcribed and summed up in a run of their own.
   const meetings = await settleMeetings(run).catch((error) => (console.error("meetings failed", error instanceof Error ? error.message : "error"), 0));
   if (meetings) await kickMeetings();
+  // Calls with the voice Account Manager whose page went away are ended, and those waiting for a summary get one.
+  const voiceCalls = await settleVoiceCalls(run).catch((error) => (console.error("voice calls failed", error instanceof Error ? error.message : "error"), 0));
+  if (voiceCalls) await kickVoiceRun();
   const started = Date.now();
   const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0, emails: 0 };
   // Several runs at once (docs/ARCHITECTURE.md "Runner"). No step starts after the deadline, counted from the request's own

@@ -17,24 +17,85 @@ export type BrainLanguage = keyof typeof BRAIN_LANGUAGES;
 export const DEFAULT_MANAGER_NAME = "Account Manager";
 export const DEFAULT_ASSISTANT_NAME = "Assistant";
 
-export type VoiceProvider = "openai" | "xai" | "elevenlabs";
+export type VoiceProvider = "sarvam" | "elevenlabs" | "gemini" | "openai" | "xai";
 export type VoiceProviderInfo = {
   label: string;
   about: string;
   keyUrl: string;
   keyHint: string;
   models: { id: string; label: string }[];
-  /** Built-in voices; empty: the voice's id is typed in. */
+  /** Built-in voices; empty: picked from the account there. */
   voices: { id: string; label: string }[];
   defaultVoice: string;
+  /** Voices of their account there (cloned ones too) can be listed with the saved key. */
+  accountVoices: boolean;
+  /** Who thinks when nothing else is picked; null: always the provider itself, no mixing (docs/VOICE-AGENT.md "Mixed mode"). */
+  ownMind: string | null;
   /** What the provider's terms ask a business to tell callers; shown to the agency next to the key. */
   disclosure: string;
   termsUrl: string;
 };
 const voices = (...ids: string[]) => ids.map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1) }));
+const SARVAM_STYLE: Record<string, string> = { enhi: "Hinglish", hi: "Hindi", en: "Indian English" };
+/** Sarvam's names say it all: ishita_enhi_customer is Ishita, Hinglish, customer care. */
+const sarvamVoices = (...ids: string[]) =>
+  ids.map((id) => {
+    const [name, lang, ...style] = id.split("_");
+    return { id, label: `${name![0]!.toUpperCase()}${name!.slice(1)}, ${SARVAM_STYLE[lang!] ?? lang}${style.length ? ` (${style.join(" ").replace("customer", "customer care")})` : ""}` };
+  });
 
-/** Another provider (Gemini Live, Sarvam…) is one entry here and one adapter in voice-providers.ts. */
+/** In the order they're offered: the most natural Indian voices first. Another provider is one entry here and one adapter in voice/. */
 export const VOICE_PROVIDERS: Record<VoiceProvider, VoiceProviderInfo> = {
+  sarvam: {
+    label: "Sarvam AI",
+    about: "Made in India for Hindi, Hinglish and Indian English. The most natural Hinglish; one key does everything.",
+    keyUrl: "https://dashboard.sarvam.ai",
+    keyHint: "sk_…",
+    models: [{ id: "bulbul:v4-flash", label: "Bulbul v4 Flash" }],
+    voices: sarvamVoices(
+      "ishita_enhi_customer", "ishita_enhi_customer_expressive", "ishita_enhi_companion", "shalini_enhi_customer", "shalini_enhi_companion", "simran_enhi_customer", "simran_enhi_companion", "sanchita_enhi_companion",
+      "shubh_enhi_companion", "sunny_enhi_customer", "ritu_hi_customer_warm", "ritu_hi_conversation", "kavya_hi_conversational", "shreya_hi_conversational", "ratan_hi_customer_expressive", "shubh_hi_customer",
+      "aditya_hi_conversational", "kabir_hi_conversational", "ishita_en_customer", "neha_en_customer", "simran_en_conversation", "dev_en_conversational",
+    ),
+    defaultVoice: "ishita_enhi_customer",
+    accountVoices: true,
+    ownMind: "Sarvam’s own model (no other key needed)",
+    disclosure: "Check Sarvam's terms for what callers must be told about an AI voice.",
+    termsUrl: "https://www.sarvam.ai/terms-of-service",
+  },
+  elevenlabs: {
+    label: "ElevenLabs",
+    about: "The widest choice of voices, Indian ones included, and your own cloned voice. Has its own Hinglish mode.",
+    keyUrl: "https://elevenlabs.io/app/settings/api-keys",
+    keyHint: "sk_…",
+    models: [
+      { id: "eleven_flash_v2_5", label: "Flash v2.5 (Hindi, fast)" },
+      { id: "eleven_v3_conversational", label: "v3 Conversational (most expressive)" },
+      { id: "eleven_v4_turbo", label: "v4 Turbo" },
+    ],
+    voices: [],
+    defaultVoice: "",
+    accountVoices: true,
+    ownMind: "ElevenLabs Agents (no other key needed)",
+    disclosure: "ElevenLabs requires you to tell each caller, before the call, that they're talking to AI, that ElevenLabs processes the call, and that it's recorded.",
+    termsUrl: "https://elevenlabs.io/agents-terms",
+  },
+  gemini: {
+    label: "Google Gemini Live",
+    about: "Fast, many languages. Its voices don't have a natural Indian accent.",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keyHint: "AIza…",
+    models: [
+      { id: "gemini-live-1", label: "Gemini Live 1 (paid keys)" },
+      { id: "gemini-4-live", label: "Gemini 4 Live (free keys too)" },
+    ],
+    voices: voices("Fola", "Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Orus"),
+    defaultVoice: "Fola",
+    accountVoices: false,
+    ownMind: null,
+    disclosure: "Check Google's Gemini API terms for what callers must be told about an AI voice.",
+    termsUrl: "https://ai.google.dev/gemini-api/terms",
+  },
   openai: {
     label: "OpenAI Realtime",
     about: "Fast and natural, speaks Hindi and English.",
@@ -46,6 +107,8 @@ export const VOICE_PROVIDERS: Record<VoiceProvider, VoiceProviderInfo> = {
     ],
     voices: voices("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"),
     defaultVoice: "marin",
+    accountVoices: false,
+    ownMind: null,
     disclosure: "OpenAI asks businesses to make clear to callers that they're talking to AI, unless it's already obvious.",
     termsUrl: "https://openai.com/policies/usage-policies",
   },
@@ -57,23 +120,10 @@ export const VOICE_PROVIDERS: Record<VoiceProvider, VoiceProviderInfo> = {
     models: [{ id: "grok-voice-latest", label: "Grok Voice (latest)" }],
     voices: voices("eve", "ara", "rex", "sal", "leo", "carina"),
     defaultVoice: "eve",
+    accountVoices: false,
+    ownMind: null,
     disclosure: "xAI's terms don't allow presenting what its AI says as coming from a human.",
     termsUrl: "https://x.ai/legal/terms-of-service-enterprise",
-  },
-  elevenlabs: {
-    label: "ElevenLabs Agents",
-    about: "The widest choice of voices, with its own Hinglish mode. Your cloned voices work too.",
-    keyUrl: "https://elevenlabs.io/app/settings/api-keys",
-    keyHint: "sk_…",
-    models: [
-      { id: "eleven_flash_v2_5", label: "Flash v2.5 (Hindi, fast)" },
-      { id: "eleven_v3_conversational", label: "v3 Conversational (most expressive)" },
-      { id: "eleven_v4_turbo", label: "v4 Turbo" },
-    ],
-    voices: [],
-    defaultVoice: "",
-    disclosure: "ElevenLabs requires you to tell each caller, before the call, that they're talking to AI, that ElevenLabs processes the call, and that it's recorded.",
-    termsUrl: "https://elevenlabs.io/agents-terms",
   },
 };
 export const VOICE_PROVIDER_KEYS = Object.keys(VOICE_PROVIDERS) as VoiceProvider[];
@@ -105,7 +155,9 @@ export type BrainSettings = Record<BrainTextKey, string> & {
   monthlyMinutes: number | null;
 };
 export type BrainDocument = { id: string; title: string; characters: number; fromLibrary: boolean; createdAt: string };
-export type VoiceKeyInfo = { provider: VoiceProvider; keyHint: string; model: string; voice: string; inUse: boolean };
+export type VoiceKeyInfo = { provider: VoiceProvider; keyHint: string; model: string; voice: string; mind: string; mindModel: string; inUse: boolean };
+/** A voice of the account at the provider, or of its public library (`from`: whose it is, needed to add it). */
+export type ProviderVoice = { id: string; name: string; about: string; cloned: boolean; preview: string | null; from: string | null };
 export type AiAgentAction = { id: string; product: "voice" | "assistant" | "autopilot"; tool: string; summary: string; ok: boolean; error: string | null; person: string | null; account: string; createdAt: string };
 
 export const BRAIN_MAX_DOCUMENTS = 30;

@@ -34,6 +34,7 @@
     "./comm-calls-client": "./src/comm-calls-client.ts",
     "./meetings-client": "./src/meetings-client.ts",
     "./ai-brain-client": "./src/ai-brain-client.ts",
+    "./voice-agent-client": "./src/voice-agent-client.ts",
     "./goal-metrics": "./src/goal-metrics.ts",
     "./gst-states": "./src/gst-states.ts",
     "./custom-field-sections": "./src/custom-field-sections.ts",

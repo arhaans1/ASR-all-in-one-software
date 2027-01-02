@@ -132,12 +132,15 @@ export const aiVoiceKeys = pgTable(
       .notNull()
       .references(() => agencies.id, { onDelete: "cascade" }),
     subAccountId: uuid("sub_account_id"),
-    /** openai | xai | elevenlabs (packages/core/src/voice-providers.ts) */
+    /** sarvam | elevenlabs | gemini | openai | xai (VOICE_PROVIDERS in packages/core/src/ai-brain-client.ts) */
     provider: text("provider").notNull(),
     encryptedKey: text("encrypted_key").notNull(),
     keyHint: text("key_hint").notNull().default(""),
     model: text("model").notNull().default(""),
     voice: text("voice").notNull().default(""),
+    /** Who thinks: empty for the voice provider itself, else one of the owner's own AI connections (anthropic, openai…), and its model. */
+    mind: text("mind").notNull().default(""),
+    mindModel: text("mind_model").notNull().default(""),
     /** What the adapter keeps about the account there, like the id of the ElevenLabs agent it made. */
     providerRef: jsonb("provider_ref").$type<Record<string, unknown>>().notNull().default({}),
     inUse: boolean("in_use").notNull().default(false),

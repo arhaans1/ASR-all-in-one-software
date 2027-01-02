@@ -13,6 +13,7 @@ import {
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { CallDock } from "@/components/comm-calls/call-dock";
+import { VoiceAgentDock } from "@/components/voice-agent/voice-dock";
 import { UploadTray } from "@/components/uploads/upload-tray";
 import { accountSections } from "@/components/shell/account-nav";
 import { bottomTabs } from "@/components/shell/bottom-tabs-model";
@@ -267,7 +268,7 @@ export default async function SubAccountLayout({
           />
           </div>
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
-          <CallDock me={ctx.userId} myTeam={!ctx.agencyTeam}>{children}</CallDock>
+          <CallDock me={ctx.userId} myTeam={!ctx.agencyTeam}><VoiceAgentDock>{children}</VoiceAgentDock></CallDock>
           <UploadTray me={ctx.userId} />
           {/* Points the onboarding client at Team Chat (docs/ONBOARDING-REVAMP.md "Onboarding lock"); gone once it opens. */}
           {ctx.onboardingLocked && teamChatHref ? <TeamChatCoachmark subAccountId={subAccountId} teamChatHref={teamChatHref} /> : null}

@@ -1,4 +1,4 @@
-import { agencyChatOff, commClientUnread, ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, getMyTeam, getWorkspaceTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, listWorkspaceCalls, openCommClientDm, openMyTeamDm, pickCommTopic, supportCanOpen, UserFacingError } from "@asr/core";
+import { agencyChatOff, commClientUnread, ensureCommClientConversation, getCallAvailability, getVoiceAgentCard, getCommConversation, getCommThread, getMyTeam, getWorkspaceTeam, listCallbacks, listCallLog, listCommCards, listCommClientDms, listCommMessages, listWorkspaceCalls, openCommClientDm, openMyTeamDm, pickCommTopic, supportCanOpen, UserFacingError } from "@asr/core";
 import { myTeamHref } from "@asr/core/comm-hub-client";
 import { ArrowLeft, Lock, MessagesSquare } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -96,9 +96,9 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
     const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
     // Calls, callbacks and voice notes (docs/COMM-HUB.md "Calls, callbacks and voice notes").
-    const [availability, callbacks] = [await getCallAvailability(tx, subAccountId), await listCallbacks(tx, id)];
+    const [availability, callbacks, agent] = [await getCallAvailability(tx, subAccountId), await listCallbacks(tx, id), dm ? null : await getVoiceAgentCard(tx, subAccountId)];
     const dmUnread = dm ? 0 : unreadOf(await listCommClientDms(tx, subAccountId));
-    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, availability, callbacks, dmUnread, cards: await listCommCards(tx, id, { clientView: true }) };
+    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, availability, callbacks, agent, dmUnread, cards: await listCommCards(tx, id, { clientView: true }) };
   }).catch((error) => {
     // Not someone they can message (or no longer on the team): no such chat.
     if (dm && error instanceof UserFacingError) return null;
@@ -134,7 +134,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     <ChatScreen wide className={SCREEN}>
       <CommPresence me={ctx.userId} agencyId={ctx.agency.id} />
         {areas}
-      <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
+      <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks} agent={data.agent}>
       <CommHubExtras>
       <ChatPane
         agencyId={ctx.agency.id}

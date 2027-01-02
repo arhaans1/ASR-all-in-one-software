@@ -31,7 +31,8 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("row").filter({ has: page.getByRole("button", { name: /^AI agents for Brain Agency/ }) }).first().getByText("Voice, Assistant")).toBeVisible();
-    await shot(page, "admin");
+    // The screen only: with every agency listed, the whole page is too tall for one picture.
+    await page.screenshot({ path: join(SHOTS, "admin.png") });
   } finally {
     await cleanUpPlatformAdmin(me!.id);
   }

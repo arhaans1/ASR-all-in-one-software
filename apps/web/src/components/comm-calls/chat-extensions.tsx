@@ -15,12 +15,13 @@ import {
   type Huddle,
 } from "@asr/core/comm-calls-client";
 import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
+import type { VoiceAgentCard } from "@asr/core/voice-agent-client";
 import { isMyTeamKind, type CommCallEvent, type CommKind, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { useMyTeamChannel } from "@/components/comm-hub/my-team-live";
 import { recorderType } from "@/lib/recorder-type";
 import { CalendarClock, Check, ChevronDown, Headphones, Mic, Phone, PhoneCall, RotateCcw, Send, Square, Video, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
+import { Avatar, Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { CommExtensionsContext, useCommExtensions, useCommPane, type CommExtensions } from "@/components/comm-hub/message-parts";
 import { useCommChannel } from "@/components/comm-hub/use-comm-feed";
@@ -33,6 +34,7 @@ import {
   startVoiceNoteAction,
   updateCallbackAction,
 } from "./actions";
+import { useVoiceAgent } from "@/components/voice-agent/voice-dock";
 import { useCalls } from "./call-dock";
 
 /**
@@ -214,8 +216,10 @@ const STATE_DOT: Record<CallAvailability["state"], string> = {
  * callback" or "Send a voice note" instead. Callback cards under their messages. The database refuses a call to anyone
  * who isn't on that list (app.comm_call_start).
  */
-export function ClientCallExtensions({ subAccountId, conversationId, me, timeZone, initialAvailability, initialCallbacks, children }: {
+export function ClientCallExtensions({ subAccountId, conversationId, me, timeZone, initialAvailability, initialCallbacks, agent = null, children }: {
   subAccountId: string;
+  /** The agency's Account Manager that always answers (docs/VOICE-AGENT.md); null: it isn't on here. */
+  agent?: VoiceAgentCard | null;
   /** The account's time zone: the callback form asks for a time on its clock. */
   timeZone: string;
   conversationId: string;
@@ -225,6 +229,7 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
   children: ReactNode;
 }) {
   const calls = useCalls();
+  const voice = useVoiceAgent();
   const [availability, setAvailability] = useState(initialAvailability);
   const [fallback, setFallback] = useState<{ who: string; why: string } | null>(null);
   const { byMessage, reload, missing } = useCallbacks(conversationId, initialCallbacks);
@@ -260,9 +265,17 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
     });
   };
 
-  const only = people.length === 1 ? people[0]! : null;
-  const headerActions = only ? (
-    <Button size="sm" variant={only.state === "online" ? "primary" : "secondary"} onClick={() => call(only)} disabled={!calls || calls.busy} data-call-manager={only.state}
+  const busy = !calls || calls.busy || !!voice?.busy;
+  const only = people.length === 1 && !agent ? people[0]! : null;
+  const headerActions = agent && !people.length ? (
+    <Button size="sm" onClick={() => voice?.call(subAccountId, agent)} disabled={busy} data-call-agent>
+      <Phone />
+      <span className="hidden sm:inline">Call Account Manager</span>
+      <span className="sm:hidden">Call</span>
+      <CallStateMark state="online" />
+    </Button>
+  ) : only ? (
+    <Button size="sm" variant={only.state === "online" ? "primary" : "secondary"} onClick={() => call(only)} disabled={busy} data-call-manager={only.state}
       title={only.hours ? `Calls: ${formatCallHours(only.hours)}` : undefined}>
       <Phone />
       <span className="hidden sm:inline">{only.manager ? "Call Account Manager" : `Call ${only.name.split(" ")[0]}`}</span>
@@ -273,7 +286,7 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
     <DropdownMenu
       className="min-w-64"
       trigger={
-        <Button size="sm" variant={people.some((p) => p.state === "online") ? "primary" : "secondary"} disabled={!calls || calls.busy} data-call-manager="menu" aria-label="Call Account Manager">
+        <Button size="sm" variant={agent || people.some((p) => p.state === "online") ? "primary" : "secondary"} disabled={busy} data-call-manager="menu" aria-label="Call Account Manager">
           <Phone />
           <span className="hidden sm:inline">Call Account Manager</span>
           <span className="sm:hidden">Call</span>
@@ -281,6 +294,18 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
         </Button>
       }
     >
+      {agent ? (
+        <DropdownItem onSelect={() => voice?.call(subAccountId, agent)}>
+          <span className="flex min-w-0 flex-1 items-center gap-2" data-call-pick="agent">
+            <Avatar name={agent.name} src={agent.avatar || null} size="sm" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{agent.name}</span>
+              {agent.name === "Account Manager" ? null : <span className="block text-xs text-muted">Account Manager</span>}
+            </span>
+            <span className="ml-auto pl-3 text-muted"><CallStateMark state="online" /></span>
+          </span>
+        </DropdownItem>
+      ) : null}
       {people.map((p) => (
         <DropdownItem key={p.id} onSelect={() => call(p)}>
           <span className="flex min-w-0 flex-1 items-center" data-call-pick={p.id} data-state={p.state}>
@@ -309,11 +334,12 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
   // calls (with the same callback / voice note fallback).
   const callBack = useCallback(
     (e: CommCallEvent) => {
+      if (e.agent && agent) return e.caller === me || e.callee === me ? () => voice?.call(subAccountId, agent) : null;
       const p = calls && (e.caller === me || e.callee === me) ? callableFor(people, e.caller === me ? e.callee : e.caller) : null;
       return p ? () => call(p) : null;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` and `people` come from the latest availability
-    [calls, me, availability],
+    [calls, me, availability, voice, agent],
   );
   // A person's card: Call, on the people who take their calls (nobody else at the agency).
   const callPerson = useCallback(

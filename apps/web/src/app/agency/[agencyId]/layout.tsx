@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { CallDock } from "@/components/comm-calls/call-dock";
+import { VoiceAgentDock } from "@/components/voice-agent/voice-dock";
 import { UploadTray } from "@/components/uploads/upload-tray";
 import { bottomTabs } from "@/components/shell/bottom-tabs-model";
 import { agencySections } from "@/components/shell/agency-nav";
@@ -83,7 +84,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       ) : (
         // Client calls ring on any agency page (docs/COMM-HUB.md "Calls").
         <>
-          <CallDock me={ctx.userId}>{children}</CallDock>
+          <CallDock me={ctx.userId}><VoiceAgentDock>{children}</VoiceAgentDock></CallDock>
           <UploadTray me={ctx.userId} />
         </>
       )}

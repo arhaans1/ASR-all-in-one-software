@@ -56,6 +56,7 @@ const ENTITY_LABEL: Record<string, string> = {
   ai_brains: "AI agent training",
   ai_brain_documents: "AI agent training document",
   ai_voice_keys: "voice AI key",
+  voice_agent_calls: "Account Manager call",
   comm_calls: "call",
   comm_callbacks: "callback request",
   comm_voice_notes: "voice note",

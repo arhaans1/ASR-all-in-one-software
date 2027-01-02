@@ -67,6 +67,7 @@ function snsKeys() {
 
 export function startMocks(port: number) {
   const recorded: Recorded[] = [];
+  const voice: { offer: string; session: unknown; done: (sdp: string) => void }[] = [];
   const links = new Map<string, Link>();
   const cfLinks = new Map<string, CfLink>();
   const windows = new Map<string, WindowPay>();
@@ -493,7 +494,11 @@ export function startMocks(port: number) {
     const turnResults = body.messages.slice(asked + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
     // The build made a website (its first tool call was create_website): publishing it is publish_website.
     const madeSite = JSON.stringify(body.messages).includes('"name":"create_website"');
-    if (last.role === "tool" && text(last.content).startsWith("Error")) say("That didn't work: " + text(last.content).slice(0, 200));
+    if (body.model.startsWith("sarvam")) {
+      if (last.role === "tool") say(text(last.content).startsWith("The call") ? "" : "आपका review हर Monday चार बजे है. और कुछ?");
+      else if (askedText.includes("bye")) callTool({ name: "end_call", args: {} }, "Bye, ध्यान रखिए!");
+      else callTool({ name: "search_knowledge", args: { query: "review" } }, "एक second. ");
+    } else if (last.role === "tool" && text(last.content).startsWith("Error")) say("That didn't work: " + text(last.content).slice(0, 200));
     else if (/masterclass funnel/i.test(askedText)) {
       const next = funnelScript(turnResults);
       if (next) callTool(next, turnResults.length ? "Next step. " : "On it. ");
@@ -718,6 +723,7 @@ export function startMocks(port: number) {
     res.end(body);
   };
 
+  let sarvamHeard = 0;
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
@@ -780,6 +786,21 @@ export function startMocks(port: number) {
         if (service === "paypal") return paypal(req, res, path, raw);
         if (service === "stripe") return stripe(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
+        if (host === "generativelanguage.googleapis.com") return json(res, 200, { name: "auth_tokens/e2e" });
+        // Sarvam AI, hearing, speaking and thinking (tests/358-voice-agent.spec.ts): every other thing it hears is a goodbye.
+        if (host === "api.sarvam.ai") {
+          if (path === "/speech-to-text") return json(res, 200, { transcript: ++sarvamHeard % 2 ? "मेरा next review कब है?" : "ठीक है, bye" });
+          if (path === "/voices") return json(res, 200, { status: "success", data: { voices: [{ id: "svc-e2e", name: "Owner's voice", gender: "female", language: "hi-IN" }], total: 1 } });
+          if (path === "/text-to-speech/stream") {
+            const { text } = JSON.parse(raw) as { text: string };
+            // Long for the answer, so the test can talk over it.
+            const sound = Buffer.alloc(48_000 * (text.includes("Monday") ? 5 : 1));
+            for (let i = 0; i < sound.length; i += 2) sound.writeInt16LE(Math.round(Math.sin(i / 20) * 3000), i);
+            res.writeHead(200, { "content-type": "audio/pcm" });
+            return res.end(sound);
+          }
+          return openAiChat(req, res, path, raw);
+        }
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
         if (path.startsWith("/drive/v3/") || path === "/big-export" || path === "/revoke" || (path === "/token" && raw.includes("client_id=e2e-drive-client"))) return driveAnswer(req, res, host, path, url.search, raw);
@@ -810,6 +831,26 @@ export function startMocks(port: number) {
         if (service === "groq") {
           const notes = { summary: "Asha and Ravi reviewed the launch, which brought forty leads.", action_items: [{ text: "Send the new creatives by Friday", owner: "Asha Rao" }], decisions: ["Double the ad budget"] };
           return json(res, 200, { choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(notes) }, finish_reason: "stop" }] });
+        }
+        // Calls with the voice Account Manager (tests/358-voice-agent.spec.ts). OpenAI answers the page's WebRTC offer: the test
+        // takes the offer (GET /__mock/voice) and gives the answer a stand-in page made (POST /__mock/voice).
+        if (service === "openai" && path === "/v1/realtime/calls") {
+          const form = await new Response(new Uint8Array(bytes), { headers: { "content-type": String(req.headers["content-type"]) } }).formData();
+          const field = async (k: string) => { const v = form.get(k); return typeof v === "string" ? v : v ? await v.text() : ""; };
+          const [offer, session] = [await field("sdp"), JSON.parse(await field("session")) as unknown];
+          const answer = await new Promise<string>((done) => voice.push({ offer, session, done }));
+          res.writeHead(201, { "content-type": "application/sdp", location: "/v1/realtime/calls/rtc_e2e" });
+          return res.end(answer);
+        }
+        if (service === "xai" && path === "/v1/realtime/client_secrets") return json(res, 200, { value: "e2e-voice-token", expires_at: Math.floor(Date.now() / 1000) + 60 });
+        if (host === "api.elevenlabs.io" && path === "/v2/voices") return json(res, 200, { voices: [{ voice_id: "premade1", name: "Roger", category: "premade", labels: { accent: "american" } }, { voice_id: "clone1", name: "Arti (my voice)", category: "cloned", labels: { language: "hi" } }] });
+        if (host === "api.elevenlabs.io" && path === "/v1/shared-voices") return json(res, 200, { voices: [{ voice_id: "lib1", public_owner_id: "owner1", name: "Anika", accent: "indian", gender: "female", descriptive: "warm", preview_url: null }] });
+        if (host === "api.elevenlabs.io" && path.startsWith("/v1/voices/add/")) return json(res, 200, { voice_id: "added1" });
+        if (host === "api.elevenlabs.io") return json(res, 200, path.endsWith("/get-signed-url") ? { signed_url: "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=ag_e2e&conversation_id=conv_e2e" } : { agent_id: "ag_e2e" });
+        // What a call was about (same notes as Groq's above).
+        if (service === "openai" && raw.includes("action_items")) {
+          const notes = { summary: "Cleo asked when the next review is.", action_items: [{ text: "Send the review agenda", owner: null }], decisions: [] };
+          return json(res, 200, { choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(notes) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
         }
         // Grok (xAI) speaks OpenAI's chat API.
         if (service === "openai" || service === "xai") return openAiChat(req, res, path, raw);
@@ -941,6 +982,11 @@ export function startMocks(port: number) {
         }, cors);
       }
 
+      if (url.pathname === "/__mock/voice") {
+        if (req.method !== "POST") return json(res, 200, voice[0] ? { offer: voice[0].offer, session: voice[0].session } : null);
+        voice.shift()?.done((JSON.parse(raw) as { sdp: string }).sdp);
+        return json(res, 200, { ok: true });
+      }
       if (url.pathname === "/__mock/health") return json(res, 200, { ok: true });
       if (url.pathname === "/__mock/requests") {
         const service = url.searchParams.get("service");

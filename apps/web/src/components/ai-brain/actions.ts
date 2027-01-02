@@ -5,6 +5,8 @@ import {
   canManage,
   documentText,
   getLibraryFile,
+  listProviderVoices,
+  pickProviderVoice,
   removeBrainDocument,
   removeVoiceKey,
   saveBrain,
@@ -15,8 +17,10 @@ import {
   VOICE_PROVIDERS,
   type AiAgentProduct,
   type BrainOwner,
+  type ProviderVoice,
   type VoiceProvider,
 } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { readFile } from "@/lib/library-storage";
@@ -87,9 +91,22 @@ export async function saveVoiceKeyAction(o: BrainOwner, _: ActionState, form: Fo
   return runAction(async () => {
     const { owner, path } = await allowed(o);
     const provider = formText(form, "provider") as VoiceProvider;
-    await asUser((tx) => saveVoiceKey(tx, owner, { provider, apiKey: formText(form, "apiKey"), model: formText(form, "model"), voice: formText(form, "voice") }));
+    await asUser((tx) => saveVoiceKey(tx, owner, { provider, apiKey: formText(form, "apiKey"), model: formText(form, "model"), voice: formText(form, "voice"), ...(form.has("mind") ? { mind: formText(form, "mind") } : {}) }));
     revalidatePath(path);
     return { message: `${VOICE_PROVIDERS[provider].label} saved.` };
+  });
+}
+const voiceDeps = { asPerson: asUser, service: <T,>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn) };
+/** Voices of their own account at the provider (cloned ones too) and its public library; the key stays on the server. */
+export async function listVoicesAction(o: BrainOwner, provider: VoiceProvider, search: string): Promise<DataResult<ProviderVoice[]>> {
+  return runDataAction(async () => listProviderVoices(voiceDeps, (await allowed(o)).owner, provider, search));
+}
+export async function pickVoiceAction(o: BrainOwner, provider: VoiceProvider, voice: { id: string; name: string; from: string | null }): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const { owner, path } = await allowed(o);
+    await pickProviderVoice(voiceDeps, owner, provider, { id: String(voice.id), name: String(voice.name), from: voice.from ? String(voice.from) : null });
+    revalidatePath(path);
+    return null;
   });
 }
 export async function useVoiceKeyAction(o: BrainOwner, provider: string, _: ActionState): Promise<ActionState> {

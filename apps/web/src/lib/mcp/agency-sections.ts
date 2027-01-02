@@ -153,6 +153,7 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   add_ai_agent_document: "ai_settings",
   remove_ai_agent_document: "ai_settings",
   list_ai_agent_actions: "ai_settings",
+  list_voice_agent_calls: "ai_settings",
   set_ai_key_model: "ai_settings",
   remove_ai_key: "ai_settings",
   set_ai_routing: "ai_settings",

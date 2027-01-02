@@ -35,6 +35,8 @@ export type AiChatRequest = {
   onText?: (delta: string) => void;
   signal?: AbortSignal;
   maxTokens?: number;
+  /** Someone is waiting on the line: answer with as little thinking as the model allows. */
+  quick?: boolean;
 };
 
 export type AiChatClient = { provider: AiProvider; model: string; chat(request: AiChatRequest): Promise<AiChatResult> };
@@ -84,7 +86,7 @@ function anthropicClient(credential: AiCredential): AiChatClient {
   return {
     provider: "anthropic",
     model,
-    async chat({ system, messages, tools, onText, signal, maxTokens }) {
+    async chat({ system, messages, tools, onText, signal, maxTokens, quick }) {
       try {
         const { default: Anthropic } = await import("@anthropic-ai/sdk");
         const client = new Anthropic({ apiKey, timeout: 600_000, maxRetries: 1 });
@@ -94,7 +96,7 @@ function anthropicClient(credential: AiCredential): AiChatClient {
           max_tokens: maxTokens ?? 64000,
           // The tools and system prompt stay the same through a build, so the history is cached between steps.
           cache_control: { type: "ephemeral" as const },
-          output_config: { effort: "medium" as const },
+          output_config: { effort: quick ? ("low" as const) : ("medium" as const) },
           system,
           tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
           messages: toAnthropicMessages(messages, model),
@@ -154,18 +156,20 @@ export function toOpenAiMessages(system: string, messages: AiChatMessage[]): Ope
   return out;
 }
 
-function openAiClient(credential: AiCredential): AiChatClient {
+/** `sarvam` is only for voice calls on a Sarvam key (voice/mind.ts); it isn't an AI connection of its own. */
+export function openAiClient(credential: Omit<AiCredential, "provider"> & { provider: AiProvider | "sarvam" }): AiChatClient {
   const { provider, model, apiKey } = credential;
   return {
-    provider,
+    provider: provider === "sarvam" ? "openai" : provider,
     model,
-    async chat({ system, messages, tools, onText, signal, maxTokens }) {
+    async chat({ system, messages, tools, onText, signal, maxTokens, quick }) {
       try {
         const { default: OpenAI } = await import("openai");
         const client = new OpenAI({
           apiKey,
           timeout: 600_000,
           maxRetries: 1,
+          ...(provider === "sarvam" ? { baseURL: "https://api.sarvam.ai/v1", defaultHeaders: { "api-subscription-key": apiKey } } : {}),
           ...(provider === "xai" ? { baseURL: "https://api.x.ai/v1" } : {}),
           ...(provider === "openrouter" ? { baseURL: "https://openrouter.ai/api/v1", defaultHeaders: { "X-Title": "ASR All-in-One" } } : {}),
         });
@@ -174,7 +178,8 @@ function openAiClient(credential: AiCredential): AiChatClient {
             model,
             messages: toOpenAiMessages(system, messages) as never,
             ...(tools.length ? { tools: tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
-            max_completion_tokens: maxTokens ?? 32000,
+            ...(provider === "sarvam" ? { max_tokens: maxTokens ?? 2048 } : { max_completion_tokens: maxTokens ?? 32000 }),
+            ...(quick && provider === "openai" && /^(gpt-5|o\d)/.test(model) ? { reasoning_effort: "low" as const } : {}),
             stream_options: { include_usage: true },
           },
           { signal },
@@ -183,7 +188,7 @@ function openAiClient(credential: AiCredential): AiChatClient {
         const completion = await stream.finalChatCompletion();
         const choice = completion.choices[0];
         const msg = choice?.message;
-        if (msg?.refusal) throw new UserFacingError(`${AI_PROVIDERS[provider].label} declined this request. Try rephrasing it.`);
+        if (msg?.refusal) throw new UserFacingError(`${provider === "sarvam" ? "Sarvam AI" : AI_PROVIDERS[provider].label} declined this request. Try rephrasing it.`);
         const toolCalls = (msg?.tool_calls ?? [])
           .filter((c) => c.type === "function")
           .map((c, i) => {
@@ -200,6 +205,7 @@ function openAiClient(credential: AiCredential): AiChatClient {
       } catch (error) {
         if (error instanceof UserFacingError) throw error;
         if ((error as Error)?.name === "AbortError" || signal?.aborted) throw new UserFacingError("Stopped.");
+        if (provider === "sarvam") throw error;
         rethrowProviderError(provider, error);
       }
     },

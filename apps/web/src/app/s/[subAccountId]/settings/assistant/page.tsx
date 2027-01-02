@@ -1,4 +1,4 @@
-import { aiAgentProducts, canManage, getAiConnection, getBrain, listAgentActions, listVoiceKeys } from "@asr/core";
+import { aiAgentProducts, canManage, getAiConnection, getBrain, listAgentActions, listVoiceKeys, listVoiceMinds } from "@asr/core";
 import { notFound } from "next/navigation";
 import { AgentActionsCard } from "@/components/ai-brain/actions-card";
 import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
@@ -20,6 +20,7 @@ export default async function AssistantSettingsPage({ params }: { params: Promis
     products: await aiAgentProducts(tx, subAccountId),
     brain: await getBrain(tx, owner),
     keys: await listVoiceKeys(tx, owner),
+    minds: await listVoiceMinds(tx, owner),
     ai: await getAiConnection(tx, subAccountId),
     actions: await listAgentActions(tx, { subAccountId }, 50),
   }));
@@ -46,7 +47,7 @@ export default async function AssistantSettingsPage({ params }: { params: Promis
             <DocumentsCard owner={owner} documents={d.brain.documents} libraryAccountId={subAccountId} />
           </>
         ) : null}
-        {d.products.voice ? <VoiceKeysCard owner={owner} keys={d.keys} /> : null}
+        {d.products.voice ? <VoiceKeysCard owner={owner} keys={d.keys} minds={d.minds} /> : null}
         {d.products.assistant ? <AgentActionsCard actions={d.actions} showAccount={false} /> : null}
       </div>
     </>

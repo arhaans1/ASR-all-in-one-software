@@ -212,6 +212,10 @@ function AddPeoplePanel({ add, onClose }: { add: AddPeople; onClose: () => void 
 export function CallScreen(props: {
   phase: CallScreenPhase;
   name: string;
+  /** Their photo instead of their initials. */
+  photo?: string | null;
+  /** Something they should know about this call, under their name. */
+  note?: string | null;
   subtitle: string;
   /** "is calling" / "is calling you back", for an incoming call. */
   incomingLabel: string;
@@ -383,11 +387,17 @@ export function CallScreen(props: {
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
           <div className="relative">
             {incoming || phase === "outgoing" ? <span className="absolute inset-0 animate-ping rounded-full bg-white/15" /> : null}
-            <span className="relative grid size-28 place-items-center rounded-full bg-gradient-to-br from-brand to-brand/60 text-4xl font-semibold">{initials(name)}</span>
+            {props.photo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- any https address the agency set
+              <img src={props.photo} alt="" className="relative size-28 rounded-full object-cover" />
+            ) : (
+              <span className="relative grid size-28 place-items-center rounded-full bg-gradient-to-br from-brand to-brand/60 text-4xl font-semibold">{initials(name)}</span>
+            )}
           </div>
           <div className="min-w-0 max-w-full">
             <p className="truncate text-2xl font-semibold">{name}</p>
             {subtitle ? <p className="mt-1 truncate text-sm text-white/60">{subtitle}</p> : null}
+            {props.note ? <p className="mx-auto mt-2 max-w-xs text-sm text-pretty text-white/70" data-call-note>{props.note}</p> : null}
           </div>
           <p className={cn("text-base tabular-nums", phase === "reconnecting" ? "text-amber-300" : "text-white/80")} aria-live="polite">
             {status}
