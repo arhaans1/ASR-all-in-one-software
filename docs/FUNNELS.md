@@ -1120,6 +1120,15 @@ Two pop-ups never open by themselves at once, and one never opens by itself agai
 (remembered per pop-up: `asr_popup_<id>`, and for the main one `asr_popup_<form id>` as before). The forms of all
 pop-ups load with the page (`loadPageForms`).
 
+**Back closes the pop-up** (every kind, and `/forms.js` pop-ups on HTML pages and other sites). Opening one adds a history
+entry at the same address, with the page's own `history.state` plus `asrPopup: 1` (`asrForm: 1` for forms.js), so the
+phone's Back closes only the pop-up and the next Back leaves. Closed with ×, Esc or a tap outside, the page steps back off
+that entry, so Back is never needed twice; a reload with a pop-up open does the same. Safari ignores an entry added without
+a recent tap, so a pop-up that opened by itself gets its entry at the visitor's first touch of it (on an iPhone, Back
+before any touch still leaves the page); Chrome on Android closes an untouched one through `CloseWatcher` (not forms.js).
+While a payment window is open over the pop-up, Back never closes the pop-up under it: Razorpay handles Back itself, and our
+Stripe and PayPal windows close. Code: `apps/web/src/lib/popup-back.ts`, `bkAdd` in `packages/core/src/forms-script.ts`.
+
 **Book a call pop-ups** show one of the account's booking calendars instead of a form (`calendarId`; a pop-up has a
 form or a calendar, never both, and the main pop-up keeps its form). In the Pop-ups panel pick it under **Book a call:
 a calendar…**; it opens from buttons, wide on computers (large: the calendar's details, month and times side by side;
