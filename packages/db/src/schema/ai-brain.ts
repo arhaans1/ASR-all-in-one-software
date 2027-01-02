@@ -143,6 +143,8 @@ export const aiVoiceKeys = pgTable(
     mindModel: text("mind_model").notNull().default(""),
     /** What the adapter keeps about the account there, like the id of the ElevenLabs agent it made. */
     providerRef: jsonb("provider_ref").$type<Record<string, unknown>>().notNull().default({}),
+    /** The owner's own key from AI settings (agency_ai_keys or ai_credentials), followed when it's replaced or removed there. */
+    savedKey: boolean("saved_key").notNull().default(false),
     inUse: boolean("in_use").notNull().default(false),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { cleanUpPlatformAdmin, db, eventually, newWorkspace } from "./helpers";
+import { addToTeam, cleanUpPlatformAdmin, db, eventually, newWorkspace, signUp, unique } from "./helpers";
 
 // The AI agents' switches, training and voice keys (docs/AI-BRAIN.md). Screenshots go to test-results/ai-agents/.
 const SHOTS = join(process.cwd(), "test-results", "ai-agents");
@@ -10,8 +10,8 @@ const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name
 test.use({ viewport: { width: 1440, height: 900 } });
 const wide = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("a super admin turns the agents on, the agency trains the Account Manager, the client account its Assistant", async ({ page }) => {
-  test.setTimeout(180_000);
+test("a super admin turns the agents on, the agency trains the Account Manager, the client account its Assistant", async ({ page, browser }) => {
+  test.setTimeout(240_000);
   const { email, agencyId, subAccountId } = await newWorkspace(page, "Brain");
   const [me] = await db<{ id: string }[]>`select id from profiles where email = ${email.toLowerCase()}`;
 
@@ -46,6 +46,14 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
     await eventually(async () => (await db`select 1 from ai_agent_account_access where sub_account_id = ${subAccountId} and ${product === "voice" ? db`voice` : db`assistant`}`).length, `${product} on`);
   }
 
+  // On, but no provider yet: clients don't see it, and the agency is told why.
+  await page.reload();
+  await expect(page.locator("[data-voice-not-ready]")).toContainText("The Account Manager is on for Brain Clinic, but clients can't see or call it yet: no voice provider is connected.");
+  await shot(page, "agency-not-ready");
+  await page.goto(`/s/${subAccountId}/settings/assistant`);
+  await expect(page.locator("[data-voice-not-ready]")).toBeVisible();
+  await page.goto(`/agency/${agencyId}/ai/agents`);
+
   // The voice key is sealed; only its end shows.
   const openai = page.locator('[data-voice-provider="openai"]');
   await expect(openai.locator('[data-voice-terms="openai"]')).toBeVisible();
@@ -53,6 +61,25 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await openai.getByRole("button", { name: "Save OpenAI" }).click();
   await expect(openai.getByText("In use")).toBeVisible();
   await expect(openai.getByText("…WXYZ")).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator("[data-voice-not-ready]")).toHaveCount(0);
+
+  // xAI Grok Voice runs on the xAI key already in AI settings: ticked by itself, nothing to paste. Another key can still be pasted.
+  const xai = page.locator('[data-voice-provider="xai"]');
+  await expect(xai.getByRole("checkbox")).toHaveCount(0);
+  await db`insert into agency_ai_keys (agency_id, provider, encrypted_key, key_hint) values (${agencyId}, 'xai', 'v1.saved', 'KEY9')`;
+  await page.reload();
+  await expect(xai.getByRole("checkbox", { name: "Use your saved xAI key (…KEY9)" })).toBeChecked();
+  await expect(xai.getByLabel("API key")).toHaveCount(0);
+  await xai.getByRole("checkbox").uncheck();
+  await expect(xai.getByLabel("API key")).toBeVisible();
+  await xai.getByRole("checkbox").check();
+  await xai.getByRole("button", { name: "Save xAI" }).click();
+  await expect(xai.getByText("Uses your saved key ending …KEY9")).toBeVisible();
+  await xai.scrollIntoViewIfNeeded();
+  await xai.screenshot({ path: join(SHOTS, "xai-saved.png") });
+  await eventually(async () => (await db`select 1 from ai_voice_keys where agency_id = ${agencyId} and provider = 'xai' and saved_key and encrypted_key = 'v1.saved'`).length, "the saved key for voice");
 
   const persona = page.locator("#persona");
   await persona.getByLabel("Display name").fill("Asha");
@@ -90,9 +117,26 @@ test("a super admin turns the agents on, the agency trains the Account Manager, 
   await page.locator("#training").getByLabel("Offers", { exact: false }).fill("Teeth cleaning at 999");
   await page.locator("#training").getByRole("button", { name: "Save training" }).click();
   await eventually(async () => (await db`select 1 from ai_brains where sub_account_id = ${subAccountId} and offers = 'Teeth cleaning at 999'`).length, "the offers");
-  await expect(page.locator("#voice")).toContainText("Calls use your agency's voice AI");
-  await expect(page.locator('[data-voice-terms="openai"]')).toContainText("Your agency writes what callers are told");
+  await expect(page.locator("#voice")).toContainText("Only your agency's team sees this, never the client");
+  await expect(page.locator('[data-voice-terms="openai"]')).toHaveText("What callers are told is the agency's Call notice, in the agency's own settings.");
   expect(await wide(page)).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await shot(page, "account");
+
+  // The client's own admin trains the Assistant, and reads nothing about how the Account Manager's calls are made.
+  const email2 = `${unique("cara")}@e2e.test`;
+  const client = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await signUp(client, "Cara Client", email2);
+  await addToTeam(page, subAccountId, email2);
+  await db`update sub_account_members set role = 'admin' where sub_account_id = ${subAccountId} and user_id = (select id from profiles where lower(email) = ${email2})`;
+  await client.goto(`/s/${subAccountId}/settings/assistant`);
+  await expect(client.locator("#training")).toBeVisible();
+  await expect(client.locator("#voice")).toHaveCount(0);
+  await expect(client.locator("main")).not.toContainText(/voice provider|Sarvam|ElevenLabs|Gemini|OpenAI|Grok/i);
+  await shot(client, "account-client");
+  // With only the Account Manager on, there's nothing for them to set.
+  await db`update ai_agent_account_access set assistant = false where sub_account_id = ${subAccountId}`;
+  await client.goto(`/s/${subAccountId}/profile`);
+  await expect(client.getByRole("link", { name: "Brand", exact: true })).toBeVisible();
+  await expect(client.getByRole("link", { name: "Assistant", exact: true })).toHaveCount(0);
 });

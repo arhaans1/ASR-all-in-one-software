@@ -14,6 +14,4 @@ position: 316
 
 It runs on the AI you connected in **Settings → AI**, or your agency's when you haven't connected one.
 
-If calls with your Account Manager are on, you can connect your own voice provider here too. Without one, your agency's is used.
-
 **Actions taken** lists everything the Assistant did.

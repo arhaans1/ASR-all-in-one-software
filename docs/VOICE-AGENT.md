@@ -7,7 +7,8 @@ as many calls at once as there are clients. Who it is, what it's trained on, its
 
 `app.voice_agent_card(sub)` is the one rule for what a client sees: the account's switch is on, a voice key is in use (the account's own, else its
 agency's), and the month's minutes aren't used up (`ai_brains.monthly_minutes`). Null: the picker shows people only. Agency staff never see it on a
-client's page; they have **Test call** in AI settings → AI agents (people with AI settings), which isn't tied to an account.
+client's page; until a key is in use, AI agents and the account's Assistant settings tell the agency so (`app.voice_accounts_without_key`).
+They have **Test call** in AI settings → AI agents (people with AI settings), which isn't tied to an account.
 
 ## One call
 
@@ -78,5 +79,5 @@ The agency sees calls in **Client Hub → the client → Calls** and in AI setti
 
 ## What clients see
 
-The agency's display name and photo, "Account Manager", and the agency's **Call notice** when it wrote one. Never "AI". It isn't told to deny being one:
+The agency's display name and photo, "Account Manager", and the agency's **Call notice** when it wrote one. Never "AI", nor the provider: an account's own voice key (Settings → Assistant) is shown to the agency's team only. It isn't told to deny being one:
 asked sincerely, it says it's the agency's digital account manager and that a teammate can join. Providers' own rules on telling callers are shown next to each key.

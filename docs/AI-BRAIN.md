@@ -43,6 +43,10 @@ Indian voices), **Google Gemini Live**, **OpenAI Realtime** or **xAI Grok Voice*
 on the owner's own AI key (docs/VOICE-AGENT.md "Mixed mode"). Keys are sealed with `APP_ENCRYPTION_KEY` in `ai_voice_keys`; nobody can select the sealed value, and only the server gets it
 (`app.ai_voice_key_for`, `app_service`), with the account's own key before its agency's. One key is in use at a time.
 
+xAI Grok Voice can run on the xAI key the owner already saved in AI settings (`VOICE_ON_SAVED_KEY`, `ai_voice_keys.saved_key`; offered first when there is one).
+`app.ai_voice_key_use_saved` copies the sealed key inside the database, and a trigger on `agency_ai_keys` and `ai_credentials` keeps it the same when it's
+replaced there and drops it when it's removed. An account never runs on its agency's saved key this way: without its own voice provider it uses the agency's.
+
 The Assistant doesn't use these: it runs on the account's AI connection (docs/AI-CONNECTION.md).
 
 **Telling callers.** The providers' terms ask for some kind of notice that callers talk to an AI (ElevenLabs: before the call, and that it's recorded; OpenAI:

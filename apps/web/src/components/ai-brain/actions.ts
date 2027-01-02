@@ -91,7 +91,7 @@ export async function saveVoiceKeyAction(o: BrainOwner, _: ActionState, form: Fo
   return runAction(async () => {
     const { owner, path } = await allowed(o);
     const provider = formText(form, "provider") as VoiceProvider;
-    await asUser((tx) => saveVoiceKey(tx, owner, { provider, apiKey: formText(form, "apiKey"), model: formText(form, "model"), voice: formText(form, "voice"), ...(form.has("mind") ? { mind: formText(form, "mind") } : {}) }));
+    await asUser((tx) => saveVoiceKey(tx, owner, { provider, apiKey: formText(form, "apiKey"), savedKey: form.has("savedKey"), model: formText(form, "model"), voice: formText(form, "voice"), ...(form.has("mind") ? { mind: formText(form, "mind") } : {}) }));
     revalidatePath(path);
     return { message: `${VOICE_PROVIDERS[provider].label} saved.` };
   });

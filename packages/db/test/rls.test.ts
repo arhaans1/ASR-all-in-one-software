@@ -9819,6 +9819,51 @@ describe("the AI brain (1542)", () => {
       expect(await fn(ids.ownerA, q)).toBe("42501");
     await t.admin.execute(sql`delete from voice_agent_calls`);
   });
+  it("voice on the key saved in AI settings: only the owner's own, and it follows that key", async () => {
+    await t.admin.execute(sql`insert into ai_agent_agency_access (agency_id, voice) values (${ids.agencyA}, true) on conflict (agency_id) do update set voice = true`);
+    await t.admin.execute(sql`insert into ai_agent_account_access (agency_id, sub_account_id, voice) values (${ids.agencyA}, ${ids.subA1}, true) on conflict (sub_account_id) do update set voice = true`);
+    await t.admin.execute(sql`delete from ai_voice_keys`);
+    await t.admin.execute(sql`delete from agency_ai_keys where provider = 'xai'`);
+    await t.admin.execute(sql`delete from ai_credentials where provider = 'xai'`);
+    const use = (user: string, sub: string | null, provider = "xai") => pgError(as(user, (tx) => tx.execute(sql`select app.ai_voice_key_use_saved(${ids.agencyA}::uuid, ${sub}::uuid, ${provider}, '', 'eve')`)));
+    const rows = () => t.admin.execute<{ sub: string | null; provider: string; sealed: string; hint: string; saved: boolean; used: boolean }>(sql`select sub_account_id as sub, provider, encrypted_key as sealed, key_hint as hint, saved_key as saved, in_use as used from ai_voice_keys order by sub_account_id nulls first, provider`).then((r) => [...r]);
+    const waiting = (user: string) => as(user, (tx) => tx.execute<{ v: string[] }>(sql`select to_jsonb(app.voice_accounts_without_key(${ids.agencyA}::uuid)) as v`)).then((r) => r[0]!.v);
+    // On without a voice provider: the agency's team hears it, nobody else.
+    expect(await waiting(ids.ownerA)).toEqual([ids.subA1]);
+    for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await waiting(user)).toEqual([]);
+
+    expect(await use(ids.ownerA, null)).toBe("22023");
+    await t.admin.execute(sql`insert into agency_ai_keys (agency_id, provider, encrypted_key, key_hint) values (${ids.agencyA}, 'xai', 'v1.one', 'ONE1')`);
+    for (const user of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await use(user, null)).toBe("42501");
+    for (const user of [ids.clientUser, ids.ownerB]) expect(await use(user, ids.subA1)).toBe("42501");
+    // An account doesn't get its agency's key as its own.
+    expect(await use(ids.clientAdmin, ids.subA1)).toBe("22023");
+    expect(await use(ids.ownerA, null, "openai")).toBe("22023");
+    expect(await use(ids.ownerA, null)).toBeUndefined();
+    expect(await rows()).toEqual([{ sub: null, provider: "xai", sealed: "v1.one", hint: "ONE1", saved: true, used: true }]);
+    expect(await waiting(ids.ownerA)).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select encrypted_key from ai_voice_keys`)))).toBe("42501");
+
+    await t.admin.execute(sql`insert into ai_credentials (agency_id, sub_account_id, provider, model, encrypted_key, key_hint) values (${ids.agencyA}, ${ids.subA1}, 'xai', '', 'v1.sub', 'SUB1')`);
+    expect(await use(ids.clientAdmin, ids.subA1)).toBeUndefined();
+    // Each follows its own saved key, and nothing else.
+    await t.admin.execute(sql`update agency_ai_keys set encrypted_key = 'v1.two', key_hint = 'TWO2' where agency_id = ${ids.agencyA} and provider = 'xai'`);
+    expect(await rows()).toMatchObject([{ sub: null, sealed: "v1.two", hint: "TWO2", saved: true }, { sub: ids.subA1, sealed: "v1.sub", hint: "SUB1", saved: true }]);
+    await t.admin.execute(sql`delete from ai_credentials where sub_account_id = ${ids.subA1} and provider = 'xai'`);
+    expect(await rows()).toMatchObject([{ sub: null, sealed: "v1.two" }]);
+    // A key pasted instead stays as it is; removing the saved one puts the next provider to work.
+    const save = (provider: string, sealed: string | null) => as(ids.ownerA, (tx) => tx.execute(sql`select app.ai_voice_key_save(${ids.agencyA}::uuid, null, ${provider}, ${sealed}, 'PAST', '', '')`));
+    await save("sarvam", "v1.sarvam");
+    await save("xai", null);
+    expect(await rows()).toMatchObject([{ provider: "sarvam", used: false }, { provider: "xai", saved: true, used: true }]);
+    await save("xai", "v1.pasted");
+    await t.admin.execute(sql`update agency_ai_keys set encrypted_key = 'v1.three' where agency_id = ${ids.agencyA} and provider = 'xai'`);
+    expect(await rows()).toMatchObject([{ provider: "sarvam" }, { provider: "xai", sealed: "v1.pasted", saved: false }]);
+    expect(await use(ids.ownerA, null)).toBeUndefined();
+    await t.admin.execute(sql`delete from agency_ai_keys where agency_id = ${ids.agencyA} and provider = 'xai'`);
+    expect(await rows()).toEqual([{ sub: null, provider: "sarvam", sealed: "v1.sarvam", hint: "PAST", saved: false, used: true }]);
+    await t.admin.execute(sql`delete from ai_voice_keys`);
+  });
 
   it("action log: written by the server only; voice for the agency, the Assistant's for the client too", async () => {
     const log = (product: string, user: string) => withService(t.admin, (tx) => tx.execute(sql`select app.ai_agent_log(${ids.subA1}::uuid, ${product}, null, ${user}::uuid, 'create_task', 'Made a task', '{}'::jsonb, true, null)`));

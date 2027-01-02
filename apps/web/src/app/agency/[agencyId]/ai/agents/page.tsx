@@ -1,7 +1,8 @@
-import { getAiAgentAccess, getBrain, isPlatformOwner, listAgentActions, listCallRecordings, listSubAccounts, listVoiceCalls, listVoiceKeys, listVoiceMinds, voiceUsage } from "@asr/core";
+import { getAiAgentAccess, getBrain, isPlatformOwner, listAgentActions, listCallRecordings, listSubAccounts, listVoiceCalls, listVoiceKeys, listVoiceMinds, voiceAccountsWithoutKey, voiceUsage } from "@asr/core";
 import { AgentAccountsCard } from "@/components/ai-brain/accounts-card";
 import { AgentActionsCard } from "@/components/ai-brain/actions-card";
 import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
+import { VoiceNotReady } from "@/components/ai-brain/voice-not-ready";
 import { VoiceKeysCard } from "@/components/ai-brain/voice-keys-card";
 import { TestCallButton, VoiceUsageCard } from "@/components/voice-agent/voice-calls";
 import { PageHeader, SettingsLayout } from "@/components/ui";
@@ -22,6 +23,7 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
     recordings: ids.length ? await listCallRecordings(tx, { agencyId, ids }) : [],
     usage: await voiceUsage(tx, agencyId),
     access: await getAiAgentAccess(tx, agencyId),
+    waiting: await voiceAccountsWithoutKey(tx, agencyId),
     brain: await getBrain(tx, owner),
     keys: await listVoiceKeys(tx, owner),
     minds: await listVoiceMinds(tx, owner),
@@ -33,6 +35,7 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
   const canEdit = ctx.permissions.includes("ai_settings.manage") || (ctx.role === "platform_admin" && d.platformOwner);
   // The agency's own workspace: where its Library files are.
   const library = d.subs.find((s) => s.kind === "internal")?.id ?? null;
+  const waiting = d.access.accounts.filter((a) => d.waiting.includes(a.id)).map((a) => a.name);
   const accounts = (p: "voice" | "assistant") => d.access.accounts.map((a) => ({ id: a.id, name: a.name, enabled: a[p] }));
   return (
     <>
@@ -42,6 +45,13 @@ export default async function AgencyAgentsPage({ params }: { params: Promise<{ a
         description="Train the Account Manager that answers your clients' calls, connect its voice, and pick which client accounts have it and the Assistant. Each client trains their own Assistant in their Settings."
         actions={canEdit && d.access.agency.voice ? <TestCallButton agencyId={agencyId} name={d.brain.settings.displayName || "Account Manager"} ready={d.keys.some((k) => k.inUse)} /> : undefined}
       />
+      {waiting.length ? (
+        <div className="mb-4">
+          <VoiceNotReady agencyId={agencyId}>
+            {`The Account Manager is on for ${waiting.length === 1 ? waiting[0] : `${waiting.length} client accounts`}, but clients can't see or call it yet: no voice provider is connected. Once one is, they find it in Team Chat → Call Account Manager. Your own team doesn't see it there; use Test call here.`}
+          </VoiceNotReady>
+        </div>
+      ) : null}
       {canEdit ? null : (
         <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted px-3 py-2 text-sm text-muted">
           View only: only the platform owner and this agency&apos;s people with the AI settings permission can change these.

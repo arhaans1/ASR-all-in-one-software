@@ -128,6 +128,9 @@ export const VOICE_PROVIDERS: Record<VoiceProvider, VoiceProviderInfo> = {
 };
 export const VOICE_PROVIDER_KEYS = Object.keys(VOICE_PROVIDERS) as VoiceProvider[];
 
+/** Voice providers whose key in AI settings can do the voice too (app.ai_voice_key_use_saved). */
+export const VOICE_ON_SAVED_KEY: readonly VoiceProvider[] = ["xai"];
+
 /** Long answers the training pages ask for, in order: field, its label and what to write. */
 export const BRAIN_TEXTS = [
   { key: "speakingStyle", label: "Speaking style", hint: "Warm or formal, short or detailed, how it addresses people (aap, ji, first name).", max: 4000 },
@@ -155,7 +158,9 @@ export type BrainSettings = Record<BrainTextKey, string> & {
   monthlyMinutes: number | null;
 };
 export type BrainDocument = { id: string; title: string; characters: number; fromLibrary: boolean; createdAt: string };
-export type VoiceKeyInfo = { provider: VoiceProvider; keyHint: string; model: string; voice: string; mind: string; mindModel: string; inUse: boolean };
+export type VoiceKeyInfo = { provider: VoiceProvider; keyHint: string; model: string; voice: string; mind: string; mindModel: string; savedKey: boolean; inUse: boolean };
+/** An AI connection with a key saved in AI settings. */
+export type SavedAiKey = { provider: string; keyHint: string };
 /** A voice of the account at the provider, or of its public library (`from`: whose it is, needed to add it). */
 export type ProviderVoice = { id: string; name: string; about: string; cloned: boolean; preview: string | null; from: string | null };
 export type AiAgentAction = { id: string; product: "voice" | "assistant" | "autopilot"; tool: string; summary: string; ok: boolean; error: string | null; person: string | null; account: string; createdAt: string };

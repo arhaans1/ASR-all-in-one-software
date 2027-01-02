@@ -1,21 +1,23 @@
 "use client";
 
-import { VOICE_PROVIDER_KEYS, VOICE_PROVIDERS, type VoiceKeyInfo } from "@asr/core/ai-brain-client";
+import { VOICE_PROVIDER_KEYS, VOICE_PROVIDERS, VOICE_ON_SAVED_KEY, type SavedAiKey, type VoiceKeyInfo } from "@asr/core/ai-brain-client";
 import { AI_PROVIDER_KEYS, AI_PROVIDERS } from "@asr/core/ai-providers";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field, SelectField } from "@/components/ui";
+import { VoiceKeyField } from "./voice-key-field";
 import { VoicePicker } from "./voice-picker";
 import { removeVoiceKeyAction, saveVoiceKeyAction, useVoiceKeyAction as putInUseAction } from "./actions";
 
 /** Voice AI accounts: the provider bills whoever owns the key. One is in use at a time. */
-export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: string; subAccountId: string | null }; keys: VoiceKeyInfo[]; /** AI connections with a key saved. */ minds: string[] }) {
+export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: string; subAccountId: string | null }; keys: VoiceKeyInfo[]; /** AI connections with a key saved in AI settings. */ minds: SavedAiKey[] }) {
+  const has = (provider: string) => minds.some((m) => m.provider === provider);
   return (
     <Card id="voice">
       <CardHeader
         title="Voice provider"
         description={
           owner.subAccountId
-            ? "Calls use your agency's voice AI unless you connect your own here. The provider bills whoever owns the key. Keys are encrypted and never shown again."
+            ? "Only your agency's team sees this, never the client. Calls with the Account Manager use the agency's voice provider unless this account has its own here. The provider bills whoever owns the key. Keys are encrypted and never shown again."
             : "Connect your own voice AI account. For the most natural Hinglish, start with Sarvam AI or ElevenLabs: they can also do only the speaking and listening while your own AI does the thinking. The provider bills you directly for the minutes; we don't charge for them. Keys are encrypted and never shown again."
         }
       />
@@ -32,7 +34,7 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                 <p className="mt-1 text-xs text-muted">{info.about}</p>
                 <p className="mt-1 text-xs text-muted">
                   {saved ? (
-                    `Key ending …${saved.keyHint}`
+                    saved.savedKey ? `Uses ${owner.subAccountId ? "this account's" : "your"} saved key ending …${saved.keyHint}` : `Key ending …${saved.keyHint}`
                   ) : (
                     <>
                       Get a key at{" "}
@@ -43,7 +45,7 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                   )}
                 </p>
               </div>
-              <ActionForm action={saveVoiceKeyAction.bind(null, owner)} className="space-y-3" key={saved?.keyHint ?? "new"}>
+              <ActionForm action={saveVoiceKeyAction.bind(null, owner)} className="space-y-3" key={`${saved?.keyHint ?? "new"}${saved?.savedKey ? "-saved" : ""}`}>
                 <input type="hidden" name="provider" value={p} />
                 <SelectField id={`${p}-voice-model`} label="Model" aria-label={`${info.label} model`} name="model" defaultValue={saved?.model || info.models[0]!.id}>
                   {info.models.map((m) => (
@@ -63,7 +65,7 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                   >
                     <option value="">{info.ownMind}</option>
                     {AI_PROVIDER_KEYS.map((a) => (
-                      <optgroup key={a} label={`${AI_PROVIDERS[a].label}${minds.includes(a) ? "" : " – no key yet"}`}>
+                      <optgroup key={a} label={`${AI_PROVIDERS[a].label}${has(a) ? "" : " – no key yet"}`}>
                         <option value={`${a}:`}>{`${AI_PROVIDERS[a].label.split(" (")[0]}: the model set on that key`}</option>
                         {AI_PROVIDERS[a].models.map((m) => (
                           <option key={m.id} value={`${a}:${m.id}`}>
@@ -74,7 +76,7 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                     ))}
                   </SelectField>
                 ) : null}
-                {saved?.mind && !minds.includes(saved.mind) ? <p className="text-xs text-warning">{`${AI_PROVIDERS[saved.mind as keyof typeof AI_PROVIDERS]?.label ?? "That AI"} has no key yet. Add it under AI settings before the first call.`}</p> : null}
+                {saved?.mind && !has(saved.mind) ? <p className="text-xs text-warning">{`${AI_PROVIDERS[saved.mind as keyof typeof AI_PROVIDERS]?.label ?? "That connection"} has no key yet. Add it under AI settings before the first call.`}</p> : null}
                 {info.voices.length ? (
                   <SelectField id={`${p}-voice-voice`} label="Voice" aria-label={`${info.label} voice`} name="voice" key={saved?.voice} defaultValue={saved?.voice || info.defaultVoice}>
                     {saved?.voice && !info.voices.some((v) => v.id === saved.voice) ? <option value={saved.voice}>{`Your own voice (${saved.voice})`}</option> : null}
@@ -87,17 +89,7 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                 ) : (
                   <Field id={`${p}-voice-voice`} label="Voice ID" aria-label={`${info.label} voice ID`} name="voice" key={saved?.voice} defaultValue={saved?.voice} placeholder={saved ? "Pick one below, or paste an ID" : "Save the key, then pick one"} />
                 )}
-                <Field
-                  id={`${p}-voice-key`}
-                  label={saved ? "Replace key" : "API key"}
-                  aria-label={`${info.label} ${saved ? "replacement key" : "API key"}`}
-                  hint={saved ? "leave blank to keep it" : undefined}
-                  name="apiKey"
-                  type="password"
-                  autoComplete="off"
-                  required={!saved}
-                  placeholder={info.keyHint}
-                />
+                <VoiceKeyField provider={p} saved={saved} fromSettings={VOICE_ON_SAVED_KEY.includes(p) ? minds.find((m) => m.provider === p) : undefined} whose={owner.subAccountId ? "the account's" : "your"} />
                 <SubmitButton size="sm" aria-label={`Save ${info.label}`}>
                   Save
                 </SubmitButton>
@@ -114,27 +106,26 @@ export function VoiceKeysCard({ owner, keys, minds }: { owner: { agencyId: strin
                     </ActionForm>
                   )}
                   <ActionForm action={removeVoiceKeyAction.bind(null, owner, p)} successMessage={`${info.label} removed.`}>
-                    <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${info.label} key`} confirm={`Remove the ${info.label} key? Calls that use it stop working.`}>
-                      Remove key
+                    <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${info.label} key`} confirm={saved.savedKey ? `Stop using the saved key for calls? It stays in AI settings.` : `Remove the ${info.label} key? Calls that use it stop working.`}>
+                      {saved.savedKey ? "Stop using it" : "Remove key"}
                     </SubmitButton>
                   </ActionForm>
                 </div>
               ) : null}
               <p className="rounded-lg bg-surface-muted p-2 text-xs text-muted" data-voice-terms={p}>
-                {info.disclosure}{" "}
-                <a href={info.termsUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                  Their terms
-                </a>
-                .{" "}
                 {owner.subAccountId ? (
-                  "Your agency writes what callers are told, in its own AI → AI agents → Who it is → Call notice."
+                  "What callers are told is the agency's Call notice, in the agency's own settings."
                 ) : (
                   <>
-                    Write it in{" "}
+                    {info.disclosure}{" "}
+                    <a href={info.termsUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                      Their terms
+                    </a>
+                    . Write it in{" "}
                     <a href="#persona" className="text-brand hover:underline">
                       Call notice
-                    </a>{" "}
-                    above.
+                    </a>
+                    , under Who it is.
                   </>
                 )}
               </p>

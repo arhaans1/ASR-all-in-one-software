@@ -1,7 +1,8 @@
-import { aiAgentProducts, canManage, getAiConnection, getBrain, listAgentActions, listVoiceKeys, listVoiceMinds } from "@asr/core";
+import { aiAgentProducts, canManage, getAiConnection, getBrain, listAgentActions, listVoiceKeys, listVoiceMinds, voiceAccountsWithoutKey } from "@asr/core";
 import { notFound } from "next/navigation";
 import { AgentActionsCard } from "@/components/ai-brain/actions-card";
 import { DocumentsCard, FaqCard, PersonaCard, TrainingCard } from "@/components/ai-brain/training";
+import { VoiceNotReady } from "@/components/ai-brain/voice-not-ready";
 import { VoiceKeysCard } from "@/components/ai-brain/voice-keys-card";
 import { IntentLink as Link } from "@/components/intent-link";
 import { PageHeader } from "@/components/ui";
@@ -18,13 +19,16 @@ export default async function AssistantSettingsPage({ params }: { params: Promis
   const owner = { agencyId: ctx.agency.id, subAccountId };
   const d = await asUser(async (tx) => ({
     products: await aiAgentProducts(tx, subAccountId),
+    waiting: ctx.agencyTeam && (await voiceAccountsWithoutKey(tx, ctx.agency.id)).includes(subAccountId),
     brain: await getBrain(tx, owner),
     keys: await listVoiceKeys(tx, owner),
     minds: await listVoiceMinds(tx, owner),
     ai: await getAiConnection(tx, subAccountId),
     actions: await listAgentActions(tx, { subAccountId }, 50),
   }));
-  if (!d.products.assistant && !d.products.voice) notFound();
+  // How calls are made is the agency's business: clients only ever know an Account Manager (docs/VOICE-AGENT.md "What clients see").
+  const voice = d.products.voice && ctx.agencyTeam;
+  if (!d.products.assistant && !voice) notFound();
   return (
     <>
       <PageHeader title="Assistant" description="Teach your Assistant about your business. It uses your own AI connection, and your agency's when you don't have one." />
@@ -47,7 +51,12 @@ export default async function AssistantSettingsPage({ params }: { params: Promis
             <DocumentsCard owner={owner} documents={d.brain.documents} libraryAccountId={subAccountId} />
           </>
         ) : null}
-        {d.products.voice ? <VoiceKeysCard owner={owner} keys={d.keys} minds={d.minds} /> : null}
+        {voice ? (
+          <>
+            {d.waiting ? <VoiceNotReady agencyId={ctx.agency.id}>The Account Manager is on for this account, but the client can&apos;t see or call it yet: no voice provider is connected.</VoiceNotReady> : null}
+            <VoiceKeysCard owner={owner} keys={d.keys} minds={d.minds} />
+          </>
+        ) : null}
         {d.products.assistant ? <AgentActionsCard actions={d.actions} showAccount={false} /> : null}
       </div>
     </>
