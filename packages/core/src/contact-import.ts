@@ -1,6 +1,7 @@
 import { contacts, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { addContactEmail, contactOwners, phoneDigits } from "./contact-identity";
 import { contactInput, textArray } from "./contacts";
 import { listCustomFields, parseCustomValues, type StoredCustomValue } from "./custom-fields";
 import { assertWithinLimit } from "./plans";
@@ -20,7 +21,7 @@ export type ImportRow = {
 };
 
 export type ImportOptions = {
-  /** What to do when a row's email matches an existing contact (or an earlier row). */
+  /** What to do when a row's email or phone number matches an existing contact (or an earlier row). */
   onDuplicate: "skip" | "update";
   /** Tags added to every imported contact, e.g. "imported-nov-2026". */
   addTags?: string[];
@@ -97,38 +98,56 @@ export async function importContacts(
     prepared.push({ line: row.line, data: parsed.data, custom: custom.set });
   }
 
-  // Existing contacts with the same emails.
-  const emails = [...new Set(prepared.map((p) => p.data.email).filter((e): e is string => !!e))];
-  const existing = new Map<string, string>();
-  if (emails.length) {
-    const found = await tx
-      .select({ id: contacts.id, email: sql<string>`lower(${contacts.email})` })
-      .from(contacts)
-      .where(and(eq(contacts.subAccountId, scope.subAccountId), sql`lower(${contacts.email}) = any(${textArray(emails)})`));
-    for (const f of found) existing.set(f.email, f.id);
-  }
+  // Existing contacts with the same emails (their own or another of theirs) or phone numbers.
+  const owners = await contactOwners(tx, scope.subAccountId, { emails: prepared.map((p) => p.data.email), phones: prepared.map((p) => p.data.phone) });
+  const byEmail = new Map(owners.filter((o) => o.kind === "email").map((o) => [o.value, o]));
+  const byPhone = new Map(owners.filter((o) => o.kind === "phone").map((o) => [o.value, o]));
+  type Target = { id: string | null; name: string | null };
+  /** Who an earlier row of this import became: rows sharing a number are one person, whatever its format. */
+  const addedByEmail = new Map<string, Target>();
+  const addedByPhone = new Map<string, Target>();
+  const digits = await phoneDigits(tx, scope.subAccountId, prepared.map((p) => p.data.phone));
+  const phoneId = (phone: string) => digits.get(phone) ?? phone;
+  const [may] = await tx.execute<{ edit: boolean | null }>(sql`select app.can(${scope.subAccountId}::uuid, 'contacts.edit') as edit`);
+  const ownerOf = (o: { contactId: string | null; name: string | null } | undefined): Target | undefined => o && { id: o.contactId, name: o.name };
+  const emailOwner = (p: Prepared) => (p.data.email ? (ownerOf(byEmail.get(p.data.email)) ?? addedByEmail.get(p.data.email)) : undefined);
+  const phoneOwner = (p: Prepared) => (p.data.phone ? (ownerOf(byPhone.get(p.data.phone)) ?? addedByPhone.get(phoneId(p.data.phone))) : undefined);
 
   // Plan limit: count only the rows that would create new contacts.
-  const newRows = prepared.filter((p) => !p.data.email || !existing.has(p.data.email)).length;
+  const newRows = prepared.filter((p) => !emailOwner(p) && !phoneOwner(p)).length;
   if (newRows > 0) await assertWithinLimit(tx, scope.agencyId, "contacts", newRows);
 
   for (const p of prepared) {
     const email = p.data.email ?? null;
-    // Matches an existing contact, or one created from an earlier row of this same import.
-    const targetId = email ? existing.get(email) : undefined;
+    // Matches an existing contact, or one created from an earlier row of this same import: by email, else by phone number.
+    const mine = emailOwner(p);
+    const phones = phoneOwner(p);
+    const target = mine ?? phones;
+    if (target && !target.id) {
+      result.errors.push({ line: p.line, message: `Another contact in this account, which you can't see, already has this ${mine ? "email" : "phone number"}.` });
+      continue;
+    }
+    const targetId = target?.id;
 
     if (targetId) {
+      // Found by their number with another email: it's kept as another email, so nothing they use is lost.
+      if (!mine && email && may?.edit) {
+        await addContactEmail(tx, scope, targetId, email, "import");
+        addedByEmail.set(email, target);
+      }
       if (onDuplicate === "skip") {
         result.skipped++;
         continue;
       }
+      const phoneTaken = phones && phones.id !== targetId;
+      if (phoneTaken) result.errors.push({ line: p.line, message: `Saved without the phone number: ${phones.name ?? "another contact"} already has it. If they're the same person, merge them under Duplicates.` });
       const d = p.data;
       await tx
         .update(contacts)
         .set({
           firstName: d.firstName ?? sql`${contacts.firstName}`,
           lastName: d.lastName ?? sql`${contacts.lastName}`,
-          phone: d.phone ?? sql`${contacts.phone}`,
+          phone: phoneTaken ? sql`${contacts.phone}` : (d.phone ?? sql`${contacts.phone}`),
           companyName: d.companyName ?? sql`${contacts.companyName}`,
           source: d.source ?? sql`${contacts.source}`,
           tags: sql`(select coalesce(array_agg(distinct t order by t), '{}') from unnest(${contacts.tags} || ${textArray(d.tags)}) as t)`,
@@ -149,7 +168,9 @@ export async function importContacts(
         customFields: p.custom,
       })
       .returning({ id: contacts.id });
-    if (email) existing.set(email, row!.id);
+    const added = { id: row!.id, name: [p.data.firstName, p.data.lastName].filter(Boolean).join(" ") || email || p.data.phone || "Contact" };
+    if (email) addedByEmail.set(email, added);
+    if (p.data.phone) addedByPhone.set(phoneId(p.data.phone), added);
     result.created++;
   }
   return result;

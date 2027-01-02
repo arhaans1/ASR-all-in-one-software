@@ -5,6 +5,7 @@ import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { postAsError, resolvePostAs } from "./community-authors";
 import { parsePollOptions } from "./community-polls";
+import { contactWithEmail } from "./contact-identity";
 import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl, portalOf } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
@@ -479,7 +480,7 @@ export async function communityTeamCount(tx: UserTx, communityId: string) {
 
 export async function addMemberByEmail(tx: UserTx, scope: Scope, communityId: string, input: { email: string; name?: string }) {
   const email = z.email("Enter a valid email").parse(input.email.trim().toLowerCase());
-  let [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, scope.subAccountId), sql`lower(${contacts.email}) = ${email}`));
+  let contact = await contactWithEmail(tx, scope.subAccountId, email);
   if (!contact) {
     const [first, ...rest] = (input.name ?? "").trim().split(/\s+/);
     [contact] = await tx.insert(contacts).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, email, firstName: first || null, lastName: rest.join(" ") || null, source: "Community" }).returning({ id: contacts.id });

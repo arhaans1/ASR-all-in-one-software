@@ -157,6 +157,12 @@ export const contacts = pgTable(
     uniqueIndex("contacts_sub_account_email_key")
       .on(t.subAccountId, sql`lower(${t.email})`)
       .where(sql`${t.email} is not null`),
+    // And one contact per phone number (docs/CONTACTS.md "One number, one contact"), compared with its country code. Left out: one client
+    // account and one test number (kept as a fingerprint) whose older duplicates stay as they are; new ones are refused there too
+    // (app.contact_identity). Groups have no number.
+    uniqueIndex("contacts_phone_digits_key")
+      .on(t.subAccountId, sql`app.phone_digits(${t.phone})`)
+      .where(sql`${t.phone} is not null and ${t.waGroupJid} is null and ${t.subAccountId} <> '9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9' and md5(app.phone_digits(${t.phone})) <> 'f92247a98b3566ee81d924ee2fbe0974'`),
   ],
 );
 
@@ -342,6 +348,68 @@ export const contactFiles = pgTable(
     check("contact_files_size_check", sql`${t.sizeBytes} between 1 and 21474836480 and (${t.storage} = 'r2' or ${t.sizeBytes} <= 26214400)`),
     check("contact_files_storage_check", sql`${t.storage} in ('supabase', 'r2')`),
     check("contact_files_type_check", sql`length(${t.mimeType}) between 1 and 120`),
+  ],
+);
+
+/**
+ * A contact's other emails (docs/CONTACTS.md "One number, one contact"): the address typed by someone who signed up,
+ * booked or paid with a phone number this contact already has, and the emails of contacts merged into it. The contact's
+ * own email (contacts.email) stays the primary one: messages go there. Forms, incoming emails and the member portal's
+ * sign-in find the contact by these too. `can_sign_in` is off for an address typed on a public page onto a contact that
+ * already has courses, orders or documents, until the team allows it: knowing someone's number must not open their account.
+ */
+export const contactEmails = pgTable(
+  "contact_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    /** Lower case. */
+    email: text("email").notNull(),
+    /** form (typed on a public page), merge, team, import. */
+    source: text("source").notNull().default("team"),
+    canSignIn: boolean("can_sign_in").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "contact_emails_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "contact_emails_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    uniqueIndex("contact_emails_key").on(t.subAccountId, t.email),
+    index("contact_emails_contact_idx").on(t.contactId),
+    check("contact_emails_email_check", sql`${t.email} = lower(btrim(${t.email})) and length(${t.email}) between 3 and 320 and ${t.email} ~ '^[^@[:space:]]+@[^@[:space:]]+$'`),
+    check("contact_emails_source_check", sql`${t.source} in ('form', 'merge', 'team', 'import')`),
+  ],
+);
+
+/**
+ * The log of merged contacts (docs/CONTACTS.md "What a merge does"): which contact was merged into which, both as they
+ * were before, how many records of each kind moved, and the records that couldn't move because the kept contact had the
+ * same one (the same course twice, two likes on one post). Written only by app.merge_contacts; read by the team.
+ */
+export const contactMerges = pgTable(
+  "contact_merges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    keptContactId: uuid("kept_contact_id").notNull(),
+    /** The contact that's gone. */
+    mergedId: uuid("merged_id").notNull(),
+    merged: jsonb("merged").$type<Record<string, unknown>>().notNull(),
+    keptBefore: jsonb("kept_before").$type<Record<string, unknown>>().notNull(),
+    moved: jsonb("moved").$type<Record<string, number>>().notNull().default({}),
+    same: jsonb("same").$type<Record<string, unknown[]>>().notNull().default({}),
+    /** Names a bulk run ("phone-duplicates-2027-01"); null for a merge made by hand. */
+    batch: text("batch"),
+    mergedBy: uuid("merged_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "contact_merges_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "contact_merges_kept_fk", columns: [t.keptContactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    uniqueIndex("contact_merges_merged_key").on(t.mergedId),
+    index("contact_merges_kept_idx").on(t.keptContactId),
+    index("contact_merges_sub_account_idx").on(t.subAccountId, t.createdAt),
   ],
 );
 

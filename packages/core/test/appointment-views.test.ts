@@ -128,7 +128,7 @@ describe("appointment views: search", () => {
     expect(page2.rows.map((r) => r.id)).toEqual([ids.ravi, ids.zara]);
 
     const meera = all.rows.find((r) => r.id === ids.meera)!;
-    expect(meera).toMatchObject({ meetingUrl: "https://meet.google.com/abc-defg-hij", contactPhone: "+91 98100 00001", calendarName: "Consultation" });
+    expect(meera).toMatchObject({ meetingUrl: "https://meet.google.com/abc-defg-hij", contactPhone: "+919810000001", calendarName: "Consultation" });
     expect(all.rows.find((r) => r.id === ids.zara)!.meetingUrl).toBeNull(); // only https links are shown
     expect(all.rows.find((r) => r.id === ids.ravi)!.assignedName).toBe("Asha Rao");
   });

@@ -7,7 +7,7 @@ import { forgetDashboards } from "./dashboard-cache";
 import { REQUEST_PATH_HEADER } from "./hosts";
 import { appMainOrigin, isPagesHost } from "./pages-origin";
 
-export type ActionState = { error?: string; code?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
+export type ActionState = { error?: string; code?: string; ref?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
 
 /**
  * Runs a server action body and turns expected errors into a message for the form. Each run is a
@@ -22,7 +22,7 @@ export async function runAction(fn: () => Promise<void | Partial<NonNullable<Act
       return { ok: true, at: Date.now(), ...(extra ?? {}) };
     } catch (error) {
       unstable_rethrow(error); // let redirect()/notFound() through
-      if (error instanceof UserFacingError) return { error: error.message, ...(error.code ? { code: error.code } : {}) };
+      if (error instanceof UserFacingError) return { error: error.message, ...(error.code ? { code: error.code } : {}), ...(error.ref ? { ref: error.ref } : {}) };
       if (error instanceof ZodError) return { error: error.issues[0]?.message ?? "Check the form and try again." };
       if (isMemberBlocked(error)) return { error: MEMBER_BLOCKED_MESSAGE };
       const full = storageLimitMessage(error);
@@ -59,7 +59,7 @@ export async function requestOrigin(): Promise<string> {
   return `${proto}://${host}`;
 }
 
-export type DataResult<T> = { ok: true; data: T } | { ok?: false; error: string };
+export type DataResult<T> = { ok: true; data: T } | { ok?: false; error: string; code?: string; ref?: string };
 
 /** Like runAction, for actions called from client code that need a value back. */
 export async function runDataAction<T>(fn: () => Promise<T>, name = "serverAction"): Promise<DataResult<T>> {
@@ -67,5 +67,5 @@ export async function runDataAction<T>(fn: () => Promise<T>, name = "serverActio
   const state = await runAction(async () => {
     result = await fn();
   }, name);
-  return state?.error ? { error: state.error } : { ok: true, data: result as T };
+  return state?.error ? { error: state.error, code: state.code, ref: state.ref } : { ok: true, data: result as T };
 }

@@ -217,7 +217,7 @@ describe("portal sign-in codes on WhatsApp", () => {
         has_table_privilege('anon', 'public.portal_phone_holds', 'SELECT') or has_table_privilege('authenticated', 'public.portal_phone_holds', 'SELECT, INSERT, UPDATE, DELETE') as readable,
         count(*) filter (where has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))::int as callable,
         (array_agg(p.proname::text order by p.proname) filter (where has_function_privilege('app_service', p.oid, 'EXECUTE'))) as service
-      from pg_proc p where p.pronamespace = 'app'::regnamespace and p.proname in ('phone_digits', 'hold_portal_phone', 'portal_phone_members', 'portal_login_phone_issue', 'portal_login_phone_verify')`);
+      from pg_proc p where p.pronamespace = 'app'::regnamespace and p.proname in ('hold_portal_phone', 'portal_phone_members', 'portal_login_phone_issue', 'portal_login_phone_verify')`);
     expect(row).toEqual({ rls: true, readable: false, callable: 0, service: ["portal_login_phone_issue", "portal_login_phone_verify"] });
   });
 
@@ -334,7 +334,7 @@ describe("portal sign-in codes on WhatsApp", () => {
     await form("98800 00001");
     expect(await signsIn("+919880000001")).toBe(victim);
     await form("+91 98800 00666");
-    expect(await one(sql`select phone from contacts where id = ${victim}`)).toEqual({ phone: "+91 98800 00666" });
+    expect(await one(sql`select phone from contacts where id = ${victim}`)).toEqual({ phone: "+919880000666" });
     expect(await signsIn("+919880000666")).toBeNull();
     await form("9880000666");
     expect(await signsIn("+919880000666")).toBeNull();
@@ -355,10 +355,9 @@ describe("portal sign-in codes on WhatsApp", () => {
     expect(await signsIn("+919890000002")).toBe(lead);
   });
 
-  it("two members with one number: the older contact", async () => {
-    const older = await contact("+919810000001");
-    await t.admin.execute(sql`update contacts set created_at = now() - interval '1 day' where id = ${older}`);
-    await contact("9810000001");
-    expect(await signsIn("+919810000001")).toBe(older);
+  it("a second contact can't take a member's number (contact-phone.test.ts has numbers shared from before)", async () => {
+    const id = await contact("+919810000001");
+    await fails(contact("9810000001"), /already has this phone number/);
+    expect(await signsIn("+919810000001")).toBe(id);
   });
 });

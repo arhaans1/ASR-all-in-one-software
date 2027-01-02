@@ -25,8 +25,10 @@ At the top of the page are **Manual actions** (when there are any), **Import** a
 
 Good to know:
 
-- Emails are unique in an account: "A contact with this email already exists."
-- If the phone number already belongs to someone, you see "[Name] already has this phone number (…). Open their contact, or tick "Add anyway" to add a second contact with it." Tick **Add anyway (a second contact with this phone number)** if you really want two contacts.
+- A phone number or an email belongs to one contact in an account. It doesn't matter how the number is written: `98100 00001`, `098100 00001` and `+91 98100 00001` are the same.
+- If someone already has the number or email, you see "[Name] already has this phone number." with two choices. **Open contact** takes you to them. **Merge** adds what you typed to that contact; nothing they already have is replaced.
+- The same happens when you change a **Phone** or **Email** on a contact's page. There, **Merge** turns the two contacts into one.
+- When someone fills a form, books or buys with a number you already have, it goes to that contact. If they used a new email, it's saved under **Other emails** on the contact's page. Their main email stays the same.
 - Whoever adds a contact becomes its owner by default.
 
 ## Find contacts
@@ -111,7 +113,7 @@ With the whole page ticked, **Select all matching** applies the action to every 
 1. Click **Import**.
 2. Drop a CSV file on the box, or click to choose one. From Excel or Google Sheets, save as CSV first. **Download a sample file** gives you a template.
 3. Each column is matched to a contact field by its name. Change any match, or choose **Don't import** for a column. You must match at least a name, email or phone column.
-4. Under **When an email already exists**, choose **Update the contact** (fill in new details and add tags; never erases existing data) or **Skip that row** (keep the existing contact as it is).
+4. Under **When an email or phone number already exists**, choose **Update the contact** (fill in new details and add tags; never erases existing data) or **Skip that row** (keep the existing contact as it is).
 5. Optional: **Tag everyone in this import**, so you can find, follow up with or undo the batch later.
 6. Click **Import [N] rows**. Keep the page open until it finishes.
 

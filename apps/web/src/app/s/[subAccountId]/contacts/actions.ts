@@ -2,6 +2,7 @@
 
 import {
   addNote,
+  addToContact,
   setContactDnd,
   setLeadScore,
   bulkAddTag,
@@ -15,6 +16,7 @@ import {
   bulkSetOwner,
   canManage,
   cleanFilter,
+  contactMergeOrder,
   createSmartList,
   deleteSmartList,
   matchingContactIds,
@@ -40,6 +42,7 @@ import {
   parseCustomValues,
   updateContact,
   updateContactCustomFields,
+  updateContactField,
   updateCustomField,
   UserFacingError,
   type CustomFieldDef,
@@ -83,15 +86,19 @@ async function withDefs<T>(subAccountId: string, fn: (tx: UserTx, defs: CustomFi
 }
 
 export async function createContactAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
-  return runAction(async () => {
+  // "Merge", after the number or email turned out to be someone's: the details go onto that contact, which opens.
+  const mergeInto = formText(form, "mergeInto");
+  const result = await runAction(async () => {
     const ctx = await requireModule(subAccountId, "contacts");
-    await withDefs(subAccountId, (tx, defs) =>
-      createContact(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactFromForm(form), customFromForm(defs, form), {
-        allowDuplicatePhone: form.get("allowDuplicate") === "on",
-      }),
-    );
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    await withDefs(subAccountId, async (tx, defs) => {
+      if (mergeInto) await addToContact(tx, scope, mergeInto, contactFromForm(form), customFromForm(defs, form));
+      else await createContact(tx, scope, contactFromForm(form), customFromForm(defs, form));
+    });
     revalidatePath(listPath(subAccountId));
   });
+  if (result?.ok && mergeInto) redirect(`${listPath(subAccountId)}/${mergeInto}`);
+  return result;
 }
 
 export async function updateContactAction(
@@ -284,6 +291,26 @@ export async function mergeContactsAction(subAccountId: string, keepId: string, 
     const n = await asUser((tx) => mergeContacts(tx, keepId, ids));
     revalidatePath(listPath(subAccountId));
     return { message: `Merged ${people(n)} into one.`, link: `${listPath(subAccountId)}/${keepId}` };
+  });
+}
+
+/**
+ * "Merge" on the contact page, when the number or email typed there is another contact's: the two become one, keeping the
+ * one they sign in with (else who bought, has more courses, is older). A number typed is then saved on it.
+ */
+export async function mergeSameContactAction(subAccountId: string, contactId: string, otherId: string, phone: string | null): Promise<DataResult<{ contactId: string }>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const kept = await asUser(async (tx) => {
+      const [keep, gone] = await contactMergeOrder(tx, [contactId, otherId]);
+      if (!keep || !gone) throw new UserFacingError("One of these contacts no longer exists. Reload the page.");
+      await mergeContacts(tx, keep, [gone]);
+      if (phone) await updateContactField(tx, subAccountId, keep, "phone", phone);
+      return keep;
+    });
+    revalidatePath(listPath(subAccountId));
+    revalidatePath(`${listPath(subAccountId)}/${kept}`);
+    return { contactId: kept };
   });
 }
 

@@ -86,9 +86,9 @@ describe("export_csv", () => {
     const r = await setup()({ kind: "contacts", tag: "vip" });
     expect(called("exportContacts")[0]!.args).toEqual([SUB, { tag: "vip" }]);
     const lines = String(r.csv).split("\r\n");
-    expect(lines[0]).toBe("First name,Last name,Email,Phone,Company,Tags,Source,City,Added");
+    expect(lines[0]).toBe("First name,Last name,Email,Phone,Company,Tags,Source,City,Added,Other emails");
     // 20:00 UTC on 1 December is 2 December in India.
-    expect(lines[1]).toBe('Asha1,Rao,asha1@example.test,+919800000000,,"vip, webinar",Ads,Pune,2026-12-02');
+    expect(lines[1]).toBe('Asha1,Rao,asha1@example.test,+919800000000,,"vip, webinar",Ads,Pune,2026-12-02,');
     expect(r).toMatchObject({ filename: "asha-studio-contacts-" + new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) + ".csv", total_rows: 3, returned: 3, next_offset: null });
   });
 

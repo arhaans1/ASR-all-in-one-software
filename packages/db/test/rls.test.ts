@@ -540,7 +540,7 @@ describe("forms", () => {
     const [r1] = await submit({ email: "ASHA@example.com", phone: "+91 90000 00001" }, { form_budget: 5000, injected: "x" });
     const [asha] = await t.admin.select().from(contacts).where(eq(contacts.email, "asha@example.com"));
     expect(r1!.id).toBe(asha!.id);
-    expect(asha).toMatchObject({ phone: "+91 90000 00001", tags: expect.arrayContaining(["web-lead"]), customFields: expect.objectContaining({ form_budget: 5000 }) });
+    expect(asha).toMatchObject({ phone: "+919000000001", tags: expect.arrayContaining(["web-lead"]), customFields: expect.objectContaining({ form_budget: 5000 }) });
     expect(asha!.customFields).not.toHaveProperty("injected");
     // New contact created.
     const [r2] = await submit({ first_name: "Neha", email: "neha@example.com" });
@@ -4672,6 +4672,36 @@ describe("contact smart lists and Add to automation", () => {
     expect(runs.map((r) => r.c).sort()).toEqual([c1!.id, c2!.id].sort());
     const events = await t.admin.select({ d: workflowEvents.detail }).from(workflowEvents).where(and(eq(workflowEvents.workflowId, wf!.id), eq(workflowEvents.kind, "enrolled")));
     expect(events).toEqual([{ d: "manual" }, { d: "manual" }]);
+  });
+});
+
+describe("contacts' other emails and the merge log", () => {
+  it("are the account's own, changed with Edit contacts; the log is read-only and signed-out visitors get neither", async () => {
+    const { contactEmails, contactMerges } = await import("../src/schema");
+    const [c, gone] = await t.admin
+      .insert(contacts)
+      .values([
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Emails", email: "main-rls@example.com" },
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Emails", email: "gone-rls@example.com" },
+      ])
+      .returning({ id: contacts.id });
+    const row = (email: string, sub = ids.subA1, agency = ids.agencyA) => ({ agencyId: agency, subAccountId: sub, contactId: c!.id, email });
+    await as(ids.clientAdmin, (tx) => tx.insert(contactEmails).values(row("second-rls@example.com")));
+    const mine = (user: string) => as(user, (tx) => tx.select({ email: contactEmails.email }).from(contactEmails).where(eq(contactEmails.contactId, c!.id)));
+    expect(await mine(ids.clientAdmin)).toEqual([{ email: "second-rls@example.com" }]);
+    expect(await mine(ids.ownerB)).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(contactEmails).values(row("b-rls@example.com"))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.delete(contactEmails).where(eq(contactEmails.contactId, c!.id)).returning())).toEqual([]);
+    // Never on a contact of another account.
+    expect(await pgError(t.admin.insert(contactEmails).values(row("cross-rls@example.com", ids.subA2)))).toBe("23503");
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.merge_contacts(${c!.id}::uuid, ${gone!.id}::uuid)`));
+    const log = (user: string) => as(user, (tx) => tx.select({ merged: contactMerges.mergedId, by: contactMerges.mergedBy }).from(contactMerges).where(eq(contactMerges.keptContactId, c!.id)));
+    expect(await log(ids.clientAdmin)).toEqual([{ merged: gone!.id, by: ids.clientAdmin }]);
+    expect(await log(ids.ownerB)).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(contactMerges).where(eq(contactMerges.keptContactId, c!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(contactMerges).set({ batch: "x" }).where(eq(contactMerges.keptContactId, c!.id))))).toBe("42501");
+    for (const table of ["contact_emails", "contact_merges"]) expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select 1 from ${sql.identifier(table)}`))), table).toBe("42501");
+    await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
   });
 });
 

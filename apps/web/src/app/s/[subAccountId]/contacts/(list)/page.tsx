@@ -37,7 +37,7 @@ import { LiveSearch } from "@/components/live-search";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createContactAction } from "../actions";
-import { AddAnyway } from "../add-anyway";
+import { ExistingContact } from "../existing-contact";
 import { ContactFields } from "../contact-fields";
 import { ColumnsPicker } from "./columns-picker";
 import { ContactsTable } from "./contacts-table";
@@ -152,7 +152,7 @@ export default async function ContactsPage({
       discardTitle="Discard this contact?"
     >
       <ContactFields autoFocus customFields={fields} />
-      <AddAnyway />
+      <ExistingContact subAccountId={subAccountId} />
     </FormDialog>
   );
 

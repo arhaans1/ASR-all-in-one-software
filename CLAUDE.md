@@ -12,6 +12,9 @@ designs where usage (AI, sending) is billed to the client.
   `set_updated_at` trigger if it has `updated_at`, and tests in `packages/db/test/rls.test.ts`.
 - Module permissions use the keys in `packages/core/src/modules.ts`; the same strings appear in
   the RLS policies (`app.has_module(sub_account_id, '<key>')`).
+- A phone number belongs to one contact in a client account, like an email (`app.contact_identity`, docs/CONTACTS.md "One number, one contact"): sign-ups,
+  bookings and payments find the contact with `app.match_contact` and never fail on it; forms and tools for the team use `packages/core/src/contact-identity.ts`.
+  Anything that points at a contact must be listed in `app.contact_columns()`, or a merge loses it.
 - Roles and permissions: the catalog is `packages/core/src/permissions-catalog.ts` (seeded into
   `permissions` / `roles`); check access with `app.can(sub_account_id, '<module>.<action>')` and
   `app.in_scope(...)`. Never add a second role list or helper. See `docs/HIERARCHY.md`.
@@ -71,7 +74,9 @@ designs where usage (AI, sending) is billed to the client.
   anon or authenticated, and only `app_service` records and checks them (`app.portal_login_otp_issue`, `app.portal_login_otp_pending`,
   `app.portal_login_otp_verify`, and for WhatsApp numbers `app.portal_login_phone_issue`, `app.portal_login_phone_verify`, with the portal
   named in the transaction). Phones on contacts can come from signed-out visitors, so only `app.portal_phone_members` decides whom a number
-  signs in: it leaves out numbers held in `portal_phone_holds` (docs/COURSES.md "WhatsApp codes"). A right code opens the signed student session for that
+  signs in: it leaves out numbers held in `portal_phone_holds` (docs/COURSES.md "WhatsApp codes"). In the same way an email typed on a public page
+  onto someone who already has access doesn't sign in (`contact_emails.can_sign_in`) until the team allows it; `app.portal_held_email` only
+  says, in an email to that address, which one works (docs/CONTACTS.md "Other emails"). A right code opens the signed student session for that
   portal's contact, never a Supabase session.
 - Team Chat and the Client Hub call three functions on Supabase straight from the browser, with the person's own session: `public.comm_seen`, `public.comm_read` and `public.comm_delivered` (docs/COMM-HUB.md "Called straight from the browser"; `apps/web/src/components/comm-hub/browser-rpc.ts`). They write only the person's own last-seen time and read markers, are granted to `authenticated` alone, and start with `app.comm_direct_ok(p_me)` (the session is the person the page shows, not "Log in as", two-step sign-in done). Any other function in `public` for the browser needs the same check and grants.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted

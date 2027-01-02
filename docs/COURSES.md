@@ -31,6 +31,8 @@ Codes follow the security model of `/login`'s (docs/ARCHITECTURE.md "Sign-in cod
 - `app.portal_login_otp_issue`, `_pending` and `_verify` are `app_service` only and need the portal named in the transaction
   (`setPortalScope`). A code is for one portal (docs/MULTI-PORTAL.md) and its members (`app.student_lookup`, as for the link
   and Google); access is checked again when the code is typed.
+- A member's other emails sign in too (docs/CONTACTS.md "Other emails"). One typed on a public page with a member's number waits
+  for the team; asking to sign in with it sends that address an email saying which one works (`app.portal_held_email`).
 - The page never says whether an email is a member's: a row is written either way, limits, words and wrong-try counts
   are the same, and the email goes out after the reply. As with the link, a contact without access to this portal gets the
   "no access yet" email, and a stranger nothing.
@@ -59,8 +61,9 @@ server refuses both steps.
 - **Which member** (`app.portal_phone_members`): contacts of this account only, with access to this portal
   (`app.student_has_access`), whose saved phone is the same number with its country code (`app.phone_digits`): spaces, dashes,
   `+91`, `91`, `0091`, a leading 0 or just the 10 digits all match. A number saved without a country code is Indian, as
-  everywhere in the app; the last 10 digits alone never match, so `+1 98765 43210` isn't `+91 98765 43210`. When several
-  members share a number, it signs in the oldest contact. Checked again when the code is typed.
+  everywhere in the app; the last 10 digits alone never match, so `+1 98765 43210` isn't `+91 98765 43210`. A number is one
+  contact's (docs/CONTACTS.md "One number, one contact"); where two from before still share one, the contact who signed in last
+  is used, else who bought, else who has more courses, else the oldest. Checked again when the code is typed.
 - **Numbers from public forms are held.** Forms, bookings and checkouts find a contact by email and save the phone typed with
   it, so anyone who knows a member's email could put their own number on them. When a phone changes on a contact who already
   has portal access, a paid order or a document, and no signed-in team member changed it, the new number is kept in

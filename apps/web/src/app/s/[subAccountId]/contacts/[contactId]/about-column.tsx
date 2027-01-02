@@ -1,14 +1,17 @@
 "use client";
 
-import { Check, ChevronDown, Loader2, Search } from "lucide-react";
+import { Check, ChevronDown, Loader2, Merge, Search, UserRound } from "lucide-react";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ContactEditField } from "@asr/core";
 import { typedPhoneError } from "@asr/core/phone-typed";
+import { Button, buttonClass } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { Dialog } from "@/components/ui/overlay";
 import { ContactFieldSections, hideEmptyKey, openFieldGroup } from "@/components/contact-field-sections";
-import { setContactDndAction, setLeadScoreAction } from "../actions";
+import { mergeSameContactAction, setContactDndAction, setLeadScoreAction } from "../actions";
 import { readStore, writeStore } from "./record-events";
 import { saveContactFieldAction } from "./record-actions";
 
@@ -185,6 +188,7 @@ export function InlineField({
   type = "text",
   disabled,
   after,
+  canMerge,
 }: {
   subAccountId: string;
   contactId: string;
@@ -195,9 +199,13 @@ export function InlineField({
   disabled?: boolean;
   /** Shown after the box: copy buttons. */
   after?: ReactNode;
+  /** Email and phone: may merge with the contact that already has the value typed (edit and delete contacts). */
+  canMerge?: boolean;
 }) {
   const router = useRouter();
   const { search, hideEmpty, track } = useAbout();
+  // The contact that already has the number or email typed here.
+  const [taken, setTaken] = useState<{ contactId: string; message: string; value: string } | null>(null);
   const [draft, setDraft] = useState(value);
   const [saved, setSavedState] = useState(value);
   // The toast's Undo runs later, so it reads what's saved now from here (not the value when the toast was made).
@@ -213,7 +221,10 @@ export function InlineField({
     setSaved(value);
   }, [value]);
   const save = async (next: string, undo = false) => {
-    if (next.trim() === savedRef.current.trim()) return setDraft(savedRef.current);
+    if (next.trim() === savedRef.current.trim()) {
+      setTaken(null);
+      return setDraft(savedRef.current);
+    }
     const wrong = field === "phone" ? typedPhoneError(next) : null;
     if (wrong) {
       setError(wrong);
@@ -222,11 +233,13 @@ export function InlineField({
     }
     const res = await track(saveContactFieldAction(subAccountId, contactId, field, next));
     if (!res.ok) {
+      setTaken(res.ref ? { contactId: res.ref, message: res.error, value: next } : null);
       setError(res.error);
       toast.error(res.error);
       return;
     }
     setError(null);
+    setTaken(null);
     setSaved(res.data.value);
     setDraft(res.data.value);
     router.refresh();
@@ -258,6 +271,7 @@ export function InlineField({
             if (e.key === "Escape") {
               setDraft(saved);
               setError(null);
+              setTaken(null);
               requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
             }
           }}
@@ -268,6 +282,55 @@ export function InlineField({
         />
         {after}
       </div>
+      {taken ? (
+        <TakenNotice subAccountId={subAccountId} contactId={contactId} taken={taken} phone={field === "phone" ? taken.value : null} canMerge={Boolean(canMerge)} />
+      ) : null}
+    </div>
+  );
+}
+
+/** Under Email or Phone, when another contact has what was typed: whose it is, with Open contact and Merge. */
+function TakenNotice({ subAccountId, contactId, taken, phone, canMerge }: { subAccountId: string; contactId: string; taken: { contactId: string; message: string }; phone: string | null; canMerge: boolean }) {
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  const [pending, start] = useTransition();
+  const merge = () =>
+    start(async () => {
+      const res = await mergeSameContactAction(subAccountId, contactId, taken.contactId, phone);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success("Merged into one contact.");
+      setAsking(false);
+      if (res.data.contactId === contactId) router.refresh();
+      else router.replace(`/s/${subAccountId}/contacts/${res.data.contactId}`);
+    });
+  return (
+    <div role="alert" data-testid="taken-notice" className="col-span-2 mt-1 mb-2 rounded-lg border border-line bg-surface-muted/60 p-2.5 text-sm text-ink">
+      <p>{taken.message} It wasn&apos;t saved here.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Link href={`/s/${subAccountId}/contacts/${taken.contactId}`} className={buttonClass("secondary", "sm")}>
+          <UserRound /> Open contact
+        </Link>
+        {canMerge ? (
+          <Button variant="secondary" size="sm" onClick={() => setAsking(true)}>
+            <Merge /> Merge
+          </Button>
+        ) : null}
+      </div>
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Merge these two contacts?"
+        description="They become one contact with everything from both: courses, community, orders, deals, messages, notes and the rest. The email they sign in with stays the main one and the other still works. Nothing is sent and no automation starts. This can't be undone."
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setAsking(false)}>
+            Cancel
+          </Button>
+          <Button disabled={pending} onClick={merge}>
+            <Merge /> Merge
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

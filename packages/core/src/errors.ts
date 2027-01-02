@@ -1,11 +1,14 @@
 /** An error that is safe to show to the user as-is. */
 export class UserFacingError extends Error {
-  /** Optional machine-readable reason, so a form can react (e.g. "duplicate_phone" shows "Add anyway"). */
+  /** Optional machine-readable reason, so a form can react (e.g. "duplicate_phone" offers Open contact and Merge). */
   readonly code?: string;
-  constructor(message: string, code?: string) {
+  /** What the code is about, when there is one: the id of the contact that has the number. */
+  readonly ref?: string;
+  constructor(message: string, code?: string, ref?: string) {
     super(message);
     this.name = "UserFacingError";
     this.code = code;
+    this.ref = ref;
   }
 }
 

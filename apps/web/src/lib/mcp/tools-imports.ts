@@ -18,7 +18,7 @@ export function importTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "import_contacts",
-    `Import contacts from a spreadsheet, like Contacts → Import: map its columns to these fields and send up to ${IMPORT_BATCH_MAX} rows per call (more: call again with the next rows and first_line). A row needs an email or a phone; a row whose email matches a contact (or an earlier row) is skipped or, with on_duplicate "update", fills in that contact's empty values and adds its tags. Phones without a country code are saved as +91. Returns created, updated, skipped and errors by line. Ask the user before importing.`,
+    `Import contacts from a spreadsheet, like Contacts → Import: map its columns to these fields and send up to ${IMPORT_BATCH_MAX} rows per call (more: call again with the next rows and first_line). A row needs an email or a phone; a row whose email or phone number (any format) matches a contact (or an earlier row) is skipped or, with on_duplicate "update", fills in that contact's empty values and adds its tags; found by the number with another email, that email is kept as another email of theirs. Phones without a country code get the account's country code. Returns created, updated, skipped and errors by line. Ask the user before importing.`,
     {
       ...subArg,
       rows: z

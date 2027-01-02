@@ -169,6 +169,9 @@ describe("forms", () => {
   it("one-off clean-up: old numbers without a country code become +91…, spaced +numbers lose the spaces, others are left alone", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const { contacts } = await import("@asr/db");
+    const { sql } = await import("drizzle-orm");
+    // Saved before numbers were written the standard way on every save (app.contact_identity).
+    await t.admin.execute(sql`alter table public.contacts disable trigger contact_identity`);
     const ids = await Promise.all(
       ["098765 11111", "+1 201 555 0199", "12345"].map(async (phone, i) => {
         const id = (await as(owner, (tx) => createContact(tx, scope, { firstName: `Old${i}` }))).id;
@@ -176,6 +179,7 @@ describe("forms", () => {
         return id;
       }),
     );
+    await t.admin.execute(sql`alter table public.contacts enable trigger contact_identity`);
     const dry = await as(owner, (tx) => normalizeContactPhones(tx, subAccountId, { apply: false }));
     expect(dry).toMatchObject({ changed: 2 });
     expect(dry.sample).toEqual(expect.arrayContaining([expect.objectContaining({ from: "098765 11111", to: "+919876511111" }), expect.objectContaining({ from: "+1 201 555 0199", to: "+12015550199" })]));

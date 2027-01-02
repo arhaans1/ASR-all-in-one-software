@@ -112,11 +112,49 @@ Neither counts as a tag being added or removed for automations: nobody is enroll
 same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/tag-manager.ts`. MCP: `create_tag`,
 `update_tag` / `rename_tag`, `delete_tag`, `get_tag_uses`, `list_tags`.
 
+## One number, one contact
+
+In a client account a phone number belongs to one contact, like an email (migrations 1542 and 1543).
+
+- **Saved one way.** Whatever is typed (`98100 00001`, `098100-00001`, `+91 (98100) 00001`, `0091…`) is saved as
+  `+919810000001` by the database (`app.phone_e164`, trigger `contact_identity`). A number without a country code gets the
+  account's: the country of its time zone (`app.zone_dial`), India when that isn't clear. Text that isn't a number is kept as typed.
+- **The rule is the database's**, so it holds for every way in: the trigger looks for another contact with the number
+  (`app.phone_digits`, with the country code), and the unique index `contacts_phone_digits_key` settles two saves at the same
+  moment. WhatsApp groups aren't people and are left out, as are one shared number and one account chosen to stay as they
+  were (both in the index).
+- **Signing up, booking, buying, writing in** never fails on it. `app.match_contact` uses the contact who has the number; a new
+  email typed with it is saved as another email and never replaces the main one. When the number is one contact's and the email
+  another's, the number decides, with a "Possible duplicate" note on that contact (unless only the email's contact
+  already has access, orders or documents: then that one is used and keeps its own number).
+- **Adding or editing by hand** (and from an AI app) is refused with whose number or email it is, and offers **Open
+  contact** or **Merge**. In Add contact, Merge puts what was typed on that contact without replacing anything
+  (`addToContact`); on the contact page it merges the two contacts, keeping the one they sign in with, else who bought,
+  else who has more courses, else the oldest (`app.merge_order`). A contact the person may not see isn't named.
+- **Imports** find the row's contact by email, then phone. Found by phone with another email: that email is kept as
+  another email. A phone that belongs to someone else than the email's contact isn't saved, and the row says so.
+
+### Other emails
+
+`contact_emails` keeps a contact's other emails (up to 20 by hand). Each belongs to one contact in the account, finds that
+contact like the main one, and is under **Other emails** on the contact page, where the team can add one, make it the
+main one, turn sign-in off or on, or remove it. Messages go to the main one only.
+
+They sign in to the member portal too, except one typed on a public page onto a contact who already has access, a paid
+order or a document: anyone could type someone's number with their own email, so it's saved as **No sign-in** until
+the team allows it. Asking to sign in with it sends that address an email saying which one works (`l•••@gmail.com`).
+
+### Merging the numbers shared from before
+
+`app.phone_duplicates(account, skip)` lists the numbers several contacts of an account have and `app.merge_phone_duplicates(account,
+skip, batch, limit)` merges them, for the database's owner only (no one in the app can call them). It stops, changing
+nothing, if anything would have been sent or started. Code: `packages/core/src/contact-identity.ts`.
+
 ## Duplicates
 
-People often come in twice: once by phone (WhatsApp, a call) and once by email (a form). Emails are unique per
-account, so **Contacts → Duplicates** lists groups of contacts with the same phone number (the last 10 digits, so
-`+91 98100 00001` and `9810000001` match) or the same full name, oldest first, up to 100 groups. Pick the contact to
+A number or email belongs to one contact (see "One number, one contact"), but people can still come in twice: once by
+phone (WhatsApp, a call) and once by email (a form). **Contacts → Duplicates** lists groups of contacts whose phone
+numbers end in the same 10 digits or who have the same full name, oldest first, up to 100 groups. Pick the contact to
 keep and merge the rest into it; the table's **Merge** does the same for 2–10 ticked contacts. Both need **Edit
 contacts** and **Delete contacts**.
 
@@ -136,6 +174,13 @@ contacts** and **Delete contacts**.
 - The duplicate is removed (audited, with the person who merged), then the kept contact's blank name, email,
   phone, company, source and owner are filled from it. Tags are combined, custom and tracking fields are filled
   where the kept contact has none, the earlier "added" date is kept, and an unsubscribe on either contact stays.
+- Every email of the duplicate stays as another email of the kept contact and still signs in to the member portal.
+  Where both are in the same course or community, the progress, tier and access that go further are kept.
+- Nothing is sent and no automation starts: `app.merging` is on for the merge, and a trigger (`a_merge_quiet`) refuses
+  new automation runs while it is.
+- `contact_merges` keeps what was merged: the duplicate as it was, the kept contact before it, what moved and what both
+  had. The team can read it for the contacts they see; only the merge writes it. An old `/contacts/<id>` link to the
+  merged contact opens the kept one.
 - The tags the kept contact gets from the duplicate don't start "Tag added" automations again (they already ran for
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
@@ -587,7 +632,7 @@ of 500.
 - Pick the pipeline the deals go into. The stage is matched by name, ignoring case. A row with no stage goes to the
   first stage. A stage the pipeline doesn't have is a problem row.
 - Status: open (the default), won, lost or abandoned. Value can be written like `₹1,25,000`.
-- The contact is found by email, then by phone. Matching uses the same digits, so `98100 11111` finds `+91 98100 11111`.
+- The contact is found by email (any of theirs), then by phone. Matching uses the same digits, so `98100 11111` finds `+91 98100 11111`.
 - If no contact is found, the row adds one, tagged as you choose, with source "Deal import". This needs the
   "Import contacts" permission and counts against the plan's contact limit. You can turn this off. A row without a
   deal name is named after the contact.

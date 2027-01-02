@@ -22,6 +22,8 @@ import {
   visibleModules,
   listAccountPeople,
   listMetaEventLog,
+  keptContact,
+  listContactEmails,
   listContactTasks,
   contactObjectRecords,
   objectRecordChoices,
@@ -46,7 +48,7 @@ import {
 } from "@asr/core";
 import { MeetingsPanel } from "@/components/meetings/meetings-panel";
 import { TRACKING_KEYS, touchLine, touchSummary } from "@asr/core/tracking-fields";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFeed } from "@/components/activity-feed";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -76,6 +78,7 @@ import { contactWhatsAppChannel, sendBlocker, type SendBlockers, type WhatsAppGr
 import { RecordNav } from "./record-nav";
 import type { RecordTab } from "./record-events";
 import { CopyButton, MobileActionBar, RecordZones } from "./record-shell";
+import { OtherEmails } from "./other-emails";
 import { ReviewsCard } from "./reviews-card";
 import { Timeline } from "./timeline";
 import { parseTimelineFilter, TIMELINE_PAGE, timelineCounts, timelineKinds } from "./timeline-filters";
@@ -116,7 +119,7 @@ export default async function ContactPage({
       : asUser(async (tx) => {
           const contact = await getContact(tx, subAccountId, contactId);
           if (!contact) return null;
-          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers] = await oneByOne(
+          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers, otherEmails] = await oneByOne(
             () => listNotes(tx, subAccountId, contactId),
             () => listContactTasks(tx, subAccountId, contactId),
             () => listCustomFields(tx, subAccountId),
@@ -129,8 +132,9 @@ export default async function ContactPage({
             () => contactTouchDates(tx, subAccountId, contactId),
             // A WhatsApp group that's on: the linked number it's sent from.
             () => (contact.waGroupChannelId ? listWhatsAppQrNumbers(tx, subAccountId) : Promise.resolve([])),
+            () => listContactEmails(tx, subAccountId, contactId),
           );
-          return { contact, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers };
+          return { contact, otherEmails, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers };
         }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
@@ -197,7 +201,12 @@ export default async function ContactPage({
       ),
     ),
   ]);
-  if (!base) notFound();
+  if (!base) {
+    // Merged into another contact: old links open that one.
+    const kept = await asUser((tx) => keptContact(tx, subAccountId, contactId));
+    if (kept) redirect(`/s/${subAccountId}/contacts/${kept}`);
+    notFound();
+  }
   const { contact: c, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates, qrNumbers } = base;
   const [people, channels, history, metaEvents] = extra;
   const filter = parseTimelineFilter(activityParam, isAdmin);
@@ -290,8 +299,10 @@ export default async function ContactPage({
           type="email"
           value={c.email ?? ""}
           disabled={!canEdit}
+          canMerge={canEdit && can("contacts.delete")}
           after={c.email ? <CopyButton text={c.email} label="Copy email" /> : null}
         />
+        <OtherEmails subAccountId={subAccountId} contactId={contactId} emails={base.otherEmails} canEdit={canEdit} hasEmail={Boolean(c.email)} />
         <InlineField
           subAccountId={subAccountId}
           contactId={contactId}
@@ -300,6 +311,7 @@ export default async function ContactPage({
           type="tel"
           value={c.phone ?? ""}
           disabled={!canEdit}
+          canMerge={canEdit && can("contacts.delete")}
           after={c.phone ? <CopyButton text={c.phone} label="Copy phone" /> : null}
         />
         <InlineField subAccountId={subAccountId} contactId={contactId} field="companyName" label="Company" value={c.companyName ?? ""} disabled={!canEdit} />

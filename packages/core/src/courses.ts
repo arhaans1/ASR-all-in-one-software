@@ -6,6 +6,7 @@ import { contactDisplayName } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, ASSIGNMENT_MAX_FILES, assignmentSchema, type AssignmentFile, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
+import { contactWithEmail } from "./contact-identity";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl, safePortalNext, setPortalScope } from "./portal-address";
 import type { MemberOnboarding } from "./portal-onboarding";
@@ -422,7 +423,7 @@ export async function courseProgress(tx: UserTx, courseId: string): Promise<Cour
 /** Adds a student by email (creating the contact if needed). */
 export async function enrollByEmail(tx: UserTx, scope: Scope, courseId: string, input: { email: string; name?: string }) {
   const email = z.email("Enter a valid email").parse(input.email.trim().toLowerCase());
-  let [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, scope.subAccountId), sql`lower(${contacts.email}) = ${email}`));
+  let contact = await contactWithEmail(tx, scope.subAccountId, email);
   if (!contact) {
     const [first, ...rest] = (input.name ?? "").trim().split(/\s+/);
     [contact] = await tx
@@ -622,9 +623,20 @@ async function portalName(tx: UserTx, subAccountId: string): Promise<string | nu
  */
 async function sendNoAccess(tx: UserTx, subAccountId: string, email: string, origin: string, portalId: string, deps: { transport?: TransportFactory }): Promise<PortalLinkResult> {
   const [who] = await tx.execute<{ contact_id: string; first_name: string | null }>(sql`select * from app.portal_no_access(${subAccountId}::uuid, ${email})`);
-  if (!who) return "no_access";
   const portal = await memberPortalUrl(tx, portalId, origin);
   const name = (await portalName(tx, subAccountId)) ?? "this community";
+  if (!who) {
+    // An email typed on a form, booking or checkout with a member's phone number: theirs, but not for signing in until the team
+    // allows it (docs/CONTACTS.md "Other emails"). Only the email itself says which address does work.
+    const [held] = await tx.execute<{ contact_id: string; first_name: string | null; hint: string }>(sql`select * from app.portal_held_email(${subAccountId}::uuid, ${email})`);
+    if (!held) return "no_access";
+    const subject = `Sign in to ${name} with your other email`.slice(0, 200);
+    const text = (hint: string) =>
+      `Hi ${held.first_name || "there"},\n\nYou asked to sign in to ${name} with this email address, but your account uses another one: ${hint}.\n\nSign in with that email here: ${portal}\n\nWant to use this address too? Reply to this email and ask the team to turn it on.\n\nIf you didn't ask for this, you can ignore this email.`;
+    const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${held.contact_id}, ${subject}, ${text("their main email")}) as id`);
+    if (row?.id) await deliverMessage(tx, { messageId: row.id, subAccountId, channel: "email", to: email, subject, body: text(held.hint), requested: true, portal: true }, deps);
+    return "no_access";
+  }
   const subject = `You don't have access to ${name} yet`.slice(0, 200);
   const body = `Hi ${who.first_name || "there"},\n\nYou asked to sign in to ${name} with this email address, but it isn't a member yet.\n\nIf you joined or paid with another email address, sign in with that one. To see what's inside and how to join: ${portal}\n\nIf you didn't ask for this, you can ignore this email.`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${who.contact_id}, ${subject}, ${body}) as id`);

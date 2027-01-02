@@ -30,6 +30,7 @@ import {
 } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { contactWithEmail } from "./contact-identity";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { isMenusOnly, mergeMenus, parsePortalTheme, PORTAL_PRESETS, type MenusPatch, type PortalThemeSpec, type ThemeMenus } from "./portal-theme";
 import { parseUpgradeContent, lucideName, type UpgradeContent } from "./upgrade-page";
@@ -1034,10 +1035,6 @@ export async function channelPosts(tx: UserTx, subAccountId: string, channelId: 
 
 /** The contact with this email in the account (as the user, RLS), for "Change tier" by email. */
 export async function contactIdByEmail(tx: UserTx, subAccountId: string, email: string) {
-  const [c] = await tx
-    .select({ id: contacts.id })
-    .from(contacts)
-    .where(and(eq(contacts.subAccountId, subAccountId), sql`lower(${contacts.email}) = ${email.trim().toLowerCase()}`))
-    .limit(1);
+  const c = await contactWithEmail(tx, subAccountId, email);
   return c?.id ?? null;
 }
